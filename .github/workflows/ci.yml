@@ -1,10 +1,10 @@
-# CI for every pull request and every push to main (backlog F-00, ADR-0025).
+# CI for every pull request and every push to main or develop (backlog F-00, ADR-0025).
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
 
 permissions:
   contents: read
