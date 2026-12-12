@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// Placeholder so `buf lint` has a file to check. Removed in F-06, when the real
+// Envelope, RobotLink and Ingest definitions arrive (ADR-0029).
+message Placeholder {}

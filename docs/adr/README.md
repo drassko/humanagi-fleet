@@ -39,11 +39,12 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0022](0022-scoped-revocable-integration-credentials.md) | D-22 | Scoped, expiring, rotatable, revocable integration credentials | 1 | Accepted |
 | [0023](0023-map-editor-signed-map-bundles.md) | D-23 | Map editor with versioned, signed bundles enforced on robots | 1 | Accepted |
 | [0024](0024-route-planner-and-on-robot-replanning.md) | D-24 | Route planner workspace; platform plans globally, robot re-plans locally within a deviation policy | 1 | Accepted |
-| 0025 | D-25 | Monorepo layout and tooling (written in backlog item F-00) | 1 | Reserved |
+| [0025](0025-monorepo-layout-and-tooling.md) | D-25 | Monorepo layout and tooling: pnpm catalog, TypeScript 6.0, Node 24, dbmate forward-only, pinned images, `tools/` checks | 1 | Proposed |
 | [0026](0026-keycloak-shared-realm-organizations.md) | D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization | 1 | Accepted |
 | [0027](0027-per-install-robot-ca-and-platform-keys.md) | D-27 | Per-install robot CA with long-lived certificates; separate per-install signing and master keys | 1 | Accepted |
 | [0028](0028-per-container-egress-allow-list.md) | D-28 | Outbound access by per-container allow-list (`exporter`, `keycloak`); amends ADR-0021's egress statement | 1 | Accepted |
 | [0029](0029-robot-protocol-precedence.md) | D-29 | Robot protocol: fixed new Envelope, filled with the existing Edge Comms Agent messages; config path in fields 30–39 | 1 | Accepted (check against inputs 1–3 before F-06) |
+| [0030](0030-tls-on-internal-hops.md) | D-30 | TLS 1.3 on every internal hop with a per-install internal service CA; amends ADR-0027's key table | 1 | Proposed |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted.
 

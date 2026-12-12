@@ -1,0 +1,171 @@
+# HumanAGI Fleet — phase 1 stack (CLAUDE.md §3, §18; ADR-0025, ADR-0028, ADR-0030).
+# F-00 contains the infrastructure services only; application services join in their
+# own backlog items. Every value comes from .env (see .env.example); a missing
+# variable stops `docker compose` with an error instead of becoming empty.
+
+name: humanagi
+
+# TLS material (ADR-0030): each service mounts only its own folder,
+# ./certs/<service>/, at /etc/humanagi/tls (its certificate and key, if it serves
+# TLS, plus ca.pem). The CA private key is never mounted.
+
+services:
+  postgres:
+    image: timescale/timescaledb-ha:pg17.12-ts2.32.3
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      KEYCLOAK_DB_NAME: ${KEYCLOAK_DB_NAME:?KEYCLOAK_DB_NAME is required}
+      KEYCLOAK_DB_USER: ${KEYCLOAK_DB_USER:?KEYCLOAK_DB_USER is required}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}
+    # PostgreSQL refuses a key file that others can read, so the key is copied
+    # with mode 600 before the server starts. TLS 1.3 only; plain TCP is refused by pg_hba.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /home/postgres/tls &&
+        cp /etc/humanagi/tls/tls.pem /etc/humanagi/tls/ca.pem /home/postgres/tls/ &&
+        cp /etc/humanagi/tls/tls.key /home/postgres/tls/tls.key &&
+        chmod 600 /home/postgres/tls/tls.key &&
+        exec /docker-entrypoint.sh postgres
+        -c ssl=on
+        -c ssl_cert_file=/home/postgres/tls/tls.pem
+        -c ssl_key_file=/home/postgres/tls/tls.key
+        -c ssl_ca_file=/home/postgres/tls/ca.pem
+        -c ssl_min_protocol_version=TLSv1.3
+        -c hba_file=/etc/humanagi/pg_hba.conf
+        -c timescaledb.telemetry_level=off
+    volumes:
+      - postgres-data:/home/postgres/pgdata
+      - ./postgres/pg_hba.conf:/etc/humanagi/pg_hba.conf:ro
+      - ./postgres/init/020_keycloak_db.sh:/docker-entrypoint-initdb.d/020_keycloak_db.sh:ro
+      - ./certs/postgres:/etc/humanagi/tls:ro
+    healthcheck:
+      # TCP, not the socket: during first-start init the image runs a temporary
+      # server that answers on the socket only, which must not count as ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [internal]
+
+  objectstore:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_TLS_PATH: /etc/humanagi/tls
+    volumes:
+      - objectstore-data:/data
+      - ./certs/objectstore:/etc/humanagi/tls:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/etc/humanagi/tls/ca.pem", "https://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [internal]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    restart: unless-stopped
+    command: ["start"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${KEYCLOAK_DB_NAME:?KEYCLOAK_DB_NAME is required}?sslmode=verify-full&sslrootcert=/etc/humanagi/tls/ca.pem
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:?KEYCLOAK_DB_USER is required}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?KEYCLOAK_ADMIN_USER is required}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_PORT: "8443"
+      KC_HTTPS_CERTIFICATE_FILE: /etc/humanagi/tls/tls.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/humanagi/tls/tls.key
+      KC_HTTPS_PROTOCOLS: TLSv1.3
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: https://localhost:${HTTPS_PORT:?HTTPS_PORT is required}/auth
+      KC_PROXY_HEADERS: xforwarded
+      # The management port (9000, health) inherits the HTTPS settings above:
+      # it is reachable on the internal network, so it must not be plain HTTP.
+      KC_HEALTH_ENABLED: "true"
+      # One node per install in phase 1 (D-02): no cluster cache, so no
+      # JGroups/Infinispan ports are opened on the internal network.
+      KC_CACHE: local
+    volumes:
+      - ./certs/keycloak:/etc/humanagi/tls:ro
+      - ./keycloak/HealthCheck.java:/opt/humanagi/HealthCheck.java:ro
+    healthcheck:
+      # The image has no curl and bash cannot speak TLS: a JDK source-file probe.
+      test:
+        - CMD
+        - java
+        - /opt/humanagi/HealthCheck.java
+        - https://localhost:9000/auth/health/ready
+        - /etc/humanagi/tls/ca.pem
+      interval: 10s
+      timeout: 8s
+      retries: 40
+      start_period: 30s
+    networks: [internal, egress]
+
+  nginx:
+    image: nginx:1.30.9-alpine
+    restart: unless-stopped
+    # No depends_on keycloak: Nginx resolves it per request, and a Keycloak
+    # failure must be reported by wait-healthy.sh, not abort `docker compose up`.
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:?HTTPS_PORT is required}:443"
+      - "127.0.0.1:${HTTP_PORT:?HTTP_PORT is required}:80"
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:?HTTPS_PORT is required}
+      NGINX_ENVSUBST_FILTER: "^HTTPS_PORT$"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certs/nginx:/etc/humanagi/tls:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/etc/humanagi/tls/ca.pem", "https://localhost/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [internal, edge]
+
+  migrate:
+    image: amacneil/dbmate:2.39.0
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?sslmode=verify-full&sslrootcert=/etc/humanagi/tls/ca.pem
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      DBMATE_NO_DUMP_SCHEMA: "true"
+      DBMATE_WAIT: "true"
+    volumes:
+      - ../../db/migrations:/db/migrations:ro
+      - ./certs/migrate:/etc/humanagi/tls:ro
+    networks: [internal]
+
+networks:
+  # Every service. No route out of the Docker network (ADR-0028).
+  internal:
+    internal: true
+  # Published ports for nginx only. IP masquerade is off, so nothing on this
+  # network can open connections to the outside (ADR-0025, rule 14).
+  edge:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  # Outbound access for keycloak (and exporter, from F-26); targets are limited
+  # by host firewall rules written in F-29 (ADR-0028).
+  egress:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  objectstore-data:

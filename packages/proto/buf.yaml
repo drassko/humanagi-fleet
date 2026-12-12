@@ -1,0 +1,10 @@
+# humanagi.robot.v1 protobuf contract (CLAUDE.md §7, ADR-0029).
+version: v2
+modules:
+  - path: .
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

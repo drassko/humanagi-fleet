@@ -1,0 +1,11 @@
+# Development override: the synthetic realm is imported at start.
+# `start-dev` is not used: it re-enables plain HTTP on 8080 even with
+# KC_HTTP_ENABLED=false, which rule 13 / ADR-0030 do not allow.
+services:
+  keycloak:
+    command: ["start", "--import-realm"]
+    environment:
+      SEED_PASSWORD_TENANT_A: ${SEED_PASSWORD_TENANT_A:?SEED_PASSWORD_TENANT_A is required}
+      SEED_PASSWORD_TENANT_B: ${SEED_PASSWORD_TENANT_B:?SEED_PASSWORD_TENANT_B is required}
+    volumes:
+      - ./fixtures/synthetic/realm-dev.json:/opt/keycloak/data/import/realm-dev.json:ro

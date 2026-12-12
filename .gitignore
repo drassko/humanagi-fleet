@@ -43,3 +43,5 @@ design_draft.md
 egm_lite_checklist.md
 egm_lite_alternatives.md
 scratch/
+deploy/compose/certs/
+deploy/compose/dev-ca/

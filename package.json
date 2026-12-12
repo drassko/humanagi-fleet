@@ -1,0 +1,30 @@
+{
+  "name": "humanagi-fleet",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.25.0",
+  "engines": {
+    "node": "24.11.1"
+  },
+  "scripts": {
+    "dev": "bash deploy/compose/scripts/dev.sh",
+    "dev:down": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml down",
+    "dev:logs": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml logs -f",
+    "db:migrate": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm migrate up",
+    "test": "pnpm -r test",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm -r typecheck",
+    "check:workspaces": "node tools/check-workspace-tests.mjs",
+    "check:docs": "python3 tools/check_doc_drift.py",
+    "check:migrations": "bash tools/check-migrations-forward-only.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "eslint": "catalog:",
+    "globals": "catalog:",
+    "prettier": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:"
+  }
+}

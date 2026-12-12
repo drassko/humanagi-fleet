@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Checks a running dev stack against ADR-0028 (outbound access) and ADR-0030
+# (TLS 1.3 on internal hops). Run after `pnpm dev`; CI runs it on a Linux runner.
+#
+# Probes run from inside each container's own network namespace
+# (`docker run --network container:<id>`), so images without curl can be tested.
+# "Refuses TLS 1.2" probes use `-k`: they test the protocol version only.
+# "Answers over TLS 1.3" probes run curl inside the nginx container with its
+# mounted internal CA (`--cacert`), so each server certificate and its name are
+# verified too. The probe through nginx's /auth/ proxy proves nginx verifies
+# Keycloak's certificate (proxy_ssl_verify). No CA file is read on the host.
+#
+# Known, recorded exceptions (reported, not failed):
+#   - nginx reaches the internet on Docker Desktop, which ignores the edge
+#     network's masquerade setting (ADR-0025). On Linux this check fails hard.
+#   - RustFS accepts TLS 1.2; it has no minimum-version option (ADR-0030).
+#
+# Exit codes: 0 all checks passed, 1 a check failed, 2 the checks could not run.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+curl_image=curlimages/curl:8.17.0
+outside=${OUTSIDE_URL:-https://quay.io}
+compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
+failures=0
+
+broken() { echo "check-isolation: cannot run: $1" >&2; exit 2; }
+
+id_of() {
+  local id
+  id=$("${compose[@]}" ps -q "$1")
+  [ -n "$id" ] || broken "service $1 is not running"
+  echo "$id"
+}
+
+# probe <container id> <curl args...>: sets CODE to the HTTP status, or 000 when
+# no connection or TLS handshake was possible. Anything else (the probe
+# container itself failed) stops the script, so a broken probe never passes.
+probe() {
+  local id=$1 out; shift
+  out=$(docker run --rm --network "container:$id" "$curl_image" \
+    -s -o /dev/null -w '%{http_code}' --max-time 8 "$@" 2>/dev/null) || true
+  [[ $out =~ ^[0-9]{3}$ ]] || broken "probe from $id gave '${out}' for: $*"
+  CODE=$out
+}
+
+# port_closed <container id> <host> <port>: true when the connection is refused
+# (curl exit 7). An open port of any protocol, or a probe failure, is false.
+port_closed() {
+  local rc=0
+  docker run --rm --network "container:$1" "$curl_image" \
+    -s --max-time 3 "telnet://$2:$3" </dev/null >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 7 ]
+}
+
+# verified <url>: sets CODE from curl inside nginx, TLS 1.3, verifying against
+# the internal CA. 000 means no connection or a failed verification.
+verified() {
+  local out
+  out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code}' --max-time 8 \
+    --cacert /etc/humanagi/tls/ca.pem --tlsv1.3 "$1" 2>/dev/null) || true
+  [[ $out =~ ^[0-9]{3}$ ]] || broken "verified probe gave '${out}' for: $1"
+  CODE=$out
+}
+
+pass() { echo "PASS  $1"; }
+fail() { echo "FAIL  $1" >&2; failures=$((failures + 1)); }
+known() { echo "KNOWN $1"; }
+
+docker pull --quiet "$curl_image" >/dev/null || broken "cannot pull $curl_image"
+
+pg=$(id_of postgres)
+store=$(id_of objectstore)
+kc=$(id_of keycloak)
+nginx=$(id_of nginx)
+
+desktop=false
+docker info --format '{{.OperatingSystem}}' | grep -qi 'docker desktop' && desktop=true
+
+echo "== Outbound access (ADR-0028), probing $outside"
+for svc in postgres objectstore nginx; do
+  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; esac
+  probe "$id" "$outside"
+  if [ "$CODE" = 000 ]; then
+    pass "$svc has no route out"
+  elif [ "$svc" = nginx ] && $desktop; then
+    known "nginx reached the internet ($CODE) on Docker Desktop; enforced on Linux only (ADR-0025)"
+  else
+    fail "$svc reached the internet ($CODE); it must have no route out"
+  fi
+done
+probe "$kc" "$outside"
+if [[ $CODE =~ ^[1-5][0-9][0-9]$ ]]; then
+  pass "keycloak can reach configured outside targets ($CODE)"
+else
+  fail "keycloak cannot reach $outside; the egress network is broken"
+fi
+
+echo "== TLS on internal hops (ADR-0030)"
+for target in "nginx https://localhost/healthz" \
+  "keycloak https://keycloak:8443/auth/realms/humanagi" \
+  "keycloak-management https://keycloak:9000/auth/health/ready"; do
+  name=${target%% *}; url=${target#* }
+  probe "$nginx" -k --tlsv1.2 --tls-max 1.2 "$url"
+  [ "$CODE" = 000 ] && pass "$name refuses TLS 1.2" || fail "$name accepts TLS 1.2 ($CODE)"
+  verified "$url"
+  [ "$CODE" = 200 ] && pass "$name answers over verified TLS 1.3" \
+    || fail "$name over verified TLS 1.3 returned $CODE"
+done
+verified https://localhost/auth/realms/humanagi
+[ "$CODE" = 200 ] && pass "nginx proxies /auth/ to keycloak with certificate verification" \
+  || fail "nginx /auth/ proxy returned $CODE (proxy_ssl_verify, CA or name broken?)"
+# Port 80 is the one plain-HTTP listener: it must only redirect to HTTPS.
+for path in / /auth/ /auth/realms/humanagi; do
+  out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 8 \
+    "http://localhost${path}" 2>/dev/null) || true
+  if [[ $out =~ ^301\ https:// ]]; then
+    pass "nginx port 80 redirects ${path} to HTTPS"
+  else
+    fail "nginx port 80 answered ${path} with '${out}'; it must only redirect to HTTPS"
+  fi
+done
+probe "$nginx" http://keycloak:9000/auth/health/ready
+[ "$CODE" = 000 ] && pass "keycloak management port refuses plain HTTP" \
+  || fail "keycloak management port answers plain HTTP ($CODE)"
+port_closed "$nginx" keycloak 8080 && pass "keycloak plain HTTP port 8080 is closed" \
+  || fail "keycloak port 8080 is open"
+port_closed "$nginx" keycloak 7800 && pass "keycloak cluster port 7800 is closed" \
+  || fail "keycloak cluster port 7800 is open (expected KC_CACHE=local)"
+
+verified https://objectstore:9000/health
+[ "$CODE" = 200 ] && pass "objectstore answers over verified TLS 1.3" \
+  || fail "objectstore over verified TLS 1.3 returned $CODE"
+probe "$nginx" -k --tlsv1.2 --tls-max 1.2 https://objectstore:9000/health
+if [ "$CODE" = 000 ]; then
+  pass "objectstore refuses TLS 1.2 (the ADR-0030 exception can be removed)"
+else
+  known "objectstore accepts TLS 1.2; RustFS has no minimum-version option (ADR-0030)"
+fi
+
+# PostgreSQL is probed with psql inside its own container, over TCP to its
+# service name; both attempts must fail before any password is asked for.
+pg_try() {
+  docker exec "$pg" psql "host=postgres port=5432 user=postgres dbname=postgres connect_timeout=5 $1" \
+    -c 'select 1' 2>&1 || true
+}
+out=$(pg_try "sslmode=disable")
+grep -qi 'no encryption' <<<"$out" \
+  && pass "postgres rejects unencrypted connections" || fail "postgres plaintext: $out"
+out=$(pg_try "sslmode=require ssl_max_protocol_version=TLSv1.2")
+grep -qiE 'protocol version|unsupported protocol|alert' <<<"$out" \
+  && pass "postgres refuses TLS 1.2" || fail "postgres TLS 1.2: $out"
+
+echo "== Published port"
+published=$("${compose[@]}" port nginx 443) || broken "nginx publishes no port 443"
+code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 "https://${published}/healthz") || true
+[ "$code" = 200 ] && pass "nginx answers on the host at ${published}" \
+  || fail "nginx is not reachable on the host at ${published} ($code)"
+
+if [ "$failures" -gt 0 ]; then
+  echo "check-isolation: $failures check(s) failed." >&2
+  exit 1
+fi
+echo "check-isolation: all checks passed."

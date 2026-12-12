@@ -1,0 +1,100 @@
+# CI for every pull request and every push to main (backlog F-00, ADR-0025).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # version from packageManager in package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [worker, worker-gpu, exporter]
+    defaults:
+      run:
+        working-directory: workers/${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy src
+      - run: uv run pytest
+
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bufbuild/buf-action@v1
+        with:
+          input: packages/proto
+          lint: true
+          format: false
+          breaking: false # added in F-06, once main contains real protos
+          push: false
+
+  repo-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - run: node tools/check-workspace-tests.mjs
+      - run: bash tools/check-migrations-forward-only.sh
+      - run: uv run --no-project --with pytest pytest tools/
+      - run: python3 tools/check_doc_drift.py
+      - name: Compose files are valid and .env.example is complete
+        run: >
+          docker compose --env-file deploy/compose/.env.example
+          -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml config -q
+
+  # Starts the dev stack on a Linux host, the platform every install runs on, and
+  # proves the network and TLS rules there (ADR-0025, ADR-0028, ADR-0030).
+  # Docker Desktop cannot prove nginx has no route out; this job does.
+  compose-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deploy/compose
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the dev stack (secrets, certificates, healthy within 120 s)
+        run: bash scripts/dev.sh
+      - name: Apply migrations over TLS
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm migrate up
+      - name: Outbound access and internal TLS
+        run: bash scripts/check-isolation.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color --tail 100
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v

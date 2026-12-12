@@ -35,4 +35,6 @@ This repository starts as a **starter kit for building with Claude Code and the 
 
 ## Prerequisites on the development machine
 
-Docker with Compose, Node.js 22 LTS with pnpm, Python 3.12 with uv, Git, and `buf`. A GPU is optional (only for the GPU worker).
+Docker with Compose, Node.js 24 LTS with pnpm 10, uv (it installs Python 3.12 for the workers), Git, and `buf` (`brew install uv bufbuild/buf/buf` on macOS). A GPU is optional (only for the GPU worker).
+
+`pnpm install` installs the TypeScript workspaces; `pnpm dev` generates local dev secrets and certificates, starts the dev stack and waits until every service is healthy. `pnpm lint`, `pnpm typecheck` and `pnpm test` run the checks CI runs.

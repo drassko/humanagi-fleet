@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0029 (one per decision D-01 … D-29; ADR-0025 is written in F-00) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0030 (one per decision D-01 … D-30; ADR-0025 and ADR-0030 were written in F-00 and are Proposed until the human accepts them) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -138,15 +138,16 @@ docs/
   screens/              Key screen screenshots (dark + light) and their HTML source
   inputs/               Team-provided inputs: existing edge code, protos, sample maps and sensor data
   backlog.md            Phase 1 build order and acceptance criteria
+tools/                  Repository checks run in CI (doc drift, forward-only migrations, workspace tests) — ADR-0025
 ```
 
-**Tooling defaults** (confirm in the first ADR you write if you change any): Node.js 22 LTS with pnpm workspaces; TypeScript strict mode everywhere; Python 3.12 with `uv`; `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright for end-to-end and accessibility tests; ESLint + Prettier; Ruff + mypy.
+**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv`; `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright for end-to-end and accessibility tests; ESLint + Prettier; Ruff + mypy.
 
 **Commands** (targets to implement when scaffolding; keep these names):
 
 ```bash
 pnpm install                     # all TypeScript workspaces
-pnpm dev                         # docker compose with the dev override (Vite dev server, tsx watch)
+pnpm dev                         # dev secrets + certs, pull images, docker compose up with the dev override, wait until healthy
 pnpm test                        # all TypeScript unit tests
 pnpm test:e2e                    # Playwright end-to-end + axe accessibility checks
 pnpm lint && pnpm typecheck
@@ -546,7 +547,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 
 ---
 
-## 17. Decision log (D-01 … D-29; D-25 reserved for F-00)
+## 17. Decision log (D-01 … D-29; D-25 and D-30 are added when ADR-0025 and ADR-0030 are accepted)
 
 | ID | Decision |
 | --- | --- |

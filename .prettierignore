@@ -1,0 +1,10 @@
+docs/
+pnpm-lock.yaml
+*.md
+workers/
+edge/
+**/dist/
+**/coverage/
+.github/
+deploy/
+.claude/
