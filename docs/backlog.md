@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-40 sits in M10).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -48,54 +48,78 @@ Depends on: nothing. Inputs: none.
 
 ### F-01 Design system package — Full — todo
 Implements: CLAUDE.md §20; `docs/design-system/`; screens in `docs/screens/`; D-07.
-**The design must decide:** the React component APIs (props that every later screen builds on); the self-hosted font source for Roboto and Roboto Mono and how it is pinned; the pinned Lucide version; the contrast-check tool; what RobotCard shows while robot images await Unitree permission.
-Depends on: F-00. Inputs: 10, 11 (not blocking: working name and neutral silhouette until they arrive).
-- `packages/design-system` exports `tokens.css` (dark default, light via `data-theme`), Roboto/Roboto Mono self-hosted, and React components: Button, StopButton, StatusChip, SeverityBadge, AlarmRow, RobotCard, KpiTile, DataTable, Field, Tabs, Telemetry, ThresholdBar, PoiProgress, CaptureCard, SideNav (collapsible), MapMarkers.
-- A component gallery page renders every component in both themes.
+**Scope (M0/M1 brief, 2026-12-13):** F-01 delivers the foundations and only the components the M0 and M1 screens use (shell, login landing, sites, users and invitations, tenant creation). Robot, alarm and map components are built by the items that first use them (F-10, F-12, F-14, F-18, F-22), under the contribution contract below.
+**The design must decide:** the exact component list for M0/M1 and its props, validated against composition stories of the M1 screens; whether StatusChip and SeverityBadge stay in F-01; the self-hosted font source for Roboto and Roboto Mono and how it is pinned; the pinned Lucide version; the contrast-check tool; the CSS lint tool for the no-hex rule.
+Depends on: F-00. Inputs: 10 (not blocking: working name until it arrives).
+- `packages/design-system` exports `tokens.css` built from `docs/design-system/tokens.css` (not a hand-made copy; dark default, light via `data-theme`), Roboto/Roboto Mono self-hosted, and the React components the M0/M1 screens use. Expected at least: Button, Field (text, select, multi-select, checkbox), DataTable with cursor pagination, Tabs, SideNav (collapsible), TopBar with avatar menu, Dialog and ConfirmDialog, Tooltip, inline Notice for API errors (with request ID), EmptyState, a shown-once secret field with Copy, and a neutral Tag for account states (invited, active, suspended, expired) that uses no `status-*` or `sev-*` token (rule 22).
+- Every new component has a guideline in `docs/design-system/components/` (and in the claude.ai original).
+- A component gallery page renders every component in both themes, plus composition stories of the M1 screens (invite flow, user table with role and scope, suspend confirmation), checked with axe and reviewed by a person.
 - Automated contrast check: text ≥ 4.5:1, control borders and focus ≥ 3:1, both themes.
-- No raw hex values outside `tokens.css` (lint rule).
+- No raw hex values outside `tokens.css` (lint rule covering TypeScript and CSS).
+- A contribution contract that every later component follows: gallery entry in both themes, contrast-check registration, lint, test, prop naming, guideline file.
 
 ### F-02 Console shell — Full — todo
 Implements: CLAUDE.md §20.5; Tenancy (role-based navigation); D-07, D-13, D-14.
 Depends on: F-01. Inputs: none.
-**Stub until F-03/F-04:** role-based hiding reads a fixed role fixture (one per role); per-user settings (nav collapse, theme) are kept in browser storage; the site selector lists seed sites. F-04 replaces the fixture with real roles and server-side per-user settings.
-- Side navigation with burger collapse (232 ↔ 64 px), remembered per user; top bar with site selector, search box, notifications, avatar.
+**Stub until F-04:** navigation reads a `GET /v1/me`-shaped fixture (tenant, capabilities, sites, settings) built from one role-to-capability map in `packages/shared` that the API also uses; the fixture exists in dev builds only, and a test proves it is not in production builds. Per-user settings (nav collapse, theme) are kept in browser storage. F-04 replaces the fixture with the real `/v1/me`.
+- Side navigation with burger collapse (232 ↔ 64 px), remembered per user; top bar with avatar menu (theme, sign out). Site selector, search and notifications appear only once they have a use.
 - Theme switch (dark/light) per user, applied to every page; no mixed-theme screens.
-- Routes for Fleet, Live map, Missions/Routes, Inspections, Alarms, Reports, Admin; items hidden by role.
+- Two separate gates: items hidden by capability (role), and routes registered only for features that exist. M1 registers Sites, Users and, for the super admin, Tenants; later items register their own routes.
+- A "no access" page (no membership or no grant) with sign out, instead of a raw error.
+- The console is served as static files by Nginx (SPA fallback, security headers); the dev setup stays same-origin through Nginx.
 - Lighthouse/Playwright: first load < 3 s on a LAN profile (NFR-01); the design defines the profile (latency, bandwidth, CPU) and the bundle budget, and CI enforces both.
 
 ## M1 — Identity, tenancy and audit
 
 ### F-03 Tenancy and row-level security — Full — todo
-Implements: Tenancy, identity and roles; Data model (Tenant, Site, User, RoleGrant); D-14; ADR-0026 (Tenant stores its Keycloak organization ID; cross-tenant tests use tokens for two organizations).
+Implements: Tenancy, identity and roles; Data model (Tenant, Site, Person, Membership, RoleGrant); D-14; ADR-0026 (Tenant stores its Keycloak organization key, chosen after the Keycloak spike).
 Depends on: F-00. Inputs: none.
-**Stub until F-20:** F-03 provides the tenant-context helper for background jobs and tests it with a dummy job; F-20 must run every job through it.
-- Migrations for Tenant, Site, User, RoleGrant with `tenant_id` and RLS policies.
-- Every request and background job sets the tenant context; a helper makes forgetting it a test failure.
+**Stub until F-04:** cross-tenant tests set the database context directly; token-based cross-tenant tests are added in F-04. **Stub until F-20:** F-03 provides the tenant-context helper for background jobs and tests it with a dummy job; F-20 must run every job through it.
+- Database roles: a migration owner, an `api` runtime role that owns nothing and cannot bypass RLS, and a platform role limited to platform tables; no runtime role is a superuser or has BYPASSRLS. Passwords are generated like other dev secrets.
+- Migrations for Tenant, Site, Person, Membership and RoleGrant; every tenant table has `tenant_id`, RLS enabled and forced, and a policy; Person and Tenant lookups are platform-level. New entities are added to both data-model tables (CLAUDE.md §15, Table 19).
+- One request-context contract (order defined in the M1 brief; the RoleGrant lookup runs after the tenant context is set) and one database entry point; using the database without a tenant context raises an error.
+- A catalog test: every table with `tenant_id` has RLS enabled and forced, at least one policy and no PUBLIC grant.
 - Cross-tenant tests: reading or writing another tenant's rows fails for every table.
+- `api` runs in Compose behind Nginx at `/v1` (problem+json errors, request ID, OpenAPI from schemas).
 - Internal TLS (ADR-0030) for `api`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 
 ### F-05 Audit log — Full — todo
-Implements: Security controls (Audit); NFR-14. No ADR yet: the design must decide whether the hash chain is per tenant or global, how concurrent writes are ordered, whether append-only is enforced by grants or triggers, and where platform-level (super admin) events go, and record the answers in a new ADR.
+Implements: Security controls (Audit); NFR-14. No ADR yet: the design must decide whether the hash chain is per tenant or global (the M1 brief proposes one chain per tenant plus a platform chain), how concurrent writes are ordered, whether append-only is enforced by grants or triggers, where platform-level (super admin) events go, and whether Keycloak login and credential events are imported or scoped out with a reason; it records the answers in a new ADR.
 Depends on: F-03. Inputs: none.
-- Append-only, hash-chained AuditEvent table; verification job detects tampering.
-- All state-changing endpoints write an audit entry (actor, action, target, reason).
+**Stub until F-04:** the actor comes from the test database context; F-04 supplies the real actor from the token.
+- Append-only, hash-chained AuditEvent table; actor columns are fixed in this item because audit rows are never migrated.
+- A verifier (command and test) detects an edited row, a deleted middle row, reordered rows and a forged hash.
+- Every state-changing endpoint writes an audit entry (actor, action, target, reason); a route-registry test fails for any state-changing route without one.
 
 ### F-04 Keycloak login and roles — Full — todo
-Implements: Tenancy, identity and roles (roles table); Security controls; D-13; ADR-0026 (shared realm, tenant = Organization; per-request token → tenant → RoleGrant check; tenant switcher).
-Depends on: F-03, F-05. Inputs: none.
-- OIDC login from the console; MFA required for admin roles; SSO federation configurable (Entra ID, LDAP), working through the ADR-0028 egress rules. LDAP federation is tested in CI against a containerised LDAP server; Entra ID is checked manually and the result recorded in the PR.
-- Six roles enforced in the API as in the roles table; site-scoped grants work.
-- Console shell (F-02) uses real roles instead of the role fixture, and per-user settings move from browser storage to the server.
-- Super admin support access is time-boxed, needs a reason, and appears in the tenant's audit log (F-05).
+Implements: Tenancy, identity and roles (roles table); Security controls; D-13; ADR-0026 (shared realm, tenant = Organization; per-request token → tenant → RoleGrant check).
+Depends on: F-02, F-03, F-05. Inputs: none.
+**The design must decide:** how MFA is enforced for admin roles (a new ADR amending ADR-0026, since Keycloak holds no roles); how realm configuration reaches existing installs; whether per-user settings move to the server in M1. SSO federation and super admin support access moved to F-40.
+- OIDC login from the console (public client with PKCE); the API verifies issuer, audience, signature and expiry; MFA required for admin roles and checked by the API on admin actions.
+- The M1 roles enforced in the API as in the roles table (a permission matrix for every M1 endpoint); site-scoped grants work; refusals use stable problem+json types.
+- Cross-tenant tests with tokens for two organizations, and negative tests for platform tokens on tenant routes.
+- Console shell (F-02) uses the real `/v1/me` instead of the fixture.
+- Keycloak login and MFA pages follow the design-system themes (rule 23).
 
 ### F-31 Users, roles and sites admin — Full — todo
 Implements: UC-17; Tenancy, identity and roles (roles table); D-13, D-14; ADR-0026.
-Depends on: F-03, F-04, F-05. Inputs: none.
-- Tenant admins manage sites (name, timezone, address, escalation contacts), invite users, and grant roles per tenant narrowed to sites; site managers manage their own sites only.
-- Tenant identity-provider links (Entra ID, LDAP) configured per tenant organization.
+Depends on: F-01, F-02, F-03, F-04, F-05. Inputs: none.
+**The design must decide:** the invitation mechanism, recorded in a new ADR (link with no secret in the URL plus a one-time code shown once and sent separately; no application email in M1); delegation rules for site managers. F-31 owns the invitation building block; F-39 reuses it.
+- Tenant admins manage sites (name, IANA timezone; address optional) and users: invite, grant roles per tenant narrowed to sites ("all sites" includes future sites), revoke a role, suspend, remove. Site managers manage their own sites only. Escalation contacts are added in F-22.
+- Every action is scoped to the tenant: suspend and remove never disable the person's Keycloak account or affect their other tenants; suspend takes effect on the next request.
+- Invitations: single use, expiring, rate-limited, reissue revokes the old code; a person who already has an account accepts without a new credential.
+- Grants only at or below the granter's own role and scope; the last active tenant admin cannot be suspended or demoted; nobody suspends themselves.
 - Every change audited; items a role cannot use are hidden.
-- No reference screen exists: the design uses design-system components and is reviewed by a person in both themes.
+- No reference screen exists: the design uses design-system components and the F-01 composition stories, and is reviewed by a person in both themes.
+
+### F-39 Super admin: create tenant and first tenant admin — Full — todo
+Implements: UC-19 (create part); Tenancy, identity and roles; ADR-0026.
+Depends on: F-31. Inputs: none.
+**The design must decide:** the platform admin path, recorded in a new ADR (amends ADR-0026; reconciles the super admin row of the roles table); console screen only, or also a bootstrap command; licence field defaults for tenants created before F-28.
+- The super admin creates a tenant: its Keycloak Organization and the first tenant admin's invitation (F-31's building block). Creation is idempotent across Keycloak and PostgreSQL, fails closed (no access in any half-finished state), and can be retried.
+- The platform path never reads tenant data: the platform role can call only the provisioning function on tenant tables, and a test proves it reads zero tenant rows.
+- The super admin can invite an additional tenant admin to an existing tenant.
+- Tenant creation is written to the platform audit chain and to the new tenant's own chain.
 
 ## M2 — Robots connect
 
@@ -136,12 +160,13 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 
 ### F-10 Fleet overview and robot dashboard — Full — todo
 Implements: UC-01, UC-02, UC-04, UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16.
-Depends on: F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
+Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
 **Stub until F-12/F-18/F-22:** latest captures, mission progress and open alarms show their empty states; the command bar sends only commands robot-link already supports (Stop, Return to dock); Pause, Resume and Skip POI are hidden until F-18. F-12, F-18 and F-22 each fill in their part of this screen as an acceptance criterion.
 - Fleet grid of RobotCards sorted by attention; KPI tiles; open alarms panel; upcoming missions.
 - Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, Return to dock, StopButton with mandatory hint and press-and-hold).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
+- Adds RobotCard, KpiTile, Telemetry and StopButton (and StatusChip unless F-01 keeps it) to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
 
 ## M4 — Data from robots
 
@@ -163,6 +188,7 @@ Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payl
 - Robot dashboard (F-10) shows latest captures.
 - A test proves the correlation ID of an upload reaches the analysis job payload it creates.
 - Internal TLS (ADR-0030) for `ingest`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- Adds CaptureCard to `packages/design-system` under F-01's contribution contract.
 
 ## M5 — Maps
 
@@ -178,6 +204,7 @@ Depends on: F-09, F-13. Inputs: 5.
 **Stub until F-15/F-17:** POI, zone and route layers render from seed fixtures in the dev database; F-15 and F-17 switch them to real data.
 - 2D occupancy view with robots (status markers, heading), routes, POIs, zones; offline robots at last pose, dashed; 1 Hz trail replay.
 - Table equivalents for robots, POIs and alarms.
+- Adds MapMarkers to `packages/design-system` under F-01's contribution contract.
 
 ### F-15 Map editor — Full — todo
 Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
@@ -211,6 +238,7 @@ Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
 - Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
 - Simulated robot runs a mission offline and uploads afterwards.
 - Robot dashboard (F-10) shows mission progress and enables Pause, Resume and Skip POI.
+- Adds PoiProgress to `packages/design-system` under F-01's contribution contract.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
@@ -246,6 +274,7 @@ Depends on: F-20. Inputs: 8.
 - Lifecycle Raised → Acknowledged → Assigned → Resolved → Closed; in-app and email notifications with escalation. Emails are `exporter` jobs sent through the configured SMTP relay (ADR-0028).
 - Fleet overview (F-10) shows the open alarms panel from real alarms.
 - Alarms list page (filter by site, severity, state; sorted by severity then time) — no reference screen; reviewed by a person in both themes.
+- Adds AlarmRow and ThresholdBar (and SeverityBadge unless F-01 keeps it) to `packages/design-system` under F-01's contribution contract.
 
 ### F-23 Mission report and asset history — Full — todo
 Implements: Reports; UC-08, UC-09, UC-11; screen 05; D-16.
@@ -281,10 +310,17 @@ Depends on: F-08, F-15, F-16. Inputs: 9.
 
 ## M10 — Admin and packaging
 
-### F-28 Super admin: tenants, licenses, sensor catalogue — Full — todo
-Implements: UC-19, UC-20; Licensing; screen 07; D-15, D-18.
-Depends on: F-04, F-11. Inputs: none.
-- Tenant management; signed license file checked offline (robots, sites, modules, retention, storage tier); sensor catalogue screen.
+### F-40 SSO federation and support access — Full — todo
+Implements: Tenancy, identity and roles; Security controls; D-13; ADR-0026, ADR-0028. Moved from F-04 and F-31 by the M0/M1 brief (2026-12-13); must be done before the first pilot.
+Depends on: F-04, F-31, F-39. Inputs: none.
+- SSO federation configurable per tenant (Entra ID, LDAP), working through the ADR-0028 egress rules; LDAP federation tested in CI against a containerised LDAP server; Entra ID checked manually and the result recorded in the PR.
+- Tenant identity-provider links configured per tenant organization; whether upstream MFA is trusted is decided here.
+- Super admin support access is time-boxed, needs a reason, and appears in the tenant's audit log (F-05).
+
+### F-28 Super admin: licenses, tenant lifecycle, sensor catalogue — Full — todo
+Implements: UC-19 (beyond creation), UC-20; Licensing; screen 07; D-15, D-18.
+Depends on: F-04, F-11, F-39. Inputs: none.
+- Tenant lifecycle beyond creation (F-39): suspend, licence assignment, backfill of licence fields for tenants created before this item; signed license file checked offline (robots, sites, modules, retention, storage tier); sensor catalogue screen.
 
 ### F-29 The `humanagi` tool, backups and restore — Full — todo
 Implements: Deployment; NFR-08, NFR-09, NFR-11; D-01, D-02, D-12.
@@ -292,6 +328,7 @@ Depends on: F-03, F-12. Inputs: none.
 - `install` (unique credentials incl. RustFS keys; volume ownership UID 10001), `upgrade` (migrations as one-shot container), `backup`, `restore`, `status`, `logs`.
 - pgBackRest base backup + WAL archiving; object-store copy; restore on a clean host tested in CI.
 - `install` and `upgrade` write and verify the ADR-0028 `DOCKER-USER` firewall rules; `status` shows the effective egress table.
+- `install` creates the first super admin (the dev stack seeds one from `fixtures/synthetic/` until then).
 - Key handling per ADR-0027 and ADR-0030: install generates the per-install keys (robot CA with offline root and intermediate, signing key and master key from ADR-0027; internal service CA from ADR-0030) and hands the robot root CA key to the operator; install issues one internal certificate per service and `upgrade` renews them before expiry; `status` shows each certificate's expiry; backup exports keys encrypted with an operator passphrase; intermediate and signing key rotation commands; restore tested with and without keys.
 - Internal TLS (ADR-0030) for `backup`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 
