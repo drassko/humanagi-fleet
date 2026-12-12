@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0030 (one per decision D-01 … D-30; ADR-0025 and ADR-0030 were written in F-00 and are Proposed until the human accepts them) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0030 (one per decision D-01 … D-30; ADR-0025 and ADR-0030 were written in F-00) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -547,7 +547,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 
 ---
 
-## 17. Decision log (D-01 … D-29; D-25 and D-30 are added when ADR-0025 and ADR-0030 are accepted)
+## 17. Decision log (D-01 … D-30)
 
 | ID | Decision |
 | --- | --- |
@@ -575,10 +575,12 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | D-22 | Integration credentials scoped, expiring, rotatable, revocable within 60 s |
 | D-23 | Map editor; versioned, signed map bundles enforced on robots |
 | D-24 | Route planner workspace on the shared map canvas; platform plans globally, robot re-plans locally within a deviation policy |
+| D-25 | Monorepo layout and tooling: pnpm workspaces and catalog, Node 24, TypeScript 6.0, dbmate forward-only migrations, pinned images, `tools/` repository checks in CI |
 | D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization; token organization → tenant → RoleGrant check → RLS |
 | D-27 | Per-install robot CA (offline root), one-year robot certificates by enrollment, revocation ≤ 60 s; separate signing and master keys |
 | D-28 | Outbound access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets |
 | D-29 | Robot protocol: fixed Envelope and field numbers; existing Edge Comms Agent messages fill the body; fields 30–39 for the config path |
+| D-30 | TLS 1.3 with certificate verification on every internal hop; per-install internal service CA |
 
 ---
 

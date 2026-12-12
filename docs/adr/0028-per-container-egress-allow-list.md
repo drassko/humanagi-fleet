@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Amends:** the egress statement in ADR-0021 ("the `exporter` is the only container with outbound internet access"). The rest of ADR-0021 stands.
+- **Refined by:** ADR-0025 (`nginx` publishes its ports through an `edge` network with IP masquerade disabled, proven on Linux by the `compose-stack` CI job)
 
 ## Context
 

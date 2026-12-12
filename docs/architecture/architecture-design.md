@@ -231,7 +231,7 @@ Every connection is opened from the less trusted side towards the platform, and 
 
 | Control | Implementation | Phase |
 | --- | --- | --- |
-| Transport encryption | TLS 1.3 on HTTPS and gRPC | 1 |
+| Transport encryption | TLS 1.3 on HTTPS and gRPC, and on every internal hop between containers with certificates from a per-install internal service CA (D-30) | 1 |
 | Robot identity | Per-robot client certificate issued at provisioning; revocable from the console | 1 |
 | User identity | Keycloak OIDC; SSO with Entra ID or LDAP; MFA required for admins | 1 |
 | Authorization | Role checks in the API plus PostgreSQL row-level security | 1 |
@@ -886,7 +886,7 @@ None of these blocks phase 1 design work; each has a default the design already 
 
 ## Decision log
 
-This design is based on 28 decisions (D-25 is reserved for the monorepo layout and tooling decision written in backlog item F-00). For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
+This design is based on 30 decisions (D-25 and D-30 were decided in backlog item F-00). For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
 
 *Table 24 - Decision log*
 
@@ -916,7 +916,9 @@ This design is based on 28 decisions (D-25 is reserved for the monorepo layout a
 | D-22 | Integration credentials (API keys, OAuth clients) are scoped by site, robot and data type, expire, rotate, and can be revoked within 60 s | 1 |
 | D-23 | Maps are edited in the console and published as versioned, signed bundles that robots enforce through keep-out and speed masks | 1 |
 | D-24 | Routes are planned in a route planner workspace on the shared map canvas, separate from the map editor; the platform plans the global route, and the robot re-plans locally within a deviation policy, online or offline | 1 |
+| D-25 | Monorepo layout and tooling: pnpm workspaces with a catalog, Node.js 24, TypeScript 6.0 strict, Python 3.12 with uv, dbmate forward-only SQL migrations, pinned image tags, repository checks in `tools/` run in CI; `nginx` publishes ports through an `edge` network with IP masquerade disabled | 1 |
 | D-26 | One shared Keycloak realm for every install; each tenant is a Keycloak Organization; the API maps the token's organization to the tenant and checks RoleGrant before setting row-level security | 1 |
 | D-27 | Each install has its own robot CA (offline root, intermediate on the host), one-year robot certificates issued by enrollment and revocable within 60 s, and separate signing and master keys | 1 |
 | D-28 | Outbound network access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets; application emails are sent by `exporter` | 1 |
 | D-29 | Robot protocol: the Envelope wrapper, its field numbers and services are fixed; existing Edge Comms Agent messages fill the body unchanged; additions use new field numbers; fields 30–39 reserved for the config path | 1 |
+| D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |

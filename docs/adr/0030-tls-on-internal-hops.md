@@ -1,8 +1,8 @@
 # ADR-0030: TLS 1.3 on internal hops, with a per-install internal service CA
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
-- **Decision log:** D-30 (to be added to the Architecture Design Document and CLAUDE.md §17 when accepted)
+- **Decision log:** D-30 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Amends:** ADR-0027's key table (adds a fourth per-install key: the internal service CA)

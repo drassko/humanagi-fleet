@@ -10,7 +10,7 @@ This repository starts as a **starter kit for building with Claude Code and the 
 | --- | --- |
 | `CLAUDE.md` | Instructions Claude Code loads in every session: rules, architecture, contracts, feature specs, UI design system, EGM workflow |
 | `docs/architecture/` | Architecture Design Document (source of truth) and the architecture diagram (draw.io + PNG) |
-| `docs/adr/` | Architecture Decision Records (D-01 … D-29; D-25 is written in F-00) and a template |
+| `docs/adr/` | Architecture Decision Records (D-01 … D-30) and a template |
 | `docs/backlog.md` | Phase 1 build order (F-00 … F-30) with acceptance criteria and EGM mode |
 | `docs/design-system/` | Tokens (`tokens.css`), component styles and guidelines |
 | `docs/screens/` | 7 key screens as PNG in dark and light themes, plus HTML source |

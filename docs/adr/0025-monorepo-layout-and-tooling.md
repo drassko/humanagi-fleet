@@ -1,8 +1,8 @@
 # ADR-0025: Monorepo layout and tooling
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
-- **Decision log:** D-25 (to be added to the Architecture Design Document and CLAUDE.md §17 when accepted)
+- **Decision log:** D-25 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 

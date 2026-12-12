@@ -5,6 +5,7 @@
 - **Decision log:** D-27 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Amended by:** ADR-0030 (adds a per-install internal service CA to the key table)
 
 ## Context
 
