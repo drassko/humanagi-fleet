@@ -45,8 +45,14 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0028](0028-per-container-egress-allow-list.md) | D-28 | Outbound access by per-container allow-list (`exporter`, `keycloak`); amends ADR-0021's egress statement | 1 | Accepted |
 | [0029](0029-robot-protocol-precedence.md) | D-29 | Robot protocol: fixed new Envelope, filled with the existing Edge Comms Agent messages; config path in fields 30–39 | 1 | Accepted (check against inputs 1–3 before F-06) |
 | [0030](0030-tls-on-internal-hops.md) | D-30 | TLS 1.3 on every internal hop with a per-install internal service CA; amends ADR-0027's key table | 1 | Accepted |
+| [0031](0031-platform-admin-path.md) | D-31 | Platform admin path: the super admin is limited to the platform | 1 | Reserved (F-04) |
+| [0032](0032-mfa-step-up-for-admin-roles.md) | D-32 | MFA by API-driven step-up for the super admin and tenant admin | 1 | Reserved (F-04) |
+| [0033](0033-invitations-temporary-password-and-code.md) | D-33 | Invitations: a link without a secret plus a Keycloak temporary password as the one-time code | 1 | Reserved (F-31) |
+| [0034](0034-tenant-provisioning-keycloak-postgresql.md) | D-34 | Tenant provisioning across Keycloak and PostgreSQL: one idempotent service, a bootstrap command and the F-39 screen | 1 | Reserved (F-04) |
+| [0035](0035-audit-hash-chain.md) | D-35 | Audit hash chain: per-tenant and platform chains, external anchoring, Keycloak events scoped out | 1 | Reserved (F-05) |
+| [0036](0036-keycloak-realm-provisioning-script.md) | D-36 | Keycloak realm configuration applied by an idempotent provisioning script | 1 | Reserved (F-04) |
 
-Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted.
+Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 
 ## Review note
 

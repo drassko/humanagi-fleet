@@ -48,10 +48,10 @@ Depends on: nothing. Inputs: none.
 
 ### F-01 Design system package — Full — todo
 Implements: CLAUDE.md §20; `docs/design-system/`; screens in `docs/screens/`; D-07.
-**Scope (M0/M1 brief, 2026-12-13):** F-01 delivers the foundations and only the components the M0 and M1 screens use (shell, login landing, sites, users and invitations, tenant creation). Robot, alarm and map components are built by the items that first use them (F-10, F-12, F-14, F-18, F-22), under the contribution contract below.
-**The design must decide:** the exact component list for M0/M1 and its props, validated against composition stories of the M1 screens; whether StatusChip and SeverityBadge stay in F-01; the self-hosted font source for Roboto and Roboto Mono and how it is pinned; the pinned Lucide version; the contrast-check tool; the CSS lint tool for the no-hex rule.
+**Scope (RFC `docs/designs/RFC-m1-identity-tenancy.md`, 2026-12-13):** F-01 delivers the foundations and only the components the M0 and M1 screens use (shell, login landing, sites, users and invitations, tenant creation). Robot, alarm and map components are built by the items that first use them (F-10, F-12, F-14, F-18, F-22), under the contribution contract below.
+**The design must decide:** the exact component list for M0/M1 and its props, validated against composition stories of the M1 screens; the self-hosted font source for Roboto and Roboto Mono and how it is pinned; the pinned Lucide version; the contrast-check tool; the CSS lint tool for the no-hex rule.
 Depends on: F-00. Inputs: 10 (not blocking: working name until it arrives).
-- `packages/design-system` exports `tokens.css` built from `docs/design-system/tokens.css` (not a hand-made copy; dark default, light via `data-theme`), Roboto/Roboto Mono self-hosted, and the React components the M0/M1 screens use. Expected at least: Button, Field (text, select, multi-select, checkbox), DataTable with cursor pagination, Tabs, SideNav (collapsible), TopBar with avatar menu, Dialog and ConfirmDialog, Tooltip, inline Notice for API errors (with request ID), EmptyState, a shown-once secret field with Copy, and a neutral Tag for account states (invited, active, suspended, expired) that uses no `status-*` or `sev-*` token (rule 22).
+- `packages/design-system` exports `tokens.css` built from `docs/design-system/tokens.css` (not a hand-made copy; dark default, light via `data-theme`), Roboto/Roboto Mono self-hosted, and the React components the M0/M1 screens use. Expected at least: Button, Field (text, select, multi-select, checkbox), DataTable with cursor pagination, Tabs, SideNav (collapsible), TopBar with avatar menu, Dialog and ConfirmDialog, Tooltip, inline Notice for API errors (with request ID), EmptyState, a shown-once secret field with Copy, a neutral Tag for account states (invited, active, suspended, expired) that uses no `status-*` or `sev-*` token (rule 22), and StatusChip and SeverityBadge as the only sanctioned use of the reserved status and severity colours (CLAUDE.md §20.4).
 - Every new component has a guideline in `docs/design-system/components/` (and in the claude.ai original).
 - A component gallery page renders every component in both themes, plus composition stories of the M1 screens (invite flow, user table with role and scope, suspend confirmation), checked with axe and reviewed by a person.
 - Automated contrast check: text ≥ 4.5:1, control borders and focus ≥ 3:1, both themes.
@@ -61,7 +61,7 @@ Depends on: F-00. Inputs: 10 (not blocking: working name until it arrives).
 ### F-02 Console shell — Full — todo
 Implements: CLAUDE.md §20.5; Tenancy (role-based navigation); D-07, D-13, D-14.
 Depends on: F-01. Inputs: none.
-**Stub until F-04:** navigation reads a `GET /v1/me`-shaped fixture (tenant, capabilities, sites, settings) built from one role-to-capability map in `packages/shared` that the API also uses; the fixture exists in dev builds only, and a test proves it is not in production builds. Per-user settings (nav collapse, theme) are kept in browser storage. F-04 replaces the fixture with the real `/v1/me`.
+**Stub until F-04:** navigation reads a `GET /v1/me`-shaped fixture (tenant, capabilities, sites, settings) built from one role-to-capability map in `packages/shared` that the API also uses; the fixture exists in dev builds only, and a test proves it is not in production builds. Per-user settings (nav collapse, theme) are kept in browser storage. F-04 replaces the fixture with the real `/v1/me` and moves settings to the server.
 - Side navigation with burger collapse (232 ↔ 64 px), remembered per user; top bar with avatar menu (theme, sign out). Site selector, search and notifications appear only once they have a use.
 - Theme switch (dark/light) per user, applied to every page; no mixed-theme screens.
 - Two separate gates: items hidden by capability (role), and routes registered only for features that exist. M1 registers Sites, Users and, for the super admin, Tenants; later items register their own routes.
@@ -72,11 +72,11 @@ Depends on: F-01. Inputs: none.
 ## M1 — Identity, tenancy and audit
 
 ### F-03 Tenancy and row-level security — Full — todo
-Implements: Tenancy, identity and roles; Data model (Tenant, Site, Person, Membership, RoleGrant); D-14; ADR-0026 (Tenant stores its Keycloak organization key, chosen after the Keycloak spike).
+Implements: Tenancy, identity and roles; Data model (Tenant, Site, Person, Membership, RoleGrant); D-14; ADR-0026 (Tenant stores its Keycloak organization ID, per the Keycloak spike in `docs/designs/RFC-m1-identity-tenancy.md`).
 Depends on: F-00. Inputs: none.
 **Stub until F-04:** cross-tenant tests set the database context directly; token-based cross-tenant tests are added in F-04. **Stub until F-20:** F-03 provides the tenant-context helper for background jobs and tests it with a dummy job; F-20 must run every job through it.
 - Database roles: a migration owner, an `api` runtime role that owns nothing and cannot bypass RLS, and a platform role limited to platform tables; no runtime role is a superuser or has BYPASSRLS. Passwords are generated like other dev secrets.
-- Migrations for Tenant, Site, Person, Membership and RoleGrant; every tenant table has `tenant_id`, RLS enabled and forced, and a policy; Person and Tenant lookups are platform-level. New entities are added to both data-model tables (CLAUDE.md §15, Table 19).
+- Migrations for Tenant (name, Keycloak organization ID, status, timestamps; no licence fields until F-28), Site, Person, Membership and RoleGrant; every tenant table has `tenant_id`, RLS enabled and forced, and a policy; Person and Tenant lookups are platform-level. New entities are added to both data-model tables (CLAUDE.md §15, Table 19).
 - One request-context contract (order defined in the M1 brief; the RoleGrant lookup runs after the tenant context is set) and one database entry point; using the database without a tenant context raises an error.
 - A catalog test: every table with `tenant_id` has RLS enabled and forced, at least one policy and no PUBLIC grant.
 - Cross-tenant tests: reading or writing another tenant's rows fails for every table.
@@ -84,38 +84,45 @@ Depends on: F-00. Inputs: none.
 - Internal TLS (ADR-0030) for `api`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 
 ### F-05 Audit log — Full — todo
-Implements: Security controls (Audit); NFR-14. No ADR yet: the design must decide whether the hash chain is per tenant or global (the M1 brief proposes one chain per tenant plus a platform chain), how concurrent writes are ordered, whether append-only is enforced by grants or triggers, where platform-level (super admin) events go, and whether Keycloak login and credential events are imported or scoped out with a reason; it records the answers in a new ADR.
+Implements: Security controls (Audit); NFR-14; ADR-0035 (reserved; written in this item). Decided in `docs/designs/RFC-m1-identity-tenancy.md`: one chain per tenant plus a platform chain, cross-anchored when a tenant is created; chain heads anchored outside the database from the start; Keycloak's own login and credential events are scoped out of the chain (Keycloak's event store records them). **The design must decide:** how concurrent writes are ordered and whether append-only is enforced by grants or triggers.
 Depends on: F-03. Inputs: none.
 **Stub until F-04:** the actor comes from the test database context; F-04 supplies the real actor from the token.
 - Append-only, hash-chained AuditEvent table; actor columns are fixed in this item because audit rows are never migrated.
 - A verifier (command and test) detects an edited row, a deleted middle row, reordered rows and a forged hash.
 - Every state-changing endpoint writes an audit entry (actor, action, target, reason); a route-registry test fails for any state-changing route without one.
+- Each chain's latest hash, sequence number and time are written to the structured log every few minutes and on every verifier run.
+- CLAUDE.md §2 rule 16 and the design document are amended in the same PR to state that credential changes inside Keycloak are recorded by Keycloak's event store (enabled by the realm script).
 
 ### F-04 Keycloak login and roles — Full — todo
-Implements: Tenancy, identity and roles (roles table); Security controls; D-13; ADR-0026 (shared realm, tenant = Organization; per-request token → tenant → RoleGrant check).
+Implements: Tenancy, identity and roles (roles table); Security controls; D-13; ADR-0026 (shared realm, tenant = Organization; per-request token → tenant → RoleGrant check); ADR-0031, ADR-0032, ADR-0034, ADR-0036 (reserved; written in this item).
 Depends on: F-02, F-03, F-05. Inputs: none.
-**The design must decide:** how MFA is enforced for admin roles (a new ADR amending ADR-0026, since Keycloak holds no roles); how realm configuration reaches existing installs; whether per-user settings move to the server in M1. SSO federation and super admin support access moved to F-40.
-- OIDC login from the console (public client with PKCE); the API verifies issuer, audience, signature and expiry; MFA required for admin roles and checked by the API on admin actions.
+Decided in `docs/designs/RFC-m1-identity-tenancy.md`: MFA by step-up for the super admin and tenant admin (ADR-0032); the super admin limited to the platform (ADR-0031); realm configuration by our own idempotent script (ADR-0036); per-user settings on the server. SSO federation and super admin support access moved to F-40.
+- Realm provisioning script (one-shot container, idempotent, run on every `pnpm dev`): console client with PKCE, audience and organization mappers (organization ID), step-up flow, provisioning service account (`manage-users`, `manage-organizations`, `kc-admin-api` scope), brute-force detection, password policy, user and admin events. Memberships are UNMANAGED.
+- OIDC login from the console (public client with PKCE, `organization:<alias>`); the API verifies issuer, audience (`humanagi-api`), signature and expiry and rejects tokens without the organization claim.
+- Step-up MFA: the API refuses super admin and tenant admin actions unless the token shows a second factor, and the console requests `acr_values=mfa`; a route-level test proves every admin route checks it.
+- Bootstrap command: `pnpm platform:create-super-admin` creates the first super admin (temporary password, required authenticator setup, link and code printed once) and `pnpm tenant:create` creates a tenant and its Keycloak Organization; both use one idempotent provisioning service and write to the platform audit chain.
+- The super admin row of the roles table (CLAUDE.md §6 and Table 9) is narrowed to the platform in the same PR as ADR-0031.
 - The M1 roles enforced in the API as in the roles table (a permission matrix for every M1 endpoint); site-scoped grants work; refusals use stable problem+json types.
 - Cross-tenant tests with tokens for two organizations, and negative tests for platform tokens on tenant routes.
-- Console shell (F-02) uses the real `/v1/me` instead of the fixture.
+- Console shell (F-02) uses the real `/v1/me` instead of the fixture; per-user settings live in a per-person table keyed by the Keycloak subject (a new entity in both data-model tables).
 - Keycloak login and MFA pages follow the design-system themes (rule 23).
 
 ### F-31 Users, roles and sites admin — Full — todo
 Implements: UC-17; Tenancy, identity and roles (roles table); D-13, D-14; ADR-0026.
 Depends on: F-01, F-02, F-03, F-04, F-05. Inputs: none.
-**The design must decide:** the invitation mechanism, recorded in a new ADR (link with no secret in the URL plus a one-time code shown once and sent separately; no application email in M1); delegation rules for site managers. F-31 owns the invitation building block; F-39 reuses it.
-- Tenant admins manage sites (name, IANA timezone; address optional) and users: invite, grant roles per tenant narrowed to sites ("all sites" includes future sites), revoke a role, suspend, remove. Site managers manage their own sites only. Escalation contacts are added in F-22.
+Decided in `docs/designs/RFC-m1-identity-tenancy.md` (ADR-0033, reserved; written in this item): an invitation is a link with no secret (the login page with `login_hint`) plus a one-time code that is a Keycloak temporary password with required actions (set password; authenticator setup for admins); the API enforces expiry from the credential's creation date; no application email in M1. Site managers delegate within their own sites. F-31 owns the invitation building block; F-39 and the bootstrap command reuse it.
+- Tenant admins manage sites (name, IANA timezone; address optional) and users: invite, grant roles per tenant narrowed to sites ("all sites" includes future sites), revoke a role, suspend, remove. Site managers manage their own sites and grant operator, analyst, viewer or site manager for their own sites only; they never grant tenant admin, never suspend or remove a person, and never see grants on other sites. Escalation contacts are added in F-22.
 - Every action is scoped to the tenant: suspend and remove never disable the person's Keycloak account or affect their other tenants; suspend takes effect on the next request.
 - Invitations: single use, expiring, rate-limited, reissue revokes the old code; a person who already has an account accepts without a new credential.
+- `pnpm tenant:create` gains the first tenant admin's invitation (link and code printed once).
 - Grants only at or below the granter's own role and scope; the last active tenant admin cannot be suspended or demoted; nobody suspends themselves.
 - Every change audited; items a role cannot use are hidden.
 - No reference screen exists: the design uses design-system components and the F-01 composition stories, and is reviewed by a person in both themes.
 
 ### F-39 Super admin: create tenant and first tenant admin — Full — todo
-Implements: UC-19 (create part); Tenancy, identity and roles; ADR-0026.
+Implements: UC-19 (create part); Tenancy, identity and roles; ADR-0026; ADR-0031, ADR-0034.
 Depends on: F-31. Inputs: none.
-**The design must decide:** the platform admin path, recorded in a new ADR (amends ADR-0026; reconciles the super admin row of the roles table); console screen only, or also a bootstrap command; licence field defaults for tenants created before F-28.
+Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on the same provisioning service as F-04's bootstrap command; tenants carry no licence fields until F-28.
 - The super admin creates a tenant: its Keycloak Organization and the first tenant admin's invitation (F-31's building block). Creation is idempotent across Keycloak and PostgreSQL, fails closed (no access in any half-finished state), and can be retried.
 - The platform path never reads tenant data: the platform role can call only the provisioning function on tenant tables, and a test proves it reads zero tenant rows.
 - The super admin can invite an additional tenant admin to an existing tenant.
@@ -166,7 +173,7 @@ Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette
 - Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, Return to dock, StopButton with mandatory hint and press-and-hold).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
-- Adds RobotCard, KpiTile, Telemetry and StopButton (and StatusChip unless F-01 keeps it) to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
+- Adds RobotCard, KpiTile, Telemetry and StopButton to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
 
 ## M4 — Data from robots
 
@@ -274,7 +281,7 @@ Depends on: F-20. Inputs: 8.
 - Lifecycle Raised → Acknowledged → Assigned → Resolved → Closed; in-app and email notifications with escalation. Emails are `exporter` jobs sent through the configured SMTP relay (ADR-0028).
 - Fleet overview (F-10) shows the open alarms panel from real alarms.
 - Alarms list page (filter by site, severity, state; sorted by severity then time) — no reference screen; reviewed by a person in both themes.
-- Adds AlarmRow and ThresholdBar (and SeverityBadge unless F-01 keeps it) to `packages/design-system` under F-01's contribution contract.
+- Adds AlarmRow and ThresholdBar to `packages/design-system` under F-01's contribution contract.
 
 ### F-23 Mission report and asset history — Full — todo
 Implements: Reports; UC-08, UC-09, UC-11; screen 05; D-16.
@@ -320,7 +327,7 @@ Depends on: F-04, F-31, F-39. Inputs: none.
 ### F-28 Super admin: licenses, tenant lifecycle, sensor catalogue — Full — todo
 Implements: UC-19 (beyond creation), UC-20; Licensing; screen 07; D-15, D-18.
 Depends on: F-04, F-11, F-39. Inputs: none.
-- Tenant lifecycle beyond creation (F-39): suspend, licence assignment, backfill of licence fields for tenants created before this item; signed license file checked offline (robots, sites, modules, retention, storage tier); sensor catalogue screen.
+- Tenant lifecycle beyond creation (F-39): suspend, licence assignment, the licence columns added with defaults and backfilled for tenants created before this item; signed license file checked offline (robots, sites, modules, retention, storage tier); sensor catalogue screen.
 
 ### F-29 The `humanagi` tool, backups and restore — Full — todo
 Implements: Deployment; NFR-08, NFR-09, NFR-11; D-01, D-02, D-12.
@@ -328,7 +335,7 @@ Depends on: F-03, F-12. Inputs: none.
 - `install` (unique credentials incl. RustFS keys; volume ownership UID 10001), `upgrade` (migrations as one-shot container), `backup`, `restore`, `status`, `logs`.
 - pgBackRest base backup + WAL archiving; object-store copy; restore on a clean host tested in CI.
 - `install` and `upgrade` write and verify the ADR-0028 `DOCKER-USER` firewall rules; `status` shows the effective egress table.
-- `install` creates the first super admin (the dev stack seeds one from `fixtures/synthetic/` until then).
+- `install` runs the realm provisioning script and the bootstrap command from F-04 to create the first super admin; `upgrade` reruns the realm script.
 - Key handling per ADR-0027 and ADR-0030: install generates the per-install keys (robot CA with offline root and intermediate, signing key and master key from ADR-0027; internal service CA from ADR-0030) and hands the robot root CA key to the operator; install issues one internal certificate per service and `upgrade` renews them before expiry; `status` shows each certificate's expiry; backup exports keys encrypted with an operator passphrase; intermediate and signing key rotation commands; restore tested with and without keys.
 - Internal TLS (ADR-0030) for `backup`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 
