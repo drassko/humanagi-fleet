@@ -18,7 +18,7 @@ Status values: `todo`, `designing`, `approved`, `building`, `done`.
 
 ## M0 — Foundations
 
-### F-00 Repository scaffolding — Lite — building
+### F-00 Repository scaffolding — Lite — done
 Implements: CLAUDE.md §4 (layout, tooling), Deployment (development); D-01.
 Depends on: nothing. Inputs: none.
 

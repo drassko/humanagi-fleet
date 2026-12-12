@@ -184,6 +184,8 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
 
 **Progress (exec 6, diff review 3 fixes, 2026-12-12):** both fixes done. Checked: the port-80 probes pass, and fail when port 80 answers 200 instead of redirecting (changed inside the running container only, restored by restarting Nginx); `pnpm -r test` measured skipping a workspace without a `test` script silently (exit 0); lint, typecheck, tests and drift check pass. **Remaining for the definition of done:** the acceptance criteria must pass in CI, which needs the first push to GitHub (`[⏳ ACK]` below); F-00 stays `building` until then.
 
+**CI (2026-12-12, first push to GitHub):** the first run failed in the `python` and `repo-checks` jobs before any project code ran, because `astral-sh/setup-uv@v10` does not resolve (the action publishes full version tags only). Fixed by pinning `astral-sh/setup-uv@v10.4.2` (recorded in ADR-0025). The second run passed all seven jobs, including `compose-stack` on Linux: `nginx`, `postgres` and `objectstore` have no route out, `keycloak` has one, and every internal TLS check passes. F-00 is `done`.
+
 ## Pre-review exclusions (scoped out during critique; not for re-flagging)
 
 - Application services (`api`, `robot-link`, `ingest`, workers, `exporter`) are not in Compose yet; each joins in its backlog item.
@@ -211,7 +213,7 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
 - ~~`[⚠️ UNVERIFIED]` GitHub Actions major versions~~ verified via the GitHub API on 2026-12-12.
 - `[⏳ ACK]` End-to-end correlation-ID propagation — scheduled as criteria in F-08, F-12, F-20 (added to the backlog in this PR).
 - `[⏳ ACK]` Keycloak Organizations token claim and scope names — verified in F-04 (ADR-0026).
-- `[⏳ ACK]` CI runs only after the repository is pushed to GitHub (no remote yet). Scheduled: first push; until then the same commands run locally. This includes the `compose-stack` job, the first measurement of `nginx` having no route out on Linux; if it fails, ADR-0025's "Revisit when" applies (amend ADR-0028, enforce in F-29).
+- ~~`[⏳ ACK]` CI runs only after the repository is pushed to GitHub~~ done: CI green on the second run (see the CI note above). Scheduled: first push; until then the same commands run locally. This includes the `compose-stack` job, the first measurement of `nginx` having no route out on Linux; if it fails, ADR-0025's "Revisit when" applies (amend ADR-0028, enforce in F-29).
 - `[⏳ ACK]` RustFS accepts TLS 1.2 (ADR-0030 exception): platform clients require TLS 1.3 (criteria in F-12, F-20, F-26, F-29); F-30 rechecks on every RustFS update.
 
 ---
