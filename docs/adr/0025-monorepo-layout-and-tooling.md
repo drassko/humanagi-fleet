@@ -45,7 +45,7 @@ CLAUDE.md §4 proposes the repository layout and tooling defaults and says the f
 - `pnpm -r test` skips packages without a `test` script without any message and still exits 0 (measured on 2026-12-12 with pnpm 10.25.0: "Scope: 7 of 8 workspace projects"). So `tools/check-workspace-tests.mjs` fails when a workspace has none.
 - Python 3.12 through uv; ruff, ruff format, mypy (strict), pytest, pinned per project.
 - buf v2 with `STANDARD` lint; `buf breaking` from F-06.
-- GitHub Actions: `actions/checkout@v7`, `actions/setup-node@v7`, `pnpm/action-setup@v6`, `astral-sh/setup-uv@v10`, `bufbuild/buf-action@v1`.
+- GitHub Actions: `actions/checkout@v7`, `actions/setup-node@v7`, `pnpm/action-setup@v6`, `astral-sh/setup-uv@v10.4.2`, `bufbuild/buf-action@v1`. `setup-uv` publishes no moving major tag (`v10` does not resolve; found by the first CI run), so it is pinned to the full version.
 
 **Logging.** Structured JSON with the same field names in TypeScript (`packages/shared`, pino) and Python (`workers/*/logging.py`): `service`, `request_id`, `correlation_id`, `tenant_id`, `robot_id`. Secret keys are redacted at any depth (rule 15). End-to-end correlation-ID propagation is verified in F-08, F-12 and F-20.
 
