@@ -1,0 +1,59 @@
+# ADR-0011: Internal live events via PostgreSQL LISTEN/NOTIFY in phase 1; the MQTT broker takes over in phase 2
+
+- **Status:** Accepted
+- **Date:** 2026-11-25
+- **Decision log:** D-11
+- **Phase:** 1–2
+- **Deciders:** Dragan Stankovski
+
+## Context
+
+Robot status, positions, mission progress and alarms must reach the console within seconds (NFR-02: ≤ 5 s). `robot-link`, `ingest`, workers and `api` run as separate containers and need a way to publish events to each other. Phase 1 has no message broker; phase 2 adds one for the robot link (ADR-0004).
+
+## Decision
+
+- **Phase 1:** services publish internal events with PostgreSQL `NOTIFY`; `api` listens and pushes them to browsers over WebSocket, filtered by tenant and site on the server. Large payloads are stored in tables and the notification carries only IDs.
+- **Phase 2:** once the MQTT broker exists, it becomes the internal event bus as well, and LISTEN/NOTIFY is retired for live events.
+
+## Options considered
+
+### Option A — LISTEN/NOTIFY now, broker later (chosen)
+
+- Pros: no extra component in phase 1; events can be sent in the same transaction as the data change.
+- Cons: payload size limit (8 KB) and no persistence; events are lost if no listener is connected.
+
+### Option B — Redis Pub/Sub
+
+- Pros: simple, fast.
+- Cons: another container for phase 1; same lack of persistence.
+- Rejected.
+
+### Option C — Broker from day one
+
+- Pros: one event mechanism from the start.
+- Cons: a broker to operate before robots need it.
+- Rejected for phase 1.
+
+## Consequences
+
+**Positive**
+
+- Live updates with no new infrastructure in phase 1.
+
+**Negative / costs we accept**
+
+- Live events are best-effort: the console reloads state on reconnect, and nothing durable depends on an event arriving.
+- A migration step in phase 2.
+
+**Follow-up work**
+
+- Keep event publishing behind one small internal interface, so the phase 2 switch touches one module.
+
+## Revisit when
+
+- Event rates or fan-out exceed what one PostgreSQL connection per `api` instance handles.
+
+## References
+
+- Architecture Design Document: System architecture; Technology stack; NFR-02
+- Related: ADR-0004, ADR-0009

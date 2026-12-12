@@ -1,0 +1,45 @@
+# OS and editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Secrets and local environment (only .env.example is committed)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Node / TypeScript
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+playwright-report/
+test-results/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated protobuf code is rebuilt by buf generate
+packages/proto/gen/
+
+# Claude Code local settings and EGM scratch files (approved designs go to docs/designs/)
+.claude/settings.local.json
+concepts_brief.md
+discussion_summary.md
+design_draft.md
+egm_lite_checklist.md
+egm_lite_alternatives.md
+scratch/

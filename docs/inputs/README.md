@@ -1,0 +1,28 @@
+# Inputs from the team
+
+Claude Code must build on these instead of inventing them. Put each item in the folder shown, then tick it here. Until an item is present, the backlog items that need it stay blocked.
+
+All folders below are relative to `docs/inputs/`.
+
+| # | Input | Folder | Needed by | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Existing **Edge Comms Agent** source code (the robot-side gRPC service the edge agent builds on), and whether robots in the field already run it (decides whether `robot-link` needs a compatibility adapter, ADR-0029) | `edge-comms-agent/` | F-06, F-08, F-18, F-19 | [ ] missing |
+| 2 | Its **`.proto` files** and any message documentation | `edge-comms-agent/proto/` | F-06 | [ ] missing |
+| 3 | **Unitree SDK2** version used, robot firmware versions, ROS 2 distribution on the Jetson | `robots/versions.md` | F-06, F-19 | [ ] missing |
+| 4 | **Robot model specs** for A2 and G1 (footprint, max speed, step height, battery capacity and typical consumption) | `robots/models.md` | F-07, F-16 | [ ] missing |
+| 5 | A **real map from a robot**: 2D occupancy grid (`map.png` + `map.yaml`), point cloud (PCD or LAS), frame metadata | `maps/<site>/` | F-13, F-14, F-15, F-16 | [ ] missing |
+| 6 | **Sample captures per sensor** with their file formats: thermal frames (radiometric), ultrasonic audio, acoustic camera output, visual images | `sensors/<sensor>/samples/` | F-11, F-12, F-20 | [ ] missing |
+| 7 | **Sensor documentation / SDKs** for each launch sensor (capture API, output formats, licences) | `sensors/<sensor>/docs/` | F-11, F-20 | [ ] missing |
+| 8 | **Analysis rules from engineering**: thresholds and methods for thermal, vibration and acoustic checks (typical warning/alarm levels per asset type) | `analysis/rules.md` | F-20, F-22 | [ ] missing |
+| 9 | **Sample site data**: a POI list with assets and inspection tasks; Meet & Greet places and people (anonymised) | `sites/<site>/` | F-15, F-17, F-27 | [ ] missing |
+| 10 | **Branding** when available (product name, logo); until then "HumanAGI Fleet" and no logo | `brand/` | F-01 (not blocking) | [ ] working name only |
+| 11 | **Robot product images** (A2, G1) with permission from Unitree for use in the product | `brand/robots/` | F-01, F-10 (not blocking: RobotCard shows the neutral silhouette until then) | [ ] permission pending |
+| 12 | **GPU sample model** for the optional GPU worker (for example PPE detection), with its licence | `models/<model>/` | F-20 | [ ] missing |
+| 13 | **Test hardware access** for hardware-in-the-loop tests: at least one A2 (and one G1 before Meet & Greet on-robot work), or a Jetson with the robot software stack; how CI or a person runs tests on it | `robots/test-hardware.md` | F-35–F-38 | [ ] missing |
+
+Inputs 10 and 11 do not block F-01 or F-10: the working name and the neutral silhouette are used until they arrive. Input 4 does not block F-07 (RobotModel rows may be marked "to confirm" until it arrives) and input 6 does not block F-12 (upload tests use synthetic payloads); both are needed before F-16 and F-20 respectively. Synthetic test data follows the fixture policy in CLAUDE.md §5.2.
+
+**Rules for Claude Code**
+- Treat everything in this folder as reference material: do not edit it, copy what is needed into the right package.
+- Sample data used by tests is copied into the test fixtures of the package that uses it, so tests do not depend on this folder.
+- Personal data (faces, names) in samples must be anonymised before it is committed.

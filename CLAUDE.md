@@ -1,0 +1,811 @@
+# CLAUDE.md — HumanAGI Fleet platform
+
+This file tells Claude Code how to build the HumanAGI Fleet platform: what it is, the rules that must never be broken, the architecture, the contracts, the feature specs and the UI design system. It is derived from the **HumanAGI Fleet — Architecture Design Document (v2.0, rev. 1, Dec 2026)**, the decisions in its decision log, the Key Screens canvas and the HumanAGI Fleet design system.
+
+- **Source of truth, in order:**
+  1. `docs/architecture/architecture-design.md` (the Architecture Design Document) and the ADRs in `docs/adr/`. When this file and the design document disagree, the design document wins. Raise the conflict; do not silently pick one.
+  2. This file, for everything the design document does not cover (working rules, conventions, workflow, repository layout, and content marked here as not yet in the design document).
+  3. For UI, which the design document does not cover: `docs/design-system/tokens.css` → `docs/design-system/components/*.md` → `docs/design-system/README.md` → `docs/screens/source/*.html` → `docs/screens/*.png`. Screens illustrate; their sample robots and values are not specifications.
+- This file deliberately repeats much of the design document so it is in context in every session. The two must stay identical where they overlap: change both in the same PR, and run the drift check (§5.1 step 7).
+- When something is not specified here or in the design document, choose the simplest option that respects the rules below, state the assumption in the PR, and propose an ADR if the choice is architectural.
+- "HumanAGI Fleet" is a working product name. There is no logo yet.
+
+**Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
+- `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0029 (one per decision D-01 … D-29; ADR-0025 is written in F-00) and the template.
+- `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
+- `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
+- `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
+- `docs/inputs/` — material from the team that Claude Code must use instead of inventing (existing edge code and protobuf files, sample maps and sensor data). See its README for what is still missing.
+- `docs/designs/` — per-feature designs approved through EGM (created as work proceeds).
+
+The originals live in claude.ai (Architecture Design Document: https://claude.ai/artifact/VfcWgnX9kkhgDhkLSFAd8W · Key Screens: https://claude.ai/artifact/XpRjEqvWWc6TbaPraDRCiP · Design system: https://claude.ai/artifact/1zZFP1eQ23ud5cbGioH8YS). Those links are private to the owner; the copies in `docs/` are what Claude Code uses. When the originals change, re-export them into `docs/`. A fix made only in a `docs/` copy is lost at the next re-export, so make every fix in the original too.
+
+---
+
+## 1. What we are building
+
+A multi-tenant platform that monitors, dispatches and reports on two robot roles:
+
+- **Inspection**: Unitree quadrupeds (A2 in the design system) walk routes of points of interest (POIs) and capture sensor data (thermal, ultrasonic, acoustic camera, visual). Data is analysed on the robot, on platform workers or by external workers; thresholds raise alarms; missions produce reports.
+- **Meet & Greet**: Unitree humanoids (G1) guide guests to rooms and people; routes can be changed live by operators.
+
+It runs in three modes from the **same signed container images**: our shared cloud (many tenants), a dedicated cloud stack per customer, and self-hosted on a customer's Linux server (including air-gapped).
+
+**Phase 1 is a complete product for both roles.** Phase 2 adds MQTT, a warm standby, LoRaWAN, monitoring, calendar integration, CMMS webhooks and multi-robot route splitting. Phase 3 adds the optional Helm chart (can move to phase 2 on demand), engineering dashboards, fleet traffic coordination and Iceberg exports. **Build phase 1 features only unless a task says otherwise.**
+
+Control is **missions-only**: dispatch, pause, resume, skip POI, return to dock, stop request, live route edits. There is no joystick or teleoperation, and none may be added without an ADR.
+
+---
+
+## 2. Non-negotiable rules
+
+Break none of these. If a task seems to require it, stop and ask.
+
+**Robots and safety**
+1. The **robot always opens the connection** (gRPC to `robot-link` and `ingest`). Nothing on the platform ever connects to a robot. No inbound ports on robots.
+2. The robot's **ROS 2 network is isolated**; the edge agent is the only bridge. Never expose ROS 2/DDS, rosbridge or SDK ports to any network.
+3. The platform **Stop is a software stop request, not an E-stop.** Every Stop control shows the hint: "Sends a stop request. Not an emergency stop — use the robot's E-stop for safety." Stop is never bound to a single unmodified key; it needs press-and-hold (600 ms) or a confirm step.
+4. Every **command** carries an ID, an expiry time and the mission/route revision it applies to. Expired commands are never applied; repeated IDs are ignored; robots answer accepted / rejected-with-reason / completed.
+5. **Virtual zones are not safety barriers.** Keep-out and speed masks are enforced by the robot's own navigation; platform validation is a planning aid. Never word the UI as if a zone makes an area safe.
+6. A robot **never enters a keep-out area, never exceeds a speed zone, never drops a POI without recording a skip and its reason, and never changes the published map.** Robot-side route changes are local revisions of the current run only.
+7. Resetting a robot after a critical error requires an operator to confirm the area is safe, and is audited.
+
+**Data and tenancy**
+8. Every tenant-owned table has `tenant_id` and **PostgreSQL row-level security**. Set the tenant context on every request and every background job. Role checks in the API are a second layer, not a replacement.
+9. **No silent data loss.** The upload integrity chain (SHA-256 per chunk, per file, run manifest checksum, read-back verification) is mandatory; robots delete local data only after a "verified" acknowledgement.
+10. Object storage is accessed **only through the S3 API.** No RustFS-specific calls, no preview features (MinIO on-disk compatibility, S3 Tables). Browsers and robots only ever get short-lived signed links.
+11. Analysis jobs and their source data are written **in the same transaction**. Workers are idempotent.
+12. Nothing changes a **published map** without a person. Robot-reported obstacles become proposals (temporary closure or map change) that a site manager accepts or dismisses.
+
+**Security**
+13. TLS 1.3 everywhere; mutual TLS for robots, with the tenant and robot ID taken from the client certificate.
+14. **Outbound access only by allow-list** (ADR-0028): only `exporter` (customer storage, webhooks, cloud sign-in, SMTP relay) and `keycloak` (tenant identity providers, SMTP relay) can reach outside, each only to its configured hosts; workers only through an optional model-download proxy; every other container has no route out. Application emails are sent by `exporter`. Data ports (PostgreSQL, object storage) are never published outside the Docker network.
+15. Secrets never appear in logs, URLs, error messages or the console after creation. API keys are stored as Argon2id hashes; stored customer secrets use envelope encryption.
+16. Every command, configuration change, credential change and support access goes to the **append-only, hash-chained audit log**.
+17. Integration credentials can never exceed the permissions of the admin who created them. Revocation is effective everywhere within 60 s.
+
+**Contracts**
+18. No breaking change to a contract without a new major version: protobuf packages use semver (`humanagi.robot.v1`), REST is under `/v1`, the Data API under `/data/v1`, export files under `…/humanagi/v1/`. Within a version, changes are additive only.
+19. Reliability lives at the **application level** (sequence numbers, state snapshot after reconnect, command expiry), never in assumptions about the transport. This is what lets gRPC be swapped for MQTT in phase 2.
+20. **Uploads never move to MQTT**; they stay on `Ingest.Upload`.
+
+**UI**
+21. Use **design tokens only** (CSS custom properties). No raw hex values in product code.
+22. **Status and severity colours are reserved**: never reuse them for anything else, and always pair them with their icon and word. Colour is never the only signal.
+23. **Themes are never mixed**: a screen is entirely dark or entirely light. Dark is the default; light is a full equal theme, not a reports-only mode.
+
+---
+
+## 3. Architecture at a glance
+
+Phase 1 runs as about eleven containers on one Docker Compose host. People and outside systems reach the platform only through Nginx and the Fastify API. Robots reach it only through `robot-link` (commands, status) and `ingest` (uploads). Everything else talks through PostgreSQL (data, jobs, live events) and object storage (files). Data leaves for customer clouds only through the `exporter` and the Data API.
+
+| Container | Built with | Responsibility |
+| --- | --- | --- |
+| `nginx` | Nginx | TLS for browsers; serves the console's static files; proxies REST and WebSocket to `api` |
+| `api` | Fastify, TypeScript | REST API, WebSocket live updates, login checks, roles and tenant scope, audit log, Worker API, Data API (`/data/v1`), short-lived file links. Domain modules: fleet, missions, maps, routes, sensors, alarms, reports, Meet & Greet, tenants, integrations |
+| `robot-link` | Node.js gRPC server, TypeScript | One stream per connected robot; commands with expiry and acknowledgement; status, position and events in; publishes live events. **The only component that talks to robots** |
+| `ingest` | Node.js gRPC server, TypeScript | Chunked uploads, checksum verification, files to object storage, metadata to PostgreSQL, analysis jobs |
+| `worker` | Python | CPU analysis (vibration spectrum, thermal hotspots, acoustic leaks), reports, map processing, **route planning** (own high-priority queue) |
+| `worker-gpu` (optional, `gpu` profile) | Python, CUDA | Heavy vision models such as PPE detection |
+| `exporter` | Python | Push exports to customer cloud storage; outbound webhooks; application emails; outbound access to configured targets only (ADR-0028) |
+| `postgres` | PostgreSQL 17, TimescaleDB (Community), PostGIS | All structured data, time series, map geometry, pg-boss job queue, LISTEN/NOTIFY live events |
+| `objectstore` | RustFS 1.0, single node, pinned 1.0.x | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 |
+| `keycloak` | Keycloak | OIDC login, SSO (Entra ID, LDAP), MFA (required for admins), OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
+| `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
+
+Phase 2 adds `mqtt` (Mosquitto, EMQX or NATS — to choose), a standby host, and `prometheus` + `grafana` + `loki` (`monitoring` profile).
+
+**Network zones**: 1 robot internal (ROS 2, firmware; reachable from nothing) → 2 robot edge agent (dials out only) → 3 platform services → 4 data (reachable from zone 3 only) ← 5 users, workers, customer systems (through Nginx 443 only).
+
+---
+
+## 4. Repository layout (proposed)
+
+A monorepo. Create this structure when scaffolding; change it only through an ADR.
+
+```text
+apps/
+  console/              React + TypeScript SPA (Vite), TanStack Router/Query, deck.gl, three.js (phase 2)
+services/
+  api/                  Fastify (TypeScript): REST /v1, WebSocket, Worker API, Data API /data/v1
+  robot-link/           Node.js gRPC server: RobotLink.Connect
+  ingest/               Node.js gRPC server: Ingest.Upload
+workers/
+  worker/               Python: analysis, reports (headless Chromium), map processing, route planning
+  worker-gpu/           Python + CUDA: heavy vision models
+  exporter/             Python: push exports (pyarrow + AWS/Azure/GCS SDKs), webhooks
+edge/
+  agent/                Robot-side edge agent (Jetson, Ubuntu, ROS 2, Unitree SDK2) — evolves the existing gRPC Edge Comms Agent
+  drivers/              Sensor driver containers (one per sensor model)
+packages/
+  proto/                humanagi.robot.v1 protobuf (Envelope, RobotLink, Ingest), generated TS + Python
+  design-system/        tokens.css (dark + light), component styles (hf- prefix), React components
+  shared/               Shared TypeScript types and JSON Schemas (manifest, descriptors, events)
+  sensor-schema/        JSON Schema for sensor and sensor-platform descriptors
+db/
+  migrations/           SQL migrations (run as a one-shot container on upgrade)
+deploy/
+  compose/              docker-compose.yml, profiles (gpu, monitoring), .env.example, dev override
+  humanagi-cli/         install | upgrade | backup | restore | status | logs (| promote in phase 2)
+  helm/                 Phase 2–3 only
+docs/
+  architecture/         Architecture Design Document (exported) and diagram
+  adr/                  Architecture Decision Records (NNNN-title.md)
+  designs/              Per-feature designs approved through EGM (<item-id>-<slug>.md)
+  design-system/        Tokens, component styles and guidelines
+  screens/              Key screen screenshots (dark + light) and their HTML source
+  inputs/               Team-provided inputs: existing edge code, protos, sample maps and sensor data
+  backlog.md            Phase 1 build order and acceptance criteria
+```
+
+**Tooling defaults** (confirm in the first ADR you write if you change any): Node.js 22 LTS with pnpm workspaces; TypeScript strict mode everywhere; Python 3.12 with `uv`; `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright for end-to-end and accessibility tests; ESLint + Prettier; Ruff + mypy.
+
+**Commands** (targets to implement when scaffolding; keep these names):
+
+```bash
+pnpm install                     # all TypeScript workspaces
+pnpm dev                         # docker compose with the dev override (Vite dev server, tsx watch)
+pnpm test                        # all TypeScript unit tests
+pnpm test:e2e                    # Playwright end-to-end + axe accessibility checks
+pnpm lint && pnpm typecheck
+buf lint && buf breaking --against '.git#branch=main'   # in packages/proto
+uv run pytest                    # inside each Python worker
+pnpm db:migrate                  # apply db/migrations against the dev database
+```
+
+---
+
+## 5. Working conventions for Claude Code
+
+### 5.1 Feature workflow with EGM (Elephant-Goldfish Model plugin)
+
+Install once per machine: `claude plugin marketplace add google/elephant-goldfish-model`, then `claude plugin install egm@egm`, then start a new session.
+
+1. Pick the next item from `docs/backlog.md` (in order, unless told otherwise). Set its status to `designing`.
+2. **Full mode** (items marked Full): `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve`. Base the design on the architecture document sections and the decisions (D-xx, one ADR each in `docs/adr/`) the item names; cite them in the design. If an item names no decision for a choice it must make, the design proposes a new ADR. Ask the human the open questions; do not decide architecture alone.
+3. **Lite mode** (items marked Lite, refactors, fixes): `/egm:egm-lite` (EGM plugin 0.2.0 or later) — critique pause → `checklist` (writes `egm_lite_checklist.md`) → `goldfish` spec review (required for backlog items) → human approval → `exec` → `goldfish` diff review.
+4. Do not write production code until the human approves the design. Save the approved design as `docs/designs/<item-id>-<slug>.md` (for example `docs/designs/F-08-robot-link.md`) and set the item to `approved`. For a Lite item the approved design is the approved `egm_lite_checklist.md`, copied to `docs/designs/<item-id>-<slug>.md`; copy it again after the diff review if the checklist changed, so the saved file matches what was built.
+5. Implement against the design and the item's acceptance criteria; set `building`, then `done` when the definition of done in `docs/backlog.md` is met.
+6. A design may refine the architecture but not contradict it. If it must change a decision, write a new ADR (superseding the old one) in the same PR and flag it to the human.
+7. After each milestone, run `/egm:egm-drift-report` on `docs/designs/` and fix code or documents that have drifted. Also check this file against `docs/architecture/architecture-design.md` and `docs/design-system/` (CI runs the automated part of this check from F-00 on; prose still needs a read).
+
+### 5.2 Inputs, not inventions
+
+- The robot protocol builds on the **existing Edge Comms Agent** messages in `docs/inputs/`. Never invent replacements for messages that already exist there. Precedence (ADR-0029): the `Envelope` wrapper, its field numbers and the services are fixed by the design; existing messages fill the body unchanged; missing fields are added with new numbers, never renumbered; a message is replaced only with a recorded reason the human approves in the F-06 design. Body fields 30–39 are reserved for the config path.
+- Use the real sample maps and sensor data in `docs/inputs/` for map processing, the map editor, the route planner, drivers and analyzers. If an input is missing, stop and ask for it; do not fabricate sample data that tests would then depend on.
+- **Fixture policy.** Synthetic test data is allowed, and expected, where no real-world physics is involved: tenants, sites, users and roles; tokens and certificates (dev CA); protocol messages; upload byte payloads and checksums; UI seed data. Keep it under a `fixtures/synthetic/` folder in the package that uses it, with a one-line header saying it is synthetic. Real data from `docs/inputs/` is required for anything physical or domain-specific: robot model specs, maps and point clouds, sensor captures, launch-sensor descriptors, and thresholds or analysis rules. Never present synthetic data as real.
+
+### 5.3 General conventions
+
+- **Before coding a feature, read its section in `docs/architecture/architecture-design.md` and the related ADR** (the matching section of this file is a summary). If the change alters a decision in §17, write or update an ADR in the same PR (template in `docs/adr/template.md`; supersede, never rewrite, an accepted ADR).
+- Keep PRs small and vertical (migration + API + UI + tests for one slice). Update the OpenAPI/protobuf contract first, then the implementation.
+- Every new table: `tenant_id` (if tenant-owned), RLS policy, indexes for its main queries, and a cross-tenant access test.
+- Every new endpoint: JSON Schema on request and response (OpenAPI is generated from Fastify schemas), role check, tenant scope, audit entry for state changes, rate limit where public.
+- Every new robot message: add it to the `Envelope` `oneof` with a new field number; never reuse or renumber a field; add a compatibility test.
+- Every UI change: tokens only, both themes checked, keyboard reachable, status/severity never colour-only, 4.5:1 text contrast.
+- Errors from the REST API use `application/problem+json` (RFC 9457) with a stable `type`, `title`, `status`, `detail` and the request ID. Lists use opaque cursor pagination (`cursor`, `limit` ≤ 1,000) and `updated_since` where incremental sync is needed.
+- Timestamps are stored in UTC (`timestamptz`) and displayed in the site's timezone, 24-hour.
+- Measured values always carry their unit. Map geometry is in the map frame, metres, PostGIS.
+- Logs are structured JSON with request ID, tenant ID and robot ID where relevant — never secrets or personal data.
+
+---
+
+## 6. Tenancy, identity and roles
+
+Hierarchy: **Platform → Tenant (customer) → Site (plant, building) → Robots, maps, routes, missions, places.**
+
+Isolation:
+- Database: `tenant_id` + RLS from the session's tenant claim.
+- Object storage: prefix per tenant `t/<tenant>/…` (optionally a bucket per tenant); only short-lived signed links leave the platform.
+- Robot link: tenant and robot ID from the client certificate; `robot-link` accepts messages only for that robot.
+- WebSocket subscriptions are filtered by tenant and site on the server.
+- Super admin support access is time-boxed, needs a reason and appears in the tenant's own audit log.
+
+Roles are granted per tenant and can be narrowed to sites; one person may hold different roles in different tenants.
+
+| Capability | Super admin | Tenant admin | Site manager | Operator | Analyst | Viewer |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tenants, licenses, sensor catalogue; assign sensor units | Yes | – | – | – | – | – |
+| Users, sites, integrations | Yes | Yes | Own sites | – | – | – |
+| Register robots, attach sensor platforms | Yes | Yes | Own sites | – | – | – |
+| Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
+| Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
+| Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
+| View fleet, live map, reports | Support access | Yes | Yes | Yes | Yes | Yes |
+| Integration credentials, export profiles, webhooks | Enable per license | Yes | Own sites, if tenant policy allows | – | – | – |
+| Temporary closures on the map | – | Yes | Yes | Yes | – | – |
+
+Non-human identities: **Robot** (client certificate, one robot), **Analysis worker** (service account, named tenants and analysis types), **Integration client** (API key or OAuth client, scoped — §13).
+
+Items a role cannot use are **hidden**, not disabled, in the console.
+
+---
+
+## 7. Robot edge agent and Robot Link
+
+Edge agent modules (on the Jetson):
+
+| Module | Job |
+| --- | --- |
+| Robot adapter | Talks to the robot through Unitree SDK2 or ROS 2: state, battery, pose, faults, navigation goals. **The only brand-specific module** |
+| Mission executor | Holds the current mission or guide route and runs it waypoint by waypoint offline; re-plans a blocked leg on board within the route's deviation policy |
+| Sensor runtime | One driver container per sensor named in the descriptor; calls `capture(action, params)` at each POI |
+| On-robot analysis | Runs analyzers marked edge-capable |
+| Upload queue | Files + manifest on disk; survives restarts; deletes only after platform verification |
+| Link client | Keeps the stream to `robot-link` open; keepalives; reconnect with backoff; roaming between APs and Wi-Fi ↔ 4G/5G |
+| Config and update client | Pulls descriptors, map bundles and driver images; reports versions |
+
+**Robot Link (phase 1, gRPC).** One long-lived bidirectional stream; every message in both directions is an `Envelope`:
+
+```protobuf
+syntax = "proto3";
+package humanagi.robot.v1;
+
+service RobotLink {
+  // Robot opens and keeps this stream; commands come down the same stream.
+  rpc Connect(stream Envelope) returns (stream Envelope);
+}
+
+message Envelope {
+  string message_id = 1;      // UUID, used for acks and deduplication
+  string robot_id = 2;
+  string tenant_id = 3;
+  uint64 seq = 4;             // per-robot sequence number
+  google.protobuf.Timestamp sent_at = 5;
+  string schema = 6;          // e.g. "humanagi.robot.v1"
+  oneof body {
+    Hello hello = 10;                 // robot → platform, first message after connect
+    StateSnapshot state = 11;         // full state after every reconnect
+    Pose pose = 12;
+    Event event = 13;                 // POI reached, capture done, arrived…
+    ResolveRequest resolve = 14;      // robot → platform: a guest's destination query
+    RouteDeviation deviation = 15;    // robot → platform: local re-plan or blocked path
+    Command command = 20;             // platform → robot
+    CommandAck ack = 21;              // robot → platform: accepted, rejected, completed
+    RoutePatch route_patch = 22;
+    Route route = 23;                 // platform → robot: mission or guide route with revision
+    ResolveResult resolved = 24;      // platform → robot: destination or candidates
+  }
+}
+```
+
+Rules: robots send a full `StateSnapshot` after every reconnect; telemetry carries `seq`; unacknowledged commands are re-offered only until they expire. Map bundles and mission packages travel on this stream's config path.
+
+**Robot status** (activity and connectivity are separate fields): `idle`, `charging`, `inspecting`, `guiding`, `navigating`, `paused`, `error`, `maintenance`; connectivity `online | offline` with `last_seen`. When offline, the UI shows **Offline** + last-seen time in place of the activity (the ninth status chip).
+
+**Phase 2 (MQTT).** An MQTT adapter beside gRPC; a per-robot setting picks the transport; payloads are the same `Envelope`. Topics: `v1/t/{t}/r/{r}/state` (retained; Last Will → offline), `/pose`, `/events`, `/cmd`, `/cmd/ack`, `/config` (retained). Do not build this in phase 1, but do not do anything that would prevent it.
+
+**Position rates**: Wi-Fi/5G 2–5 Hz; 4G 1 Hz default (configurable per tenant); LoRaWAN (phase 2) one ~14-byte position every few seconds to minutes via a network server (e.g. ChirpStack) → MQTT. A 1 Hz trail is stored for replay.
+
+---
+
+## 8. Sensors (descriptor-driven)
+
+New sensors are added by **descriptor, not code**. Three levels: **Sensor type** (catalogue, per model) → **Sensor platform type** (set of sensor types + control unit, mount poses) → **Physical unit** (serial, calibration; super admin assigns to tenant, tenant admin attaches to robot).
+
+Descriptors are YAML/JSON validated against `packages/sensor-schema`. Example:
+
+```yaml
+kind: SensorType
+id: optris.pi450i
+vendor: Optris
+model: PI 450i
+category: thermal
+driver:
+  image: registry.humanagi.io/drivers/optris-pi:1.2
+actions:
+  - id: capture_frame
+    params:
+      emissivity: { type: number, min: 0.1, max: 1.0, default: 0.95 }
+      frames:     { type: integer, min: 1, max: 30, default: 5 }
+outputs:
+  - id: radiometric_frame
+    dataKind: thermal_image
+    viewer: thermal
+  - id: max_temp
+    dataKind: scalar
+    unit: degC
+    thresholdable: true
+analysers: [hotspot_detect]
+```
+
+Existing data kinds: `image`, `thermal_image`, `audio`, `spectrum`, `acoustic_map`, `scalar`, `time_series`, `point_cloud`, `detections`. A new sensor using these needs only a descriptor and a driver container. A new data kind needs a console viewer and, if analysed on the platform, an analyzer.
+
+---
+
+## 9. Maps, map editor and live position
+
+Localization is solved **on the robot** (SLAM on its LiDAR map, GPS outdoors, or both). After a mapping run the robot uploads the point cloud (PCD/LAS), a 2D occupancy grid (`map_server` PNG + YAML) and frame metadata (geo-reference when GPS exists). A map-processing job tiles the point cloud. Maps have numbered versions; re-mapping creates a new version and annotations carry over via registration plus manual confirmation. Warn when a robot is localized on a different version than its route.
+
+Position messages carry map-frame (x, y, heading, map version, confidence) or geographic (lat, lon, heading, accuracy) coordinates.
+
+**Map editor** (site managers): 2D, deck.gl editable layers in map-frame metres over the occupancy grid; geometry stored in PostGIS.
+
+| Layer | Geometry | Robot effect |
+| --- | --- | --- |
+| Base map | Occupancy grid + point cloud; clean-up brush creates a derived base version | Localization and planning |
+| Virtual walls | Polylines | Keep-out mask |
+| No-go zones (ATEX, restricted) | Polygons, optional schedule | Keep-out mask |
+| Speed zones | Polygons with max speed | Speed mask |
+| Waypoints and route graph | Points and edges (direction, cost, stop/pass-through) | Followed when navigating |
+| POIs | Point + inspection pose (position, heading, sensor aim, height) + tasks | Stop and capture |
+| Docks and home positions | Point with orientation | Charging, returning |
+| Meet & Greet places | Point or area with aliases | Guide destinations |
+| Temporary closures | Edge or area with expiry (operators) | Enforced immediately, no new version |
+| Notes | Text | None |
+
+Tools: select, move, rotate, vertex edit; draw points, polylines, polygons, rectangles, circles; snapping (grid, walls, vertices); measure; copy/paste; multi-select; per-layer visibility and lock; undo/redo; shortcuts; properties panel; search.
+
+**Validation before publish** — errors block: edges crossing walls/no-go/occupied cells; features in occupied or no-go space; unreachable POIs or graph islands; self-intersecting zones; places without a waypoint. Warnings only: passages narrower than a robot footprint; POIs near zone edges.
+
+**Workflow**: Draft (one editor at a time, autosaved, admin can take over) → Validate → Publish (new version + change note) → Compare/roll back (diff any two versions; rollback = republish). All audited.
+
+**Sync to robots**: each version compiles to a **signed map bundle** (occupancy grid, keep-out mask, speed mask, route graph, POIs, docks, version, checksum), pushed over Robot Link; robots verify, load and acknowledge; the console shows each robot's version (target ≤ 1 min for online robots). A robot on an older version cannot be dispatched on a route that needs a newer one. Mid-mission robots switch at mission end, except new walls/no-go zones, which apply immediately after operator confirmation.
+
+---
+
+## 10. Route planner (D-24)
+
+A separate **Route planner** workspace (Missions → Routes) on the **same map canvas** as the map editor. Map layers are read-only there, with "Open in map editor". Operators and site managers plan; maps stay the site's world model.
+
+Planning flow: choose site, map version, robot model (footprint, max speed, step height), start and end dock → select POIs (click, lasso, list, tag, or copy a route) → **Auto-plan** → review (route line with arrows, numbered stops, distance and time per leg, total, battery with reserve, speed zones, warnings) → adjust (drag to add via-points, reorder stops, lock legs, fix approach heading, stop/pass-through, corridor width per leg; each change re-plans only affected legs; undo/redo; compare versions) → validate → publish route version → dispatch now or schedule.
+
+Route validation = map editor checks + every leg clear of keep-out areas and closures + every POI reachable at its approach pose + battery reserve kept + inside time window.
+
+**Planning engine** (`worker`, own high-priority pg-boss queue; route graph and cost grid cached per map version):
+1. Planning space: route graph where defined; else a cost grid from the occupancy grid inflated by the footprint. Keep-out forbidden; speed zones add cost; closures removed.
+2. Stop order: minimise total time with fixed first/last stops, time windows, required order, charging stop when below reserve — **OR-Tools** routing solver.
+3. Paths: **A\*** between consecutive stops to each POI's inspection pose, smoothed inside the corridor.
+4. Estimates: time from speed limits + capture durations; energy from the robot model profile.
+5. Output: a `RouteVersion` (ordered stops and tasks, path per leg, corridor width and speed per segment, time and energy estimates, validation report, deviation policy).
+
+Targets: ≤ 5 s for 100 POIs, ≤ 1 s to re-plan an edited leg (to confirm). The same engine plans Meet & Greet routes and re-plans around closures.
+
+**Transfer**: dispatch sends a signed mission package (route version, map version, deviation policy) over Robot Link. If the robot lacks that map bundle, send it first; do not dispatch until confirmed.
+
+**On-robot re-planning** (deviation policy defaults, to confirm):
+
+| Situation | Online | Offline |
+| --- | --- | --- |
+| Small obstacle inside the corridor | Local planner steers around; route unchanged | Same |
+| Leg blocked > 20 s | Re-plan leg on board within detour limit (2× leg length or +50 m); apply and report `RouteDeviation`. Wait for operator where policy requires approval (e.g. ATEX) | Re-plan within limit and continue; record deviation |
+| No path within limit | Ask platform: re-plan with fleet knowledge, or operator chooses skip / wait / return | Inspection: skip POI with reason, continue. Meet & Greet: tell guest, return to reception |
+| Link lost | — | Continue route; record everything |
+| Battery below reserve | Nearest dock, shortest safe path | Same |
+
+**Revisions**: robot changes create a local revision (e.g. `r3.L1`) for the current run only. Platform patches name their base revision; a robot on a newer local revision rejects with its current revision and position, and the platform re-plans from there. On reconnect, the robot uploads the as-driven path, deviations and blocked spots with LiDAR snapshots; the console shows them and proposes closures/map changes for a person to accept.
+
+---
+
+## 11. Inspection missions, upload and data integrity
+
+- **Route**: ordered stops on one map version with POIs; planned and versioned in the route planner.
+- **POI**: asset/location + inspection pose + inspection tasks.
+- **Inspection task**: sensor action + params (from descriptor) + analysis location (robot, platform CPU, GPU worker, external worker) + thresholds per output.
+- **Mission run states**: `Planned → Dispatched → Running ⇄ Paused → Completed | Aborted | Failed`.
+- **POI states**: `Pending → Captured → Uploaded → Analysed → Reviewed`, or `Skipped` with a reason.
+
+Data lifecycle: capture + manifest entry (run, POI, task, sensor unit, time, pose) → optional on-robot analysis → disk queue → upload (small items first; files in **1 MB chunks** on `Ingest.Upload`, separate port from control) → ingest (chunk/file checksums, manifest schema, write object + metadata, create analysis jobs in the same transaction) → platform analysis (measurements to TimescaleDB, outputs to object storage) → thresholds, alarms, report when all POIs are analysed.
+
+```protobuf
+service Ingest {
+  // One stream per file; one ack per chunk; final ack after verification.
+  rpc Upload(stream Chunk) returns (stream ChunkAck);
+}
+message Chunk {
+  string run_id = 1;
+  string file_id = 2;   // from the run manifest
+  uint32 index = 3;
+  bytes data = 4;       // 1 MB by default
+  bytes sha256 = 5;
+  bool last = 6;
+}
+```
+
+Integrity chain: SHA-256 per chunk (acked individually; resume from last ack), per file, run manifest checksum verified on completion; schema validation of every manifest entry; storage verified by read-back; robot deletes only after "verified"; `upload_chunks` and `captures` tables record every step so the console can show what is still on a robot.
+
+---
+
+## 12. Analysis, thresholds, alarms, reports
+
+| Where | Example | Results arrive |
+| --- | --- | --- |
+| On the robot | Thermal hotspot detection; PPE model | With the upload |
+| Platform CPU worker | Vibration spectrum; acoustic leak localization; thermal statistics | Written by the worker |
+| Platform GPU worker (optional) | Object and PPE detection on high-resolution images | Written by the worker |
+| External worker | Partner or customer models | Posted through the Worker API |
+
+**Jobs** (pg-boss): claim with lease → process → idempotent write; 3 retries with exponential backoff → dead-letter queue shown to admins; one queue per job type (CPU, GPU, plan, export, report).
+
+**External worker protocol**: `job.expected` at dispatch (tenant, analysis type, count, ETA) → `job.ready` with job ID and short-lived input links → claim (lease with timeout) → post results with confidence, or failure → unclaimed/expired jobs return to the queue ("waiting for analysis"). Notices by webhook or polling: `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result`.
+
+**Thresholds** per thresholdable output per POI: warning and alarm levels (high, low or both) with hysteresis; rate of change vs previous run; deviation from the POI's own baseline (e.g. median of last 10 runs). The UI never upgrades or downgrades a severity.
+
+**Alarm lifecycle**: `Raised → Acknowledged → Assigned → Resolved → Closed`, each step with user and comment. Severities: Critical, Alarm, Warning, Info. Phase 1 notifies in-app and by email, with escalation when not acknowledged within the site's set time.
+
+**Reports**: mission report (every POI with captures, values, threshold status, new alarms) as a web page and as PDF rendered by headless Chromium from the same page; asset history; CSV export.
+
+---
+
+## 13. Customer data integration (D-21, D-22)
+
+**Push — export profiles** (`exporter`): destinations Amazon S3 / S3-compatible, Azure Blob / ADLS Gen2, Google Cloud Storage. Prefer federated access (AWS IAM role via STS + external ID; Azure managed identity/service principal; GCP workload identity federation); stored secrets are encrypted and never shown again; "Test connection" writes and deletes a probe object before saving. Scope (sites, robots, data types: raw captures, analysed results, measurements, alarms, missions, positions, maps). Triggers: run analysed (default), run uploaded (raw files), hourly (positions, alarms), manual backfill. Formats: Parquet (default), CSV, NDJSON. Privacy: face blurring before export; PPE images excluded unless enabled.
+
+```text
+<customer prefix>/humanagi/v1/
+  site=<site_id>/
+    missions/date=YYYY-MM-DD/part-<run_id>.parquet
+    measurements/date=YYYY-MM-DD/part-<run_id>.parquet
+    alarms/date=YYYY-MM-DD/part-<batch_id>.parquet
+    positions/date=YYYY-MM-DD/hour=HH/part-<batch_id>.parquet
+    captures/date=YYYY-MM-DD/run=<run_id>/<poi_id>/<capture_id>.<ext>
+    manifests/date=YYYY-MM-DD/<run_id>.json
+  _schemas/v1/<table>.json
+```
+
+Delivery: at-least-once with stable object names (re-delivery overwrites); data files first, **manifest last** (lists every file with size and SHA-256); retries with backoff up to 24 h, then failed + admin alert; delivery log per run with re-send.
+
+**Pull — Data API** `/data/v1` (inside `api`, own auth plugin and rate limiter; read-only): sites, robots, missions/runs, POIs, captures (with signed file links), measurements (filter by site, robot, POI, output, time), alarms, positions, maps (GeoJSON). Incremental sync with `updated_since`, stable opaque cursors and tombstones for deletions; pages up to 1,000; bulk `POST /data/v1/exports` (async, Parquet/CSV). `429` + `Retry-After` over limit; request ID on every response. OpenAPI 3.1 published with Python and TypeScript examples; sandbox tenant.
+
+**Webhooks**: `run.completed`, `run.analysed`, `alarm.raised`, `alarm.resolved`, `export.delivered`; HMAC-SHA256 over timestamp + body; event ID for dedup; retries; delivery log.
+
+**Integration credentials**:
+
+| Type | Use | Auth |
+| --- | --- | --- |
+| API key | Scripts, simple server-to-server | `Authorization: Bearer hfk_live_…` |
+| OAuth 2.0 client (recommended) | Enterprise data platforms | Client credentials via Keycloak; 15-min access tokens |
+| Webhook signing secret | Verify webhooks | HMAC-SHA256 header |
+
+Scope: sites; listed robots or "all robots in these sites, including future ones"; data types; optional start date. Read-only by default (acknowledging alarms is an explicit extra permission). Mandatory expiry (≤ 12 months default policy), optional IP allowlist, rate-limit tier. Lifecycle: create (secret shown once; Argon2id hash + visible prefix) → rotate (overlap window, 7 days default) → revoke (≤ 60 s everywhere; OAuth tokens revoked too) → expire (reminders at 14 and 3 days; suspend/resume). Audit every change plus a daily access summary; alert on anomalies (volume spikes, new source networks).
+
+---
+
+## 14. Meet & Greet
+
+The platform owns the directory and route graph; speech and dialogue stay on the robot or a separate voice service — the platform only receives the resolved intent.
+
+- **Places** (rooms, desks, reception, lifts) linked to waypoints, with aliases; **People** (name, aliases, default place; calendar lookup in phase 2); **Route graph** (edges with cost; temporary closure of edges/nodes; stop or pass-through waypoints).
+- Flow: robot sends `ResolveRequest` (e.g. `go_to {query: "meeting with Jane Doe"}`) → platform fuzzy-matches people and places → returns a destination or 2–3 candidates → plans the cheapest open path (route planning engine) → sends a `Route` with revision → robot reports segment and ETA → `arrived` → home or next guest in the queue.
+- Live changes (skip a stop, pass through, insert a waypoint, change destination, close an edge): platform re-plans from the current segment and sends a `RoutePatch` with the next revision, which the robot acknowledges before following.
+- Privacy: no faces or voice stored by default; only the resolved request, route and outcome are logged.
+
+---
+
+## 15. Data model and storage
+
+PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
+
+| Entity | Key fields | Belongs to |
+| --- | --- | --- |
+| Tenant | name, license tier, retention policy, storage tier, data region | Platform |
+| Site | name, timezone, address, escalation contacts | Tenant |
+| User, RoleGrant | Keycloak subject, role, site scope | Tenant |
+| Robot | model, serial, role (inspection/guide), activity status, connectivity, last seen, certificate | Site |
+| RobotModel | code (A2, G1…), footprint, max speed, step height, energy profile, product image | Platform catalogue |
+| SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
+| SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |
+| Map, MapVersion | point-cloud tiles, occupancy grid, frame, geo-reference | Site |
+| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed | MapVersion |
+| POI | asset name, inspection pose, tags | MapVersion |
+| MapBundle | map version, keep-out and speed masks, checksum, signature, robot acks | MapVersion |
+| TemporaryClosure | edge or area, reason, expiry, created by | MapVersion |
+| Route, RouteVersion | ordered stops and tasks, path per leg, corridor and speed per segment, estimates, deviation policy | MapVersion |
+| RouteDeviation | run, local revision, location, reason, as-driven path, LiDAR snapshot, proposal status | MissionRun |
+| InspectionTask | sensor action, parameters, analysis location, analyzer | POI |
+| ThresholdRule | output, warning, alarm, hysteresis, rate, baseline | InspectionTask |
+| MissionRun | route version, robot, schedule, status, revision, data status | Site |
+| Capture | object keys, manifest entry, pose, time, status | MissionRun + POI + task |
+| UploadChunk | run, file, index, SHA-256, status, received at | MissionRun |
+| AnalysisResult | analyzer, location, worker, outputs, confidence | Capture |
+| Measurement *(hypertable)* | time, capture, POI, output, value, unit | AnalysisResult |
+| Alarm, AlarmEvent | severity, state, assignee; lifecycle steps | Measurement or Robot |
+| Place, Person | aliases, linked waypoint, calendar link (phase 2) | Site |
+| GuideRequest | query, resolved place, route revisions, outcome | Robot |
+| Command | type, payload, expiry, state, ack time, issued by | Robot |
+| TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
+| AuditEvent | time, actor, action, target, reason, previous-row hash | Tenant |
+| IntegrationCredential | type, name, prefix, secret hash, scopes, sites, robots, data types, expiry, IP allowlist, status, created by, last used | Tenant |
+| ExportProfile | destination, prefix, encrypted credential ref, scope, trigger, format, privacy | Tenant |
+| ExportDelivery | run/batch, files, bytes, attempts, status, delivered at | ExportProfile |
+| WebhookSubscription, WebhookDelivery | URL, events, signing secret, status; attempts, response code, time | Tenant |
+
+(`RobotModel` fields are to be confirmed with the robot specs, team input 4; listed as an open question in the design document.)
+
+Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in pg-boss tables and reference their capture or run.
+
+```text
+t/{tenant_id}/
+  sites/{site_id}/maps/{map_id}/v{n}/        point cloud, tiles, occupancy grid
+  robots/{robot_id}/runs/{run_id}/
+    raw/{sensor}/                           images, thermal, audio, acoustic frames
+    processed/annotated/                    analysed and annotated outputs
+    processed/features/
+    reports/                                mission report PDF
+    manifest.json                           run manifest with checksums
+  backups/                                  (self-hosted only, if chosen)
+```
+
+---
+
+## 16. APIs and contracts summary
+
+| Interface | Client | Transport | Examples |
+| --- | --- | --- | --- |
+| REST API `/v1` | Console, integrations | HTTPS; Keycloak tokens or API keys | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack` |
+| Live updates | Console | WebSocket, subscribed per site or robot | `robot.pose`, `robot.state`, `mission.progress`, `guide.progress`, `alarm.raised` |
+| Worker API | External workers | HTTPS + service token; webhooks | `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result` |
+| Robot Link | Robots | gRPC, mTLS, robot-initiated bidirectional stream | `RobotLink.Connect` with `Envelope` |
+| Upload | Robots | gRPC, mTLS, client stream with acks | `Ingest.Upload` |
+| Data API `/data/v1` | Customer platforms | HTTPS; API key or OAuth client credentials; read-only | `GET /data/v1/measurements?site=…&updated_since=…`, `GET /data/v1/captures/{id}/file`, `POST /data/v1/exports` |
+| Webhooks (out) | Customer systems | HTTPS POST, HMAC-SHA256 | `run.analysed`, `alarm.raised`, `export.delivered` |
+
+Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs only; large data in tables); keep event publishing behind one internal interface so the phase 2 broker can replace it. The console must reload state on WebSocket reconnect — live events are best-effort.
+
+---
+
+## 17. Decision log (D-01 … D-29; D-25 reserved for F-00)
+
+| ID | Decision |
+| --- | --- |
+| D-01 | Docker Compose for every install in phase 1; optional Helm chart in phase 2–3 |
+| D-02 | One host per install in phase 1; warm standby (manual `humanagi promote`) in phase 2 |
+| D-03 | The robot always opens the connection |
+| D-04 | Robot link: gRPC in phase 1, MQTT in phase 2, same protobuf envelope |
+| D-05 | Upload: gRPC chunked stream, SHA-256 + ACK per chunk, run checksum |
+| D-06 | Commands: ID, expiry, ack, revision; Stop is a software stop request |
+| D-07 | Console: React + TypeScript, Vite, static files on Nginx |
+| D-08 | Backend: one Fastify API (TypeScript) for console, workers and integrations |
+| D-09 | PostgreSQL 17 + TimescaleDB + PostGIS; row-level security |
+| D-10 | Job queue: pg-boss; 3 retries with backoff; dead-letter queue |
+| D-11 | Live events: LISTEN/NOTIFY in phase 1; MQTT broker in phase 2 |
+| D-12 | Object storage via S3 API; RustFS 1.0 bundled, pinned, pilot-validated (SeaweedFS fallback) |
+| D-13 | Identity: Keycloak (OIDC, SSO, MFA), roles from day one |
+| D-14 | Multi-tenancy: tenant and site on every record, enforced by RLS |
+| D-15 | New sensors by descriptor, no platform code change |
+| D-16 | Inspection review in the console; Grafana only for ops (phase 2) and engineering (phase 3) |
+| D-17 | Heavy vision on an optional GPU worker |
+| D-18 | No fixed robot limit; retention and storage per license tier |
+| D-19 | Localization on the robot; Wi-Fi/4G/5G; LoRaWAN in phase 2 |
+| D-20 | ROS 2 network isolated; edge agent is the only bridge |
+| D-21 | Customer data by push export and a read-only Data API |
+| D-22 | Integration credentials scoped, expiring, rotatable, revocable within 60 s |
+| D-23 | Map editor; versioned, signed map bundles enforced on robots |
+| D-24 | Route planner workspace on the shared map canvas; platform plans globally, robot re-plans locally within a deviation policy |
+| D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization; token organization → tenant → RoleGrant check → RLS |
+| D-27 | Per-install robot CA (offline root), one-year robot certificates by enrollment, revocation ≤ 60 s; separate signing and master keys |
+| D-28 | Outbound access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets |
+| D-29 | Robot protocol: fixed Envelope and field numbers; existing Edge Comms Agent messages fill the body; fields 30–39 for the config path |
+
+---
+
+## 18. Deployment and operations
+
+- One `docker-compose.yml` + `.env` per install, signed images; profiles `gpu`, `monitoring` (phase 2).
+- The `humanagi` tool: `install` (generates unique credentials, incl. RustFS keys; prepares the RustFS volume for UID 10001), `upgrade` (pull images → migrations as one-shot container → restart), `backup`, `restore` (tested at every release), `status`, `logs`; `promote` in phase 2. Field engineers never edit Compose files; all config lives in `.env` (maps 1:1 to Helm values later).
+- Every container: health check, `restart: unless-stopped`; systemd starts the stack at boot. Service restart < 60 s.
+- Backups: pgBackRest nightly base + continuous WAL (RPO ≤ 15 min, to confirm); nightly object-store copy to a customer-chosen location; restore on a new host within one working day (to confirm).
+- Licensing: signed license file (robots, sites, modules, retention, storage tier), checked offline. Online installs pull from our registry; air-gapped installs import an offline bundle.
+- Supply chain: signed images, SBOM per release, dependency scanning in CI.
+- RustFS: pin 1.0.x; run the pilot test suite (multipart, per-part checksums, versioning, lifecycle, backup, restore, upgrade) for every update.
+- Development: same images with a Compose override for hot reload (Vite dev server, `tsx watch`).
+
+---
+
+## 19. Non-functional targets
+
+| ID | Target |
+| --- | --- |
+| NFR-01 | Console first load < 3 s on site LAN (static files, code splitting; set a bundle budget in CI) |
+| NFR-02 | Robot status on screen ≤ 5 s after the robot reports it |
+| NFR-03 | Command reaches robot ≤ 1 s on site LAN when connected |
+| NFR-04 | Patrol data analysed ≤ 15 min after upload completes |
+| NFR-05 | No fixed robot limit per site |
+| NFR-06 | Retention per license tier (default 12 months, 10 TB) |
+| NFR-07 | No silent data loss |
+| NFR-08/09 | RPO ≤ 15 min, RTO one working day (phase 1, to confirm) |
+| NFR-10 | 99.5% monthly availability (phase 2, our cloud) |
+| NFR-11 | Service restart < 60 s |
+| NFR-12 | TLS 1.3; mTLS for robots |
+| NFR-13 | Every request checked for user, role, tenant |
+| NFR-14 | Tamper-evident audit log, ≥ 12 months |
+| NFR-15 | No breaking contract change without a new major version |
+| NFR-16 | ROS 2 unreachable from any network |
+| NFR-17 | Jobs survive restarts |
+| NFR-18 | Export delivered ≤ 15 min after a run is analysed (to confirm) |
+| NFR-19 | Credential revocation ≤ 60 s |
+| NFR-20 | Data API p95 < 500 ms per page (to confirm) |
+| NFR-21 | Map change reaches online robots ≤ 1 min |
+| NFR-22 | Auto route planning ≤ 5 s / 100 POIs; leg re-plan ≤ 1 s (to confirm) |
+| NFR-23 | Robot never enters keep-out offline; deviations reported ≤ 1 min after reconnect |
+
+---
+
+## 20. UI design system (current)
+
+The console's single job: **an operator must know, at a glance from across a control room, which robot needs them and why.**
+
+### 20.1 Principles
+1. **Status first.** Robot state and alarm severity have fixed colours, icons and words everywhere (screens, maps, reports). Nothing else borrows them.
+2. **Two equal themes, never mixed.** Dark is the default (24/7 control rooms, wall screens). Light is a complete theme (offices, printing). Each user picks a theme; every screen, including reports, renders fully in the chosen theme. Every component and contrast check works in both.
+3. **Calm until it matters.** Neutral surfaces, one accent colour for interaction, colour spent only on state.
+4. **Numbers are data.** Values, coordinates, IDs and timestamps in **Roboto Mono** with tabular figures and units.
+5. **Say what the robot will actually do.** Mission-level verbs; never imply more control or safety than the robot provides.
+
+### 20.2 Typography
+- **Roboto** (400, 500, 600, 700) for UI; **Roboto Mono** (400, 500) for data. Self-host the font files in the console build (air-gapped installs cannot reach Google Fonts).
+- Base size 14px (dense console).
+
+| Style | Font | Size / line | Weight | Use |
+| --- | --- | --- | --- | --- |
+| display | Roboto | 32 / 40, −0.01em | 600 | Page title on fleet overview and reports; once per page |
+| h1 | Roboto | 24 / 32 | 600 | Robot or mission page title |
+| h2 | Roboto | 18 / 26 | 600 | Panel and section titles |
+| h3 | Roboto | 15 / 22 | 600 | Card, POI and alarm titles |
+| body | Roboto | 14 / 20 | 400 | Default UI text |
+| body-strong | Roboto | 14 / 20 | 600 | Emphasis, button labels |
+| small | Roboto | 13 / 18 | 400 | Table cells, metadata, helper text |
+| label | Roboto | 11 / 16, +0.06em, uppercase | 600 | Field labels, table headers |
+| data-xl | Roboto Mono | 28 / 32 | 500 | KPI tiles, headline capture value |
+| data | Roboto Mono | 13 / 20 | 400 | Values, coordinates, IDs, serials, timestamps |
+
+### 20.3 Tokens (CSS custom properties)
+
+Theme is set by `data-theme="dark" | "light"` on `<html>`; dark is the default. Product code uses only these variables.
+
+```css
+:root, [data-theme="dark"] {
+  --bg-canvas:#0A0E13; --bg-surface:#11161D; --bg-raised:#18202A; --bg-overlay:#1F2935;
+  --border-subtle:#222C38; --border-control:#687689;
+  --text-primary:#E7EDF4; --text-secondary:#A3B0BF; --text-muted:#8693A3;
+  --accent:#6B9BFF; --accent-soft:#16264A; --on-accent:#07111F; --focus-ring:var(--accent);
+  --status-idle:#8D9AAB; --status-charging:#3DD68C; --status-inspecting:#A48BFF; --status-guiding:#2DD4C4;
+  --status-navigating:#4FB3FF; --status-paused:#F2B544; --status-error:#FF5C57; --status-offline:#6B7786;
+  --status-maintenance:#D08A55;
+  --sev-critical:var(--status-error); --sev-alarm:#FF8A3D; --sev-warning:var(--status-paused);
+  --sev-info:var(--status-navigating); --sev-ok:var(--status-charging);
+  --map-free:#141B23; --map-unknown:#0A0E13; --map-obstacle:#6F8296; --map-zone-nogo:#FF5C5733; --map-route-done:#3B4757;
+  --chart-1:var(--accent); --chart-2:var(--status-guiding); --chart-3:var(--status-inspecting); --chart-4:#C9D3DE;
+  --shadow-overlay:0 12px 32px rgba(0,0,0,0.55);
+}
+[data-theme="light"] {
+  --bg-canvas:#F4F6F9; --bg-surface:#FFFFFF; --bg-raised:#F0F3F7; --bg-overlay:#FFFFFF;
+  --border-subtle:#E1E6EC; --border-control:#7D8896;
+  --text-primary:#0E1620; --text-secondary:#4B5867; --text-muted:#5F6B78;
+  --accent:#2457D6; --accent-soft:#E3ECFF; --on-accent:#FFFFFF; --focus-ring:var(--accent);
+  --status-idle:#5E6B7A; --status-charging:#0B7A48; --status-inspecting:#6B4FD8; --status-guiding:#08776C;
+  --status-navigating:#0B6FB8; --status-paused:#946100; --status-error:#C8282B; --status-offline:#76808E;
+  --status-maintenance:#9C5A25;
+  --sev-critical:var(--status-error); --sev-alarm:#B34A08; --sev-warning:var(--status-paused);
+  --sev-info:var(--status-navigating); --sev-ok:var(--status-charging);
+  --map-free:#FFFFFF; --map-unknown:#E4E8EE; --map-obstacle:#3D4A58; --map-zone-nogo:#C8282B26; --map-route-done:#B6C0CC;
+  --chart-1:var(--accent); --chart-2:var(--status-guiding); --chart-3:var(--status-inspecting); --chart-4:#3D4A58;
+  --shadow-overlay:0 8px 24px rgba(14,22,32,0.16);
+}
+:root {
+  --font-sans:"Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:"Roboto Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px;
+  --radius-sm:4px; --radius-md:6px; --radius-lg:10px; --radius-xl:14px; --radius-pill:999px;
+  --control-sm:28px; --control-md:36px; --control-lg:44px;
+  --nav-width:232px; --nav-width-collapsed:64px; --topbar-height:56px;
+}
+```
+
+Token usage:
+- Backgrounds step up: `bg-canvas` (app) → `bg-surface` (panels, cards, nav) → `bg-raised` (hover, inputs, nested, secondary buttons) → `bg-overlay` (menus, dialogs, map tooltips, with `shadow-overlay`).
+- Text: `text-primary` content and values; `text-secondary` labels and headers; `text-muted` units, timestamps, placeholders only.
+- `accent` is the **only interactive colour** (primary buttons, links, selection via `accent-soft`, focus, the active route on a map). It never means a status.
+- Borders: `border-subtle` decorative only; `border-control` for anything operable (3:1).
+- Cards never cast shadows; only overlays use `shadow-overlay`.
+- Spacing on a 4px grid. Cards: `space-4` padding, `radius-lg`. Controls: `radius-md`. Chips: `radius-sm`. Dialogs: `radius-xl`.
+- Control heights: `control-md` default; `control-lg` for mission commands and gloved tablet use; `control-sm` for dense tables and toolbars.
+
+### 20.4 Status and severity (fixed)
+
+| Robot status | Token | Lucide icon | Map marker |
+| --- | --- | --- | --- |
+| Idle | `status-idle` | `circle-pause` | Solid grey |
+| Charging | `status-charging` | `battery-charging` | Solid green, on dock |
+| Inspecting | `status-inspecting` | `scan-search` | Solid violet, with heading |
+| Guiding | `status-guiding` | `footprints` | Solid teal, with heading |
+| Navigating | `status-navigating` | `navigation` | Solid blue, with heading |
+| Paused | `status-paused` | `pause` | Solid amber |
+| Error | `status-error` | `octagon-alert` | Solid red, pulsing ring |
+| Offline | `status-offline` | `wifi-off` | Hollow, dashed, last known position |
+| Maintenance | `status-maintenance` | `wrench` | Hollow, solid outline |
+
+| Severity | Token | Meaning |
+| --- | --- | --- |
+| Critical | `sev-critical` | Act now: robot fault or value far past its alarm limit |
+| Alarm | `sev-alarm` | Value crossed its alarm threshold |
+| Warning | `sev-warning` | Value in the warning band |
+| Info | `sev-info` | Notice: analysis finished, upload complete |
+| OK | `sev-ok` | Within limits |
+
+Status colour fills only small things: dots, chip tints at 14% (`color-mix(in srgb, var(--c) 14%, transparent)`), map markers, the left edge of an alarm row. Large areas stay neutral. Always icon + word with the colour.
+
+### 20.5 App shell and layout
+- **Side navigation**: `nav-width` 232px on `bg-surface`, collapsible to a 64px icon rail with a **burger button** at the top of the nav (`aria-label` "Collapse menu"/"Expand menu", `aria-expanded`). Collapsed: labels hidden (shown as tooltips/`title`), the alarm count becomes a small badge on the icon, group headings become dividers. Remember the choice per user. Items: Fleet, Live map, Missions (→ Routes / route planner), Inspections, Alarms (count of unacknowledged in `sev-alarm`), Reports; Admin group: Robots, Users and roles (plus sensors, integrations by role). Current page: `accent-soft` background, `accent` icon. Tenant/site switcher at the top. Hidden, not disabled, by role.
+- **Top bar**: 56px on `bg-surface`: site selector, search ("Search robots, POIs, alarms"), notifications, avatar.
+- **Pages** are fluid: page padding `space-6` (32px) on desktop; side menu + content in a wrapping flex row so the nav stacks on narrow screens; wide tables scroll inside their box.
+- Icons: **Lucide**, 16px inline / 20px navigation, stroke 1.75, `currentColor`. Status icons are reserved for their states.
+
+### 20.6 Components (`packages/design-system`, `hf-` class prefix)
+
+| Component | Rules |
+| --- | --- |
+| **Button** | Verbs in sentence case. Primary (`accent`/`on-accent`, max one per view), Secondary (`bg-raised` + `border-control`), Ghost (toolbars, rows), Danger (`status-error` outline; admin deletes only). Sizes sm/md/lg. Disabled keeps its label and gets a tooltip saying why ("Robot offline") |
+| **StopButton** | "Stop Q-07"; `control-lg`; 2px `status-error` border, 14% tint, `text-primary` label; press-and-hold 600 ms or confirm; mandatory hint text (rule 3); placed apart from Pause/Resume at the end of the command bar |
+| **StatusChip** | Nine states only (§20.4); 14% tint, `text-primary` label; Offline is hollow (1px `status-offline` outline) and appends time since last message; never used for alarms |
+| **SeverityBadge** | Outline badge in `sev-*`, uppercase label style; Critical is filled (`sev-critical` + `on-accent`); always next to the value/title it qualifies |
+| **AlarmRow** | 4px left edge in severity colour; title = asset + measurement + value; meta = robot, site, time, state; actions follow the lifecycle (Acknowledge primary while unacknowledged → Assign → Resolve); acknowledged rows at 72% opacity; sorted by severity then time; Critical never grouped |
+| **RobotCard** | Media panel (robot-model product image on `bg-raised`, bottom-aligned; StatusChip top-left, model code top-right in data style); name + model + sensor kit; task with progress; telemetry row; at most one alert line ("+2 more"). Offline image greyscale 50%. Selected: 2px `accent` ring. Whole card is one link. Width 260–300px; grid sorts Error/open alarms/Offline first |
+| **KpiTile** | Label + `data-xl` value (unit in `text-muted`) + one delta line; bad deltas `sev-alarm`; max four per row; each answers an operator question |
+| **DataTable** | Label-style header; 13px body; numbers/IDs/timestamps right-aligned in data style; hover `bg-raised`; selected `accent-soft`; status via StatusChip/SeverityBadge, never coloured text; every map layer has a table twin |
+| **Field** | Label above (label style; unit in the label "Alarm level · °C"); input on `bg-raised` with `border-control`; help in `text-muted`; errors replace help text in `status-error` |
+| **Tabs** | Active: `text-primary` + 2px `accent` underline; count chip where attention may be needed; max five tabs |
+| **Telemetry** | Battery 40×8 pill + % (green > 30%, amber 15–30%, red < 15%); signal four bars (lit `text-secondary`, unlit `border-subtle`); upload backlog "2.4 GB queued" |
+| **ThresholdBar** | Value against OK/warning/alarm bands (severity tokens mixed into `bg-raised` at 30/45/55%); value tick `text-primary`; limits printed beneath |
+| **PoiProgress** | Diamond per POI (same as map): grey outline pending, `accent` ring current, filled `sev-*` result, dashed skipped (reason in sub-line); processing state sub-line; value column in data style |
+| **CaptureCard** | Media (viewer from descriptor; sensor images keep their own palettes, never theme-tinted) → POI name → headline value → SeverityBadge → time and robot; "Waiting for analysis" state with location |
+| **MapMarkers** | See §20.7 |
+| **SideNav** | See §20.5 |
+
+### 20.7 Maps
+- 2D occupancy view by default (`map-free`, `map-unknown`, `map-obstacle`); 3D point cloud (phase 2) uses `map-obstacle` for points.
+- Active route: `accent` (2px) with direction arrows; travelled part `map-route-done`. Waypoints: small hollow circles. POIs: 12px diamonds filled with the latest `sev-*` result, grey outline when pending.
+- Robots: 20px circle in status colour with heading wedge; selected = 2px `accent` ring; Offline = hollow, dashed, last known pose, "last seen"; Error = extra `status-error` ring.
+- Docks: rounded square with `battery-charging` glyph. No-go/keep-out: `map-zone-nogo` fill with dashed `status-error` outline. Speed zones: `status-guiding` 12% tint with dashed outline and the limit label. Temporary closures: `status-paused` tint with dashed outline and "closed until …".
+- Route planner: numbered stop circles, via-points as hollow `accent` circles, locked legs highlighted with a lock glyph; selected stop gets an `accent` ring; validation messages listed beside the map.
+- Labels on hover and for the selected item only. Every map has a list/table equivalent.
+
+### 20.8 Voice and content
+- Plain, short, operational; sentence case everywhere.
+- Object first, then state: "Q-07 paused at waypoint 7"; "Pump P-101 bearing 78.4 °C — above alarm (75 °C)". Always the unit and the threshold beside an out-of-range value.
+- Site-local 24-hour times plus relative recency: "10:42 · 4 min ago".
+- Buttons are verbs; physical actions name the robot ("Stop Q-07").
+- No exclamation marks, emoji or humour in alarms.
+
+### 20.9 Accessibility
+- Text ≥ 4.5:1 in both themes; icons, control borders and focus rings ≥ 3:1. Focus ring 2px `focus-ring`, 2px offset.
+- Status and severity never colour-only. Every map action has a list equivalent.
+- Every command keyboard-reachable; real `<button>`/`<a>`/`<label>` elements; `aria-label` on icon-only buttons.
+- Touch targets ≥ 44px on tablet views.
+- Run axe checks in Playwright for both themes.
+
+### 20.10 Key screens (reference designs, both themes)
+Fleet overview · Robot dashboard (inspection, Q-07) · Live map (2D LiDAR) · Route planner (Route A) · Mission report (Route A) · Meet & Greet live route (H-02) · Super admin sensor catalogue. Sample robots, sites and values in those screens are illustrative.
+
+---
+
+## 21. Testing and quality gates
+
+- **Unit tests** for domain logic (TypeScript and Python); planner tests with fixed maps and expected stop orders/paths.
+- **Contract tests**: `buf breaking` on protobuf; OpenAPI diff on REST and Data API; JSON Schema tests for manifests, descriptors and export schemas.
+- **Tenancy tests**: every repository/endpoint has a cross-tenant access test that must fail to read or write.
+- **Integrity tests**: interrupted uploads resume and verify; robots never delete unverified data; idempotent re-processing of jobs.
+- **Robot simulation**: a fake edge agent that connects over mTLS, streams state/pose, receives commands and uploads runs — used in CI end-to-end tests (including offline periods, reconnects and route deviations).
+- **E2E + accessibility**: Playwright across key flows in dark and light themes with axe.
+- **Performance budgets** from §19 (console bundle size, status latency, planner time).
+- **RustFS pilot suite** before first customer install and for each RustFS update.
+
+---
+
+## 22. Open questions (defaults already assumed)
+
+- Product name and logo (working name "HumanAGI Fleet").
+- RustFS pilot results (fallback SeaweedFS).
+- Recovery targets (RPO ≤ 15 min, RTO one working day) — confirm with first customers.
+- Retention tiers to sell; air-gapped installs from day one?
+- Legal basis and face-blurring rules for PPE detection images (also for exports).
+- Export delivery (≤ 15 min), Data API p95 (< 500 ms), planner targets and deviation-policy defaults — confirm in the pilot.
+- Phase 2 MQTT broker choice (Mosquitto, EMQX or NATS).
+- Permission from Unitree before A2/G1 product images ship in the product or marketing.
+- RobotModel fields — confirm with the robot specs (team input 4).
+
+## 23. Glossary
+
+**POI** point of interest (asset + inspection pose + tasks) · **Mission run** one execution of a route version · **Route version** a published, immutable planned route · **Local revision** a robot-side change for the current run (`r3.L1`) · **Map bundle** signed, versioned package of grid, masks, graph and POIs sent to robots · **Keep-out mask / speed mask** rasterised no-go and speed constraints enforced by robot navigation · **Deviation policy** limits for on-robot re-planning · **Temporary closure** time-limited block on an edge or area, applied without a new map version · **Edge agent** robot-side software on the Jetson · **Robot Link** the robot-initiated gRPC stream · **Export profile** a push-export configuration to customer storage · **Integration credential** API key or OAuth client for the Data API · **EGM** Elephant-Goldfish Model, the Claude Code plugin used to design each backlog item: the *Elephant* is the session that knows the context and writes; a *Goldfish* is a reviewer subagent started with no context, so it judges only what is written · **Full / Lite** the two EGM workflows per backlog item (§5.1) · **IDs** `F-nn` backlog item, `M0`–`M10` backlog milestone, `UC-nn` use case and `NFR-nn` non-functional requirement (design document), `D-nn` decision and `ADR-nnnn` its record

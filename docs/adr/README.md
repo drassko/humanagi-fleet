@@ -1,0 +1,52 @@
+# Architecture Decision Records — HumanAGI Fleet
+
+This folder records the architectural decisions behind the HumanAGI Fleet platform. Each record explains one decision: the context, the options considered, what was chosen, and the consequences.
+
+The **Architecture Design Document** (`docs/architecture/`) is the single source of truth for the current design. Its decision log (D-01 to D-29; D-25 is reserved for F-00) lists what was decided. These records add why, and what was rejected.
+
+## How to use these records
+
+- **One decision per file**, numbered in order (`NNNN-short-title.md`). Numbers are never reused.
+- **Don't rewrite an accepted record when a decision changes.** Write a new ADR, set the old one's status to `Superseded by ADR-NNNN`, and update the design document.
+- **New decisions** start from [`template.md`](template.md) with status `Proposed`. They become `Accepted` after review.
+- **Keep records short.** A record explains a decision; the design document holds the full design.
+
+## Index
+
+| ADR | Decision log | Decision | Phase | Status |
+| --- | --- | --- | --- | --- |
+| [0001](0001-docker-compose-deployment.md) | D-01 | Docker Compose for every install in phase 1; optional Helm chart later | 1–3 | Accepted |
+| [0002](0002-single-host-then-warm-standby.md) | D-02 | One host per install in phase 1; warm standby in phase 2 | 1–2 | Accepted |
+| [0003](0003-robot-initiated-connections.md) | D-03 | The robot always opens the connection to the platform | 1 | Accepted |
+| [0004](0004-robot-link-grpc-then-mqtt.md) | D-04 | Robot link: gRPC in phase 1, MQTT in phase 2, same protobuf envelope | 1–2 | Accepted |
+| [0005](0005-chunked-upload-integrity-chain.md) | D-05 | Upload: gRPC chunked stream with SHA-256 and ACK per chunk and a run checksum | 1 | Accepted |
+| [0006](0006-command-semantics-and-stop-request.md) | D-06 | Commands carry ID, expiry, acknowledgement and revision; Stop is a software stop request | 1 | Accepted |
+| [0007](0007-console-react-vite.md) | D-07 | Console: React and TypeScript, built with Vite, served by Nginx | 1 | Accepted |
+| [0008](0008-backend-fastify-single-api.md) | D-08 | Backend: one Fastify API in TypeScript | 1 | Accepted |
+| [0009](0009-postgresql-timescaledb-postgis.md) | D-09 | PostgreSQL 17 with TimescaleDB and PostGIS; row-level security | 1 | Accepted |
+| [0010](0010-job-queue-pg-boss.md) | D-10 | Job queue: pg-boss; 3 retries with backoff; dead-letter queue | 1 | Accepted |
+| [0011](0011-live-events-listen-notify.md) | D-11 | Live events via LISTEN/NOTIFY; MQTT broker takes over in phase 2 | 1–2 | Accepted |
+| [0012](0012-object-storage-rustfs.md) | D-12 | Object storage via S3 API; RustFS 1.0 bundled, pinned and pilot-validated; not MinIO | 1 | Accepted (conditional on pilot) |
+| [0013](0013-identity-keycloak.md) | D-13 | Identity: Keycloak (OIDC, SSO, MFA), roles from day one | 1 | Accepted |
+| [0014](0014-multi-tenancy-row-level-security.md) | D-14 | Multi-tenancy enforced by row-level security | 1 | Accepted |
+| [0015](0015-sensor-descriptors.md) | D-15 | New sensors added by descriptor, without platform code changes | 1 | Accepted |
+| [0016](0016-inspection-review-in-console-grafana-for-ops.md) | D-16 | Inspection review in the console; Grafana for ops and engineering | 1–3 | Accepted |
+| [0017](0017-optional-gpu-worker.md) | D-17 | Heavy vision analysis on an optional GPU worker | 1 | Accepted |
+| [0018](0018-licence-tiers-no-robot-limit.md) | D-18 | No fixed robot limit; retention and storage per licence tier | 1 | Accepted |
+| [0019](0019-localisation-on-robot.md) | D-19 | Localisation on the robot; LoRaWAN fallback in phase 2 | 1–2 | Accepted |
+| [0020](0020-ros2-network-isolation.md) | D-20 | ROS 2 network isolated; edge agent is the only bridge | 1 | Accepted |
+| [0021](0021-customer-data-push-export-and-data-api.md) | D-21 | Customer data via push export and a read-only Data API | 1 | Accepted |
+| [0022](0022-scoped-revocable-integration-credentials.md) | D-22 | Scoped, expiring, rotatable, revocable integration credentials | 1 | Accepted |
+| [0023](0023-map-editor-signed-map-bundles.md) | D-23 | Map editor with versioned, signed bundles enforced on robots | 1 | Accepted |
+| [0024](0024-route-planner-and-on-robot-replanning.md) | D-24 | Route planner workspace; platform plans globally, robot re-plans locally within a deviation policy | 1 | Accepted |
+| 0025 | D-25 | Monorepo layout and tooling (written in backlog item F-00) | 1 | Reserved |
+| [0026](0026-keycloak-shared-realm-organizations.md) | D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization | 1 | Accepted |
+| [0027](0027-per-install-robot-ca-and-platform-keys.md) | D-27 | Per-install robot CA with long-lived certificates; separate per-install signing and master keys | 1 | Accepted |
+| [0028](0028-per-container-egress-allow-list.md) | D-28 | Outbound access by per-container allow-list (`exporter`, `keycloak`); amends ADR-0021's egress statement | 1 | Accepted |
+| [0029](0029-robot-protocol-precedence.md) | D-29 | Robot protocol: fixed new Envelope, filled with the existing Edge Comms Agent messages; config path in fields 30–39 | 1 | Accepted (check against inputs 1–3 before F-06) |
+
+Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted.
+
+## Review note
+
+ADR-0001 to ADR-0023 were written on 25 November 2026 and ADR-0024 on 12 December 2026, from the Architecture Design Document and the design discussions behind it. The rejected options in each record reflect the reasoning that shaped the design. Before treating the set as final, the team should check each "Options considered" section and add anything that was weighed but is missing.
