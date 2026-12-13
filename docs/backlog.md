@@ -46,7 +46,7 @@ Depends on: nothing. Inputs: none.
 - ADR-0025 written (status Proposed) and added to `docs/adr/README.md`.
 - A documentation drift check runs in CI and fails on any difference between the copies: CLAUDE.md §17 vs the design document's decision log and the accepted ADRs in the ADR index (decision IDs only: the three lists word each decision differently on purpose; Proposed and Reserved records are skipped); CLAUDE.md §19 vs the NFR table; the roles table; Envelope field names and numbers; container names in the service inventory; entity names in the data model table; CLAUDE.md §20.3 vs `docs/design-system/tokens.css`; `tokens.json` values vs `tokens.css`. It reports which table differs and where.
 
-### F-01 Design system package — Full — building
+### F-01 Design system package — Full — done
 Implements: CLAUDE.md §20; `docs/design-system/`; screens in `docs/screens/`; D-07.
 **Scope (RFC `docs/designs/RFC-m1-identity-tenancy.md`, 2026-12-13):** F-01 delivers the foundations and only the components the M0 and M1 screens use (shell, login landing, sites, users and invitations, tenant creation). Robot, alarm and map components are built by the items that first use them (F-10, F-12, F-14, F-18, F-22), under the contribution contract below.
 **The design must decide:** the exact component list for M0/M1 and its props, validated against composition stories of the M1 screens; the self-hosted font source for Roboto and Roboto Mono and how it is pinned; the pinned Lucide version; the contrast-check tool; the CSS lint tool for the no-hex rule.
