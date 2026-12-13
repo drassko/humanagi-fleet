@@ -10,3 +10,13 @@ Approved per-feature designs from the EGM workflow, one file per backlog item: `
 - Only designs approved by a person are saved here. Drafts and concept briefs stay out of `main`.
 - Run `/egm:egm-drift-report` on this folder after each milestone.
 - Files named `RFC-<slug>.md` are brainstorm briefs published for team feedback. They are not approved backlog-item designs, and the drift report skips them.
+
+## Index
+
+| Design | Item | Status | Date | Author |
+| --- | --- | --- | --- | --- |
+| [F-00-repository-scaffolding.md](F-00-repository-scaffolding.md) | F-00 Repository scaffolding (Lite) | Approved, built | 2026-12-12 | Dragan Stankovski |
+| [F-03-tenancy-rls.md](F-03-tenancy-rls.md) | F-03 Tenancy and row-level security (Full) | Approved (EGM review stages 5–9 resolved) | 2026-12-13 | Dragan Stankovski |
+| [RFC-m1-identity-tenancy.md](RFC-m1-identity-tenancy.md) | M0 + M1 brainstorm brief | RFC | 2026-12-13 | Dragan Stankovski |
+| [RFC-m1-keycloak-spike.md](RFC-m1-keycloak-spike.md) | Keycloak 26.8.2 spike for M1 | RFC | 2026-12-13 | Dragan Stankovski |
+| [RFC-starter-kit-readiness.md](RFC-starter-kit-readiness.md) | Starter kit readiness brief | RFC | 2026-12-12 | Dragan Stankovski |

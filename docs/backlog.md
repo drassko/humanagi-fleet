@@ -71,7 +71,7 @@ Depends on: F-01. Inputs: none.
 
 ## M1 — Identity, tenancy and audit
 
-### F-03 Tenancy and row-level security — Full — todo
+### F-03 Tenancy and row-level security — Full — approved
 Implements: Tenancy, identity and roles; Data model (Tenant, Site, Person, Membership, RoleGrant); D-14; ADR-0026 (Tenant stores its Keycloak organization ID, per the Keycloak spike in `docs/designs/RFC-m1-identity-tenancy.md`).
 Depends on: F-00. Inputs: none.
 **Stub until F-04:** cross-tenant tests set the database context directly; token-based cross-tenant tests are added in F-04. **Stub until F-20:** F-03 provides the tenant-context helper for background jobs and tests it with a dummy job; F-20 must run every job through it.
@@ -81,7 +81,7 @@ Depends on: F-00. Inputs: none.
 - A catalog test: every table with `tenant_id` has RLS enabled and forced, at least one policy and no PUBLIC grant.
 - Cross-tenant tests: reading or writing another tenant's rows fails for every table.
 - `api` runs in Compose behind Nginx at `/v1` (problem+json errors, request ID, OpenAPI from schemas).
-- Internal TLS (ADR-0030) for `api`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- Internal TLS (ADR-0030) for `api`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full`, verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports. (`api`'s object-storage client arrives with F-12, which carries its TLS criterion.)
 
 ### F-05 Audit log — Full — todo
 Implements: Security controls (Audit); NFR-14; ADR-0035 (reserved; written in this item). Decided in `docs/designs/RFC-m1-identity-tenancy.md`: one chain per tenant plus a platform chain, cross-anchored when a tenant is created; chain heads anchored outside the database from the start; Keycloak's own login and credential events are scoped out of the chain (Keycloak's event store records them). **The design must decide:** how concurrent writes are ordered and whether append-only is enforced by grants or triggers.
@@ -195,6 +195,7 @@ Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payl
 - Robot dashboard (F-10) shows latest captures.
 - A test proves the correlation ID of an upload reaches the analysis job payload it creates.
 - Internal TLS (ADR-0030) for `ingest`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- `api`'s object-storage client (signed capture links) requires TLS 1.3 and verifies the internal CA, like `ingest`'s (moved from F-03).
 - Adds CaptureCard to `packages/design-system` under F-01's contribution contract.
 
 ## M5 — Maps
