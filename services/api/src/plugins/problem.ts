@@ -1,0 +1,119 @@
+/**
+ * Errors as application/problem+json (RFC 9457) with a stable URN type and the
+ * request ID (CLAUDE.md §5.3). 5xx responses carry a fixed sentence, never the
+ * error's message, so SQL and secrets never reach a client (rule 15).
+ */
+import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import fp from "fastify-plugin";
+import { isTenantContextError } from "../db/errors.js";
+
+export const PROBLEM_CONTENT_TYPE = "application/problem+json";
+
+export const PROBLEM_TYPES = {
+  "not-found": { type: "urn:humanagi:problem:not-found", title: "Not found", status: 404 },
+  validation: { type: "urn:humanagi:problem:validation", title: "Invalid request", status: 400 },
+  "bad-request": { type: "urn:humanagi:problem:bad-request", title: "Bad request", status: 400 },
+  internal: { type: "urn:humanagi:problem:internal", title: "Internal error", status: 500 },
+  "service-unavailable": {
+    type: "urn:humanagi:problem:service-unavailable",
+    title: "Service unavailable",
+    status: 503,
+  },
+  "rate-limited": {
+    type: "urn:humanagi:problem:rate-limited",
+    title: "Too many requests",
+    status: 429,
+  },
+} as const;
+
+export type ProblemSlug = keyof typeof PROBLEM_TYPES;
+
+export const INTERNAL_DETAIL =
+  "An internal error occurred. Quote the request ID when reporting it.";
+
+export interface Problem {
+  type: string;
+  title: string;
+  status: number;
+  detail?: string;
+  request_id: string;
+  errors?: { path: string; message: string }[];
+}
+
+export function problem(
+  slug: ProblemSlug,
+  requestId: string,
+  extra: { detail?: string; errors?: Problem["errors"]; status?: number } = {},
+): Problem {
+  const base = PROBLEM_TYPES[slug];
+  return {
+    type: base.type,
+    title: base.title,
+    status: extra.status ?? base.status,
+    ...(extra.detail === undefined ? {} : { detail: extra.detail }),
+    request_id: requestId,
+    ...(extra.errors === undefined ? {} : { errors: extra.errors }),
+  };
+}
+
+/** Sends a problem with its status and content type. */
+export function sendProblem(reply: FastifyReply, body: Problem): FastifyReply {
+  return reply.code(body.status).type(PROBLEM_CONTENT_TYPE).send(body);
+}
+
+/** Thrown by the rate limiter (plugins/rate-limit.ts) when a client goes over its limit. */
+export class RateLimitedError extends Error {
+  override name = "RateLimitedError";
+  readonly statusCode = 429;
+  constructor(readonly retryAfterSeconds: number) {
+    super("Rate limit exceeded");
+  }
+}
+
+function handleError(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {
+  if (error instanceof RateLimitedError) {
+    // @fastify/rate-limit has already set Retry-After on the reply.
+    return sendProblem(
+      reply,
+      problem("rate-limited", request.id, {
+        detail: `Retry after ${error.retryAfterSeconds} s.`,
+      }),
+    );
+  }
+  if (error.validation) {
+    const context = error.validationContext ?? "request";
+    return sendProblem(
+      reply,
+      problem("validation", request.id, {
+        errors: error.validation.map((v) => ({
+          path: `${context}${v.instancePath}`,
+          message: v.message ?? "is invalid",
+        })),
+      }),
+    );
+  }
+  // Fastify's own client errors (malformed JSON, unsupported media type, body too
+  // large): their messages are the framework's, never user data or secrets.
+  const status = error.statusCode ?? 500;
+  if (status >= 400 && status < 500 && error.code?.startsWith("FST_")) {
+    return sendProblem(
+      reply,
+      problem("bad-request", request.id, { status, detail: error.message }),
+    );
+  }
+  request.log.error(
+    { err: error, ...(isTenantContextError(error) ? { tenant_context_missing: true } : {}) },
+    "request failed",
+  );
+  return sendProblem(reply, problem("internal", request.id, { detail: INTERNAL_DETAIL }));
+}
+
+export const problemPlugin = fp(
+  (app) => {
+    app.setErrorHandler(handleError);
+    app.setNotFoundHandler((request, reply) =>
+      sendProblem(reply, problem("not-found", request.id)),
+    );
+  },
+  { name: "humanagi-problem" },
+);

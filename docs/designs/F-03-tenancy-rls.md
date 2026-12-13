@@ -323,7 +323,7 @@ Fastify 5, TypeScript, entry point `services/api/src/index.ts`.
   - Both are returned as response headers and bound to the request logger, the logger from F-00 (repository scaffolding), which redacts secrets.
 - **Errors.** One error handler and one not-found handler return `application/problem+json` (RFC 9457) with `type`, `title`, `status`, `detail` and `request_id`.
   - `type` is a stable URN, `urn:humanagi:problem:<slug>`.
-  - Starting slugs: `not-found`, `validation`, `internal`, `service-unavailable`, `rate-limited`.
+  - Starting slugs: `not-found`, `validation`, `bad-request`, `internal`, `service-unavailable`, `rate-limited`. `bad-request` covers Fastify's own client errors (malformed JSON, unsupported media type, body too large), which would otherwise become 500s; it was added during the build.
   - For 5xx responses, `detail` is a fixed sentence, never the error's message, so secrets and SQL never reach a client (rule 15).
 - **Schemas and OpenAPI.**
   - Every route declares JSON Schema for its request and response, written with TypeBox, which is Fastify's TypeScript type provider.
@@ -332,7 +332,7 @@ Fastify 5, TypeScript, entry point `services/api/src/index.ts`.
   - The OpenAPI diff check in CI (CLAUDE.md §21) starts in F-04, when there is a real endpoint to compare.
 - **Rate limiting.**
   - `@fastify/rate-limit` is registered with `global: false` and an in-memory store; limits are per process, which matches the single-host deployment.
-  - The key is the client address. Nginx overwrites `X-Forwarded-For` with `$remote_addr`, and Fastify trusts exactly one proxy hop (`trustProxy: 1`), so a client cannot choose its own key.
+  - The key is the client address. Nginx overwrites `X-Forwarded-For` with `$remote_addr`, and Fastify trusts exactly one proxy hop, so a client cannot choose its own key. The trust is a function, `trustNginxHop`: it reads `X-Forwarded-For` only when the immediate peer (hop 0) has a private address, which is the Docker network Nginx connects from. A numeric `trustProxy: 1` cannot be used: Fastify 5.12 deliberately treats any hop count as "trust nothing", because a hop count cannot check who the peer is (found during the build).
   - A route opts in through `config.rateLimit`. Going over the limit returns 429 problem+json with `Retry-After`.
   - No F-03 route uses it; a test route proves the wiring and the key. F-31 applies it to invitation acceptance, and the Data API (F-27) adds its own tiers.
 - **Route registry.** An `onRoute` hook records every route. A route declares `config.audit` as either `{ action: '<name>' }` or `'none'`. A `POST`, `PUT`, `PATCH` or `DELETE` route without it stops the server at startup with a message naming the route. F-03 has no state-changing routes; a test proves the check. F-05 turns the declared action into the audit write.
@@ -777,7 +777,7 @@ Each phase ends with a check that must pass before the next starts.
 *   **Type / Scope**: rate limiting.
 *   **Proposed Changes**:
     *   registers `@fastify/rate-limit` with `global: false`;
-    *   `keyGenerator` returns `request.ip`, which with `trustProxy: 1` (file 26) is the address Nginx wrote into `X-Forwarded-For`;
+    *   `keyGenerator` returns `request.ip`, which with `trustNginxHop` (file 26) is the address Nginx wrote into `X-Forwarded-For`;
     *   `errorResponseBuilder` produces the `rate-limited` problem.
 
 ##### 24. `services/api/src/plugins/route-registry.ts` (Create)
@@ -802,7 +802,7 @@ Each phase ends with a check that must pass before the next starts.
 *   **Proposed Changes**:
     *   `buildServer({ config, db, logger })` returns a Fastify instance with:
         *   `https: { key, cert, minVersion: 'TLSv1.3' }`, or no `https` when `config.tls` is absent, which only tests use with `inject`;
-        *   `trustProxy: 1`, trusting exactly one hop (Nginx);
+        *   `trustProxy: trustNginxHop`, trusting exactly one hop (Nginx): hop 0 only, and only from a private address;
         *   the constructor options `genReqId` (file 20), `requestIdHeader: false`, `requestIdLogLabel: 'request_id'` and `loggerInstance: logger`;
         *   the plugins in this order: request-id, problem, route-registry, openapi, rate-limit, then routes;
         *   the shutting-down flag read by `/v1/ready`.

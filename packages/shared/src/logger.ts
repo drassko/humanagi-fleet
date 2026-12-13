@@ -109,12 +109,29 @@ export function createLogger(service: string, destination?: DestinationStream): 
   return logger;
 }
 
-/** Returns the incoming correlation ID, or a new one when there is none. */
+/** An incoming request or correlation ID is kept only if it matches this: 1–64 of [A-Za-z0-9-]. */
+export const CORRELATION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * Returns the incoming request or correlation ID when it is 1–64 characters of
+ * `[A-Za-z0-9-]`, and a new UUID otherwise, so a client cannot inject log
+ * content or oversized values through the header.
+ */
 export function correlationId(incoming?: string | null): string {
-  return incoming && incoming.trim() !== "" ? incoming : randomUUID();
+  return typeof incoming === "string" && CORRELATION_ID_PATTERN.test(incoming)
+    ? incoming
+    : randomUUID();
 }
 
-/** A child logger that carries the request context on every line. */
-export function withContext(logger: Logger, context: LogContext): Logger {
+export type { Logger } from "pino";
+
+/**
+ * A child logger that carries the request context on every line. Accepts any
+ * pino-compatible logger, including Fastify's request logger.
+ */
+export function withContext<L extends { child(bindings: LogContext): L }>(
+  logger: L,
+  context: LogContext,
+): L {
   return logger.child(context);
 }

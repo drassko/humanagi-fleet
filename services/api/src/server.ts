@@ -1,0 +1,94 @@
+/**
+ * Assembles the API (F-03, T4): TLS 1.3, request IDs, problem+json errors, the
+ * route registry, OpenAPI, rate limiting, then the routes. Used by index.ts and
+ * by the tests, which leave out TLS and call `inject`.
+ */
+import type { Server } from "node:http";
+import { BlockList, isIPv4 } from "node:net";
+import Fastify, { type FastifyHttpOptions, type FastifyInstance } from "fastify";
+import type { Logger } from "@humanagi/shared";
+import type { TlsConfig } from "./config.js";
+import type { Db } from "./db/index.js";
+import { openapiPlugin } from "./plugins/openapi.js";
+import { problemPlugin } from "./plugins/problem.js";
+import { rateLimitPlugin } from "./plugins/rate-limit.js";
+import { genReqId, requestIdPlugin } from "./plugins/request-id.js";
+import { routeRegistryPlugin } from "./plugins/route-registry.js";
+import { healthRoutes } from "./routes/health.js";
+
+// Private address ranges: the Docker network Nginx reaches the API from.
+const PRIVATE = new BlockList();
+PRIVATE.addSubnet("10.0.0.0", 8, "ipv4");
+PRIVATE.addSubnet("172.16.0.0", 12, "ipv4");
+PRIVATE.addSubnet("192.168.0.0", 16, "ipv4");
+PRIVATE.addSubnet("127.0.0.0", 8, "ipv4");
+PRIVATE.addSubnet("fc00::", 7, "ipv6");
+PRIVATE.addAddress("::1", "ipv6");
+
+/**
+ * Trusts exactly one proxy hop, Nginx: X-Forwarded-For is read only when the
+ * immediate peer (hop 0) is on a private network, and only its last entry,
+ * which Nginx overwrites with $remote_addr. Fastify's numeric `trustProxy`
+ * cannot express this: since 5.x it fails closed and ignores the header.
+ */
+export function trustNginxHop(address: string, hop: number): boolean {
+  if (hop !== 0) return false;
+  const plain = address.startsWith("::ffff:") ? address.slice(7) : address;
+  return PRIVATE.check(plain, isIPv4(plain) ? "ipv4" : "ipv6");
+}
+
+export interface ServerOptions {
+  config: { nodeEnv: string; tls?: TlsConfig };
+  db: Pick<Db, "ping">;
+  logger: Logger;
+  /** Extra routes registered after the built-in ones (tests only). */
+  routes?: (app: FastifyInstance) => void | Promise<void>;
+}
+
+export interface Lifecycle {
+  shuttingDown: boolean;
+}
+
+declare module "fastify" {
+  interface FastifyInstance {
+    lifecycle: Lifecycle;
+  }
+}
+
+export async function buildServer({
+  config,
+  db,
+  logger,
+  routes,
+}: ServerOptions): Promise<FastifyInstance> {
+  const options = {
+    // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
+    trustProxy: trustNginxHop,
+    genReqId,
+    // genReqId reads and validates X-Request-Id itself.
+    requestIdHeader: false as const,
+    requestIdLogLabel: "request_id",
+    loggerInstance: logger,
+    ...(config.tls
+      ? { https: { key: config.tls.key, cert: config.tls.cert, minVersion: "TLSv1.3" as const } }
+      : {}),
+  };
+  // With `https` set, Fastify serves HTTPS; only the raw server's type differs,
+  // which this code never touches.
+  const app = Fastify(options as FastifyHttpOptions<Server>) as unknown as FastifyInstance;
+
+  app.decorate("lifecycle", { shuttingDown: false });
+
+  await app.register(requestIdPlugin);
+  await app.register(problemPlugin);
+  await app.register(routeRegistryPlugin);
+  await app.register(openapiPlugin, { serveDocument: config.nodeEnv === "development" });
+  await app.register(rateLimitPlugin);
+  await app.register(
+    healthRoutes({ ping: () => db.ping(), isShuttingDown: () => app.lifecycle.shuttingDown }),
+  );
+  // An async wrapper, so an error thrown while registering routes (such as a
+  // missing config.audit) rejects buildServer instead of escaping the loader.
+  if (routes) await app.register(async (child) => routes(child));
+  return app;
+}

@@ -134,6 +134,17 @@ describe("correlation IDs", () => {
     expect(correlationId("  ")).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it("keeps only IDs of 1–64 characters of [A-Za-z0-9-]", () => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    expect(correlationId("Req-123-abc")).toBe("Req-123-abc");
+    expect(correlationId("a".repeat(64))).toBe("a".repeat(64));
+    expect(correlationId("")).toMatch(uuid);
+    expect(correlationId("a".repeat(65))).toMatch(uuid);
+    expect(correlationId("id with spaces")).toMatch(uuid);
+    expect(correlationId("id\nforged-log-line")).toMatch(uuid);
+    expect(correlationId("id_underscore")).toMatch(uuid);
+  });
+
   it("is carried by a child logger", () => {
     const { lines, stream } = capture();
     withContext(createLogger("api", stream), { correlation_id: "c-1", request_id: "q-1" }).info(

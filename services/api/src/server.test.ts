@@ -1,0 +1,284 @@
+import { Writable } from "node:stream";
+import { createLogger } from "@humanagi/shared";
+import type { FastifyInstance } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { INTERNAL_DETAIL, PROBLEM_TYPES } from "./plugins/problem.js";
+import { listRoutes } from "./plugins/route-registry.js";
+import { buildServer, type ServerOptions } from "./server.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function capture() {
+  const lines: Record<string, unknown>[] = [];
+  const stream = new Writable({
+    write(chunk: Buffer, _enc, cb) {
+      lines.push(JSON.parse(chunk.toString()) as Record<string, unknown>);
+      cb();
+    },
+  });
+  return { lines, logger: createLogger("api", stream) };
+}
+
+let app: FastifyInstance | undefined;
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+async function build(overrides: Partial<ServerOptions> = {}) {
+  const { lines, logger } = capture();
+  app = await buildServer({
+    config: { nodeEnv: "production" },
+    db: { ping: () => Promise.resolve() },
+    logger,
+    ...overrides,
+  });
+  await app.ready();
+  return { app, lines };
+}
+
+describe("health", () => {
+  it("GET /v1/health returns 200", async () => {
+    const { app } = await build();
+    const res = await app.inject({ method: "GET", url: "/v1/health" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "ok" });
+  });
+
+  it("GET /v1/ready returns 200 when the database answers", async () => {
+    const { app } = await build();
+    const res = await app.inject({ method: "GET", url: "/v1/ready" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "ready" });
+  });
+
+  it("GET /v1/ready returns a 503 problem when the database does not answer", async () => {
+    const { app } = await build({ db: { ping: () => Promise.reject(new Error("down")) } });
+    const res = await app.inject({ method: "GET", url: "/v1/ready" });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/);
+    expect(res.json()).toMatchObject({
+      type: PROBLEM_TYPES["service-unavailable"].type,
+      status: 503,
+    });
+  });
+
+  it("GET /v1/ready returns 503 once shutdown starts", async () => {
+    const { app } = await build();
+    app.lifecycle.shuttingDown = true;
+    const res = await app.inject({ method: "GET", url: "/v1/ready" });
+    expect(res.statusCode).toBe(503);
+  });
+});
+
+describe("problems", () => {
+  it("an unknown path gives a 404 problem with the request ID", async () => {
+    const { app } = await build();
+    const res = await app.inject({ method: "GET", url: "/v1/does-not-exist" });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/);
+    const body = res.json<Record<string, unknown>>();
+    expect(body).toMatchObject({
+      type: "urn:humanagi:problem:not-found",
+      title: "Not found",
+      status: 404,
+    });
+    expect(body.request_id).toBe(res.headers["x-request-id"]);
+  });
+
+  it("a thrown error gives a 500 with a fixed detail and no part of its message", async () => {
+    const secret = "postgres://u:hunter2-secret@db/x";
+    const { app, lines } = await build({
+      routes: (a) => {
+        a.get("/v1/test/boom", { config: { audit: "none" } }, () => {
+          throw new Error(`connection failed: ${secret}`);
+        });
+      },
+    });
+    const res = await app.inject({ method: "GET", url: "/v1/test/boom" });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toMatchObject({
+      type: PROBLEM_TYPES.internal.type,
+      detail: INTERNAL_DETAIL,
+    });
+    expect(res.body).not.toContain("hunter2");
+    expect(res.body).not.toContain("connection failed");
+    expect(lines.some((l) => l.message === "request failed")).toBe(true);
+  });
+
+  it("a validation failure gives the validation problem with the failing fields", async () => {
+    const { app } = await build({
+      routes: (a) => {
+        a.post(
+          "/v1/test/validate",
+          {
+            config: { audit: "none" },
+            schema: {
+              body: {
+                type: "object",
+                required: ["name"],
+                properties: { name: { type: "string" } },
+              },
+            },
+          },
+          () => ({ ok: true }),
+        );
+      },
+    });
+    const res = await app.inject({ method: "POST", url: "/v1/test/validate", payload: {} });
+    expect(res.statusCode).toBe(400);
+    const body = res.json<{ type: string; errors: { path: string; message: string }[] }>();
+    expect(body.type).toBe(PROBLEM_TYPES.validation.type);
+    expect(body.errors.length).toBe(1);
+    expect(body.errors[0]?.path).toBe("body");
+    expect(body.errors[0]?.message).toContain("name");
+  });
+
+  it("malformed JSON gives a bad-request problem, not a 500", async () => {
+    const { app } = await build({
+      routes: (a) => {
+        a.post("/v1/test/json", { config: { audit: "none" } }, () => ({ ok: true }));
+      },
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/test/json",
+      headers: { "content-type": "application/json" },
+      payload: "{not json",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["bad-request"].type, status: 400 });
+  });
+});
+
+describe("request IDs", () => {
+  it("echoes a valid incoming X-Request-Id", async () => {
+    const { app } = await build();
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/health",
+      headers: { "x-request-id": "abc-123" },
+    });
+    expect(res.headers["x-request-id"]).toBe("abc-123");
+    expect(res.headers["x-correlation-id"]).toBe("abc-123");
+  });
+
+  it("replaces an invalid incoming X-Request-Id with a UUID", async () => {
+    const { app } = await build();
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/health",
+      headers: { "x-request-id": "bad id with spaces" },
+    });
+    expect(res.headers["x-request-id"]).toMatch(UUID);
+  });
+
+  it("keeps a valid X-Correlation-Id and replaces an invalid one", async () => {
+    const { app } = await build();
+    const kept = await app.inject({
+      method: "GET",
+      url: "/v1/health",
+      headers: { "x-correlation-id": "corr-1" },
+    });
+    expect(kept.headers["x-correlation-id"]).toBe("corr-1");
+    const replaced = await app.inject({
+      method: "GET",
+      url: "/v1/health",
+      headers: { "x-correlation-id": "x".repeat(65) },
+    });
+    expect(replaced.headers["x-correlation-id"]).toMatch(UUID);
+  });
+});
+
+describe("route registry", () => {
+  it("refuses to start with a POST route that does not declare config.audit", async () => {
+    await expect(
+      build({
+        routes: (a) => {
+          a.post("/v1/test/undeclared", () => ({ ok: true }));
+        },
+      }),
+    ).rejects.toThrow("Route POST /v1/test/undeclared must declare config.audit");
+  });
+
+  it("starts with a POST route that declares audit 'none', and lists it", async () => {
+    const { app } = await build({
+      routes: (a) => {
+        a.post("/v1/test/declared", { config: { audit: "none" } }, () => ({ ok: true }));
+      },
+    });
+    expect(listRoutes(app)).toContainEqual({
+      method: "POST",
+      url: "/v1/test/declared",
+      audit: "none",
+    });
+  });
+});
+
+describe("rate limiting", () => {
+  const limited = (a: FastifyInstance) => {
+    a.get(
+      "/v1/test/limited",
+      { config: { audit: "none", rateLimit: { max: 1, timeWindow: 60_000 } } },
+      () => ({ ok: true }),
+    );
+  };
+
+  it("gives a 429 problem with Retry-After over the limit", async () => {
+    const { app } = await build({ routes: limited });
+    expect((await app.inject({ method: "GET", url: "/v1/test/limited" })).statusCode).toBe(200);
+    const res = await app.inject({ method: "GET", url: "/v1/test/limited" });
+    expect(res.statusCode).toBe(429);
+    expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/);
+    expect(res.headers["retry-after"]).toBeDefined();
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["rate-limited"].type, status: 429 });
+  });
+
+  it("keys on the address the trusted proxy appended, not on one a client wrote", async () => {
+    const { app } = await build({ routes: limited });
+    const from = (forwarded: string) =>
+      app.inject({
+        method: "GET",
+        url: "/v1/test/limited",
+        remoteAddress: "172.18.0.5", // Nginx
+        headers: { "x-forwarded-for": forwarded },
+      });
+    expect((await from("1.2.3.4, 5.6.7.8")).statusCode).toBe(200);
+    // Same real client (5.6.7.8), different forged first entry: still limited.
+    expect((await from("9.9.9.9, 5.6.7.8")).statusCode).toBe(429);
+    // A different real client has its own limit.
+    expect((await from("1.2.3.4, 5.6.7.9")).statusCode).toBe(200);
+  });
+
+  it("ignores X-Forwarded-For from a peer outside the private network", async () => {
+    const { app } = await build({ routes: limited });
+    const direct = (forwarded: string) =>
+      app.inject({
+        method: "GET",
+        url: "/v1/test/limited",
+        remoteAddress: "203.0.113.9",
+        headers: { "x-forwarded-for": forwarded },
+      });
+    expect((await direct("5.6.7.8")).statusCode).toBe(200);
+    // Keyed on 203.0.113.9 itself, so a new forged address does not reset the limit.
+    expect((await direct("5.6.7.10")).statusCode).toBe(429);
+  });
+});
+
+describe("OpenAPI", () => {
+  it("serves /v1/openapi.json in development", async () => {
+    const { app } = await build({ config: { nodeEnv: "development" } });
+    const res = await app.inject({ method: "GET", url: "/v1/openapi.json" });
+    expect(res.statusCode).toBe(200);
+    const doc = res.json<{ openapi: string; paths: Record<string, unknown> }>();
+    expect(doc.openapi).toBe("3.1.0");
+    expect(Object.keys(doc.paths)).toEqual(expect.arrayContaining(["/v1/health", "/v1/ready"]));
+  });
+
+  it("does not serve /v1/openapi.json outside development", async () => {
+    const { app } = await build();
+    const res = await app.inject({ method: "GET", url: "/v1/openapi.json" });
+    expect(res.statusCode).toBe(404);
+  });
+});

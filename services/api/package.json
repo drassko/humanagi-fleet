@@ -8,6 +8,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node --import tsx src/index.ts",
     "test": "vitest run",
     "test:db": "vitest run --config vitest.int.config.ts",
     "typecheck": "tsc -p tsconfig.json"
@@ -19,7 +21,14 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fastify/rate-limit": "catalog:",
+    "@fastify/swagger": "catalog:",
+    "@fastify/type-provider-typebox": "catalog:",
     "@humanagi/shared": "workspace:*",
-    "pg": "catalog:"
+    "fastify": "catalog:",
+    "fastify-plugin": "catalog:",
+    "pg": "catalog:",
+    "tsx": "catalog:",
+    "typebox": "catalog:"
   }
 }
