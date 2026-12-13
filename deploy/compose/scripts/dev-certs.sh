@@ -42,6 +42,9 @@ issue nginx "DNS:localhost,IP:127.0.0.1"
 issue postgres "DNS:postgres,DNS:localhost"
 issue keycloak "DNS:keycloak,DNS:localhost"
 issue objectstore "DNS:objectstore,DNS:localhost" rustfs_cert.pem rustfs_key.pem
+issue api "DNS:api"
 # Clients only: trust the CA, no certificate of their own.
-mkdir -p "$certs/migrate"
-cp "$ca/ca.pem" "$certs/migrate/ca.pem"
+for client in migrate db-provision api-test; do
+  mkdir -p "$certs/$client"
+  cp "$ca/ca.pem" "$certs/$client/ca.pem"
+done

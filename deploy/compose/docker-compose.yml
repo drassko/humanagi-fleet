@@ -151,6 +151,32 @@ services:
       - ./certs/migrate:/etc/humanagi/tls:ro
     networks: [internal]
 
+  # Sets the login and password of the runtime database roles that `migrate`
+  # creates without login (F-03, ADR-0037). Like `migrate`, it runs only as an
+  # explicit step: `pnpm dev` in dev, `humanagi upgrade` on installs (T6).
+  db-provision:
+    image: timescale/timescaledb-ha:pg17.12-ts2.32.3
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # psql directly: the image's own start script would initialise a server.
+    entrypoint: ["psql"]
+    command:
+      - "host=postgres dbname=${POSTGRES_DB:?POSTGRES_DB is required} user=postgres sslmode=verify-full sslrootcert=/etc/humanagi/tls/ca.pem"
+      - "-X"
+      - "-q"
+      - "-f"
+      - "/provision/provision-roles.sql"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+    volumes:
+      - ./postgres/provision-roles.sql:/provision/provision-roles.sql:ro
+      - ./certs/db-provision:/etc/humanagi/tls:ro
+    networks: [internal]
+
 networks:
   # Every service. No route out of the Docker network (ADR-0028).
   internal:

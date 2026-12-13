@@ -1,0 +1,38 @@
+-- Gives the runtime roles their login and password (F-03, T1). Run by the
+-- one-shot `db-provision` service as `postgres`, after `migrate` created the roles.
+-- Passwords come from the environment (\getenv), never from a command line, and
+-- nothing printed here contains a value. Safe to run repeatedly: it only resets
+-- the passwords to the values in .env.
+\set ON_ERROR_STOP on
+
+-- Keep passwords out of the server log, even when a statement fails (rule 15).
+SET log_statement = 'none';
+SET log_min_error_statement = panic;
+
+\getenv api_password API_DB_PASSWORD
+\getenv platform_password PLATFORM_DB_PASSWORD
+
+-- \getenv sets nothing for a missing variable and does not stop, so check here.
+\if :{?api_password}
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'db-provision: API_DB_PASSWORD is not set'; END $$;
+\endif
+\if :{?platform_password}
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'db-provision: PLATFORM_DB_PASSWORD is not set'; END $$;
+\endif
+
+SELECT length(:'api_password') > 0 AS api_ok, length(:'platform_password') > 0 AS platform_ok \gset
+\if :api_ok
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'db-provision: API_DB_PASSWORD is empty'; END $$;
+\endif
+\if :platform_ok
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'db-provision: PLATFORM_DB_PASSWORD is empty'; END $$;
+\endif
+
+ALTER ROLE humanagi_api LOGIN PASSWORD :'api_password';
+ALTER ROLE humanagi_platform LOGIN PASSWORD :'platform_password';
+
+\echo 'db-provision: logins set for humanagi_api and humanagi_platform.'
