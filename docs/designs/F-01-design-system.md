@@ -327,18 +327,19 @@ The human approver (CLAUDE.md §5.1) reviews the five stories in both themes bef
 - maps shadows: `shadow-md` and `shadow-lg` on overlays → `shadow-hf-overlay`; `shadow-sm`, `shadow-xs` and any shadow on a non-overlay → removed (§20.3: cards never cast shadows); each reported;
 - maps spacing classes off the token steps to the nearest step (ties round up: `gap-1.5` → `gap-2`, `px-2.5` → `px-3`, `py-0.5` → `py-1`, `p-5` → `p-6`) and reports each; a step more than 8 px from the nearest token step (`pr-18`) is reported, not rewritten, for a person to fix; control heights `h-7`, `h-8` → `h-control-sm`, `h-9` → `h-control-md`, `h-10`, `h-11` → `h-control-lg`, reported;
 - maps arbitrary ring and outline widths to the theme's (`ring-[3px]` → `ring-2`, the 2 px focus ring of §20.9) and reports them; reports, without rewriting, any other arbitrary value in a utility, except Base UI's positioning variables (`--anchor-width`, `--anchor-height`, `--available-width`, `--available-height`, `--transform-origin`), which stay;
-- rewrites shadcn's `@/` import alias (`@/lib/cn`, `@/components/ui/…`) to relative paths;
+- maps shadcn's clamped radii (`rounded-[min(var(--radius-md),10px)]` → `rounded-md`) and its `text-[0.8rem]` (→ `text-small`), both added during the build because they recur across parts;
+- rewrites shadcn's `@/` import alias (`@/lib/cn`, `@/components/ui/…`) and the npm `cn` import to relative paths into the package;
 - leaves radius classes (`rounded-sm` … `rounded-xl`, `rounded-full`, `rounded-none`) and animation classes (`tw-animate-css`) unchanged.
 
 After the codemod, `scripts/shadcn-patches/<part>.patch` files hold any remaining hand fixes, applied with `git apply` (a patch already applied is skipped), so `shadcn:prepare && shadcn add && shadcn:codemod && patches` reproduces `ui/` exactly. A rule that applies to more than one part goes into the codemod instead of a patch.
 
-`shadcn add` writes shadcn's own CSS variables into the CSS file `components.json` names: `src/styles/shadcn-scratch.css`, ignored by Git and imported by nothing, so those variables never reach the theme. `shadcn:prepare` creates it (with `@import "tailwindcss";`, which the CLI uses to detect Tailwind v4) on a fresh clone. `shadcn add` also runs `pnpm add` for each part's dependencies; `catalogMode: strict` in `pnpm-workspace.yaml` makes pnpm write `catalog:` specifiers and fail on anything not in the catalog.
+`shadcn add` writes shadcn's own CSS variables into the CSS file `components.json` names: `src/styles/shadcn-scratch.css`, ignored by Git and imported by nothing, so those variables never reach the theme. `shadcn:prepare` creates it (with `@import "tailwindcss";`, which the CLI uses to detect Tailwind v4) on a fresh clone. `shadcn add` also runs `pnpm add` for each part's dependencies. Found during the build: `catalogMode: strict` does not block a new package (pnpm adds it to the catalog with a caret range and rewrites `pnpm-workspace.yaml`), and the base-nova parts now depend on the npm package `cn` (a replacement for `clsx` + `tailwind-merge`) and import their `cn` from it. So `shadcn add` runs only through the `shadcn:add` wrapper (`scripts/shadcn-add.ts`), which snapshots `pnpm-workspace.yaml`, `pnpm-lock.yaml` and the package's `package.json`, restores them after the CLI finishes, re-syncs `node_modules` with a frozen install, and reports every dependency the CLI wanted, for a person to decide; and the codemod rewrites `import { cn } from "cn"` to the package's own `src/lib/cn`, which knows the `hf-` theme names. `catalogMode: strict` stays, for pinned versions of packages already in the catalog.
 
 ### The contribution contract
 
 `docs/design-system/CONTRIBUTING.md` lists what every new component needs before its item is done:
 
-1. built on a shadcn part (run `shadcn:prepare`, `shadcn add <part> --yes --silent`, the codemod, the patches, `pnpm format`) or written here; `hf-*` classes only; spacing on the token steps;
+1. built on a shadcn part (run `shadcn:prepare`, `shadcn:add <part>`, the codemod, the patches, `pnpm format`) or written here; `hf-*` classes only; spacing on the token steps;
 2. a guideline in `docs/design-system/components/<Name>.md` and in the claude.ai original;
 3. stories for every variant and state; interactive components have a `play` function covering keyboard use; overlays have an `Open` story; both themes run in CI with axe;
 4. every new colour pair registered in `test/contrast-pairs.ts` (the coverage guard fails otherwise);
@@ -583,6 +584,7 @@ Each phase ends with a check that must pass before the next starts. Each file en
         *   `build-storybook`: `storybook build -o storybook-static`;
         *   `sync:tokens`: `tsx scripts/sync-tokens.ts`;
         *   `shadcn:prepare`: `tsx scripts/shadcn-prepare.ts`;
+        *   `shadcn:add`: `tsx scripts/shadcn-add.ts <parts…>` (runs `shadcn add <parts> --yes --silent` and restores the dependency files; see "The codemod");
         *   `shadcn:codemod`: `tsx scripts/shadcn-codemod.ts` (with no arguments it processes every file in `src/components/ui/`; given paths, it resolves them relative to the package, so the command works the same through `pnpm --filter` from the repository root);
         *   `shadcn:patch`: `tsx scripts/shadcn-patch.ts` (applies `scripts/shadcn-patches/*.patch` with `git apply`, skipping patches already applied);
         *   `check:offline`: `tsx scripts/check-offline-assets.ts storybook-static`;
@@ -648,7 +650,7 @@ Each phase ends with a check that must pass before the next starts. Each file en
 ##### 21. `packages/design-system/src/components/ui/*.tsx` (Create through `shadcn add`, the codemod and patches)
 
 *   **Type / Scope**: internal parts, not exported from `src/index.ts`.
-*   **Proposed Changes**: phase 2 adds `button` and `tooltip`; phase 4 adds `field input label select combobox checkbox table tabs dropdown-menu avatar dialog alert-dialog alert empty`. The CLI adds their registry dependencies (`input-group`, `separator`, `textarea`). Each run: `pnpm --filter @humanagi/design-system shadcn:prepare`, then `pnpm --filter @humanagi/design-system exec shadcn add <parts> --yes --silent` (never `--overwrite`), then `pnpm --filter @humanagi/design-system shadcn:codemod` (no arguments: every file in `src/components/ui/`), then `pnpm --filter @humanagi/design-system shadcn:patch`, then `pnpm format`. Afterwards `git diff --exit-code packages/design-system/src/lib/cn.ts` passes and `packages/design-system/package.json` uses only `catalog:` specifiers. The shadcn `sidebar` part is not added (SideNav is written in this package, not generated by shadcn).
+*   **Proposed Changes**: phase 2 adds `button` and `tooltip`; phase 4 adds `field input label select combobox checkbox table tabs dropdown-menu avatar dialog alert-dialog alert empty`. The CLI adds their registry dependencies (`input-group`, `separator`, `textarea`). Each run: `pnpm --filter @humanagi/design-system shadcn:prepare`, then `pnpm --filter @humanagi/design-system shadcn:add <parts>` (the wrapper; never `--overwrite`), then `pnpm --filter @humanagi/design-system shadcn:codemod` (no arguments: every file in `src/components/ui/`), then `pnpm --filter @humanagi/design-system shadcn:patch`, then `pnpm format`. Afterwards `git diff --exit-code packages/design-system/src/lib/cn.ts` passes and `packages/design-system/package.json` uses only `catalog:` specifiers. The shadcn `sidebar` part is not added (SideNav is written in this package, not generated by shadcn).
 
 ##### 22. `packages/design-system/scripts/shadcn-patch.ts` and `scripts/shadcn-patches/` (Create)
 
@@ -755,7 +757,7 @@ Each phase ends with a check that must pass before the next starts. Each file en
 
 *   **Proposed Changes**:
     *   README "Using this system": the package, its three CSS exports (`theme.css` for Tailwind builds; `tokens.css` and `fonts.css` as plain CSS), the per-role `hf-` Tailwind names with the namespace table, Storybook, and a pointer to CONTRIBUTING; the Files table adds CONTRIBUTING, marks `components.css` "reference styling for the key-screen HTML; not used by the package", and the guideline count becomes 30;
-    *   CONTRIBUTING: the contract's seven points, the spacing mapping (`p-1` = `space-1` 4 px, `p-2` = `space-2`, `p-3` = `space-3`, `p-4` = `space-4`, `p-6` = `space-5` 24 px, `p-8` = `space-6`, `p-12` = `space-7` 48 px), the reserved list with the guideline line that sanctions each entry, and the `shadcn:prepare` → `shadcn add --yes --silent` → `shadcn:codemod` → `shadcn:patch` → `pnpm format` steps, and the requirement to review the generated diff as third-party code.
+    *   CONTRIBUTING: the contract's seven points, the spacing mapping (`p-1` = `space-1` 4 px, `p-2` = `space-2`, `p-3` = `space-3`, `p-4` = `space-4`, `p-6` = `space-5` 24 px, `p-8` = `space-6`, `p-12` = `space-7` 48 px), the reserved list with the guideline line that sanctions each entry, and the `shadcn:prepare` → `shadcn:add` → `shadcn:codemod` → `shadcn:patch` → `pnpm format` steps, and the requirement to review the generated diff as third-party code.
 
 ##### 37. `docs/design-system/components/*.md` (Create 14, Modify 7) and the claude.ai original (Update)
 

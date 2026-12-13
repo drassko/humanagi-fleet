@@ -18,6 +18,7 @@
     "build-storybook": "storybook build -o storybook-static",
     "sync:tokens": "tsx scripts/sync-tokens.ts",
     "shadcn:prepare": "tsx scripts/shadcn-prepare.ts",
+    "shadcn:add": "tsx scripts/shadcn-add.ts",
     "shadcn:codemod": "tsx scripts/shadcn-codemod.ts",
     "shadcn:patch": "tsx scripts/shadcn-patch.ts",
     "check:offline": "tsx scripts/check-offline-assets.ts storybook-static",
