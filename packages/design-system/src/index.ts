@@ -1,4 +1,28 @@
 /** @humanagi/design-system: the console's components (F-01, ADR-0038). Import the theme from "@humanagi/design-system/theme.css". */
 export { Button, type ButtonProps } from "./components/Button";
+export { Checkbox, type CheckboxProps } from "./components/Checkbox";
+export { Combobox, type ComboboxProps } from "./components/Combobox";
+export { ConfirmDialog, type ConfirmDialogProps } from "./components/ConfirmDialog";
+export { DataTable, type Column, type DataTableProps } from "./components/DataTable";
+export { Dialog, type DialogProps } from "./components/Dialog";
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
+export { Field, type FieldProps } from "./components/Field";
+export {
+  FieldContext,
+  useFieldControl,
+  type FieldContextValue,
+  type FieldControlProps,
+} from "./components/FieldContext";
 export { Icon, type IconProps } from "./components/Icon";
+export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
+export { Notice, type NoticeProps } from "./components/Notice";
+export { SecretField, type SecretFieldProps } from "./components/SecretField";
+export { Select, type Option, type SelectProps } from "./components/Select";
+export { SeverityBadge, type Severity, type SeverityBadgeProps } from "./components/SeverityBadge";
+export { SideNav, type NavItem, type SideNavProps } from "./components/SideNav";
+export { StatusChip, type RobotStatus, type StatusChipProps } from "./components/StatusChip";
+export { Tabs, type TabsProps } from "./components/Tabs";
+export { Tag, type AccountState, type TagProps } from "./components/Tag";
+export { TextInput, type TextInputProps } from "./components/TextInput";
 export { Tooltip, type TooltipProps } from "./components/Tooltip";
+export { TopBar, type TopBarProps } from "./components/TopBar";

@@ -62,6 +62,10 @@ const CONTROL_HEIGHTS: Readonly<Record<string, string>> = {
   "h-11": "h-control-lg",
 };
 const SPACING_STEPS = [0, 1, 2, 3, 4, 6, 8, 12];
+const SPACING_NAMES =
+  "(p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y)";
+const TOKEN_ARBITRARY =
+  /^-?(?:bg|text|border|ring|outline|fill|stroke|shadow|rounded(?:-[a-z]+)?|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|font|leading|tracking|decoration)-(\[[^\]]*\]|\([^)]*\))(?:\/[0-9]+)?$/;
 const SPACING =
   /^(-?)(p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y)-([0-9]+(?:\.[0-9]+)?)$/;
 const OVERLAY_PARTS = [
@@ -154,6 +158,12 @@ export function transformClass(cls: string, file: string): { out: string[]; reas
   if (SHADCN_COLOUR.test(utility))
     return { out: [wrap(utility)], reasons: [...reasons, "unmapped shadcn colour"] };
 
+  // Our type styles carry their own line height, so a /leading modifier is dropped.
+  const sizeWithLeading = /^(text-(?:xs|sm|base))\/[a-z0-9]+$/.exec(utility);
+  if (sizeWithLeading?.[1]) {
+    const mapped = FONT_SIZES[sizeWithLeading[1]] ?? "text-body";
+    return { out: [wrap(mapped)], reasons: [...reasons, `font size ${utility} → ${mapped}`] };
+  }
   const size = FONT_SIZES[utility];
   if (size !== undefined)
     return { out: [wrap(size)], reasons: [...reasons, `font size ${utility} → ${size}`] };
@@ -202,17 +212,63 @@ export function transformClass(cls: string, file: string): { out: string[]; reas
     const mapped = `rounded${radius[1] ?? ""}-${radius[2]}`;
     return { out: [wrap(mapped)], reasons: [...reasons, `${utility} → ${mapped}`] };
   }
+  const pxRadius = /^rounded(-[a-z]+)?-\[(4|6|10|14)px\]$/.exec(utility);
+  if (pxRadius?.[2]) {
+    const steps: Readonly<Record<string, string>> = {
+      "4": "sm",
+      "6": "md",
+      "10": "lg",
+      "14": "xl",
+    };
+    const mapped = `rounded${pxRadius[1] ?? ""}-${steps[pxRadius[2]] ?? "md"}`;
+    return { out: [wrap(mapped)], reasons: [...reasons, `${utility} → ${mapped}`] };
+  }
+  // shadcn derives small inner radii from --radius; ours is the smallest step.
+  const calcRadius = /^rounded(-[a-z]+)?-\[calc\(var\(--radius\)-[0-9.]+px\)\]$/.exec(utility);
+  if (calcRadius) {
+    const mapped = `rounded${calcRadius[1] ?? ""}-sm`;
+    return { out: [wrap(mapped)], reasons: [...reasons, `${utility} → ${mapped}`] };
+  }
+  const arbitrarySpacing = new RegExp(`^(-?)${SPACING_NAMES}-\\[(-?)([0-9.]+)(px|rem)\\]$`).exec(
+    utility,
+  );
+  if (arbitrarySpacing) {
+    const [, neg = "", name = "", innerNeg = "", amount = "0", unit = "px"] = arbitrarySpacing;
+    const px = Number(amount) * (unit === "rem" ? 16 : 1);
+    const nearest = nearestStep(px / 4);
+    if (Math.abs(nearest * 4 - px) <= 8) {
+      const mapped = `${neg || innerNeg ? "-" : ""}${name}-${nearest}`;
+      return { out: [wrap(mapped)], reasons: [...reasons, `${utility} → ${mapped}`] };
+    }
+  }
   if (utility === "text-[0.8rem]")
     return { out: [wrap("text-small")], reasons: [...reasons, "text-[0.8rem] → text-small"] };
 
+  // The focus ring is 2 px with a 2 px offset in the page colour (CLAUDE.md §20.9); shadcn
+  // draws 3 px with no offset. Only shadcn's rings (ring-3, ring-[Npx]) are rewritten, so a
+  // second run adds nothing.
+  const focusRing = () => {
+    const focus = prefix.includes("focus-visible");
+    return {
+      out: focus
+        ? [wrap("ring-2"), wrap("ring-offset-2"), wrap("ring-offset-hf-canvas")]
+        : [wrap("ring-2")],
+      reasons: [...reasons, `${utility} → ring-2${focus ? " with a 2 px canvas offset" : ""}`],
+    };
+  };
+  if (utility === "ring-3") return focusRing();
   const ringWidth = /^(ring|outline)-\[[0-9.]+px\]$/.exec(utility);
+  if (ringWidth?.[1] === "ring") return focusRing();
   if (ringWidth?.[1])
     return {
       out: [wrap(`${ringWidth[1]}-2`)],
       reasons: [...reasons, `${utility} → ${ringWidth[1]}-2`],
     };
 
-  const arbitrary = /^-?[a-z0-9-]*(\[[^\]]*\]|\([^)]*\))(?:\/[0-9]+)?$/.exec(utility);
+  // Arbitrary values are reported only in utilities that carry design tokens
+  // (colour, spacing, type, radius, shadow); layout and size utilities may use
+  // them. Arbitrary variables are reported everywhere except Base UI's.
+  const arbitrary = TOKEN_ARBITRARY.exec(utility) ?? /^-?[a-z0-9-]*(\([^)]*\))$/.exec(utility);
   if (arbitrary?.[1] && !BASE_UI_VARS.test(arbitrary[1])) {
     return {
       out: [wrap(utility)],
@@ -234,7 +290,10 @@ export function transform(source: string, file: string): { output: string; repor
   const reports: Report[] = [];
   const lineAt = (index: number) => source.slice(0, index).split("\n").length;
 
-  let output = source.replace(
+  // The CLI adds "use client" on some runs and not others; the console is a
+  // Vite SPA without React Server Components, so the directive is dropped.
+  let output = source.replace(/^(["'])use client\1;?\s*\n/, "");
+  output = output.replace(
     /(from\s+|import\s+)(["'])@\/([^"']+)\2/g,
     (_m, kw: string, q: string, path: string) => {
       const target = path === "lib/utils" ? "lib/cn" : path;

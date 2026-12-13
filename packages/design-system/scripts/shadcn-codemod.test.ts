@@ -4,6 +4,13 @@ import { COLOUR_MAP, transform, transformClass } from "./shadcn-codemod.js";
 const FILE = "src/components/ui/button.tsx";
 const one = (cls: string, file = FILE) => transformClass(cls, file);
 
+describe("transform directives", () => {
+  it("drops a leading use client directive", () => {
+    const { output } = transform('"use client";\n\nimport * as React from "react";\n', FILE);
+    expect(output).toBe('import * as React from "react";\n');
+  });
+});
+
 describe("transformClass", () => {
   it("maps every shadcn colour in the table, keeping variants", () => {
     for (const [from, to] of Object.entries(COLOUR_MAP)) {
@@ -70,9 +77,44 @@ describe("transformClass", () => {
   });
 
   it("maps arbitrary ring widths and keeps Base UI's positioning variables", () => {
-    expect(one("focus-visible:ring-[3px]").out).toEqual(["focus-visible:ring-2"]);
+    expect(one("focus-visible:ring-[3px]").out).toEqual([
+      "focus-visible:ring-2",
+      "focus-visible:ring-offset-2",
+      "focus-visible:ring-offset-hf-canvas",
+    ]);
     expect(one("w-(--anchor-width)")).toEqual({ out: ["w-(--anchor-width)"], reasons: [] });
-    expect(one("max-h-[300px]").reasons[0]).toMatch(/arbitrary value/);
+    expect(one("text-[13px]").reasons[0]).toMatch(/arbitrary value/);
+    expect(one("w-(--my-width)").reasons[0]).toMatch(/arbitrary value/);
+  });
+
+  it("narrows the 3 px focus ring to 2 px", () => {
+    expect(one("focus-visible:ring-3").out).toEqual([
+      "focus-visible:ring-2",
+      "focus-visible:ring-offset-2",
+      "focus-visible:ring-offset-hf-canvas",
+    ]);
+    expect(one("aria-invalid:ring-3").out).toEqual(["aria-invalid:ring-2"]);
+    expect(one("focus-visible:ring-2").out).toEqual(["focus-visible:ring-2"]);
+  });
+
+  it("drops the line-height modifier from font sizes", () => {
+    expect(one("text-sm/relaxed").out).toEqual(["text-body"]);
+  });
+
+  it("maps pixel and calc radii to the radius steps", () => {
+    expect(one("rounded-[4px]").out).toEqual(["rounded-sm"]);
+    expect(one("[&>kbd]:rounded-[calc(var(--radius)-5px)]").out).toEqual(["[&>kbd]:rounded-sm"]);
+  });
+
+  it("moves arbitrary spacing to the nearest token step", () => {
+    expect(one("p-[3px]").out).toEqual(["p-1"]);
+    expect(one("has-[>button]:ml-[-0.3rem]").out).toEqual(["has-[>button]:-ml-1"]);
+  });
+
+  it("leaves arbitrary values in layout and size utilities", () => {
+    expect(one("grid-rows-[auto_1fr]")).toEqual({ out: ["grid-rows-[auto_1fr]"], reasons: [] });
+    expect(one("max-w-[calc(100%-2rem)]").reasons).toEqual([]);
+    expect(one("rounded-[3px]").reasons[0]).toMatch(/arbitrary value/);
   });
 
   it("maps shadcn's clamped radii and its 0.8rem text size", () => {

@@ -1,5 +1,5 @@
---- a/packages/design-system/src/components/ui/button.tsx	2026-12-13 20:46:20
-+++ b/packages/design-system/src/components/ui/button.tsx	2026-12-13 20:46:20
+--- a/packages/design-system/src/components/ui/button.tsx
++++ b/packages/design-system/src/components/ui/button.tsx
 @@ -11,7 +11,7 @@
          outline:
            "border-hf-subtle bg-hf-canvas hover:bg-hf-raised hover:text-hf-primary aria-expanded:bg-hf-raised aria-expanded:text-hf-primary",
@@ -8,4 +8,4 @@
 +          "bg-hf-raised text-hf-primary hover:bg-hf-overlay aria-expanded:bg-hf-raised aria-expanded:text-hf-primary",
          ghost:
            "hover:bg-hf-raised hover:text-hf-primary aria-expanded:bg-hf-raised aria-expanded:text-hf-primary",
-         destructive:
+         destructive: "",

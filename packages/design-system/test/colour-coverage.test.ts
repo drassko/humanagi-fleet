@@ -28,7 +28,7 @@ describe("colour coverage", () => {
     for (const file of sourceFiles(SRC)) {
       const text = readFileSync(file, "utf8");
       for (const m of text.matchAll(
-        /(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring|outline)-(hf-[a-z0-9-]+)/g,
+        /(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring-offset|ring|outline)-(hf-[a-z0-9-]+)/g,
       )) {
         const name = m[1];
         if (name && !registered.has(name)) missing.push(`${relative(SRC, file)}: ${m[0]}`);

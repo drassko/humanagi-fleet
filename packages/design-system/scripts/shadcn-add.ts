@@ -5,10 +5,13 @@
  * adds it to the catalog with a caret range and rewrites pnpm-workspace.yaml).
  * So this wrapper snapshots pnpm-workspace.yaml, pnpm-lock.yaml and the
  * package's package.json, restores them afterwards, re-syncs node_modules, and
- * reports every dependency the CLI wanted, for a person to decide.
+ * reports every dependency the CLI wanted, for a person to decide. Parts already
+ * in src/components/ui are snapshotted and written back after the CLI runs with
+ * --overwrite (it would otherwise stop at an "overwrite?" prompt for a shared
+ * dependency such as button), so existing parts and their fixes are never replaced.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,13 +32,16 @@ if (parts.length === 0) {
 type Manifest = { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
 const depNames = (m: Manifest) => new Set(Object.keys({ ...m.dependencies, ...m.devDependencies }));
 
-const snapshot = new Map(guarded.map((f) => [f, readFileSync(f)]));
+const uiDir = join(pkg, "src/components/ui");
+const existingParts = readdirSync(uiDir).map((f) => join(uiDir, f));
+const snapshot = new Map([...guarded, ...existingParts].map((f) => [f, readFileSync(f)]));
 const before = depNames(JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as Manifest);
 let failed = false;
 try {
-  execFileSync("npx", ["shadcn", "add", ...parts, "--yes", "--silent"], {
+  execFileSync("npx", ["shadcn", "add", ...parts, "--yes", "--overwrite", "--silent"], {
     cwd: pkg,
-    stdio: "inherit",
+    // No stdin: an unexpected prompt fails at once instead of waiting forever.
+    stdio: ["ignore", "inherit", "inherit"],
   });
 } catch {
   failed = true;

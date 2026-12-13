@@ -88,6 +88,8 @@
   --ring-color-hf-focus: var(--focus-ring);
   --ring-color-hf-canvas: var(--bg-canvas);
   --ring-color-hf-subtle: var(--border-subtle);
+  /* The 2 px gap between a control and its focus ring (§20.9): the page background. */
+  --ring-offset-color-hf-canvas: var(--bg-canvas);
   --outline-color-hf-focus: var(--focus-ring);
   /* Reserved (rule 22): only in src/reserved/tones.ts */
   --background-color-hf-status-idle: var(--status-idle);

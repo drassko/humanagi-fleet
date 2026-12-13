@@ -43,9 +43,16 @@ export const severityTone: Record<Severity, string> = {
   ok: "border border-hf-sev-ok text-hf-sev-ok",
 };
 
-/** Button `danger` and Menu `danger` items (CLAUDE.md §20.6; Button.md): status-error outline, 12 % hover tint. */
+/** Button `danger` (CLAUDE.md §20.6; Button.md): status-error outline, 12 % hover tint. Menu items use dangerMenuItem. */
 export const dangerAction =
   "border border-hf-status-error text-hf-status-error hover:bg-hf-status-error-hover";
+
+/**
+ * Menu `danger` items (Menu.md): status-error text on the menu's own highlight
+ * (bg-raised). Not dangerAction: its 12 % tint over bg-overlay leaves the text
+ * below 4.5:1 in the dark theme.
+ */
+export const dangerMenuItem = "text-hf-status-error";
 
 /** Field errors (CLAUDE.md §20.6; Field.md): text, control border and icon in status-error. */
 export const fieldError = {

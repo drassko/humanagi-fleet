@@ -1,0 +1,19 @@
+--- a/packages/design-system/src/components/ui/checkbox.tsx
++++ b/packages/design-system/src/components/ui/checkbox.tsx
+@@ -1,6 +1,6 @@
+ import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
+ import { cn } from "../../lib/cn";
+-import { CheckIcon } from "lucide-react";
++import { CheckIcon, MinusIcon } from "lucide-react";
+ 
+ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
+   return (
+@@ -16,7 +16,7 @@
+         data-slot="checkbox-indicator"
+         className="grid place-content-center text-current transition-none [&>svg]:size-3.5"
+       >
+-        <CheckIcon />
++        {props.indeterminate ? <MinusIcon /> : <CheckIcon />}
+       </CheckboxPrimitive.Indicator>
+     </CheckboxPrimitive.Root>
+   );

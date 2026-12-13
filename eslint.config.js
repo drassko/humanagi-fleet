@@ -28,15 +28,23 @@ const RESERVED_LITERAL = {
 // Spacing utilities must sit on the token steps 0, 1, 2, 3, 4, 6, 8, 12 (0–48 px).
 const SPACING =
   "(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y)";
+const TOKEN_UTILITY =
+  "(?:bg|text|border|ring|outline|fill|stroke|shadow|rounded(?:-[a-z]+)?|p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|font|leading|tracking|decoration)";
 const BASE_UI_VARS =
   "(?:anchor-width|anchor-height|available-width|available-height|transform-origin)";
 const CLASS_RESTRICTIONS = [
   {
-    // An arbitrary value or variable in the utility itself (after the last variant);
-    // arbitrary variants such as data-[size=sm]: stay allowed. Base UI's positioning
-    // variables are the one allowed set.
-    pattern: `^(?:.*:)?-?[a-z0-9-]*(?:\\[(?!--)[^\\]]*\\]|\\((?!--${BASE_UI_VARS}\\))[^)]*\\))(?:/[0-9]+)?$`,
+    // An arbitrary value in a utility that carries a design token (colour, spacing,
+    // type, radius, shadow), after the last variant. Arbitrary variants such as
+    // data-[size=sm]: stay allowed, and so do layout and size values such as grid
+    // templates and calc() sizes, which carry no design value (F-01 phase 4).
+    pattern: `^(?:.*:)?-?${TOKEN_UTILITY}-(?:\\[[^\\]]*\\]|\\([^)]*\\))(?:/[0-9]+)?$`,
     message: "No arbitrary values (rule 21): use a theme name.",
+  },
+  {
+    // An arbitrary variable in any utility; Base UI's positioning variables are the one allowed set.
+    pattern: `^(?:.*:)?-?[a-z0-9-]*\\((?!--${BASE_UI_VARS}\\))[^)]*\\)$`,
+    message: "No arbitrary variables (rule 21): use a theme name.",
   },
   {
     pattern: "^(?:.*:)?(?:bg|text|border|ring|outline|fill|stroke)-hf-[a-z0-9-]+/[0-9]+$",
@@ -110,7 +118,7 @@ export default tseslint.config(
             [{ match: "strings" }, { match: "objectValues" }],
           ],
           [
-            "^(?:statusTone|severityTone|dangerAction|fieldError|alarmBadge|noticeError)$",
+            "^(?:statusTone|severityTone|dangerAction|fieldError|alarmBadge|noticeError|dangerMenuItem)$",
             [{ match: "strings" }, { match: "objectValues" }],
           ],
         ],
