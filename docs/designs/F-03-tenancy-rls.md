@@ -321,6 +321,7 @@ Fastify 5, TypeScript, entry point `services/api/src/index.ts`.
   - Nginx sets `X-Request-Id $request_id`. The API accepts an incoming `X-Request-Id` only if it is 1–64 characters of `[A-Za-z0-9-]`; otherwise it generates a UUID.
   - `X-Correlation-Id` is passed through under the same rule, and defaults to the request ID.
   - Both are returned as response headers and bound to the request logger, the logger from F-00 (repository scaffolding), which redacts secrets.
+  - One log line per request, "request completed", with method, path (no query string, which may hold secrets), status, duration and both IDs. Fastify's own request logging is off: it logs before the correlation ID is bound, and the shared redaction flattens the raw request objects it logs (found during the build). `/v1/health` and `/v1/ready` log at `debug`, because the container health check polls them.
 - **Errors.** One error handler and one not-found handler return `application/problem+json` (RFC 9457) with `type`, `title`, `status`, `detail` and `request_id`.
   - `type` is a stable URN, `urn:humanagi:problem:<slug>`.
   - Starting slugs: `not-found`, `validation`, `bad-request`, `internal`, `service-unavailable`, `rate-limited`. `bad-request` covers Fastify's own client errors (malformed JSON, unsupported media type, body too large), which would otherwise become 500s; it was added during the build.
@@ -344,7 +345,7 @@ Fastify 5, TypeScript, entry point `services/api/src/index.ts`.
 
 ### Container, proxy and checks
 
-- **Image.** `services/api/Dockerfile`, multi-stage: install with pnpm, then `pnpm deploy --prod` the api workspace onto a pinned Node 24 image, running as a non-root user. pnpm 10 needs `injectWorkspacePackages: true` for `deploy`, which copies `@humanagi/shared` into the image.
+- **Image.** `services/api/Dockerfile`, multi-stage: install with pnpm, then `pnpm deploy --prod --legacy` the api workspace onto a pinned Node 24 image, running as a non-root user. `--legacy` copies `@humanagi/shared` into the image. pnpm 10's default `deploy` needs `injectWorkspacePackages: true` instead, which would also copy workspace packages in local development, so edits to `packages/shared` would not reach `api` until the next install (changed during the build). The `files` field of both packages keeps tests out of the image, and the copied files are owned by root, so the service cannot change its own code.
 - **Runtime.** The image runs the TypeScript source through `tsx` (`node --import tsx src/index.ts`); there is no compile step, and `tsx` is a production dependency. Node's own type stripping is not used: it does not map the `.js` import specifiers the code uses to `.ts` files, and it refuses files under `node_modules`, where `@humanagi/shared` is deployed.
 - **Test stage.** A `test` stage of the same Dockerfile keeps the dev dependencies and the workspace source; `api-test` is built from it.
 - **Dev.** The dev override mounts the source and runs `tsx watch` (CLAUDE.md §18).
@@ -664,7 +665,7 @@ Each phase ends with a check that must pass before the next starts.
 *   **Type / Scope**: catalog.
 *   **Proposed Changes**:
     *   catalog: add `fastify`, `fastify-plugin`, `@fastify/swagger`, `@fastify/rate-limit`, `@fastify/type-provider-typebox`, `typebox`, `pg`, `@types/pg` and `tsx`;
-    *   setting `injectWorkspacePackages: true`, which `pnpm deploy` needs on pnpm 10.
+    *   no `injectWorkspacePackages` setting: the Dockerfile uses `pnpm deploy --legacy` instead (see Container, proxy and checks).
 
 ##### 12a. `packages/shared/src/logger.ts` and `packages/shared/src/logger.test.ts` (Modify)
 
@@ -833,7 +834,8 @@ Each phase ends with a check that must pass before the next starts.
 *   **Proposed Changes**:
     *   `install` stage `node:24.11.1-alpine`, `corepack enable`, copy the workspace, then `pnpm install --frozen-lockfile --filter @humanagi/api...`;
     *   `test` stage from `install`: keeps dev dependencies and the workspace source, working directory `/repo`; `api-test` builds this target;
-    *   `deploy` stage from `install`: `pnpm --filter @humanagi/api deploy --prod /out` (needs `injectWorkspacePackages: true`, file 12);
+    *   `deploy` stage from `install`: `pnpm --filter @humanagi/api deploy --prod --legacy /tmp/out`; `services/api` and `packages/shared` list `files` so tests are not deployed;
+    *   the runtime stage copies the output with `--chown=root:root`;
     *   runtime stage on the same base, `USER node`, copying `/out` and `healthcheck.mjs` to `/app`, `CMD ["node", "--import", "tsx", "src/index.ts"]`;
     *   `.dockerignore` excludes `**/node_modules`, `.git`, `deploy/compose/.env`, `deploy/compose/certs`, `deploy/compose/dev-ca`, `docs`, `*_report*.md`, `design_draft.md`, `concepts_brief.md` and `egm_lite_checklist.md`.
 
@@ -1033,7 +1035,7 @@ Each phase ends with a check that must pass before the next starts.
 *   **Database integration**: `pnpm test:db`, with all of files 33–37 passing.
 *   **E2E/Integration**:
     *   `bash deploy/compose/scripts/check-isolation.sh` passes with the new probes;
-    *   negative check: stopping `api` makes `/v1/health` through Nginx answer 502, and the probe fails;
+    *   negative check: stopping `api` makes `/v1/health` through Nginx answer 504 (the resolver cannot find `api`; the design first expected 502), and the probe fails;
     *   after a second `pnpm db:migrate`, `dbmate status` reports no pending migrations;
     *   an existing dev stack, without `down -v`, starts with the new roles after `pnpm dev`;
     *   starting only the base `docker-compose.yml` on a fresh volume, without the explicit steps, leaves `api` not ready (T6 behaviour, checked once by hand);

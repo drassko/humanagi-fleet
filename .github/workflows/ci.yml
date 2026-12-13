@@ -86,12 +86,16 @@ jobs:
         working-directory: deploy/compose
     steps:
       - uses: actions/checkout@v7
-      - name: Start the dev stack (secrets, certificates, healthy within 120 s)
+      - name: Start the dev stack (secrets, certificates, migrations, logins, healthy within 120 s)
         run: bash scripts/dev.sh
-      - name: Apply migrations over TLS
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm migrate up
+      - name: Check migrations (none pending after dev.sh)
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm migrate status --exit-code
       - name: Outbound access and internal TLS
         run: bash scripts/check-isolation.sh
+      - name: Database tenancy tests
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml build api-test &&
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api-test
       - name: Logs on failure
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color --tail 100

@@ -69,6 +69,8 @@ export async function buildServer({
     requestIdHeader: false as const,
     requestIdLogLabel: "request_id",
     loggerInstance: logger,
+    // One line per request is written by the request-id plugin instead.
+    disableRequestLogging: true,
     ...(config.tls
       ? { https: { key: config.tls.key, cert: config.tls.cert, minVersion: "TLSv1.3" as const } }
       : {}),

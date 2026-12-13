@@ -4,6 +4,11 @@
  * `correlationId` rule), otherwise the API generates a UUID. X-Correlation-Id
  * follows the same rule and defaults to the request ID. Both are returned as
  * response headers and carried by the request logger.
+ *
+ * Fastify's own request logging is off (server.ts): its lines are written
+ * before this plugin adds the correlation ID, and the shared logger's redaction
+ * flattens the raw request objects it logs. One line per request is written
+ * here instead, without the query string, which may hold secrets.
  */
 import type { IncomingMessage } from "node:http";
 import { correlationId, withContext } from "@humanagi/shared";
@@ -14,6 +19,9 @@ declare module "fastify" {
     correlationId: string;
   }
 }
+
+// Polled by the container health check every few seconds.
+const QUIET_PATHS = new Set(["/v1/health", "/v1/ready"]);
 
 function header(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -38,6 +46,21 @@ export const requestIdPlugin = fp(
       reply.header("x-request-id", request.id);
       reply.header("x-correlation-id", request.correlationId);
       done(null, payload);
+    });
+    app.addHook("onResponse", (request, reply, done) => {
+      const path = request.url.split("?", 1)[0] ?? "";
+      const fields = {
+        method: request.method,
+        path,
+        status_code: reply.statusCode,
+        response_time_ms: Math.round(reply.elapsedTime * 10) / 10,
+      };
+      if (QUIET_PATHS.has(path) && reply.statusCode < 400) {
+        request.log.debug(fields, "request completed");
+      } else {
+        request.log.info(fields, "request completed");
+      }
+      done();
     });
   },
   { name: "humanagi-request-id" },

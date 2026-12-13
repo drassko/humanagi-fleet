@@ -164,6 +164,29 @@ describe("request IDs", () => {
     expect(res.headers["x-correlation-id"]).toBe("abc-123");
   });
 
+  it("logs one line per request with both IDs and no query string", async () => {
+    const { app, lines } = await build({
+      routes: (a) => {
+        a.get("/v1/test/logged", { config: { audit: "none" } }, () => ({ ok: true }));
+      },
+    });
+    await app.inject({
+      method: "GET",
+      url: "/v1/test/logged?token=abc123",
+      headers: { "x-request-id": "req-7", "x-correlation-id": "corr-7" },
+    });
+    const completed = lines.filter((l) => l.message === "request completed");
+    expect(completed).toHaveLength(1);
+    expect(completed[0]).toMatchObject({
+      request_id: "req-7",
+      correlation_id: "corr-7",
+      method: "GET",
+      path: "/v1/test/logged",
+      status_code: 200,
+    });
+    expect(JSON.stringify(lines)).not.toContain("abc123");
+  });
+
   it("replaces an invalid incoming X-Request-Id with a UUID", async () => {
     const { app } = await build();
     const res = await app.inject({

@@ -2,6 +2,9 @@
 # F-00 contains the infrastructure services only; application services join in their
 # own backlog items. Every value comes from .env (see .env.example); a missing
 # variable stops `docker compose` with an error instead of becoming empty.
+#
+# `migrate` and `db-provision` (profile tools) never run on their own: `pnpm dev`
+# runs them as explicit steps in dev, `humanagi upgrade` on installs (F-03, T6).
 
 name: humanagi
 
@@ -134,6 +137,40 @@ services:
       timeout: 5s
       retries: 30
     networks: [internal, edge]
+
+  # The REST API (F-03). HTTPS on api:8443 inside the Docker network; reached
+  # from outside only through nginx at /v1/. Its database role is created by
+  # `migrate` and given its login by `db-provision`, both explicit steps (T6),
+  # so it does not depend on them.
+  api:
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+      target: runtime
+    image: humanagi/api:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      DB_USER: humanagi_api
+      DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      TLS_DIR: /etc/humanagi/tls
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+    volumes:
+      - ./certs/api:/etc/humanagi/tls:ro
+    healthcheck:
+      test: ["CMD", "node", "/app/healthcheck.mjs"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    stop_grace_period: 15s
+    networks: [internal]
 
   migrate:
     image: amacneil/dbmate:2.39.0

@@ -1,4 +1,5 @@
-# Development override: the synthetic realm is imported at start.
+# Development override: the synthetic realm is imported at start; the API runs
+# its mounted source with hot reload (CLAUDE.md §18).
 # `start-dev` is not used: it re-enables plain HTTP on 8080 even with
 # KC_HTTP_ENABLED=false, which rule 13 / ADR-0030 do not allow.
 services:
@@ -9,3 +10,13 @@ services:
       SEED_PASSWORD_TENANT_B: ${SEED_PASSWORD_TENANT_B:?SEED_PASSWORD_TENANT_B is required}
     volumes:
       - ./fixtures/synthetic/realm-dev.json:/opt/keycloak/data/import/realm-dev.json:ro
+
+  api:
+    environment:
+      NODE_ENV: development
+    # tsx watch reloads on changes under src/. It does not watch node_modules,
+    # so after editing packages/shared, restart api.
+    command: ["node_modules/.bin/tsx", "watch", "src/index.ts"]
+    volumes:
+      - ../../services/api/src:/app/src:ro
+      - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro

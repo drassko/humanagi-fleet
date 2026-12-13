@@ -23,4 +23,24 @@ export default tseslint.config(
     },
   },
   { files: ["**/*.js", "**/*.mjs"], languageOptions: { globals: globals.node } },
+  // One entry point to PostgreSQL (F-03, ADR-0037): only the api's db module and
+  // its database tests may import the driver. pg-boss (F-12) stays allowed.
+  {
+    files: ["**/*.ts", "**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "pg", message: "Use services/api/src/db (ADR-0037)." },
+            { name: "pg-pool", message: "Use services/api/src/db (ADR-0037)." },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["services/api/src/db/**/*.ts", "services/api/test/db/**/*.ts"],
+    rules: { "no-restricted-imports": "off" },
+  },
 );

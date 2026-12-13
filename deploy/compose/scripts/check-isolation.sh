@@ -10,6 +10,9 @@
 # verified too. The probe through nginx's /auth/ proxy proves nginx verifies
 # Keycloak's certificate (proxy_ssl_verify). No CA file is read on the host.
 #
+# The API (F-03) is probed like the other services: no route out, TLS 1.3 only,
+# verified through nginx, /v1/ready hidden from the published port.
+#
 # Known, recorded exceptions (reported, not failed):
 #   - nginx reaches the internet on Docker Desktop, which ignores the edge
 #     network's masquerade setting (ADR-0025). On Linux this check fails hard.
@@ -63,6 +66,17 @@ verified() {
   CODE=$out
 }
 
+# probe_content_type <url>: from the host, through the published port; sets CODE
+# and CTYPE (the response's Content-Type, empty when there is none).
+probe_content_type() {
+  local out
+  out=$(curl -sk -o /dev/null -w '%{http_code} %{content_type}' --max-time 8 "$1") || true
+  CODE=${out%% *}
+  CTYPE=${out#* }
+  [ "$CTYPE" = "$out" ] && CTYPE=""
+  [[ $CODE =~ ^[0-9]{3}$ ]] || broken "content-type probe gave '${out}' for: $1"
+}
+
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1" >&2; failures=$((failures + 1)); }
 known() { echo "KNOWN $1"; }
@@ -73,13 +87,14 @@ pg=$(id_of postgres)
 store=$(id_of objectstore)
 kc=$(id_of keycloak)
 nginx=$(id_of nginx)
+api=$(id_of api)
 
 desktop=false
 docker info --format '{{.OperatingSystem}}' | grep -qi 'docker desktop' && desktop=true
 
 echo "== Outbound access (ADR-0028), probing $outside"
-for svc in postgres objectstore nginx; do
-  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; esac
+for svc in postgres objectstore nginx api; do
+  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; esac
   probe "$id" "$outside"
   if [ "$CODE" = 000 ]; then
     pass "$svc has no route out"
@@ -111,7 +126,7 @@ verified https://localhost/auth/realms/humanagi
 [ "$CODE" = 200 ] && pass "nginx proxies /auth/ to keycloak with certificate verification" \
   || fail "nginx /auth/ proxy returned $CODE (proxy_ssl_verify, CA or name broken?)"
 # Port 80 is the one plain-HTTP listener: it must only redirect to HTTPS.
-for path in / /auth/ /auth/realms/humanagi; do
+for path in / /auth/ /auth/realms/humanagi /v1/health; do
   out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 8 \
     "http://localhost${path}" 2>/dev/null) || true
   if [[ $out =~ ^301\ https:// ]]; then
@@ -138,6 +153,17 @@ else
   known "objectstore accepts TLS 1.2; RustFS has no minimum-version option (ADR-0030)"
 fi
 
+# The API (F-03): TLS 1.3 only, no plain HTTP, verified certificate for "api".
+probe "$nginx" -k --tlsv1.2 --tls-max 1.2 https://api:8443/v1/health
+[ "$CODE" = 000 ] && pass "api refuses TLS 1.2" || fail "api accepts TLS 1.2 ($CODE)"
+probe "$nginx" http://api:8443/v1/health
+[ "$CODE" = 000 ] && pass "api refuses plain HTTP" || fail "api answers plain HTTP ($CODE)"
+for path in /v1/health /v1/ready; do
+  verified "https://api:8443${path}"
+  [ "$CODE" = 200 ] && pass "api answers ${path} over verified TLS 1.3" \
+    || fail "api ${path} over verified TLS 1.3 returned $CODE"
+done
+
 # PostgreSQL is probed with psql inside its own container, over TCP to its
 # service name; both attempts must fail before any password is asked for.
 pg_try() {
@@ -156,6 +182,21 @@ published=$("${compose[@]}" port nginx 443) || broken "nginx publishes no port 4
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 "https://${published}/healthz") || true
 [ "$code" = 200 ] && pass "nginx answers on the host at ${published}" \
   || fail "nginx is not reachable on the host at ${published} ($code)"
+# JSON, not the placeholder page: a 200 alone would also come from nginx's own `location /`.
+probe_content_type "https://${published}/v1/health"
+if [ "$CODE" = 200 ] && [[ $CTYPE == application/json* ]]; then
+  pass "nginx proxies /v1/health to api with certificate verification"
+else
+  fail "nginx /v1/health answered $CODE '${CTYPE}' (no /v1/ route, or proxy_ssl_verify, CA or name broken?)"
+fi
+for path in /v1/ready /v1/does-not-exist; do
+  probe_content_type "https://${published}${path}"
+  if [ "$CODE" = 404 ] && [[ $CTYPE == application/problem+json* ]]; then
+    pass "${path} answers 404 problem+json through nginx"
+  else
+    fail "${path} through nginx answered $CODE '${CTYPE}'; expected 404 application/problem+json"
+  fi
+done
 
 if [ "$failures" -gt 0 ]; then
   echo "check-isolation: $failures check(s) failed." >&2

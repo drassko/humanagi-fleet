@@ -2,7 +2,8 @@
 # The api image (F-03). Build context: the repository root.
 #   install  workspace dependencies for @humanagi/api and what it depends on
 #   test     database tests (api-test, `pnpm test:db`), run on the internal network
-# The deploy and runtime stages are added with the api service (F-03 phase 4).
+#   deploy   production dependencies only, with @humanagi/shared copied in
+#   runtime  the api service: TypeScript source run through tsx (no compile step)
 
 FROM node:24.11.1-alpine AS install
 # pnpm is fetched once at build time, where the build has network access; the
@@ -22,3 +23,18 @@ RUN pnpm install --frozen-lockfile --filter "@humanagi/api..."
 FROM install AS test
 ENV COREPACK_ENABLE_NETWORK=0
 CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:db"]
+
+FROM install AS deploy
+# --legacy: pnpm 10's default deploy needs injectWorkspacePackages, which would
+# also stop local edits to packages/shared from reaching services/api in dev.
+RUN pnpm --filter @humanagi/api deploy --prod --legacy /tmp/out
+
+FROM node:24.11.1-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+# Owned by root and read-only for the node user that runs the service.
+# package.json "files" limits this to src (without tests) and healthcheck.mjs.
+COPY --from=deploy --chown=root:root /tmp/out /app
+USER node
+EXPOSE 8443
+CMD ["node", "--import", "tsx", "src/index.ts"]
