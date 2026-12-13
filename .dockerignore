@@ -1,0 +1,12 @@
+# Docker build context is the repository root (services/api/Dockerfile).
+# Keep secrets, dev certificates, host dependencies and documents out of images.
+**/node_modules
+.git
+deploy/compose/.env
+deploy/compose/certs
+deploy/compose/dev-ca
+docs
+*_report*.md
+design_draft.md
+concepts_brief.md
+egm_lite_checklist.md

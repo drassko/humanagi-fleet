@@ -1040,6 +1040,21 @@ Each phase ends with a check that must pass before the next starts.
     *   CI's `compose-stack` job is green on `develop`.
 *   **Measurement**: `measure-rls-scan.sql` is run once by hand (file 38), and the results are recorded in the build notes.
 
+## Build notes
+
+### RLS scan measurement (file 38)
+
+Run by hand on 2026-12-13 against the dev stack (PostgreSQL 17.12, TimescaleDB 2.32.3, Docker Desktop on macOS), with `services/api/test/db/measure-rls-scan.sql`. Times are single runs on a warm cache, so read them as orders of magnitude.
+
+| Case | Query | Plan | Rows | Buffers (shared hit) | Execution time |
+| --- | --- | --- | --- | --- | --- |
+| 200,000 sites across 20 tenants | `humanagi_tenant_rw`, tenant set, policy applied | Bitmap index scan on `(tenant_id, id)`; `app.current_tenant()` once, in InitPlan 1 | 10,000 | 213 | 1.4 ms |
+| 200,000 sites across 20 tenants | `postgres`, explicit `WHERE tenant_id = …` | Same bitmap index scan | 10,000 | 191 | 0.7 ms |
+| 200,000 sites in one tenant | `humanagi_tenant_rw`, tenant set, policy applied | Sequential scan; filter `tenant_id = (InitPlan 1).col1` | 200,000 | 4,546 | 14.8 ms |
+| 200,000 sites in one tenant | `postgres`, explicit `WHERE tenant_id = …` | Same sequential scan | 200,000 | 4,546 | 14.1 ms |
+
+The policy's function runs once per statement, never once per row, and the planner uses the `tenant_id` index as it does for a literal value. On a single-tenant install the policy adds no measurable cost to a full scan. The extra 0.7 ms in the first case is the InitPlan's first call, which reads the function's catalog entries.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

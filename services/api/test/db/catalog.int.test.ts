@@ -1,0 +1,224 @@
+// Catalog and role checks (F-03, CUJ 1): every tenant table is protected, every
+// object in schema app has the right owner and grants, and no role has more
+// rights than designed. Reads pg_catalog as the superuser.
+import type pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDb } from "../../src/db/index.js";
+import { connect, dbConfig } from "./support/connections.js";
+
+interface Gap {
+  object: string;
+  gap: string;
+}
+
+const RUNTIME_ROLES = "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform')";
+
+const TENANT_TABLES = `
+  SELECT c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity
+  FROM pg_catalog.pg_class c
+  WHERE c.relnamespace = 'app'::regnamespace
+    AND c.relkind IN ('r', 'p')
+    AND EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
+    )`;
+
+/**
+ * Returns every gap between the catalog and the F-03 rules. Must run inside a
+ * transaction that the caller rolls back: it creates a temporary reference
+ * policy to compare policy expressions in PostgreSQL's own printed form.
+ */
+async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
+  await c.query("CREATE TEMP TABLE zz_policy_reference (tenant_id uuid)");
+  await c.query(
+    "CREATE POLICY reference ON zz_policy_reference USING (tenant_id = (SELECT app.current_tenant())) WITH CHECK (tenant_id = (SELECT app.current_tenant()))",
+  );
+  await c.query("SET LOCAL search_path = pg_catalog");
+  const reference = await c.query<{ qual: string; with_check: string }>(
+    "SELECT pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS with_check FROM pg_policy WHERE polrelid = 'pg_temp.zz_policy_reference'::regclass",
+  );
+  const ref = reference.rows[0];
+  if (!ref) throw new Error("Reference policy not found");
+
+  const queries: [string, unknown[]][] = [
+    // Tenant tables: forced RLS, exactly one standard policy, an index led by tenant_id.
+    [
+      `WITH t AS (${TENANT_TABLES})
+       SELECT 'app.' || relname AS object, 'row-level security not enabled' AS gap FROM t WHERE NOT relrowsecurity
+       UNION ALL
+       SELECT 'app.' || relname, 'row-level security not forced' FROM t WHERE NOT relforcerowsecurity
+       UNION ALL
+       SELECT 'app.' || relname, 'no tenant_isolation policy' FROM t
+       WHERE NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = t.oid AND p.polname = 'tenant_isolation')
+       UNION ALL
+       SELECT 'app.' || t.relname, 'unexpected policy ' || p.polname FROM t
+       JOIN pg_policy p ON p.polrelid = t.oid WHERE p.polname <> 'tenant_isolation'
+       UNION ALL
+       SELECT 'app.' || t.relname, 'tenant_isolation is not a permissive policy for all commands' FROM t
+       JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
+       WHERE p.polcmd <> '*' OR NOT p.polpermissive
+       UNION ALL
+       SELECT 'app.' || t.relname, 'tenant_isolation does not apply to exactly humanagi_tenant_rw and humanagi_owner' FROM t
+       JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
+       WHERE (SELECT array_agg(r ORDER BY r) FROM unnest(p.polroles) r)
+             IS DISTINCT FROM
+             (SELECT array_agg(oid ORDER BY oid) FROM pg_roles WHERE rolname IN ('humanagi_tenant_rw', 'humanagi_owner'))
+       UNION ALL
+       SELECT 'app.' || t.relname, 'tenant_isolation expression is not tenant_id = (SELECT app.current_tenant())' FROM t
+       JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
+       WHERE pg_get_expr(p.polqual, p.polrelid) IS DISTINCT FROM $1
+          OR pg_get_expr(p.polwithcheck, p.polrelid) IS DISTINCT FROM $2
+       UNION ALL
+       SELECT 'app.' || relname, 'no index whose first column is tenant_id' FROM t
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_index i
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attname = 'tenant_id'
+         WHERE i.indrelid = t.oid AND i.indkey[0] = a.attnum
+       )`,
+      [ref.qual, ref.with_check],
+    ],
+    // Ownership: the schema and everything in it belong to humanagi_owner.
+    [
+      `SELECT 'schema app' AS object, 'not owned by humanagi_owner' AS gap FROM pg_namespace
+       WHERE nspname = 'app' AND nspowner <> 'humanagi_owner'::regrole
+       UNION ALL
+       SELECT 'app.' || relname, 'not owned by humanagi_owner' FROM pg_class
+       WHERE relnamespace = 'app'::regnamespace AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+         AND relowner <> 'humanagi_owner'::regrole
+       UNION ALL
+       SELECT 'app.' || proname || '()', 'not owned by humanagi_owner' FROM pg_proc
+       WHERE pronamespace = 'app'::regnamespace AND proowner <> 'humanagi_owner'::regrole`,
+      [],
+    ],
+    // Nothing in app is granted to PUBLIC. A function with no ACL is executable by PUBLIC.
+    [
+      `SELECT 'schema app' AS object, 'grants ' || a.privilege_type || ' to PUBLIC' AS gap
+       FROM pg_namespace n, aclexplode(n.nspacl) a WHERE n.nspname = 'app' AND a.grantee = 0
+       UNION ALL
+       SELECT 'app.' || c.relname, 'grants ' || a.privilege_type || ' to PUBLIC'
+       FROM pg_class c, aclexplode(c.relacl) a WHERE c.relnamespace = 'app'::regnamespace AND a.grantee = 0
+       UNION ALL
+       SELECT 'app.' || p.proname || '()', 'EXECUTE granted to PUBLIC (default privileges)'
+       FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND p.proacl IS NULL
+       UNION ALL
+       SELECT 'app.' || p.proname || '()', 'grants ' || a.privilege_type || ' to PUBLIC'
+       FROM pg_proc p, aclexplode(p.proacl) a WHERE p.pronamespace = 'app'::regnamespace AND a.grantee = 0`,
+      [],
+    ],
+    // Runtime roles: no TRUNCATE, REFERENCES or TRIGGER; api and platform nothing on tenant tables.
+    [
+      `SELECT 'app.' || c.relname AS object, r.rolname || ' has ' || a.privilege_type AS gap
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND r.rolname IN ${RUNTIME_ROLES}
+         AND a.privilege_type IN ('TRUNCATE', 'REFERENCES', 'TRIGGER')
+       UNION ALL
+       SELECT 'app.' || t.relname, r.rolname || ' has ' || a.privilege_type || ' on a tenant table'
+       FROM (${TENANT_TABLES}) t
+       JOIN pg_class c ON c.oid = t.oid
+       CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform')`,
+      [],
+    ],
+    // SECURITY DEFINER functions: fixed search_path; owner neither superuser nor BYPASSRLS.
+    [
+      `SELECT 'app.' || p.proname || '()' AS object, 'SECURITY DEFINER without a fixed search_path' AS gap
+       FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND p.prosecdef
+         AND NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) cfg WHERE cfg LIKE 'search_path=%')
+       UNION ALL
+       SELECT 'app.' || p.proname || '()', 'SECURITY DEFINER owned by a superuser or BYPASSRLS role'
+       FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+       WHERE p.pronamespace = 'app'::regnamespace AND p.prosecdef AND (r.rolsuper OR r.rolbypassrls)`,
+      [],
+    ],
+    // The four roles.
+    [
+      `WITH expected(rolname, may_login) AS (
+         VALUES ('humanagi_owner', false), ('humanagi_tenant_rw', false),
+                ('humanagi_api', true), ('humanagi_platform', true))
+       SELECT 'role ' || e.rolname AS object, 'missing' AS gap
+       FROM expected e LEFT JOIN pg_roles r USING (rolname) WHERE r.oid IS NULL
+       UNION ALL
+       SELECT 'role ' || r.rolname, 'has SUPERUSER, BYPASSRLS, CREATEROLE or CREATEDB'
+       FROM pg_roles r JOIN expected e USING (rolname)
+       WHERE r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb
+       UNION ALL
+       SELECT 'role ' || r.rolname, 'can log in'
+       FROM pg_roles r JOIN expected e USING (rolname) WHERE NOT e.may_login AND r.rolcanlogin
+       UNION ALL
+       SELECT 'role humanagi_api', 'not a member of humanagi_tenant_rw with INHERIT FALSE, SET TRUE'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_auth_members m
+         WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND m.member = 'humanagi_api'::regrole
+           AND NOT m.inherit_option AND m.set_option)
+       UNION ALL
+       SELECT 'role ' || r.rolname, 'member of humanagi_tenant_rw with INHERIT TRUE'
+       FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+       WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND m.inherit_option`,
+      [],
+    ],
+  ];
+
+  const gaps: Gap[] = [];
+  for (const [sql, params] of queries) {
+    const result = await c.query<Gap>(sql, params);
+    gaps.push(...result.rows);
+  }
+  return gaps;
+}
+
+describe("catalog and roles", () => {
+  let superuser: pg.Client;
+
+  beforeAll(async () => {
+    superuser = await connect("postgres");
+  });
+
+  afterAll(async () => {
+    await superuser.end();
+  });
+
+  it("finds no gaps", async () => {
+    await superuser.query("BEGIN");
+    try {
+      expect(await findCatalogGaps(superuser)).toEqual([]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
+  });
+
+  it("names an unprotected tenant table (CUJ 1)", async () => {
+    await superuser.query("BEGIN");
+    try {
+      await superuser.query("SET LOCAL ROLE humanagi_owner");
+      await superuser.query("CREATE TABLE app.zz_unprotected (tenant_id uuid)");
+      await superuser.query("RESET ROLE");
+      const gaps = (await findCatalogGaps(superuser)).filter(
+        (g) => g.object === "app.zz_unprotected",
+      );
+      expect(gaps.map((g) => g.gap).sort()).toEqual([
+        "no index whose first column is tenant_id",
+        "no tenant_isolation policy",
+        "row-level security not enabled",
+        "row-level security not forced",
+      ]);
+    } finally {
+      await superuser.query("ROLLBACK");
+    }
+  });
+
+  it("connects as humanagi_api over TLS 1.3", async () => {
+    const db = createDb(dbConfig("humanagi_api"), { max: 1 });
+    try {
+      await db.ping();
+      // The pooled connection stays open after ping; the superuser inspects it.
+      const result = await superuser.query<{ ssl: boolean; version: string }>(
+        `SELECT s.ssl, s.version FROM pg_stat_ssl s JOIN pg_stat_activity a ON a.pid = s.pid
+         WHERE a.usename = 'humanagi_api' AND a.application_name = 'humanagi-api'`,
+      );
+      expect(result.rows.length).toBeGreaterThan(0);
+      for (const row of result.rows) expect(row).toEqual({ ssl: true, version: "TLSv1.3" });
+    } finally {
+      await db.close();
+    }
+  });
+});

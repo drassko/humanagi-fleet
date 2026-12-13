@@ -1,0 +1,158 @@
+// Failing closed (F-03, CUJ 2): outside db.tx, tenant tables are refused with
+// 42501 whether or not they have rows; inside the tenant role with no tenant
+// set, queries raise "tenant context not set" instead of returning zero rows.
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  createDb,
+  TX_PRELUDE,
+  TenantContextMissing,
+  type Db,
+  type Query,
+} from "../../src/db/index.js";
+import { withJobTenant } from "../../src/db/jobs.js";
+import {
+  newRequestId,
+  resetTenantTables,
+  seedTwoTenants,
+  type Seeded,
+} from "./fixtures/synthetic/tenants.js";
+import { connect, dbConfig, expectSqlState, tenantTables } from "./support/connections.js";
+
+let superuser: pg.Client;
+let platform: pg.Client;
+let api: pg.Client;
+let db: Db;
+let seed: Seeded;
+let tables: string[];
+
+/** SELECT, INSERT, UPDATE and DELETE on `table`; each must be refused. */
+function statements(table: string): string[] {
+  return [
+    `SELECT * FROM app.${table}`,
+    `INSERT INTO app.${table} (tenant_id) VALUES (NULL)`,
+    `UPDATE app.${table} SET tenant_id = tenant_id`,
+    `DELETE FROM app.${table}`,
+  ];
+}
+
+beforeAll(async () => {
+  superuser = await connect("postgres");
+  platform = await connect("humanagi_platform");
+  api = await connect("humanagi_api");
+  db = createDb(dbConfig("humanagi_api"));
+  tables = await tenantTables(superuser);
+  await resetTenantTables(superuser);
+  seed = await seedTwoTenants(platform, db);
+});
+
+afterAll(async () => {
+  await db.close();
+  await api.end();
+  await platform.end();
+  await superuser.end();
+});
+
+describe("outside db.tx", () => {
+  it("humanagi_api is refused on every tenant table, with rows seeded", async () => {
+    for (const table of tables) {
+      for (const sql of statements(table)) await expectSqlState(api.query(sql), "42501");
+    }
+  });
+
+  it("humanagi_api is refused on every tenant table, after the tables are emptied", async () => {
+    await resetTenantTables(superuser);
+    try {
+      for (const table of tables) {
+        for (const sql of statements(table)) await expectSqlState(api.query(sql), "42501");
+      }
+    } finally {
+      seed = await seedTwoTenants(platform, db);
+    }
+  });
+
+  it("a connection reused after a committed tenant transaction is refused", async () => {
+    // The same statements db.tx sends, on one connection that stays open afterwards.
+    await api.query(TX_PRELUDE);
+    await api.query("SELECT set_config('app.tenant_id', $1, true)", [seed.A.tenantId]);
+    const inside = await api.query("SELECT id FROM app.sites");
+    expect(inside.rows.length).toBe(2);
+    await api.query("COMMIT");
+    for (const table of tables)
+      await expectSqlState(api.query(`SELECT * FROM app.${table}`), "42501");
+  });
+
+  it("humanagi_platform is refused on every tenant table", async () => {
+    for (const table of tables) {
+      for (const sql of statements(table)) await expectSqlState(platform.query(sql), "42501");
+    }
+  });
+});
+
+describe("inside the tenant role without a tenant", () => {
+  async function inTenantRole(setting: string | null, sql: string): Promise<unknown> {
+    await api.query(TX_PRELUDE);
+    try {
+      if (setting !== null)
+        await api.query("SELECT set_config('app.tenant_id', $1, true)", [setting]);
+      return await api.query(sql);
+    } finally {
+      await api.query("ROLLBACK");
+    }
+  }
+
+  it("raises 'tenant context not set' when no tenant is set", async () => {
+    for (const table of tables) {
+      const err = await expectSqlState(inTenantRole(null, `SELECT * FROM app.${table}`), "P0001");
+      expect(err.message).toBe("tenant context not set");
+      expect(err.hint).toBe("humanagi:tenant-context");
+    }
+  });
+
+  it("raises 'tenant context not set' when the tenant is an empty string", async () => {
+    for (const table of tables) {
+      const err = await expectSqlState(inTenantRole("", `SELECT * FROM app.${table}`), "P0001");
+      expect(err.message).toBe("tenant context not set");
+    }
+  });
+
+  it("raises the cast error (22P02) when the tenant is not a UUID", async () => {
+    await expectSqlState(inTenantRole("not-a-uuid", "SELECT * FROM app.sites"), "22P02");
+  });
+});
+
+describe("the entry points refuse a missing tenant before any query", () => {
+  it("tx refuses a tenant ID that is not a UUID", async () => {
+    let ran = false;
+    await expect(
+      db.tx({ tenantId: "not-a-uuid", requestId: newRequestId() }, () => {
+        ran = true;
+        return Promise.resolve();
+      }),
+    ).rejects.toBeInstanceOf(TenantContextMissing);
+    expect(ran).toBe(false);
+  });
+
+  it("tx refuses a person ID that is not a UUID", async () => {
+    await expect(
+      db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId(), personId: "nobody" }, () =>
+        Promise.resolve(),
+      ),
+    ).rejects.toBeInstanceOf(TenantContextMissing);
+  });
+
+  it("withJobTenant refuses a job without tenant_id", async () => {
+    await expect(
+      withJobTenant(db, { id: "job-1", data: {} }, () => Promise.resolve()),
+    ).rejects.toBeInstanceOf(TenantContextMissing);
+  });
+
+  it("a Query used after its transaction ended throws", async () => {
+    let kept: Query | undefined;
+    await db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId() }, (q) => {
+      kept = q;
+      return Promise.resolve();
+    });
+    await expect(kept?.query("SELECT 1")).rejects.toThrow("Query used after its transaction ended");
+  });
+});

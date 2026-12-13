@@ -9,14 +9,17 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:db": "vitest run --config vitest.int.config.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@humanagi/shared": "workspace:*"
+    "@humanagi/shared": "workspace:*",
+    "pg": "catalog:"
   }
 }
