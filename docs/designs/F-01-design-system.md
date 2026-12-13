@@ -347,6 +347,8 @@ After the codemod, `scripts/shadcn-patches/<part>.patch` files hold any remainin
 
 **Found during phase 5.** The multiple Combobox's open list had no accessible name (axe failed it in the invite flow); the list is now labelled by its Field, like the input, and a `MultipleOpen` story covers it. The offline check's two CSS patterns reported one `@import url(https:…)` line twice; they are one alternation now. The fixture holds 12 synthetic people across 2 sites, as specified. The invite flow's keyboard walk waits for each step to settle (Select typeahead, focus returning to the trigger) before the next key; the suite then passed four runs in a row.
 
+**Found during phase 6.** The claude.ai original of the design-system README still described IBM Plex fonts loaded from Google Fonts: it had drifted from `docs/design-system/README.md` before F-01. Phase 6 published the current README over it, with CONTRIBUTING as a new section.
+
 **Build notes.**
 
 - Bundle probe (every export rendered once, React and React DOM included, production build): JavaScript 540.6 KiB, 167.2 KiB gzip; CSS 118.2 KiB, 34.8 KiB gzip (most of it the Roboto and Roboto Mono `@font-face` rules for every Unicode subset). Starting point for F-02's bundle budget.

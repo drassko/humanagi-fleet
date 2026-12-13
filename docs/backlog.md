@@ -68,6 +68,7 @@ Depends on: F-01. Inputs: none.
 - A "no access" page (no membership or no grant) with sign out, instead of a raw error.
 - The console is served as static files by Nginx (SPA fallback, security headers); the dev setup stays same-origin through Nginx.
 - Lighthouse/Playwright: first load < 3 s on a LAN profile (NFR-01); the design defines the profile (latency, bandwidth, CPU) and the bundle budget, and CI enforces both.
+- The offline-asset check runs on the console build: no font, stylesheet or icon is loaded from outside the install (CUJ 5 of F-01).
 
 ## M1 — Identity, tenancy and audit
 

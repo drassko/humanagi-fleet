@@ -76,14 +76,37 @@ Use [Lucide](https://lucide.dev) icons at 16px (inline) or 20px (navigation), st
 
 ## Accessibility
 
-- Text 4.5:1 or more on its background in both themes; icons, control borders and focus rings 3:1. Every token's note states where it is legible.
+- Text 4.5:1 or more on its background in both themes; icons, control borders and focus rings 3:1. The focus ring is 2 px in `focus-ring` with a 2 px offset in `bg-canvas`. Every token's note states where it is legible.
 - Status and severity are never colour-only (icon + word).
 - Every map action has a list equivalent (robots, POIs and alarms are also tables).
 - Keyboard: every command reachable by keyboard; Stop is never bound to a single unmodified key.
 
 ## Using this system
 
-Tokens are CSS custom properties in `tokens.css` (`--bg-surface`, `--status-error`, `--space-4` …) under `[data-theme="dark"]` and `[data-theme="light"]`; dark is the default. Component styles are in `components.css` with the `hf-` prefix; they use `var(--font-sans)` and `var(--font-mono)` and load no fonts themselves. The console build self-hosts Roboto (400, 500, 600, 700) and Roboto Mono (400, 500); nothing loads fonts from the internet. Guidelines for each component are in `components/`.
+Tokens are CSS custom properties in `tokens.css` (`--bg-surface`, `--status-error`, `--space-4` …) under `[data-theme="dark"]` and `[data-theme="light"]`; dark is the default. The console builds its screens from the package `@humanagi/design-system` (`packages/design-system`, ADR-0038): React components on shadcn/ui and Base UI, styled with Tailwind utilities that name these tokens.
+
+The package has three CSS exports:
+
+| Export | Use |
+| --- | --- |
+| `@humanagi/design-system/theme.css` | For Tailwind builds (the console): the tokens, the fonts and the Tailwind theme below |
+| `@humanagi/design-system/tokens.css` | The tokens as plain CSS (a generated copy of this folder's `tokens.css`, checked by `pnpm check:docs`) |
+| `@humanagi/design-system/fonts.css` | Roboto (400, 500, 600, 700) and Roboto Mono (400, 500), self-hosted: nothing loads fonts from the internet |
+
+In Tailwind, each token exists only in the namespace of its role, with an `hf-` prefix, so a token cannot be used in the wrong role (`bg-hf-primary`, a text colour as a background, does not exist):
+
+| Tokens | Tailwind classes |
+| --- | --- |
+| `bg-canvas`, `bg-surface`, `bg-raised`, `bg-overlay`, `accent`, `accent-soft` | `bg-hf-canvas`, `bg-hf-surface`, `bg-hf-raised`, `bg-hf-overlay`, `bg-hf-accent`, `bg-hf-accent-soft` |
+| `text-primary`, `text-secondary`, `text-muted`, `accent`, `on-accent` | `text-hf-primary`, `text-hf-secondary`, `text-hf-muted`, `text-hf-accent`, `text-hf-on-accent` |
+| `border-subtle`, `border-control`, `accent`, `focus-ring` | `border-hf-subtle`, `border-hf-control`, `border-hf-accent`, `border-hf-focus`; `bg-hf-subtle` for separators |
+| `focus-ring`, `bg-canvas` | `ring-hf-focus`, `outline-hf-focus`; the focus ring's 2 px offset is `ring-offset-hf-canvas` |
+| `status-*`, `sev-*` | `bg-`, `text-` and `border-hf-status-*` / `hf-sev-*`, and the 14 % chip tints: reserved, used only through `src/reserved/tones.ts` |
+| `radius-*`, `shadow-overlay` | `rounded-sm` … `rounded-xl`, `shadow-hf-overlay` |
+| `control-*`, `nav-width`, `nav-width-collapsed`, `topbar-height` | `h-control-sm` … `h-control-lg`, `w-nav`, `w-nav-collapsed`, `h-topbar` |
+| Type styles (display … data) | `text-display`, `text-h1` … `text-h3`, `text-body`, `text-body-strong`, `text-small`, `text-label`, `text-data-xl`, `text-data`; `font-data` for Roboto Mono |
+
+Spacing utilities use only the token steps (CONTRIBUTING lists the mapping). Run the component gallery with `pnpm --filter @humanagi/design-system storybook`: every component and five composed M1 screens, in both themes. To add or change a component, follow [CONTRIBUTING.md](CONTRIBUTING.md). Guidelines for each component are in `components/`.
 
 ## Files
 
@@ -91,6 +114,7 @@ Tokens are CSS custom properties in `tokens.css` (`--bg-surface`, `--status-erro
 | --- | --- |
 | `tokens.css` | Design tokens as CSS custom properties, dark and light. **Source of truth.** |
 | `tokens.json` | The same tokens with usage notes, generated from `tokens.css`. If the two differ, `tokens.css` wins; fix `tokens.json`. |
-| `components.css` | Reference component styles (`hf-` prefix), using tokens only. |
-| `components/*.md` | One guideline per component (16 files). |
+| `components.css` | Reference styling for the key-screen HTML (`hf-` prefix), using tokens only; not used by the package. |
+| `components/*.md` | One guideline per component (30 files). |
+| `CONTRIBUTING.md` | What every new or changed component needs: the contract, spacing steps, reserved colours, the shadcn steps. |
 | `robot-images.md` | Rules for robot-model product images. |

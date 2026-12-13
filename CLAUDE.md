@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0037 (one per decision D-01 … D-37; ADR-0031 to ADR-0036 are reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0038 (one per decision D-01 … D-38; ADR-0031 to ADR-0036 are reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -121,7 +121,7 @@ edge/
   drivers/              Sensor driver containers (one per sensor model)
 packages/
   proto/                humanagi.robot.v1 protobuf (Envelope, RobotLink, Ingest), generated TS + Python
-  design-system/        tokens.css (dark + light), component styles (hf- prefix), React components
+  design-system/        tokens (generated from docs), Tailwind theme on hf- names, shadcn/ui components on Base UI, Storybook
   shared/               Shared TypeScript types and JSON Schemas (manifest, descriptors, events)
   sensor-schema/        JSON Schema for sensor and sensor-platform descriptors
 db/
@@ -141,7 +141,7 @@ docs/
 tools/                  Repository checks run in CI (doc drift, forward-only migrations, workspace tests) — ADR-0025
 ```
 
-**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv`; `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright for end-to-end and accessibility tests; ESLint + Prettier; Ruff + mypy.
+**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv`; `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright Test for the console's end-to-end tests, while story tests run in Vitest browser mode with Playwright as its provider; ESLint + Stylelint + Prettier; Ruff + mypy.
 
 **Commands** (targets to implement when scaffolding; keep these names):
 
@@ -150,7 +150,7 @@ pnpm install                     # all TypeScript workspaces
 pnpm dev                         # dev secrets + certs, pull and build images, migrate, provision database logins, docker compose up with the dev override, wait until healthy
 pnpm test                        # all TypeScript unit tests
 pnpm test:db                     # database tenancy tests, run inside the Docker network (api-test container)
-pnpm test:e2e                    # Playwright end-to-end + axe accessibility checks
+pnpm test:e2e                    # Storybook stories in both themes with axe (Vitest browser mode, Playwright); console end-to-end tests (Playwright Test) join in F-02
 pnpm lint && pnpm typecheck
 buf lint && buf breaking --against '.git#branch=main'   # in packages/proto
 uv run pytest                    # inside each Python worker
@@ -550,7 +550,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 
 ---
 
-## 17. Decision log (D-01 … D-37)
+## 17. Decision log (D-01 … D-38)
 
 D-31 to D-36 are reserved for ADR-0031 to ADR-0036 and are listed here when their backlog items accept them.
 
@@ -587,6 +587,7 @@ D-31 to D-36 are reserved for ADR-0031 to ADR-0036 and are listed here when thei
 | D-29 | Robot protocol: fixed Envelope and field numbers; existing Edge Comms Agent messages fill the body; fields 30–39 for the config path |
 | D-30 | TLS 1.3 with certificate verification on every internal hop; per-install internal service CA |
 | D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed |
+| D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role hf- token names; reserved colours only in tones.ts; Storybook with axe in both themes |
 
 ---
 
@@ -742,7 +743,9 @@ Status colour fills only small things: dots, chip tints at 14% (`color-mix(in sr
 - **Pages** are fluid: page padding `space-6` (32px) on desktop; side menu + content in a wrapping flex row so the nav stacks on narrow screens; wide tables scroll inside their box.
 - Icons: **Lucide**, 16px inline / 20px navigation, stroke 1.75, `currentColor`. Status icons are reserved for their states.
 
-### 20.6 Components (`packages/design-system`, `hf-` class prefix)
+### 20.6 Components (`packages/design-system`: shadcn/ui on Base UI, Tailwind utilities on `hf-` theme names)
+
+Reserved status and severity colours appear in TypeScript only in `src/reserved/tones.ts`, one named treatment per guideline line that sanctions it; what every new component needs is in `docs/design-system/CONTRIBUTING.md` (ADR-0038).
 
 | Component | Rules |
 | --- | --- |
@@ -783,7 +786,7 @@ Status colour fills only small things: dots, chip tints at 14% (`color-mix(in sr
 - Status and severity never colour-only. Every map action has a list equivalent.
 - Every command keyboard-reachable; real `<button>`/`<a>`/`<label>` elements; `aria-label` on icon-only buttons.
 - Touch targets ≥ 44px on tablet views.
-- Run axe checks in Playwright for both themes.
+- axe runs on every story in both themes (Vitest browser mode, Playwright provider) and on the console's key flows (Playwright Test).
 
 ### 20.10 Key screens (reference designs, both themes)
 Fleet overview · Robot dashboard (inspection, Q-07) · Live map (2D LiDAR) · Route planner (Route A) · Mission report (Route A) · Meet & Greet live route (H-02) · Super admin sensor catalogue. Sample robots, sites and values in those screens are illustrative.
@@ -797,7 +800,7 @@ Fleet overview · Robot dashboard (inspection, Q-07) · Live map (2D LiDAR) · R
 - **Tenancy tests**: every repository/endpoint has a cross-tenant access test that must fail to read or write.
 - **Integrity tests**: interrupted uploads resume and verify; robots never delete unverified data; idempotent re-processing of jobs.
 - **Robot simulation**: a fake edge agent that connects over mTLS, streams state/pose, receives commands and uploads runs — used in CI end-to-end tests (including offline periods, reconnects and route deviations).
-- **E2E + accessibility**: Playwright across key flows in dark and light themes with axe.
+- **E2E + accessibility**: axe runs on every story in both themes (Vitest browser mode, Playwright provider) and on the console's key flows (Playwright Test).
 - **Performance budgets** from §19 (console bundle size, status latency, planner time).
 - **RustFS pilot suite** before first customer install and for each RustFS update.
 

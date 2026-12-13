@@ -888,7 +888,7 @@ None of these blocks phase 1 design work; each has a default the design already 
 
 ## Decision log
 
-This design is based on 31 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03). D-31 to D-36 are reserved for decisions taken in the M1 identity and tenancy RFC; they are listed here when their backlog items accept them. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
+This design is based on 32 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01). D-31 to D-36 are reserved for decisions taken in the M1 identity and tenancy RFC; they are listed here when their backlog items accept them. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
 
 *Table 24 - Decision log*
 
@@ -925,3 +925,4 @@ This design is based on 31 decisions (D-25 and D-30 were decided in backlog item
 | D-29 | Robot protocol: the Envelope wrapper, its field numbers and services are fixed; existing Edge Comms Agent messages fill the body unchanged; additions use new field numbers; fields 30–39 reserved for the config path | 1 |
 | D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |
 | D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed | 1 |
+| D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role hf- token names; reserved colours only in tones.ts; Storybook with axe in both themes | 1 |
