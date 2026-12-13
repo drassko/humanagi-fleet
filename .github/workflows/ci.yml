@@ -27,6 +27,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # Design-system stories as browser tests, both themes, with axe (F-01).
+      - run: pnpm --filter @humanagi/design-system exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      # The built gallery loads no remote fonts, stylesheets or icons (air-gapped installs).
+      - run: pnpm --filter @humanagi/design-system build-storybook
+      - run: pnpm --filter @humanagi/design-system check:offline
 
   python:
     runs-on: ubuntu-latest

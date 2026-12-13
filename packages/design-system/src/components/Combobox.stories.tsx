@@ -79,6 +79,14 @@ export const FilterAndChoose: Story = {
   },
 };
 
+export const MultipleOpen: Story = {
+  render: () => <Multiple />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("combobox", { name: "Sites" }));
+    await waitFor(() => expect(screen.getByRole("listbox", { name: "Sites" })).toBeVisible());
+  },
+};
+
 export const MultipleWithAll: Story = {
   render: () => <Multiple />,
   play: async ({ canvasElement }) => {

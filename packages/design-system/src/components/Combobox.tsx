@@ -65,7 +65,8 @@ export function Combobox(props: ComboboxProps) {
   const list = (
     <>
       <ComboboxEmpty>{emptyText}</ComboboxEmpty>
-      <ComboboxList>
+      {/* The open list is named by the Field's label, like the input. */}
+      <ComboboxList aria-labelledby={control["aria-labelledby"]}>
         {(item: string) => (
           <ComboboxItem key={item} value={item}>
             {labelOf(item)}

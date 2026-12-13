@@ -6,8 +6,6 @@ export const REQUEST_ID = "req_01JF7Q2M8K4T9V";
 export const SITES = [
   { value: "plant-a", label: "Plant A" },
   { value: "plant-b", label: "Plant B" },
-  { value: "warehouse-north", label: "Warehouse North" },
-  { value: "head-office", label: "Head office" },
 ];
 
 export const ROLES = [
@@ -24,12 +22,13 @@ export interface Person {
   email: string;
   state: "invited" | "active" | "suspended" | "expired";
   role: string;
+  /** "Plant A, Plant B" or "all sites". */
   scope: string;
 }
 
 export const PEOPLE: Person[] = [
   {
-    id: "p1",
+    id: "p01",
     name: "Ana Petrova",
     email: "ana.petrova@example.test",
     state: "active",
@@ -37,7 +36,7 @@ export const PEOPLE: Person[] = [
     scope: "Plant A, Plant B",
   },
   {
-    id: "p2",
+    id: "p02",
     name: "Marko Ilić",
     email: "marko.ilic@example.test",
     state: "invited",
@@ -45,7 +44,7 @@ export const PEOPLE: Person[] = [
     scope: "Plant A",
   },
   {
-    id: "p3",
+    id: "p03",
     name: "Jana Novak",
     email: "jana.novak@example.test",
     state: "suspended",
@@ -53,19 +52,75 @@ export const PEOPLE: Person[] = [
     scope: "all sites",
   },
   {
-    id: "p4",
+    id: "p04",
     name: "Luka Horvat",
     email: "luka.horvat@example.test",
     state: "expired",
     role: "Viewer",
-    scope: "Warehouse North",
+    scope: "Plant B",
   },
   {
-    id: "p5",
+    id: "p05",
     name: "Eva Kranjc",
     email: "eva.kranjc@example.test",
     state: "active",
     role: "Tenant admin",
+    scope: "all sites",
+  },
+  {
+    id: "p06",
+    name: "Petar Jovanović",
+    email: "petar.jovanovic@example.test",
+    state: "active",
+    role: "Operator",
+    scope: "Plant B",
+  },
+  {
+    id: "p07",
+    name: "Mila Kovač",
+    email: "mila.kovac@example.test",
+    state: "active",
+    role: "Operator",
+    scope: "Plant A",
+  },
+  {
+    id: "p08",
+    name: "Tomás Rivera",
+    email: "tomas.rivera@example.test",
+    state: "invited",
+    role: "Viewer",
+    scope: "Plant A, Plant B",
+  },
+  {
+    id: "p09",
+    name: "Sara Lindqvist",
+    email: "sara.lindqvist@example.test",
+    state: "active",
+    role: "Analyst",
+    scope: "Plant B",
+  },
+  {
+    id: "p10",
+    name: "Nikola Stojanov",
+    email: "nikola.stojanov@example.test",
+    state: "active",
+    role: "Site manager",
+    scope: "Plant A",
+  },
+  {
+    id: "p11",
+    name: "Irena Bašić",
+    email: "irena.basic@example.test",
+    state: "suspended",
+    role: "Operator",
+    scope: "Plant B",
+  },
+  {
+    id: "p12",
+    name: "David Mensah",
+    email: "david.mensah@example.test",
+    state: "active",
+    role: "Viewer",
     scope: "all sites",
   },
 ];
