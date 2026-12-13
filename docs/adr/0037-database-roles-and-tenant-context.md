@@ -1,0 +1,138 @@
+# ADR-0037: Database roles and tenant context
+
+- **Status:** Accepted
+- **Date:** 2026-12-13
+- **Decision log:** D-37 (Architecture Design Document)
+- **Phase:** 1
+- **Deciders:** Dragan Stankovski
+- **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
+- **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
+
+## Context
+
+ADR-0014 enforces tenant isolation with PostgreSQL row-level security (RLS), and ADR-0009 chose PostgreSQL. Neither says which database roles the platform uses or how a request tells PostgreSQL its tenant, and both matter:
+
+- PostgreSQL skips RLS for superusers, for roles with `BYPASSRLS` and for table owners. Before F-03, migrations ran as `postgres` and there was no application role, so any policy would have passed its tests and protected nothing.
+- A query run without a tenant must fail, not return zero rows: zero rows looks like an empty tenant, not a bug.
+- That must hold for every path to the database (the API, scripts, Python workers from F-20, future services), not only for code that remembers to use a helper.
+- ADR-0026 ordered the request steps "RoleGrant check, then set the tenant". The RoleGrant table is itself tenant data under RLS, so it cannot be read before the tenant is set. It also keyed RoleGrant by Keycloak subject, but one person can belong to several tenants (Person, Membership and RoleGrant, decided in the M0/M1 brainstorm, `docs/designs/RFC-m1-identity-tenancy.md`).
+
+The full design, with tests and measurements, is [`docs/designs/F-03-tenancy-rls.md`](../designs/F-03-tenancy-rls.md).
+
+## Decision
+
+Four database roles, one entry point for tenant data, and policies that fail closed.
+
+**Roles.** All are created by a migration without login; none is a superuser or has `BYPASSRLS`, `CREATEROLE` or `CREATEDB`.
+
+| Role | Purpose | Logs in |
+| --- | --- | --- |
+| `humanagi_owner` | Owns schema `app` and every object in it | Never; migrations switch to it with `SET LOCAL ROLE` |
+| `humanagi_tenant_rw` | The only role with `SELECT, INSERT, UPDATE, DELETE` on tenant tables | Never |
+| `humanagi_api` | The API's login. Member of `humanagi_tenant_rw` with `INHERIT FALSE, SET TRUE`; no direct table access; may call `app.resolve_tenant` | Yes |
+| `humanagi_platform` | Platform tables (`tenants`, `persons`) only | Yes |
+
+**Logins (T1).** A one-shot `db-provision` step gives the two login roles their passwords from `.env`, read with `\getenv` so no password reaches a command line or the server log. Role definitions stay in the forward-only migration history.
+
+**Entry point (T5).** All tenant-table access goes through `db.tx` (`services/api/src/db`), which runs `BEGIN; SET LOCAL ROLE humanagi_tenant_rw`, then sets `app.tenant_id`, `app.person_id` and `app.request_id` local to the transaction. `SET LOCAL ROLE` ends with the transaction, so a raw connection, a script, or a pooled connection after `COMMIT` has no rights on tenant tables at all: every query is refused with SQLSTATE `42501`, whether or not the table has rows. A lint rule keeps the PostgreSQL driver out of every other module of the API.
+
+**Policies (T3).** Every tenant table has `tenant_id`, RLS enabled and forced, and one policy, `tenant_isolation`, for `humanagi_tenant_rw` and `humanagi_owner`: `USING` and `WITH CHECK` both `tenant_id = (SELECT app.current_tenant())`. `app.current_tenant()` raises "tenant context not set" (`P0001`, hint `humanagi:tenant-context`) when the setting is missing or empty; the scalar subquery makes PostgreSQL evaluate it once per statement, not once per row.
+
+**Platform lookups (T2).** `humanagi_api` cannot read `tenants` or `persons`. It calls narrow `SECURITY DEFINER` functions instead, starting with `app.resolve_tenant(org_id)`. Every definer function has a fixed `search_path`, its own test, and returns only the caller's own person row or persons with a membership in `app.current_tenant()`; it never takes an arbitrary person ID unchecked.
+
+**Authorisation lookup.** `app.person_id` holds `persons.id`. `app.current_grants()` runs with the caller's rights inside `db.tx` and returns the grants of the current person from `active` memberships only.
+
+**Request order (amends ADR-0026).** Request ID → (F-04) verified token, organization, tenant resolved through `app.resolve_tenant` and checked `active`, person resolved through `app.upsert_person` → `db.tx`: begin, switch to the tenant role, set tenant, person and request ID → `app.current_grants()` → role and site checks → handler → commit. RoleGrant is keyed by person through Membership, not by Keycloak subject. Cross-tenant tests that use tokens move to F-04; F-03 tests set the database context directly.
+
+**Migrations (T6).** Migrations that create objects start with `SET LOCAL ROLE humanagi_owner` and end with `RESET ROLE`, because dbmate records the migration in `public.schema_migrations` in the same transaction, as `postgres`. Data steps on tenant tables (backfills, fixes) run after `RESET ROLE`, as `postgres`, in a section marked `-- data step`: the policies bind the owner too. Migrations and role provisioning run only as explicit steps: `pnpm dev` in development, `humanagi upgrade` (F-29) on installs, after its backup.
+
+**Extensions.** PostGIS and TimescaleDB stay in schema `public`. The runtime roles keep PostgreSQL's default `USAGE` on it and reach extension functions through `search_path = app, public`; PostgreSQL 15 and later already deny them `CREATE` there.
+
+## Options considered
+
+### Roles created by a migration, logins set by a provisioning step (chosen, T1)
+
+- Pros: role changes reach existing databases without deleting data; roles and grants are reviewed in the migration history; passwords stay out of it.
+- Cons: one more one-shot container (`db-provision`), using the PostgreSQL image already pulled.
+
+### Roles created in the PostgreSQL init script (T1-A)
+
+- Pros: follows the existing Keycloak database script; no extra container.
+- Cons: the init script runs only on an empty volume, so existing dev stacks and upgraded installs never get new roles.
+- Why rejected: role changes must reach existing databases without deleting data.
+
+### The provisioning step creates the roles with their passwords (T1-C)
+
+- Pros: all role handling in one place.
+- Cons: a database migrated without the step has no roles, so grants in migrations fail; role definitions sit outside the reviewed migration history.
+- Why rejected: roles and grants belong in the forward-only history; only passwords stay out.
+
+### Platform tables without RLS, read-only for the API (T2-A)
+
+- Pros: simplest; new lookups need no migration.
+- Cons: any API code could list every tenant and every person's name and email across tenants.
+- Why rejected: the API gets only the answers it needs, through narrow functions, at the cost of one function and one test per need.
+
+### Let the uuid cast raise when no tenant is set (T3-B)
+
+- Pros: no function call.
+- Cons: the errors are "unrecognized configuration parameter" or "invalid input syntax for type uuid", which say nothing about the tenant, and the behaviour depends on how pooled connections report an unset setting.
+- Why rejected: a clear error is worth a function evaluated once per statement.
+
+### Zero rows in the database, the guard in the API (T3-C)
+
+- Pros: no error path in PostgreSQL.
+- Cons: a script, worker or future service that forgets the tenant gets zero rows.
+- Why rejected: the database itself must fail when the tenant is missing, whichever path reaches it.
+
+### No separate tenant role; rely on the policy raising (T5-A)
+
+- Pros: no extra role.
+- Cons: PostgreSQL may skip a policy on an empty table or a lookup that matches nothing, so code outside the entry point can read "nothing there" as a real answer.
+- Why rejected: failing must not depend on whether a table has rows.
+
+### `db.tx` checks `app.current_tenant()` once after setting it (T5-C)
+
+- Pros: no extra role; the API's own path always fails without a tenant.
+- Cons: only the API's own path is covered.
+- Why rejected: the guarantee must hold for every path, which only a privilege check at the transaction start gives.
+
+### Migrations run automatically on every `docker compose up` (T6-B)
+
+- Pros: nobody forgets to migrate.
+- Cons: on an install, a restart or a newer image runs migrations that cannot be undone, possibly before the upgrade's backup.
+- Why rejected: on installs, migration stays an explicit step of `humanagi upgrade` after the backup.
+
+## Consequences
+
+**Positive**
+
+- RLS applies to the application: nothing that serves requests can bypass it, and the catalog test fails when a tenant table lacks forced RLS, the standard policy or an index led by `tenant_id`.
+- Every path that skips `db.tx` is refused, whether or not the table has rows.
+- The measured cost of the policy is one function call per statement; on a single-tenant install it adds no measurable cost to a full scan (design build notes).
+
+**Negative / costs we accept**
+
+- Every database client must copy the `INHERIT FALSE` role switch: the API now, the Python workers in F-20.
+- Code that switches to the tenant role itself, without setting a tenant, depends on the second layer (`app.current_tenant()` raising inside policies), which PostgreSQL does not evaluate on an empty table.
+- Each new platform lookup needs a `SECURITY DEFINER` function, a migration and a test.
+- Migrations run only by explicit steps; a fresh install started without `humanagi install` or `humanagi upgrade` leaves `api` not ready (visible, not silent).
+
+**Follow-up work**
+
+- F-04: `app.upsert_person`, token verification, and cross-tenant tests through tokens.
+- F-20: the Python workers' equivalent of `db.tx`, including the role switch.
+- F-29: `humanagi upgrade` runs backup → `migrate` → `db-provision` → restart.
+
+## Revisit when
+
+- A second TypeScript service needs tenant data (F-08, F-11): extract the `db` module into a shared package under its own ADR.
+- Connection counts grow past the pool sizing (`max: 10` per process, PostgreSQL's default 100 connections shared with Keycloak).
+- PostgreSQL changes how `SET ROLE` interacts with role membership options.
+
+## References
+
+- Architecture Design Document, sections "Tenancy, identity and roles" and "Data model"
+- [`docs/designs/F-03-tenancy-rls.md`](../designs/F-03-tenancy-rls.md)
+- ADR-0009, ADR-0014, ADR-0026
+- PostgreSQL 17 documentation: row security policies; `GRANT` role membership options (`INHERIT`, `SET`)

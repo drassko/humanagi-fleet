@@ -10,7 +10,7 @@ This repository starts as a **starter kit for building with Claude Code and the 
 | --- | --- |
 | `CLAUDE.md` | Instructions Claude Code loads in every session: rules, architecture, contracts, feature specs, UI design system, EGM workflow |
 | `docs/architecture/` | Architecture Design Document (source of truth) and the architecture diagram (draw.io + PNG) |
-| `docs/adr/` | Architecture Decision Records (D-01 … D-30) and a template |
+| `docs/adr/` | Architecture Decision Records (D-01 … D-37; D-31 to D-36 reserved) and a template |
 | `docs/backlog.md` | Phase 1 build order (F-00 … F-30) with acceptance criteria and EGM mode |
 | `docs/design-system/` | Tokens (`tokens.css`), component styles and guidelines |
 | `docs/screens/` | 7 key screens as PNG in dark and light themes, plus HTML source |
@@ -37,4 +37,4 @@ This repository starts as a **starter kit for building with Claude Code and the 
 
 Docker with Compose, Node.js 24 LTS with pnpm 10, uv (it installs Python 3.12 for the workers), Git, and `buf` (`brew install uv bufbuild/buf/buf` on macOS). A GPU is optional (only for the GPU worker).
 
-`pnpm install` installs the TypeScript workspaces; `pnpm dev` generates local dev secrets and certificates, starts the dev stack and waits until every service is healthy. `pnpm lint`, `pnpm typecheck` and `pnpm test` run the checks CI runs.
+`pnpm install` installs the TypeScript workspaces; `pnpm dev` generates local dev secrets and certificates, applies the database migrations and role logins, starts the dev stack and waits until every service is healthy; the API then answers at `https://localhost:8443/v1/health`. `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm test:db` run the checks CI runs; `pnpm test:db` runs the database tenancy tests inside the Docker network, because the database is not published outside it.

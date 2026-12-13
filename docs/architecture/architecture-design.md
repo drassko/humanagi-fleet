@@ -712,7 +712,9 @@ About thirty core entities cover both robot roles, maps and customer integration
 | --- | --- | --- |
 | Tenant | name, license tier, retention policy, storage tier, data region | Platform |
 | Site | name, timezone, address, escalation contacts | Tenant |
-| User, RoleGrant | Keycloak subject, role, site scope | Tenant |
+| Person | Keycloak subject, name, email | Platform |
+| Membership | person, status (invited, active, suspended) | Tenant |
+| RoleGrant | person, role, optional site; requires a Membership | Tenant |
 | Robot | model, serial, role (inspection or guide), activity status, connectivity, last seen, certificate | Site |
 | RobotModel | code (A2, G1…), footprint, max speed, step height, energy profile, product image | Platform catalogue |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
@@ -886,7 +888,7 @@ None of these blocks phase 1 design work; each has a default the design already 
 
 ## Decision log
 
-This design is based on 30 decisions (D-25 and D-30 were decided in backlog item F-00). For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
+This design is based on 31 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03). D-31 to D-36 are reserved for decisions taken in the M1 identity and tenancy RFC; they are listed here when their backlog items accept them. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
 
 *Table 24 - Decision log*
 
@@ -922,3 +924,4 @@ This design is based on 30 decisions (D-25 and D-30 were decided in backlog item
 | D-28 | Outbound network access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets; application emails are sent by `exporter` | 1 |
 | D-29 | Robot protocol: the Envelope wrapper, its field numbers and services are fixed; existing Edge Comms Agent messages fill the body unchanged; additions use new field numbers; fields 30–39 reserved for the config path | 1 |
 | D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |
+| D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed | 1 |

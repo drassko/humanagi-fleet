@@ -5,6 +5,7 @@
 - **Decision log:** D-26 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Amended by:** ADR-0037 (request step order; RoleGrant keyed by person through Membership; token-based cross-tenant tests in F-04)
 
 ## Context
 

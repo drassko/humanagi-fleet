@@ -5,6 +5,7 @@
 - **Decision log:** D-14
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Refined by:** ADR-0037 (database roles and tenant context)
 
 ## Context
 

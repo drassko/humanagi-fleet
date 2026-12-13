@@ -2,7 +2,7 @@
 
 This folder records the architectural decisions behind the HumanAGI Fleet platform. Each record explains one decision: the context, the options considered, what was chosen, and the consequences.
 
-The **Architecture Design Document** (`docs/architecture/`) is the single source of truth for the current design. Its decision log (D-01 to D-30) lists what was decided. These records add why, and what was rejected.
+The **Architecture Design Document** (`docs/architecture/`) is the single source of truth for the current design. Its decision log (D-01 to D-37; D-31 to D-36 are reserved) lists what was decided. These records add why, and what was rejected.
 
 ## How to use these records
 
@@ -51,6 +51,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0034](0034-tenant-provisioning-keycloak-postgresql.md) | D-34 | Tenant provisioning across Keycloak and PostgreSQL: one idempotent service, a bootstrap command and the F-39 screen | 1 | Reserved (F-04) |
 | [0035](0035-audit-hash-chain.md) | D-35 | Audit hash chain: per-tenant and platform chains, external anchoring, Keycloak events scoped out | 1 | Reserved (F-05) |
 | [0036](0036-keycloak-realm-provisioning-script.md) | D-36 | Keycloak realm configuration applied by an idempotent provisioning script | 1 | Reserved (F-04) |
+| [0037](0037-database-roles-and-tenant-context.md) | D-37 | Database roles and tenant context: owner and tenant role never log in; tenant tables only through one entry point; policies fail closed; amends ADR-0026 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 
