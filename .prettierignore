@@ -8,3 +8,6 @@ edge/
 .github/
 deploy/
 .claude/
+storybook-static/
+# Generated: a header line plus the unchanged bytes of docs/design-system/tokens.css
+packages/design-system/src/styles/tokens.css

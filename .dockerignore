@@ -10,3 +10,5 @@ docs
 design_draft.md
 concepts_brief.md
 egm_lite_checklist.md
+**/storybook-static
+**/__screenshots__

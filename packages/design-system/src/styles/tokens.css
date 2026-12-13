@@ -1,0 +1,38 @@
+/* GENERATED from docs/design-system/tokens.css by sync-tokens.ts. Do not edit. */
+/* HumanAGI Fleet design tokens — current (Roboto; dark default, light via data-theme="light"). Source of truth for product code. */
+:root, [data-theme="dark"] {
+  --bg-canvas:#0A0E13; --bg-surface:#11161D; --bg-raised:#18202A; --bg-overlay:#1F2935;
+  --border-subtle:#222C38; --border-control:#687689;
+  --text-primary:#E7EDF4; --text-secondary:#A3B0BF; --text-muted:#8693A3;
+  --accent:#6B9BFF; --accent-soft:#16264A; --on-accent:#07111F; --focus-ring:var(--accent);
+  --status-idle:#8D9AAB; --status-charging:#3DD68C; --status-inspecting:#A48BFF; --status-guiding:#2DD4C4;
+  --status-navigating:#4FB3FF; --status-paused:#F2B544; --status-error:#FF5C57; --status-offline:#6B7786;
+  --status-maintenance:#D08A55;
+  --sev-critical:var(--status-error); --sev-alarm:#FF8A3D; --sev-warning:var(--status-paused);
+  --sev-info:var(--status-navigating); --sev-ok:var(--status-charging);
+  --map-free:#141B23; --map-unknown:#0A0E13; --map-obstacle:#6F8296; --map-zone-nogo:#FF5C5733; --map-route-done:#3B4757;
+  --chart-1:var(--accent); --chart-2:var(--status-guiding); --chart-3:var(--status-inspecting); --chart-4:#C9D3DE;
+  --shadow-overlay:0 12px 32px rgba(0,0,0,0.55);
+}
+[data-theme="light"] {
+  --bg-canvas:#F4F6F9; --bg-surface:#FFFFFF; --bg-raised:#F0F3F7; --bg-overlay:#FFFFFF;
+  --border-subtle:#E1E6EC; --border-control:#7D8896;
+  --text-primary:#0E1620; --text-secondary:#4B5867; --text-muted:#5F6B78;
+  --accent:#2457D6; --accent-soft:#E3ECFF; --on-accent:#FFFFFF; --focus-ring:var(--accent);
+  --status-idle:#5E6B7A; --status-charging:#0B7A48; --status-inspecting:#6B4FD8; --status-guiding:#08776C;
+  --status-navigating:#0B6FB8; --status-paused:#946100; --status-error:#C8282B; --status-offline:#76808E;
+  --status-maintenance:#9C5A25;
+  --sev-critical:var(--status-error); --sev-alarm:#B34A08; --sev-warning:var(--status-paused);
+  --sev-info:var(--status-navigating); --sev-ok:var(--status-charging);
+  --map-free:#FFFFFF; --map-unknown:#E4E8EE; --map-obstacle:#3D4A58; --map-zone-nogo:#C8282B26; --map-route-done:#B6C0CC;
+  --chart-1:var(--accent); --chart-2:var(--status-guiding); --chart-3:var(--status-inspecting); --chart-4:#3D4A58;
+  --shadow-overlay:0 8px 24px rgba(14,22,32,0.16);
+}
+:root {
+  --font-sans:"Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:"Roboto Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px;
+  --radius-sm:4px; --radius-md:6px; --radius-lg:10px; --radius-xl:14px; --radius-pill:999px;
+  --control-sm:28px; --control-md:36px; --control-lg:44px;
+  --nav-width:232px; --nav-width-collapsed:64px; --topbar-height:56px;
+}

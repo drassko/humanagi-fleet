@@ -11,7 +11,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 import check_doc_drift as drift  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = [drift.CLAUDE, drift.DESIGN, drift.ADR_INDEX, drift.TOKENS_CSS, drift.TOKENS_JSON, drift.ALLOWLIST]
+FILES = [
+    drift.CLAUDE,
+    drift.DESIGN,
+    drift.ADR_INDEX,
+    drift.TOKENS_CSS,
+    drift.TOKENS_JSON,
+    drift.ALLOWLIST,
+    drift.TOKENS_COPY,
+]
 
 
 @pytest.fixture()
@@ -96,3 +104,22 @@ def test_forward_only_rejects_down_statement(tmp_path: Path) -> None:
 def test_forward_only_rejects_marker_without_space(tmp_path: Path) -> None:
     body = UP + "--migrate:down\nDROP TABLE t;\n"
     assert run_forward_only({"1_a.sql": body}, tmp_path) == 1
+
+
+def test_token_copy_matches(copy: Path) -> None:
+    assert drift.check_token_copy(copy) == []
+
+
+def test_token_copy_changed_byte_fails(copy: Path) -> None:
+    edit(copy, drift.TOKENS_COPY, "--bg-canvas:#0A0E13", "--bg-canvas:#0A0E14")
+    assert any(e.startswith("token copy:") for e in drift.run(copy))
+
+
+def test_token_copy_missing_header_fails(copy: Path) -> None:
+    edit(copy, drift.TOKENS_COPY, drift.TOKENS_COPY_HEADER + "\n", "")
+    assert any(e.startswith("token copy:") for e in drift.run(copy))
+
+
+def test_token_copy_missing_fails(copy: Path) -> None:
+    (copy / drift.TOKENS_COPY).unlink()
+    assert any("is missing" in e for e in drift.check_token_copy(copy))

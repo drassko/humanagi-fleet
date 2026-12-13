@@ -1,0 +1,203 @@
+/*
+ * HumanAGI Fleet theme for Tailwind CSS v4 (F-01, ADR-0038).
+ * Each token is registered only in the namespace of its role (T2): backgrounds as
+ * bg-hf-*, text as text-hf-*, borders as border-hf-*, focus as ring-/outline-hf-*.
+ * `--color-*` stays empty, so a token cannot be used in the wrong role. Reserved
+ * status and severity names may be used only in src/reserved/tones.ts (rule 22).
+ * Tokens come from tokens.css (a generated copy); this file never repeats a colour.
+ */
+@import "./tokens.css";
+@import "./fonts.css";
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@source "../";
+@source "../../.storybook";
+
+/* Clear Tailwind's defaults. The numeric spacing scale (4 px step) stays: it also
+   drives sizes and positions; lint keeps spacing utilities on the token steps. */
+@theme {
+  --color-*: initial;
+  --shadow-*: initial;
+  --text-*: initial;
+  --font-*: initial;
+  --radius-*: initial;
+}
+
+/* Values written literally (no same-named var() references); a unit test checks
+   they equal the tokens. */
+@theme {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --font-ui: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "Roboto Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  /* Type styles, CLAUDE.md §20.2. `label` is the text-label utility below. */
+  --text-display: 32px;
+  --text-display--line-height: 40px;
+  --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.01em;
+  --text-h1: 24px;
+  --text-h1--line-height: 32px;
+  --text-h1--font-weight: 600;
+  --text-h2: 18px;
+  --text-h2--line-height: 26px;
+  --text-h2--font-weight: 600;
+  --text-h3: 15px;
+  --text-h3--line-height: 22px;
+  --text-h3--font-weight: 600;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-body--font-weight: 400;
+  --text-body-strong: 14px;
+  --text-body-strong--line-height: 20px;
+  --text-body-strong--font-weight: 600;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-small--font-weight: 400;
+  --text-data-xl: 28px;
+  --text-data-xl--line-height: 32px;
+  --text-data-xl--font-weight: 500;
+  --text-data: 13px;
+  --text-data--line-height: 20px;
+  --text-data--font-weight: 400;
+}
+
+@theme inline {
+  /* Backgrounds */
+  --background-color-hf-canvas: var(--bg-canvas);
+  --background-color-hf-surface: var(--bg-surface);
+  --background-color-hf-raised: var(--bg-raised);
+  --background-color-hf-overlay: var(--bg-overlay);
+  --background-color-hf-accent: var(--accent);
+  --background-color-hf-accent-soft: var(--accent-soft);
+  --background-color-hf-subtle: var(--border-subtle);
+  /* Text */
+  --text-color-hf-primary: var(--text-primary);
+  --text-color-hf-secondary: var(--text-secondary);
+  --text-color-hf-muted: var(--text-muted);
+  --text-color-hf-accent: var(--accent);
+  --text-color-hf-on-accent: var(--on-accent);
+  /* Borders, focus and ring offsets */
+  --border-color-hf-subtle: var(--border-subtle);
+  --border-color-hf-control: var(--border-control);
+  --border-color-hf-accent: var(--accent);
+  --border-color-hf-focus: var(--focus-ring);
+  --ring-color-hf-focus: var(--focus-ring);
+  --ring-color-hf-canvas: var(--bg-canvas);
+  --ring-color-hf-subtle: var(--border-subtle);
+  --outline-color-hf-focus: var(--focus-ring);
+  /* Reserved (rule 22): only in src/reserved/tones.ts */
+  --background-color-hf-status-idle: var(--status-idle);
+  --text-color-hf-status-idle: var(--status-idle);
+  --border-color-hf-status-idle: var(--status-idle);
+  --background-color-hf-status-charging: var(--status-charging);
+  --text-color-hf-status-charging: var(--status-charging);
+  --border-color-hf-status-charging: var(--status-charging);
+  --background-color-hf-status-inspecting: var(--status-inspecting);
+  --text-color-hf-status-inspecting: var(--status-inspecting);
+  --border-color-hf-status-inspecting: var(--status-inspecting);
+  --background-color-hf-status-guiding: var(--status-guiding);
+  --text-color-hf-status-guiding: var(--status-guiding);
+  --border-color-hf-status-guiding: var(--status-guiding);
+  --background-color-hf-status-navigating: var(--status-navigating);
+  --text-color-hf-status-navigating: var(--status-navigating);
+  --border-color-hf-status-navigating: var(--status-navigating);
+  --background-color-hf-status-paused: var(--status-paused);
+  --text-color-hf-status-paused: var(--status-paused);
+  --border-color-hf-status-paused: var(--status-paused);
+  --background-color-hf-status-error: var(--status-error);
+  --text-color-hf-status-error: var(--status-error);
+  --border-color-hf-status-error: var(--status-error);
+  --background-color-hf-status-offline: var(--status-offline);
+  --text-color-hf-status-offline: var(--status-offline);
+  --border-color-hf-status-offline: var(--status-offline);
+  --background-color-hf-status-maintenance: var(--status-maintenance);
+  --text-color-hf-status-maintenance: var(--status-maintenance);
+  --border-color-hf-status-maintenance: var(--status-maintenance);
+  --background-color-hf-sev-critical: var(--sev-critical);
+  --text-color-hf-sev-critical: var(--sev-critical);
+  --border-color-hf-sev-critical: var(--sev-critical);
+  --background-color-hf-sev-alarm: var(--sev-alarm);
+  --text-color-hf-sev-alarm: var(--sev-alarm);
+  --border-color-hf-sev-alarm: var(--sev-alarm);
+  --background-color-hf-sev-warning: var(--sev-warning);
+  --text-color-hf-sev-warning: var(--sev-warning);
+  --border-color-hf-sev-warning: var(--sev-warning);
+  --background-color-hf-sev-info: var(--sev-info);
+  --text-color-hf-sev-info: var(--sev-info);
+  --border-color-hf-sev-info: var(--sev-info);
+  --background-color-hf-sev-ok: var(--sev-ok);
+  --text-color-hf-sev-ok: var(--sev-ok);
+  --border-color-hf-sev-ok: var(--sev-ok);
+  /* Status chip tints (14 %, §20.4) and the danger button's hover tint (12 %) */
+  --background-color-hf-status-idle-tint: color-mix(in srgb, var(--status-idle) 14%, transparent);
+  --background-color-hf-status-charging-tint: color-mix(
+    in srgb,
+    var(--status-charging) 14%,
+    transparent
+  );
+  --background-color-hf-status-inspecting-tint: color-mix(
+    in srgb,
+    var(--status-inspecting) 14%,
+    transparent
+  );
+  --background-color-hf-status-guiding-tint: color-mix(
+    in srgb,
+    var(--status-guiding) 14%,
+    transparent
+  );
+  --background-color-hf-status-navigating-tint: color-mix(
+    in srgb,
+    var(--status-navigating) 14%,
+    transparent
+  );
+  --background-color-hf-status-paused-tint: color-mix(
+    in srgb,
+    var(--status-paused) 14%,
+    transparent
+  );
+  --background-color-hf-status-error-tint: color-mix(in srgb, var(--status-error) 14%, transparent);
+  --background-color-hf-status-maintenance-tint: color-mix(
+    in srgb,
+    var(--status-maintenance) 14%,
+    transparent
+  );
+  --background-color-hf-status-error-hover: color-mix(
+    in srgb,
+    var(--status-error) 12%,
+    transparent
+  );
+  /* Shadow (overlays only, §20.3) and sizes */
+  --shadow-hf-overlay: var(--shadow-overlay);
+  --spacing-control-sm: var(--control-sm);
+  --spacing-control-md: var(--control-md);
+  --spacing-control-lg: var(--control-lg);
+  --spacing-nav: var(--nav-width);
+  --spacing-nav-collapsed: var(--nav-width-collapsed);
+  --spacing-topbar: var(--topbar-height);
+}
+
+/* The label type style: 11/16, 600, +0.06em, uppercase (§20.2). */
+@utility text-label {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+@layer base {
+  html {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font: 400 14px/20px var(--font-sans);
+  }
+
+  :where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}

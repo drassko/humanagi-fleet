@@ -1,4 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src"]
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client", "@vitest/browser-playwright"],
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["src", "test", "scripts", ".storybook", "vitest.config.ts"]
 }

@@ -1,7 +1,53 @@
 // @ts-check
 import js from "@eslint/js";
 import globals from "globals";
+import betterTailwind from "eslint-plugin-better-tailwindcss";
 import tseslint from "typescript-eslint";
+
+// Design-system colour rules (F-01, rules 21 and 22, ADR-0038).
+const RESERVED_COLOUR_MESSAGE =
+  "Reserved status/severity colour (rule 22): use a treatment from src/reserved/tones.ts.";
+const COLOUR_LITERAL = [
+  {
+    // A hex colour: # and 3, 4, 6 or 8 hex digits at a word boundary.
+    selector:
+      "Literal[value=/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\\b/], TemplateElement[value.raw=/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\\b/]",
+    message: "Use a design token (rule 21), not a raw colour.",
+  },
+  {
+    selector:
+      "Literal[value=/\\b(?:rgba?|hsla?|oklch|color-mix)\\(/], TemplateElement[value.raw=/\\b(?:rgba?|hsla?|oklch|color-mix)\\(/]",
+    message: "Use a design token (rule 21), not a colour function.",
+  },
+];
+const RESERVED_LITERAL = {
+  selector:
+    "Literal[value=/--status-|--sev-|-hf-status-|-hf-sev-/], TemplateElement[value.raw=/--status-|--sev-|-hf-status-|-hf-sev-/]",
+  message: RESERVED_COLOUR_MESSAGE,
+};
+// Spacing utilities must sit on the token steps 0, 1, 2, 3, 4, 6, 8, 12 (0–48 px).
+const SPACING =
+  "(?:p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y)";
+const BASE_UI_VARS =
+  "(?:anchor-width|anchor-height|available-width|available-height|transform-origin)";
+const CLASS_RESTRICTIONS = [
+  {
+    // An arbitrary value or variable in the utility itself (after the last variant);
+    // arbitrary variants such as data-[size=sm]: stay allowed. Base UI's positioning
+    // variables are the one allowed set.
+    pattern: `^(?:.*:)?-?[a-z0-9-]*(?:\\[(?!--)[^\\]]*\\]|\\((?!--${BASE_UI_VARS}\\))[^)]*\\))(?:/[0-9]+)?$`,
+    message: "No arbitrary values (rule 21): use a theme name.",
+  },
+  {
+    pattern: "^(?:.*:)?(?:bg|text|border|ring|outline|fill|stroke)-hf-[a-z0-9-]+/[0-9]+$",
+    message: "No opacity modifiers on colours: each colour pair must be registered for contrast.",
+  },
+  {
+    pattern: `^(?:.*:)?-?${SPACING}-(?!(?:0|1|2|3|4|6|8|12)$)[0-9.]+$`,
+    message: "Spacing must be on the token steps 0, 1, 2, 3, 4, 6, 8 or 12 (CLAUDE.md §20.3).",
+  },
+];
+const RESERVED_CLASS = { pattern: "-hf-(?:status|sev)-", message: RESERVED_COLOUR_MESSAGE };
 
 export default tseslint.config(
   {
@@ -9,6 +55,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/node_modules/**",
       "**/coverage/**",
+      "**/storybook-static/**",
       "docs/**",
       "workers/**",
       "edge/**",
@@ -42,5 +89,48 @@ export default tseslint.config(
   {
     files: ["services/api/src/db/**/*.ts", "services/api/test/db/**/*.ts"],
     rules: { "no-restricted-imports": "off" },
+  },
+  // No raw colours and no reserved colours in TypeScript (rules 21 and 22).
+  {
+    files: ["**/*.ts", "**/*.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...COLOUR_LITERAL, RESERVED_LITERAL] },
+  },
+  // Tailwind classes in the design system and the console (F-01, ADR-0038).
+  {
+    files: ["packages/design-system/**/*.{ts,tsx}", "apps/console/**/*.{ts,tsx}"],
+    plugins: { "better-tailwindcss": betterTailwind },
+    settings: {
+      "better-tailwindcss": {
+        entryPoint: "packages/design-system/src/styles/theme.css",
+        // Only variables named for classes are read as class lists, so ordinary
+        // text ("Collapse menu") is not.
+        variables: [
+          [
+            "^.*(?:Class|Classes|ClassName|Tone)$",
+            [{ match: "strings" }, { match: "objectValues" }],
+          ],
+          [
+            "^(?:statusTone|severityTone|dangerAction|fieldError|alarmBadge|noticeError)$",
+            [{ match: "strings" }, { match: "objectValues" }],
+          ],
+        ],
+      },
+    },
+    rules: {
+      "better-tailwindcss/no-unknown-classes": "error",
+      "better-tailwindcss/no-restricted-classes": [
+        "error",
+        { restrict: [...CLASS_RESTRICTIONS, RESERVED_CLASS] },
+      ],
+    },
+  },
+  // The one file that may hold reserved colours. Both rules are re-declared
+  // without the reserved patterns (not turned off), so the other checks stay.
+  {
+    files: ["packages/design-system/src/reserved/tones.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...COLOUR_LITERAL],
+      "better-tailwindcss/no-restricted-classes": ["error", { restrict: CLASS_RESTRICTIONS }],
+    },
   },
 );

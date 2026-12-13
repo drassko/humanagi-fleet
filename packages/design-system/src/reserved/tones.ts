@@ -1,0 +1,64 @@
+/**
+ * The only place reserved status and severity colours may appear (rule 22,
+ * F-01, ADR-0038). Components import a named treatment; they never write these
+ * classes. Each entry cites the guideline that sanctions it. Class strings stay
+ * full literals so Tailwind finds them. Adding an entry needs a guideline line.
+ */
+
+export type RobotStatus =
+  | "idle"
+  | "charging"
+  | "inspecting"
+  | "guiding"
+  | "navigating"
+  | "paused"
+  | "error"
+  | "offline"
+  | "maintenance";
+
+export type Severity = "critical" | "alarm" | "warning" | "info" | "ok";
+
+/** StatusChip (CLAUDE.md §20.4; StatusChip.md): 14 % tint and icon colour; Offline is hollow. */
+export const statusTone: Record<RobotStatus, { chipClass: string; iconClass: string }> = {
+  idle: { chipClass: "bg-hf-status-idle-tint", iconClass: "text-hf-status-idle" },
+  charging: { chipClass: "bg-hf-status-charging-tint", iconClass: "text-hf-status-charging" },
+  inspecting: { chipClass: "bg-hf-status-inspecting-tint", iconClass: "text-hf-status-inspecting" },
+  guiding: { chipClass: "bg-hf-status-guiding-tint", iconClass: "text-hf-status-guiding" },
+  navigating: { chipClass: "bg-hf-status-navigating-tint", iconClass: "text-hf-status-navigating" },
+  paused: { chipClass: "bg-hf-status-paused-tint", iconClass: "text-hf-status-paused" },
+  error: { chipClass: "bg-hf-status-error-tint", iconClass: "text-hf-status-error" },
+  offline: { chipClass: "border border-hf-status-offline", iconClass: "text-hf-status-offline" },
+  maintenance: {
+    chipClass: "bg-hf-status-maintenance-tint",
+    iconClass: "text-hf-status-maintenance",
+  },
+};
+
+/** SeverityBadge (CLAUDE.md §20.4; SeverityBadge.md): outline badge; Critical is filled. */
+export const severityTone: Record<Severity, string> = {
+  critical: "border border-hf-sev-critical bg-hf-sev-critical text-hf-on-accent",
+  alarm: "border border-hf-sev-alarm text-hf-sev-alarm",
+  warning: "border border-hf-sev-warning text-hf-sev-warning",
+  info: "border border-hf-sev-info text-hf-sev-info",
+  ok: "border border-hf-sev-ok text-hf-sev-ok",
+};
+
+/** Button `danger` and Menu `danger` items (CLAUDE.md §20.6; Button.md): status-error outline, 12 % hover tint. */
+export const dangerAction =
+  "border border-hf-status-error text-hf-status-error hover:bg-hf-status-error-hover";
+
+/** Field errors (CLAUDE.md §20.6; Field.md): text, control border and icon in status-error. */
+export const fieldError = {
+  textClass: "text-hf-status-error",
+  borderClass: "border-hf-status-error",
+  iconClass: "text-hf-status-error",
+} as const;
+
+/** SideNav Alarms count badge (CLAUDE.md §20.5; SideNav.md): sev-alarm fill, on-accent count. */
+export const alarmBadge = "bg-hf-sev-alarm text-hf-on-accent";
+
+/** Notice `error` tone (Notice.md; author decision R3, Field as the precedent). */
+export const noticeError = {
+  textClass: "text-hf-status-error",
+  iconClass: "text-hf-status-error",
+} as const;

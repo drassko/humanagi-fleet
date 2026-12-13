@@ -24,6 +24,8 @@ ADR_INDEX = "docs/adr/README.md"
 TOKENS_CSS = "docs/design-system/tokens.css"
 TOKENS_JSON = "docs/design-system/tokens.json"
 ALLOWLIST = "tools/doc-drift-allowlist.json"
+TOKENS_COPY = "packages/design-system/src/styles/tokens.css"
+TOKENS_COPY_HEADER = "/* GENERATED from docs/design-system/tokens.css by sync-tokens.ts. Do not edit. */"
 
 
 # ---------- markdown helpers ----------
@@ -253,6 +255,19 @@ def check_tokens_json(tokens_css: str, tokens_json: str) -> list[str]:
     return errors
 
 
+def check_token_copy(root: Path) -> list[str]:
+    """The design-system package's tokens are a generated copy of tokens.css (F-01, R2)."""
+    fix = "run `pnpm --filter @humanagi/design-system sync:tokens`"
+    try:
+        copy = (root / TOKENS_COPY).read_bytes()
+    except FileNotFoundError:
+        return [f"token copy: {TOKENS_COPY} is missing; {fix}"]
+    expected = (TOKENS_COPY_HEADER + "\n").encode("utf-8") + (root / TOKENS_CSS).read_bytes()
+    if copy != expected:
+        return [f"token copy: {TOKENS_COPY} differs from {TOKENS_CSS}; {fix}"]
+    return []
+
+
 def run(root: Path) -> list[str]:
     read = lambda p: (root / p).read_text(encoding="utf-8")  # noqa: E731
     claude, design = read(CLAUDE), read(DESIGN)
@@ -267,6 +282,7 @@ def run(root: Path) -> list[str]:
     errors += check_entities(claude, design)
     errors += check_token_block(claude, read(TOKENS_CSS))
     errors += check_tokens_json(read(TOKENS_CSS), read(TOKENS_JSON))
+    errors += check_token_copy(root)
     return errors
 
 

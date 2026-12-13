@@ -3,27 +3,53 @@ packages:
   - services/*
   - packages/*
 
-# One version per tool across all workspaces (ADR-0025).
+# One version per tool across all workspaces (ADR-0025). `strict`: `pnpm add` writes
+# `catalog:` and fails for a package that is not in the catalog (F-01, shadcn add).
+catalogMode: strict
+
 catalog:
+  "@base-ui/react": 1.9.0
   "@eslint/js": 10.0.1
   "@fastify/rate-limit": 11.3.0
   "@fastify/swagger": 9.10.0
   "@fastify/type-provider-typebox": 6.3.1
+  "@fontsource/roboto": 5.3.1
+  "@fontsource/roboto-mono": 5.3.1
+  "@storybook/addon-a11y": 11.0.5
+  "@storybook/addon-vitest": 11.0.5
+  "@storybook/react-vite": 11.0.5
+  "@tailwindcss/vite": 4.3.5
+  "@types/culori": 4.0.1
   "@types/node": 24.19.5
   "@types/pg": 8.23.1
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
   "@vitejs/plugin-react": 6.3.1
+  "@vitest/browser": 5.1.2
+  "@vitest/browser-playwright": 5.1.2
+  class-variance-authority: 0.7.1
+  clsx: 2.1.1
+  culori: 4.0.2
   eslint: 10.17.0
+  eslint-plugin-better-tailwindcss: 4.12.0
   fastify: 5.12.9
   fastify-plugin: 6.0.1
   globals: 17.15.0
+  lucide-react: 1.91.0
   pg: 8.23.1
   pino: 10.4.0
+  playwright: 1.66.0
+  postcss: 8.5.35
   prettier: 3.10.2
   react: 19.3.1
   react-dom: 19.3.1
+  shadcn: 4.24.1
+  storybook: 11.0.5
+  stylelint: 18.2.0
+  tailwind-merge: 3.7.3
+  tailwindcss: 4.3.5
   tsx: 4.23.16
+  tw-animate-css: 1.4.0
   typebox: 1.4.9
   typescript: 6.0.3
   typescript-eslint: 8.75.0

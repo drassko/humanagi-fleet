@@ -13,7 +13,8 @@
     "db:migrate": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm migrate up",
     "test": "pnpm -r test",
     "test:db": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build api-test && docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm api-test",
-    "lint": "eslint . && prettier --check .",
+    "test:e2e": "pnpm --filter @humanagi/design-system test:stories",
+    "lint": "eslint . && stylelint \"**/*.css\" && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",
     "check:workspaces": "node tools/check-workspace-tests.mjs",
@@ -23,8 +24,11 @@
   "devDependencies": {
     "@eslint/js": "catalog:",
     "eslint": "catalog:",
+    "eslint-plugin-better-tailwindcss": "catalog:",
     "globals": "catalog:",
     "prettier": "catalog:",
+    "stylelint": "catalog:",
+    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:"
   }
