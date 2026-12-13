@@ -8,5 +8,5 @@
     "types": ["node", "vite/client", "@vitest/browser-playwright"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "test", "scripts", ".storybook", "vitest.config.ts"]
+  "include": ["src", "test", "scripts", ".storybook/*.ts", ".storybook/*.tsx", "vitest.config.ts"]
 }

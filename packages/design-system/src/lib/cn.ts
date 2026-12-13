@@ -11,6 +11,7 @@ const twMerge = extendTailwindMerge<"text-label">({
       radius: ["sm", "md", "lg", "xl"],
       shadow: ["hf-overlay"],
       font: ["ui", "data"],
+      spacing: ["control-sm", "control-md", "control-lg", "nav", "nav-collapsed", "topbar"],
     },
     classGroups: {
       "text-label": ["text-label"],

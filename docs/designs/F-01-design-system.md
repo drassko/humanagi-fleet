@@ -597,7 +597,7 @@ Each phase ends with a check that must pass before the next starts. Each file en
 
 ##### 12. `packages/design-system/tsconfig.json` (Modify)
 
-*   **Proposed Changes**: extends the base; `module: "ESNext"`, `moduleResolution: "Bundler"`, `jsx: "react-jsx"`, `lib: ["ES2023", "DOM", "DOM.Iterable"]`, `types: ["node", "vite/client", "@vitest/browser-playwright"]` (matching `apps/console`, which needs `vite/client` for CSS imports; in Vitest 5 the Playwright provider's types come from `@vitest/browser-playwright`); `include`: `src`, `test`, `scripts`, `.storybook`, `vitest.config.ts`; `paths: { "@/*": ["./src/*"] }` for the shadcn CLI only (the codemod replaces `@/` imports with relative paths). The base strictness (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`) stays on for every file, `ui/*` included; generated code that does not compile is fixed by a codemod rule or a patch.
+*   **Proposed Changes**: extends the base; `module: "ESNext"`, `moduleResolution: "Bundler"`, `jsx: "react-jsx"`, `lib: ["ES2023", "DOM", "DOM.Iterable"]`, `types: ["node", "vite/client", "@vitest/browser-playwright"]` (matching `apps/console`, which needs `vite/client` for CSS imports; in Vitest 5 the Playwright provider's types come from `@vitest/browser-playwright`); `include`: `src`, `test`, `scripts`, `.storybook/*.ts`, `.storybook/*.tsx`, `vitest.config.ts` (explicit globs: TypeScript's `include` skips dot-folders named as a plain directory); `paths: { "@/*": ["./src/*"] }` for the shadcn CLI only (the codemod replaces `@/` imports with relative paths). The base strictness (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`) stays on for every file, `ui/*` included; generated code that does not compile is fixed by a codemod rule or a patch.
 
 ##### 13. `packages/design-system/scripts/sync-tokens.ts` (Create)
 
@@ -634,7 +634,7 @@ Each phase ends with a check that must pass before the next starts. Each file en
 ##### 18. `packages/design-system/vitest.config.ts` (Create)
 
 *   **Type / Scope**: test projects.
-*   **Proposed Changes**: phase 1 creates it with the `unit` project (Node; `test/**/*.test.ts`, `scripts/**/*.test.ts`); phase 3 adds `stories-dark` and `stories-light`: the `storybookTest({ configDir: ".storybook" })` plugin (which applies Storybook's `viteFinal`, so `@tailwindcss/vite` is registered there only, not again here), browser mode with the `@vitest/browser-playwright` provider, `chromium`, headless, each with its own setup file (file 20).
+*   **Proposed Changes**: phase 1 creates it with the `unit` project (Node; `test/**/*.test.ts`, `scripts/**/*.test.ts`); phase 3 adds `stories-dark` and `stories-light`: the `storybookTest({ configDir: ".storybook" })` plugin (which applies Storybook's `viteFinal`, so `@tailwindcss/vite` is registered there only, not again here), browser mode with the `@vitest/browser-playwright` provider, `chromium`, headless, each with its theme `define` (file 20).
 
 ##### 19. `packages/design-system/.storybook/main.ts` and `preview.tsx` (Create)
 
@@ -643,9 +643,9 @@ Each phase ends with a check that must pass before the next starts. Each file en
     *   `main.ts`: framework `@storybook/react-vite` (which brings its React plugin); stories `../src/**/*.stories.tsx`; addons `@storybook/addon-a11y`, `@storybook/addon-vitest`; `viteFinal` adds `@tailwindcss/vite` once; `core: { disableTelemetry: true }`.
     *   `preview.tsx`: imports `../src/styles/theme.css`; `globalTypes.theme` (`dark`, `light`) with a toolbar switch; `initialGlobals: { theme: "dark" }`; a decorator that sets `document.documentElement.dataset.theme` from the global and wraps the story in a `bg-hf-canvas p-8` block; `parameters.a11y.test = "error"`, so an axe violation fails the story's test.
 
-##### 20. `packages/design-system/.storybook/vitest.setup.dark.ts` and `vitest.setup.light.ts` (Create)
+##### 20. Theme per story project (no setup files)
 
-*   **Proposed Changes**: each calls Storybook's `setProjectAnnotations([a11yAnnotations, previewAnnotations, { initialGlobals: { theme: "<theme>" } }])`, so the same stories run once per theme.
+*   **Proposed Changes**: each Vitest story project sets `define: { "import.meta.env.HF_STORY_THEME": "<theme>" }`, and `preview.tsx` takes `initialGlobals.theme` from it (dark when unset, as in the Storybook UI), so the same stories run once per theme. Changed during the build: the design first used per-theme setup files calling `setProjectAnnotations`, which Storybook 11 refuses (`SB_ADDON_VITEST_0002`), because `addon-vitest` applies the project annotations itself.
 
 ##### 21. `packages/design-system/src/components/ui/*.tsx` (Create through `shadcn add`, the codemod and patches)
 
