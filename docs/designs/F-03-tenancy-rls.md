@@ -1,7 +1,7 @@
 # F-03 Tenancy and row-level security
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved
+*   **Status:** Done (approved and built; CI green on `develop`, 2026-12-13)
 *   **Date:** 2026-12-13
 *   **Backlog item:** F-03 (milestone M1; EGM Full mode)
 *   **Implements:** Architecture Design Document sections "Tenancy, identity and roles" and "Data model" (Tenant, Site, Person, Membership, RoleGrant); decisions D-09 and D-14; [ADR-0014](../adr/0014-multi-tenancy-row-level-security.md); [ADR-0026](../adr/0026-keycloak-shared-realm-organizations.md)

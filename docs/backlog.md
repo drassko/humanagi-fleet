@@ -71,7 +71,7 @@ Depends on: F-01. Inputs: none.
 
 ## M1 — Identity, tenancy and audit
 
-### F-03 Tenancy and row-level security — Full — building
+### F-03 Tenancy and row-level security — Full — done
 Implements: Tenancy, identity and roles; Data model (Tenant, Site, Person, Membership, RoleGrant); D-14; ADR-0026 (Tenant stores its Keycloak organization ID, per the Keycloak spike in `docs/designs/RFC-m1-identity-tenancy.md`).
 Depends on: F-00. Inputs: none.
 **Stub until F-04:** cross-tenant tests set the database context directly; token-based cross-tenant tests are added in F-04. **Stub until F-20:** F-03 provides the tenant-context helper for background jobs and tests it with a dummy job; F-20 must run every job through it.
