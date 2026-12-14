@@ -1,3 +1,4 @@
+import { CSPProvider } from "@base-ui/react/csp-provider";
 import type { Decorator, Preview } from "@storybook/react-vite";
 import "../src/styles/theme.css";
 
@@ -7,10 +8,13 @@ type Theme = "dark" | "light";
 const withTheme: Decorator = (Story, context) => {
   const theme = (context.globals.theme as Theme | undefined) ?? "dark";
   document.documentElement.dataset.theme = theme;
+  // As in the console: Base UI's <style> elements are off; base-ui.css carries the rule (F-02).
   return (
-    <div className="bg-hf-canvas p-8 text-hf-primary">
-      <Story />
-    </div>
+    <CSPProvider disableStyleElements>
+      <div className="bg-hf-canvas p-8 text-hf-primary">
+        <Story />
+      </div>
+    </CSPProvider>
   );
 };
 
@@ -36,6 +40,16 @@ const preview: Preview = {
   parameters: {
     // An axe violation fails the story's test (CLAUDE.md §20.9).
     a11y: { test: "error" },
+    // A phone width for the stacked SideNav (F-02).
+    viewport: {
+      options: {
+        narrow: {
+          name: "Narrow (390 px)",
+          styles: { width: "390px", height: "844px" },
+          type: "mobile",
+        },
+      },
+    },
   },
 };
 

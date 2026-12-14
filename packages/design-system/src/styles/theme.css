@@ -10,6 +10,7 @@
 @import "./fonts.css";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./base-ui.css";
 
 @source "../";
 @source "../../.storybook";

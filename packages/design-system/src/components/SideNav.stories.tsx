@@ -17,12 +17,25 @@ const ITEMS: NavItem[] = [
 
 function Demo({ initiallyCollapsed = false }: { initiallyCollapsed?: boolean }) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  const [currentId, setCurrentId] = useState("fleet");
   return (
     <div className="h-160">
       <SideNav
         items={ITEMS}
         groups={[{ id: "admin", label: "Admin", itemIds: ["robots", "users"] }]}
-        currentId="fleet"
+        currentId={currentId}
+        renderLink={({ href, children, ...props }) => (
+          <a
+            href={href}
+            {...props}
+            onClick={(event) => {
+              event.preventDefault();
+              setCurrentId(href.slice(1));
+            }}
+          >
+            {children}
+          </a>
+        )}
         collapsed={collapsed}
         onCollapsedChange={setCollapsed}
         header={<span className="text-body-strong text-hf-primary">Acme · Plant A</span>}
@@ -70,5 +83,47 @@ export const Toggle: Story = {
     await waitFor(() => expect(screen.getAllByText("Live map").length).toBeGreaterThan(1), {
       timeout: 3000,
     });
+  },
+};
+
+const NARROW = { globals: { viewport: { value: "narrow", isRotated: false } } };
+
+/** Below 768 px: full width, folded to the header row (F-02). */
+export const Narrow: Story = {
+  ...NARROW,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const burger = canvas.getByRole("button", { name: "Expand menu" });
+    await expect(burger).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByRole("link", { name: "Fleet" })).toBeNull();
+    // Enter unfolds it; labels stay visible and there are no tooltips.
+    burger.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("button", { name: "Collapse menu" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(canvas.getByText("Live map")).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Admin" })).toBeVisible();
+    // Choosing a page folds it again.
+    await userEvent.click(canvas.getByRole("link", { name: "Missions" }));
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Expand menu" })).toBeVisible());
+    // Space toggles too.
+    canvas.getByRole("button", { name: "Expand menu" }).focus();
+    await userEvent.keyboard(" ");
+    await expect(canvas.getByRole("link", { name: "Missions" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  },
+};
+
+/** Below 768 px, unfolded. */
+export const NarrowUnfolded: Story = {
+  ...NARROW,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Expand menu" }));
+    await expect(canvas.getByRole("link", { name: "Fleet" })).toBeVisible();
   },
 };

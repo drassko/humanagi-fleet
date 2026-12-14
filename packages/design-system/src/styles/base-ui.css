@@ -1,0 +1,15 @@
+/*
+ * The rule Base UI 1.9.0 injects as a <style> element (utils/styles.js,
+ * styleDisableScrollbar; used by Select's popup and list and by ScrollArea).
+ * The console renders under CSPProvider disableStyleElements, because its
+ * Content Security Policy (style-src 'self') blocks injected <style> elements
+ * (F-02). src/styles/base-ui.test.tsx fails when Base UI's rule changes:
+ * re-sync this file after a Base UI upgrade.
+ */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}

@@ -80,4 +80,25 @@ describe("the shell", () => {
     await expect.element(nav.getByRole("link", { name: "Sites" })).toBeVisible();
     expect(nav.getByRole("link", { name: "Tenants" }).query()).toBeNull();
   });
+
+  it("stacks the nav above the page on a narrow screen, folded", async () => {
+    await page.viewport(390, 844);
+    try {
+      renderApp({ path: "/", me: persona("tenant-admin"), features: previewFeatures });
+      const nav = page.getByRole("navigation", { name: "Main" });
+      const burger = page.getByRole("button", { name: "Expand menu" });
+      await expect.element(burger).toHaveAttribute("aria-expanded", "false");
+      expect(nav.getByRole("link", { name: "Sites" }).query()).toBeNull();
+      const navBox = nav.element().getBoundingClientRect();
+      const mainBox = page.getByRole("main").element().getBoundingClientRect();
+      expect(navBox.width).toBeGreaterThan(380);
+      expect(mainBox.top).toBeGreaterThanOrEqual(navBox.bottom - 1);
+      await burger.click();
+      await expect.element(nav.getByRole("link", { name: "Sites" })).toBeVisible();
+      // The narrow fold never touches the desktop setting.
+      expect(readSettings().navCollapsed).toBe(false);
+    } finally {
+      await page.viewport(1280, 800);
+    }
+  });
 });

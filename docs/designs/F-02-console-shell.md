@@ -1056,6 +1056,14 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
 - Test note: Vitest's `toHaveTextContent` did not match text inside the Notice's alert region in Chromium; the state tests wait for the visible text with `getByText` and check the alert's `textContent` directly.
 - `.vitest/` (Vitest's failure screenshots) is ignored by Git.
 
+**Phase 3 (design-system changes), 2026-12-14.**
+
+- Base UI 1.9.0 injects exactly one stylesheet: `.base-ui-disable-scrollbar` (`scrollbar-width: none` and its `::-webkit-scrollbar` hide), from `utils/styles.js`, rendered by Select's popup and by ScrollArea; Select's list and ScrollArea's viewport only use the class. `base-ui.css` carries that rule. React 19 hoists Base UI's element as `<style data-precedence="base-ui:low">`, which is what the drift test selects (a broader filter also caught Vite's injected `theme.css`). Negative check: removing the `::-webkit-scrollbar` rule fails the drift test.
+- SideNav's stacked mode uses a new `useMediaQuery` hook (`src/lib/use-media-query.ts`, `useSyncExternalStore` on `matchMedia`). Below 768 px the rail is off (labels shown, no tooltips), the nav starts folded and folds again when `currentId` changes, and `onCollapsedChange` is never called. Stories `Narrow` and `NarrowUnfolded` run at a custom 390 × 844 Storybook viewport; with them the story suite is 182 tests.
+- Found: a wrapping flex row does not move the page below a full-width nav, because the page column's `flex-1` has a zero basis and still fits on the nav's line. Below `md` the console's shell is a column (`max-md:flex-col`) instead; a Shell test at 390 px checks the nav is full width, folded, above the page, and leaves the desktop setting untouched.
+- The `SideNav` guideline (both copies) replaces "narrow screens start collapsed" with the stacked mode, and gains a Narrow screens section and its keyboard line.
+- Process note: running Prettier on the whole `packages/design-system` folder reformats the generated `tokens.css` and fails `pnpm check:docs`; format only the changed files there.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

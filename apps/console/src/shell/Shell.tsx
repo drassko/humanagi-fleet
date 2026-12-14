@@ -65,8 +65,9 @@ export function DefaultShell({ features, devHooks, onSignOut }: ShellProps) {
   const Overlay = devHooks?.Overlay;
 
   return (
-    <div className="flex min-h-screen flex-wrap bg-hf-canvas text-hf-primary">
-      {/* A stretched flex item gives SideNav's h-full a height to fill. */}
+    <div className="flex min-h-screen flex-wrap bg-hf-canvas text-hf-primary max-md:flex-col">
+      {/* A stretched flex item gives SideNav's h-full a height to fill. Below md the
+          frame is a column: the stacked nav on top, the page below it. */}
       <div className="flex">
         <SideNav
           items={items}

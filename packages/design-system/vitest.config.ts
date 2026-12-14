@@ -1,5 +1,7 @@
 import path from "node:path";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
@@ -16,9 +18,11 @@ const BROWSER_DEPS = [
     "avatar",
     "button",
     "checkbox",
+    "csp-provider",
     "dialog",
     "input",
     "menu",
+    "scroll-area",
     "select",
     "separator",
     "tabs",
@@ -68,6 +72,23 @@ export default defineConfig({
       },
       storyProject("dark"),
       storyProject("light"),
+      // Component tests outside Storybook (F-02): the Base UI drift test.
+      {
+        plugins: [react(), tailwindcss()],
+        optimizeDeps: { include: BROWSER_DEPS },
+        test: {
+          name: "components",
+          include: ["src/**/*.test.tsx"],
+          setupFiles: ["test/support/components-setup.ts"],
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright({}),
+            instances: [{ browser: "chromium" as const }],
+            viewport: { width: 1280, height: 800 },
+          },
+        },
+      },
     ],
   },
 });

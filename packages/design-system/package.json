@@ -13,6 +13,7 @@
   "scripts": {
     "test": "vitest run --project unit",
     "test:stories": "vitest run --project stories-dark --project stories-light",
+    "test:components": "vitest run --project components",
     "typecheck": "tsc -p tsconfig.json",
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build -o storybook-static",
