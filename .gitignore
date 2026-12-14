@@ -25,6 +25,8 @@ playwright-report/
 test-results/
 storybook-static/
 **/__screenshots__/
+# Vitest browser-mode failure screenshots
+.vitest/
 # Scratch file the shadcn CLI writes its CSS variables into (F-01)
 packages/design-system/src/styles/shadcn-scratch.css
 

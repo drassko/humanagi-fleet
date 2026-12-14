@@ -1,0 +1,5 @@
+/* The console's Tailwind entry (F-02): the design system's theme, plus the
+   console's own files for class scanning. No other CSS (rule 21). */
+@import "@humanagi/design-system/theme.css";
+
+@source "./";

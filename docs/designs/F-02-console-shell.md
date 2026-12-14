@@ -268,7 +268,7 @@ A new subpath export `@humanagi/shared/access` holds everything the console and 
   | Not found | no registered route matches, or the person lacks the route's capability | "Page not found"; "This page doesn't exist or isn't available to you." | Go to the landing page |
   | Signed out | the `/signed-out` route | "You're signed out." | Sign in again |
 
-  Can't load in detail: the request ID comes from the `X-Request-Id` header or the problem+json `requestId` and is shown through `Notice`'s `requestId` prop, in data style (Roboto Mono with tabular figures, CLAUDE.md §20.2) with a copy button; there is no request ID when no response arrived; the countdown "Retrying in N s" appears only for a network error, 502, 503 or 504.
+  Can't load in detail: the request ID comes from the `X-Request-Id` header or the problem+json `request_id` (the API's field name, F-03) and is shown through `Notice`'s `requestId` prop, in data style (Roboto Mono with tabular figures, CLAUDE.md §20.2) with a copy button; there is no request ID when no response arrived; the countdown "Retrying in N s" appears only for a network error, 502, 503 or 504.
 
   The full-page states are drawn without the SideNav (there is nothing to navigate). Not found, and Something went wrong for an error in a feature route, are drawn inside the shell: Not found by `FeaturePage` and the splat route, Something went wrong by each child route's own `errorComponent` (Technical Plan §2, Route hierarchy), so the nav stays usable.
 - **Automatic retry.** For a network error, 502, 503 or 504, Can't load schedules its own next attempt every 10 s, ±20 % at random, for as long as the page is open. Retry now runs an attempt at once. Other errors (4xx, a body that fails the schema) wait for Retry now. When an attempt succeeds, the console does a full page load, so it starts on whatever code is now deployed. This is what brings a wall screen back after `humanagi upgrade` restarts the API (CUJ 4).
@@ -358,7 +358,7 @@ All dev-only code lives in `apps/console/src/dev/` and enters the app only throu
 
   - **No HSTS in F-02.** HSTS is only safe once installs have certificates the platform issues and renews; F-29 adds it then (backlog line, item 68). The image sets `ENV NGINX_ENVSUBST_FILTER=^HTTPS_PORT$`, so the image run alone in CI substitutes exactly what Compose does.
   - **Other locations.** `/auth/` keeps Keycloak's own headers (F-04). `/v1/` responses carry the API's headers. `frame-ancestors 'none'` stays: F-04's login is a top-level redirect with PKCE, not a frame ([Deferred to F-04](#deferred-to-f-04)).
-- **API unreachable.** `/v1/` gains `error_page 502 503 504 = @api_unavailable`; the named location answers `503` with `application/problem+json` (`type` `urn:humanagi:problem:api-unavailable`, `title`, `status`, `requestId` = `$request_id`) and the headers `X-Request-Id: $request_id` and `X-Content-Type-Options: nosniff`. Errors the API itself returns pass through unchanged.
+- **API unreachable.** `/v1/` gains `error_page 502 503 504 = @api_unavailable`; the named location answers `503` with `application/problem+json` (`type` `urn:humanagi:problem:api-unavailable`, `title`, `status`, `request_id` = `$request_id`, as the API's problems do) and the headers `X-Request-Id: $request_id` and `X-Content-Type-Options: nosniff`. Errors the API itself returns pass through unchanged.
 - **Compression and HTTP/2.** Nginx compresses the console's files itself (level 6); the bundle budget computes gzip at the same level, so it measures what is served. `http2 on` lets the lazy chunks load in parallel.
 - **Vite build settings:** `build.manifest: true` (for the budget check); `build.assetsInlineLimit: 0`, so no font or icon becomes a `data:` URL that `font-src 'self'` would block. A route chunk that fails to load — an old chunk after an upgrade, or Nginx restarting — shows the in-shell "This page was updated or couldn't load." with Reload page (Technical Plan §3); the console does not reload by itself (CUJ 7).
 - **Content Security Policy and Base UI.** Base UI 1.9.0 renders `<style>` elements — for ScrollArea and for Select's list, to hide scrollbars — and has a pre-hydration `<script>` for server rendering (per its source, `utils/styles` and the ScrollArea and Select components, and its CSPProvider documentation). `style-src 'self'` and `script-src 'self'` block both. The console wraps the app in `CSPProvider disableStyleElements`; the rules those elements carried are copied into the design system's `src/styles/base-ui.css` (imported by `theme.css`), and Storybook's preview uses the same provider, so stories render as the console does. The console does not render on the server, so the pre-hydration script never runs. No hash and no `'unsafe-inline'`.
@@ -734,7 +734,7 @@ Test scripts, used by every phase: `pnpm test` runs Node unit tests only (`pnpm 
 - **Type / Scope**: data loading and unit tests (Node).
 - **Proposed Changes**: `MeSource` (`() => Promise<MeResponse>`); `class MeLoadError extends Error { status?: number; transient: boolean; requestId?: string; title: string }` (`_app`'s `errorComponent` tests `instanceof MeLoadError`); `fetchMe` calls `fetch("/v1/me", { credentials: "same-origin" })`:
   - network failure → `transient: true`, no request ID;
-  - non-2xx → `transient: true` for 502, 503 and 504, otherwise `false`; the request ID from the `X-Request-Id` header or the problem+json `requestId`; the problem `title`;
+  - non-2xx → `transient: true` for 502, 503 and 504, otherwise `false`; the request ID from the `X-Request-Id` header or the problem+json `request_id` (the API's field name, F-03); the problem `title`;
   - a body `parseMeClient` rejects → `transient: false`, title "unexpected response";
   - success → the parsed `MeResponse`.
 
@@ -1043,6 +1043,18 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
 
 - `MeResponseSchema` writes the role literals out instead of mapping `TENANT_ROLES` and `PLATFORM_ROLES` through `Type.Literal`: a mapped array loses its tuple type, and TypeBox then infers `never` for the role fields. The type-equality test (`Static<typeof MeResponseSchema>` equals `MeResponse`) caught it; a runtime test keeps the written-out literals equal to the lists in `capabilities.ts`.
 - Negative check: an import of `fs`, `typebox` or `pino` in `packages/shared/src/access/` and of `@humanagi/shared/access-schema` in `apps/console/src/` each fail lint with the browser-safe message.
+
+**Phase 2 (console app), 2026-12-14.**
+
+- Dependency versions pinned in the catalog: `@tanstack/react-router` 1.171.0, `@tanstack/react-query` 5.108.7, `@axe-core/playwright` 4.14.1, `@playwright/test` 1.66.0 (as `playwright`).
+- Found: the design named the problem+json request-ID field `requestId`; the API's problems (F-03, `services/api/src/plugins/problem.ts`) use `request_id`. The console reads `request_id`, Nginx's 503 body will use it (phase 4), and the design text is corrected. `Notice`'s `requestId` prop is a React prop and keeps its name.
+- Found: SideNav's `h-full` cannot fill the height inside the shell's wrapping flex row (only a minimum height), so the nav background stopped at its last item. The Shell wraps SideNav in a stretched flex item; the stacked narrow mode in phase 3 keeps this in mind.
+- Production build with the empty production list (measured with `vite build`, before Nginx compression): first-load JavaScript 543.4 KiB raw, 175.0 KiB gzip (Vite's figure); CSS 90.1 KiB raw, 15.0 KiB gzip. Within the 250/800 KiB budget; the budget check itself comes in phase 5.
+- Negative checks: an unconditional import of `src/dev/` in `main.tsx`, and an import of `typebox`, each fail `vite build` with the guard's message.
+- Smoke run in the Vite dev server with Playwright: Signed out with the persona list, the tenant admin's landing on Sites, Users and roles, Not found for `/tenants`, the theme switch surviving a reload, the persona dialog, Sign out, and No access, in both themes, with no console errors.
+- Files beside the plan's list: `src/test/components-setup.ts` and `src/test/render-app.tsx` (component-test set-up and the router render helper); `src/dev/persona-store.ts` and `src/dev/preview-pages.tsx`; `src/shell/TopLevelBoundary.tsx` (the top-level boundary of item 21); `src/shell/states/PageHeading.tsx` (the focusable `<h1>`). `isChunkLoadError` lives in `states.tsx` and `registry.tsx` re-exports it. The Users preview is labelled "Users and roles", as CLAUDE.md §20.5 names it.
+- Test note: Vitest's `toHaveTextContent` did not match text inside the Notice's alert region in Chromium; the state tests wait for the visible text with `getByText` and check the alert's `textContent` directly.
+- `.vitest/` (Vitest's failure screenshots) is ignored by Git.
 
 --------------------------------------------------------------------------------
 

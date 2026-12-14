@@ -1,0 +1,144 @@
+import { CAPABILITIES, PLATFORM_CAPABILITIES } from "@humanagi/shared/access";
+import { Building2 } from "lucide-react";
+import { describe, expect, it } from "vitest";
+import { previewFeatures } from "../dev/preview-features";
+import { PERSONAS, personaById } from "../dev/fixtures/synthetic/personas";
+import type { FeatureDescriptor } from "./feature";
+import { consoleCan, isChunkLoadError, landingPath, navFor, validateFeatures } from "./registry";
+
+function me(id: string) {
+  const persona = personaById(id);
+  if (persona === undefined) throw new Error(`no persona ${id}`);
+  return persona.me;
+}
+
+const page = () => Promise.resolve({ default: () => null });
+
+describe("navFor with the dev preview features", () => {
+  const nav = (id: string) => {
+    const { items, groups } = navFor(previewFeatures, me(id));
+    return { ids: items.map((i) => i.id), groups: groups.map((g) => [g.label, g.itemIds]) };
+  };
+
+  it("shows a tenant admin Sites, then Users under Admin; no Tenants", () => {
+    expect(nav("tenant-admin")).toEqual({
+      ids: ["sites", "users"],
+      groups: [["Admin", ["users"]]],
+    });
+  });
+
+  it("shows a site manager the same items (site-level capabilities)", () => {
+    expect(nav("site-manager").ids).toEqual(["sites", "users"]);
+  });
+
+  it("shows the super admin only Tenants", () => {
+    expect(nav("super-admin")).toEqual({ ids: ["tenants"], groups: [["Admin", ["tenants"]]] });
+  });
+
+  it.each(["operator", "analyst", "viewer", "no-grants", "no-membership"])(
+    "shows %s nothing, and no Admin heading",
+    (id) => {
+      expect(nav(id)).toEqual({ ids: [], groups: [] });
+    },
+  );
+
+  it("orders the main group before Admin, by order within each", () => {
+    const features: FeatureDescriptor[] = [
+      {
+        ...previewFeatures[1]!,
+        id: "b",
+        path: "/b",
+        nav: { ...previewFeatures[1]!.nav, order: 2 },
+      },
+      {
+        ...previewFeatures[1]!,
+        id: "a",
+        path: "/a",
+        nav: { ...previewFeatures[1]!.nav, order: 1 },
+      },
+      {
+        ...previewFeatures[0]!,
+        id: "m",
+        path: "/m",
+        nav: { ...previewFeatures[0]!.nav, order: 99 },
+      },
+    ];
+    expect(navFor(features, me("tenant-admin")).items.map((i) => i.id)).toEqual(["m", "a", "b"]);
+  });
+});
+
+describe("landingPath", () => {
+  it("is the first usable item's path", () => {
+    expect(landingPath(previewFeatures, me("tenant-admin"))).toBe("/sites");
+    expect(landingPath(previewFeatures, me("super-admin"))).toBe("/tenants");
+  });
+
+  it("is null when nothing is usable, so / shows Start", () => {
+    expect(landingPath(previewFeatures, me("operator"))).toBeNull();
+    expect(landingPath([], me("tenant-admin"))).toBeNull();
+  });
+});
+
+describe("consoleCan", () => {
+  it("gives a platform person no tenant capability, even with a tenant", () => {
+    const superWithTenant = {
+      ...me("super-admin"),
+      tenant: me("tenant-admin").tenant,
+    };
+    for (const c of CAPABILITIES) expect(consoleCan(superWithTenant, c)).toBe(false);
+    for (const c of PLATFORM_CAPABILITIES) expect(consoleCan(superWithTenant, c)).toBe(true);
+  });
+
+  it("matches every persona's role", () => {
+    for (const persona of PERSONAS) {
+      const tenantCaps = CAPABILITIES.filter((c) => consoleCan(persona.me, c));
+      const platformCaps = PLATFORM_CAPABILITIES.filter((c) => consoleCan(persona.me, c));
+      const expected: Record<string, [string[], string[]]> = {
+        "super-admin": [[], ["tenants.manage"]],
+        "tenant-admin": [["sites.manage", "users.manage"], []],
+        "site-manager": [["sites.manage", "users.manage"], []],
+        "two-grants": [["sites.manage", "users.manage"], []],
+      };
+      expect([tenantCaps, platformCaps], persona.id).toEqual(expected[persona.id] ?? [[], []]);
+    }
+  });
+});
+
+describe("validateFeatures", () => {
+  const base: FeatureDescriptor = {
+    id: "x",
+    path: "/x",
+    capability: "sites.manage",
+    nav: { label: "X", icon: Building2, group: "main", order: 1 },
+    load: page,
+  };
+
+  it("accepts the preview features", () => {
+    expect(() => validateFeatures(previewFeatures)).not.toThrow();
+  });
+
+  it("rejects a duplicate id, a duplicate path and an unknown capability", () => {
+    expect(() => validateFeatures([base, { ...base, path: "/y" }])).toThrow(/Duplicate feature id/);
+    expect(() => validateFeatures([base, { ...base, id: "y" }])).toThrow(/Duplicate feature path/);
+    expect(() =>
+      validateFeatures([{ ...base, capability: "robots.fly" as unknown as "sites.manage" }]),
+    ).toThrow(/Unknown capability/);
+  });
+});
+
+describe("isChunkLoadError", () => {
+  it("recognises Chromium's, Firefox's and Safari's failed-import errors", () => {
+    expect(
+      isChunkLoadError(new TypeError("Failed to fetch dynamically imported module: /a.js")),
+    ).toBe(true);
+    expect(
+      isChunkLoadError(new TypeError("error loading dynamically imported module: /a.js")),
+    ).toBe(true);
+    expect(isChunkLoadError(new TypeError("Importing a module script failed."))).toBe(true);
+  });
+
+  it("is false for other errors", () => {
+    expect(isChunkLoadError(new Error("boom"))).toBe(false);
+    expect(isChunkLoadError("Failed to fetch dynamically imported module")).toBe(false);
+  });
+});
