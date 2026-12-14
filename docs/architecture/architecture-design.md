@@ -123,7 +123,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-10 | Availability (phase 2, our cloud) | 99.5% monthly | Warm standby with streaming replication |
 | NFR-11 | Service restart | < 60 s | Container health checks and restart policies |
 | NFR-12 | Transport security | TLS 1.3 everywhere; mutual TLS for robots | Certificates issued at provisioning |
-| NFR-13 | Authenticated, authorized actions | Every request checked for user, role, tenant | Keycloak tokens, API checks, row-level security |
+| NFR-13 | Authenticated, authorized actions | Every request checked for user, role, tenant | Sessions created from verified Keycloak tokens, API checks, row-level security |
 | NFR-14 | Tamper-evident audit log | 12 months minimum | Append-only table with a hash chain |
 | NFR-15 | Contract versioning | No breaking change without a new major version | Semver on protobuf packages and REST API |
 | NFR-16 | Robot control isolation | ROS 2 unreachable from any network | Dual-interface robot; edge agent as sole bridge |
@@ -233,7 +233,7 @@ Every connection is opened from the less trusted side towards the platform, and 
 | --- | --- | --- |
 | Transport encryption | TLS 1.3 on HTTPS and gRPC, and on every internal hop between containers with certificates from a per-install internal service CA (D-30) | 1 |
 | Robot identity | Per-robot client certificate issued at provisioning; revocable from the console | 1 |
-| User identity | Keycloak OIDC; SSO with Entra ID or LDAP; MFA required for admins | 1 |
+| User identity | Keycloak OIDC through the API (backend-for-frontend, D-39); SSO with Entra ID or LDAP; MFA by step-up for the super admin and tenant admins (D-32) | 1 |
 | Authorization | Role checks in the API plus PostgreSQL row-level security | 1 |
 | Audit | Every command, configuration change, credential change made through the platform, and support access, in an append-only, hash-chained table. Credential changes made inside Keycloak (logins, password and authenticator changes) are recorded by Keycloak's event store, kept at least 12 months | 1 |
 | Data integrity | SHA-256 per chunk and per run; schema validation on ingest | 1 |
@@ -257,7 +257,8 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 - Object storage: one prefix per tenant (`t/<tenant>/…`), optionally one bucket per tenant; browsers and robots get only short-lived signed links.
 - Robot link: a robot's certificate names its tenant and robot ID, and Robot Link accepts messages only for that robot.
 - Live events: WebSocket subscriptions are filtered by tenant and site on the server.
-- Support access by a super admin is time-boxed, needs a reason, and appears in the tenant's own audit log.
+- The super admin acts on the platform only: tenants, licences, the sensor catalogue, creating a tenant and inviting its admins. Inside a tenant it has only support access (D-31). Its grant lives in PostgreSQL, not in Keycloak, and a platform session never carries tenant authority.
+- Support access by a super admin is time-boxed, needs a reason, and appears in the tenant's own audit log (F-40).
 
 **Roles** are granted per tenant and can be narrowed to sites. One person can hold different roles in different tenants, which suits integrators.
 
@@ -267,8 +268,8 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | --- | --- | --- | --- | --- | --- | --- |
 | Tenants, licenses, sensor catalogue | Yes | – | – | – | – | – |
 | Assign sensor units to tenants | Yes | – | – | – | – | – |
-| Users, sites, integrations | Yes | Yes | Own sites | – | – | – |
-| Register robots, attach sensor platforms | Yes | Yes | Own sites | – | – | – |
+| Users, sites, integrations | Support access | Yes | Own sites | – | – | – |
+| Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
@@ -715,6 +716,9 @@ About thirty core entities cover both robot roles, maps and customer integration
 | Person | Keycloak subject, name, email | Platform |
 | Membership | person, status (invited, active, suspended) | Tenant |
 | RoleGrant | person, role, optional site; requires a Membership | Tenant |
+| PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
+| ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
+| PersonSettings | person, theme, nav collapsed | Platform |
 | Robot | model, serial, role (inspection or guide), activity status, connectivity, last seen, certificate | Site |
 | RobotModel | code (A2, G1…), footprint, max speed, step height, energy profile, product image | Platform catalogue |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
@@ -772,7 +776,7 @@ Seven interfaces, each for one kind of client, all versioned. REST is described 
 
 | Interface | Client | Transport | Examples |
 | --- | --- | --- | --- |
-| REST API | Console, customer integrations | HTTPS; Keycloak tokens or API keys | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack` |
+| REST API | Console, customer integrations | HTTPS; console: session cookie (backend-for-frontend, D-39); integrations: API keys or OAuth tokens | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack` |
 | Live updates | Console | WebSocket, subscribed per site or robot | `robot.pose`, `robot.state`, `mission.progress`, `guide.progress`, `alarm.raised` |
 | Worker API | External analysis workers | HTTPS with a service token; webhooks for notices | `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result` |
 | Robot Link | Robots | gRPC over mutual TLS; robot-initiated bidirectional stream | `RobotLink.Connect` carrying `Envelope` messages |
@@ -890,7 +894,7 @@ None of these blocks phase 1 design work; each has a default the design already 
 
 ## Decision log
 
-This design is based on 33 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01, D-35 in F-05). D-31 to D-34 and D-36 are reserved for decisions taken in the M1 identity and tenancy RFC; they are listed here when their backlog items accept them. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
+This design is based on 38 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01, D-35 in F-05, D-31, D-32, D-34, D-36 and D-39 in F-04). D-33 is reserved for a decision taken in the M1 identity and tenancy RFC; it is listed here when its backlog item (F-31) accepts it. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
 
 *Table 24 - Decision log*
 
@@ -926,6 +930,11 @@ This design is based on 33 decisions (D-25 and D-30 were decided in backlog item
 | D-28 | Outbound network access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets; application emails are sent by `exporter` | 1 |
 | D-29 | Robot protocol: the Envelope wrapper, its field numbers and services are fixed; existing Edge Comms Agent messages fill the body unchanged; additions use new field numbers; fields 30–39 reserved for the config path | 1 |
 | D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |
+| D-31 | The super admin acts on the platform only (tenants, licences, the sensor catalogue, creating tenants and inviting their admins); tenant data only through support access; the grant lives in PostgreSQL; a platform session needs the stated intent and the grant; one authority per session | 1 |
+| D-32 | MFA by API-driven step-up for the super admin and tenant admin: a second-factor sign-in, or an immediate step-up after a password sign-in; the API keeps the factor's age; admin routes declare the requirement and startup refuses a route without it | 1 |
+| D-34 | Tenant provisioning across Keycloak and PostgreSQL by one resumable service in a one-shot container, used by the bootstrap commands and later the F-39 screen; a tenant is usable only once `active` | 1 |
 | D-35 | Audit log: one hash chain per tenant plus a platform chain, written only by database functions in the same transaction as the change, and anchored outside the database by a log line and an anchor file copied off the host; Keycloak's own login and credential events stay in its event store | 1 |
+| D-36 | Keycloak realm configuration applied by an idempotent TypeScript script on every install and upgrade, with its own admin client after the first run; it owns named objects only and overwrites them on every run | 1 |
 | D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed | 1 |
 | D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role hf- token names; reserved colours only in tones.ts; Storybook with axe in both themes | 1 |
+| D-39 | Console session: the API is the console's OIDC client (backend-for-frontend); the browser holds only an httpOnly session cookie; the session stores verified claims only, never a token; switching tenant or authority is a new sign-in | 1 |

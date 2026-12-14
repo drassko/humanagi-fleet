@@ -112,6 +112,8 @@ F-02 provides the mechanism; F-04 decides:
 - `frame-ancestors`, if F-04's login ever needs a frame (it is a top-level redirect today);
 - how Keycloak's own pages get the person's theme.
 
+> **Answered, 2026-12-14 (F-04, [`F-04-keycloak-login.md`](F-04-keycloak-login.md)).** A refused sign-in shows No access with one sentence per reason code (`/no-access?reason=`, F-04 §2); a member with no grants still gets a session and No access from `/v1/me`. A 401 from `/v1/me` shows the signed-out view with "Sign in" for the tab's authority and "Sign in to the platform"; it does not redirect by itself (§10). Platform and tenant authority never share a session ([ADR-0031](../adr/0031-platform-admin-path.md), [ADR-0039](../adr/0039-console-session-backend-for-frontend.md)), so `accessState` keeps its rule and `/v1/me` never returns both. `frame-ancestors 'none'` stays: the sign-in is a top-level redirect and Keycloak's pages send the same header (§11). Keycloak's pages read the console's settings cache through `theme-init.js` and load the console's stylesheet from `/assets-stable/` (§11).
+
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: A tenant admin opens the console
@@ -137,6 +139,8 @@ F-02 provides the mechanism; F-04 decides:
 - **Given**: the `api` container is down (for example during `humanagi upgrade`).
 - **When**: the console is loaded or reloaded, for example by a wall screen restarting.
 - **Then**: Can't load shows what failed, the request ID from Nginx with a copy button, Retry now, and "Retrying in N s"; once `api` is back, the next automatic attempt succeeds and the console does a full page load, so the wall screen shows the shell on the newly deployed code without anyone touching it.
+
+> **Note, 2026-12-14 (F-04, author decision, [ADR-0039](../adr/0039-console-session-backend-for-frontend.md)).** Since F-04 a session ends after 30 minutes without user activity (the console's periodic refresh does not count). A wall screen idle that long now lands on the signed-out view instead of coming back by itself after an API restart. The idle time is a setting (`AUTH_SESSION_IDLE_S`); a kiosk session type is a revisit trigger in ADR-0039.
 
 ### CUJ 5: A field engineer installs on an air-gapped host
 
@@ -211,7 +215,7 @@ A new subpath export `@humanagi/shared/access` holds everything the console and 
   **Levels.** A tenant-level capability allows actions on the tenant as a whole (create a site, grant a role on all sites); a site-level capability allows actions at a site. A grant with `siteId: null` means "at every site, including future ones" — it widens where site-level capabilities apply but never adds tenant-level ones. So a site manager whose grant covers all sites may manage every site but may not create a site or grant tenant-wide roles (CLAUDE.md §6: "own sites"); the tenancy migration allows `site_id NULL` for every role and requires it for `tenant_admin`.
 
   Sources: CLAUDE.md §6 for the tenant roles; RFC decision 7 and backlog F-04 for the super admin's platform-only scope. F-31 adds finer capabilities where its rules need them (for example tenant-wide user actions that a site manager may not take), as additive entries. Operator, analyst and viewer hold no M1 capability; they see the shell with no pages until later items add theirs.
-- **Role-to-capability map.** Each tenant role has two lists: tenant-level and site-level capabilities. Tenant roles use the database strings (`tenant_admin`, `site_manager`, `operator`, `analyst`, `viewer`, F-03). The super admin is not a tenant role. F-02 introduces the platform role identifier `super_admin`, which F-04 issues in the token; a separate platform map gives it `tenants.manage`. Both maps are plain frozen data with a unit test per role.
+- **Role-to-capability map.** Each tenant role has two lists: tenant-level and site-level capabilities. Tenant roles use the database strings (`tenant_admin`, `site_manager`, `operator`, `analyst`, `viewer`, F-03). The super admin is not a tenant role. F-02 introduces the platform role identifier `super_admin`; a separate platform map gives it `tenants.manage`. (Corrected 2026-12-14, F-04: the role is not in the token; it is a grant held in PostgreSQL, `app.platform_grants`, and `/v1/me` reports it for a platform session ([ADR-0031](../adr/0031-platform-admin-path.md)).) Both maps are plain frozen data with a unit test per role.
 - **Evaluation.** The tenant checks (`capabilitiesOf`, `canAnywhere`, `canTenantWide`, `canAtSite`) take grants, never the `/v1/me` response, so the API can call them with the grants it reads from the database. `platformCan` takes platform roles. `accessState(me)` and the client guard `parseMeClient` read the response and are for the console:
 
   | Function | Question | Who asks |

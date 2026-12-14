@@ -5,7 +5,7 @@
 - **Decision log:** D-26 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
-- **Amended by:** ADR-0037 (request step order; RoleGrant keyed by person through Membership; token-based cross-tenant tests in F-04)
+- **Amended by:** ADR-0037 (request step order; RoleGrant keyed by person through Membership; token-based cross-tenant tests in F-04); ADR-0031 (the super admin limited to the platform, its grant in PostgreSQL, not a realm role); ADR-0032 (MFA by API-driven step-up instead of a conditional flow on role); ADR-0039 (the API, not the browser, receives the token and checks it once at sign-in; switching tenant is a new sign-in)
 
 ## Context
 

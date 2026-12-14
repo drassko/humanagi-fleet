@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0038 (one per decision D-01 … D-38; ADR-0031 to ADR-0034 and ADR-0036 are reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0039 (one per decision D-01 … D-39; ADR-0033 is reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -203,15 +203,16 @@ Isolation:
 - Object storage: prefix per tenant `t/<tenant>/…` (optionally a bucket per tenant); only short-lived signed links leave the platform.
 - Robot link: tenant and robot ID from the client certificate; `robot-link` accepts messages only for that robot.
 - WebSocket subscriptions are filtered by tenant and site on the server.
-- Super admin support access is time-boxed, needs a reason and appears in the tenant's own audit log.
+- The super admin acts on the platform only (tenants, licences, the sensor catalogue, creating a tenant and inviting its admins); inside a tenant it has only support access (ADR-0031). Its grant lives in PostgreSQL, not in Keycloak, and a platform session never carries tenant authority.
+- Super admin support access is time-boxed, needs a reason and appears in the tenant's own audit log (F-40).
 
 Roles are granted per tenant and can be narrowed to sites; one person may hold different roles in different tenants.
 
 | Capability | Super admin | Tenant admin | Site manager | Operator | Analyst | Viewer |
 | --- | --- | --- | --- | --- | --- | --- |
 | Tenants, licenses, sensor catalogue; assign sensor units | Yes | – | – | – | – | – |
-| Users, sites, integrations | Yes | Yes | Own sites | – | – | – |
-| Register robots, attach sensor platforms | Yes | Yes | Own sites | – | – | – |
+| Users, sites, integrations | Support access | Yes | Own sites | – | – | – |
+| Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
@@ -487,6 +488,9 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | Person | Keycloak subject, name, email | Platform |
 | Membership | person, status (invited, active, suspended) | Tenant |
 | RoleGrant | person, role, optional site; requires a Membership | Tenant |
+| PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
+| ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
+| PersonSettings | person, theme, nav collapsed | Platform |
 | Robot | model, serial, role (inspection/guide), activity status, connectivity, last seen, certificate | Site |
 | RobotModel | code (A2, G1…), footprint, max speed, step height, energy profile, product image | Platform catalogue |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
@@ -540,7 +544,7 @@ t/{tenant_id}/
 
 | Interface | Client | Transport | Examples |
 | --- | --- | --- | --- |
-| REST API `/v1` | Console, integrations | HTTPS; Keycloak tokens or API keys | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack` |
+| REST API `/v1` | Console, integrations | HTTPS; console: session cookie (backend-for-frontend, ADR-0039); integrations: API keys or OAuth tokens | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack` |
 | Live updates | Console | WebSocket, subscribed per site or robot | `robot.pose`, `robot.state`, `mission.progress`, `guide.progress`, `alarm.raised` |
 | Worker API | External workers | HTTPS + service token; webhooks | `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result` |
 | Robot Link | Robots | gRPC, mTLS, robot-initiated bidirectional stream | `RobotLink.Connect` with `Envelope` |
@@ -552,9 +556,9 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 
 ---
 
-## 17. Decision log (D-01 … D-38)
+## 17. Decision log (D-01 … D-39)
 
-D-31 to D-34 and D-36 are reserved for ADR-0031 to ADR-0034 and ADR-0036 and are listed here when their backlog items accept them.
+D-33 is reserved for ADR-0033 and is listed here when its backlog item (F-31) accepts it.
 
 | ID | Decision |
 | --- | --- |
@@ -588,9 +592,14 @@ D-31 to D-34 and D-36 are reserved for ADR-0031 to ADR-0034 and ADR-0036 and are
 | D-28 | Outbound access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets |
 | D-29 | Robot protocol: fixed Envelope and field numbers; existing Edge Comms Agent messages fill the body; fields 30–39 for the config path |
 | D-30 | TLS 1.3 with certificate verification on every internal hop; per-install internal service CA |
+| D-31 | The super admin acts on the platform only; the grant lives in PostgreSQL; a platform session needs the stated intent and the grant; one authority per session |
+| D-32 | MFA by API-driven step-up for the super admin and tenant admin: a second-factor sign-in or an immediate step-up; the API keeps the factor's age; admin routes declare it |
+| D-34 | Tenant provisioning across Keycloak and PostgreSQL by one resumable service in a one-shot container; bootstrap commands; a tenant is usable only when `active` |
 | D-35 | Audit log: one hash chain per tenant plus a platform chain, written only by database functions in the same transaction as the change, anchored outside the database; Keycloak's own events stay in its event store |
+| D-36 | Keycloak realm configuration applied by an idempotent TypeScript script on every install and upgrade, with its own admin client; it owns named objects only |
 | D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed |
 | D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role hf- token names; reserved colours only in tones.ts; Storybook with axe in both themes |
+| D-39 | Console session: the API is the OIDC client (backend-for-frontend); an httpOnly session cookie; the session stores verified claims only, never a token |
 
 ---
 

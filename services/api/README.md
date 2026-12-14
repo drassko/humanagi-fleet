@@ -8,6 +8,45 @@ pnpm test:db                           # database tests, inside the Docker netwo
 pnpm --filter @humanagi/api typecheck
 ```
 
+## Sign-in and sessions
+
+The API is the console's OIDC client (backend-for-frontend, [ADR-0039](../../docs/adr/0039-console-session-backend-for-frontend.md)); the design is [`docs/designs/F-04-keycloak-login.md`](../../docs/designs/F-04-keycloak-login.md). The code is in [`src/auth`](src/auth).
+
+- **Every route declares `auth`** beside `audit`, or the API refuses to start:
+  - `"public"`: no session (health, the sign-in routes);
+  - `{ authority: "any" }`: any session (`/v1/me`);
+  - `{ authority: "platform", mfa: true }`: platform routes; `mfa: true` is required;
+  - `{ authority: "tenant", capability?: { name, level: "tenant" | "site", siteParam? }, mfa?: true }`: tenant routes. A capability that only a tenant admin holds at that level (`ADMIN_ONLY_CAPABILITIES` in `@humanagi/shared/access`) requires `mfa: true` ([ADR-0032](../../docs/adr/0032-mfa-step-up-for-admin-roles.md)).
+- **The principal:** `request.principal` holds the person, the authority, the tenant and its alias, and the second factor's time.
+- **Tenant handlers start with `request.tenantTx((q, grants) => …)`.** It opens `db.tx` with the person as the actor, reads the grants under row-level security, and checks the route's capability (403 `forbidden`). A capability route that answers without calling it is turned into a 500.
+- **Refusals** are problem types:
+  - 401 `unauthenticated`;
+  - 403 `wrong-authority`, `step-up-required`, `cross-site` and `forbidden`;
+  - 409 `session-changed`.
+- **State-changing requests** need `Sec-Fetch-Site: same-origin` (or a matching `Origin`), a JSON body or none, and the tab's `X-HF-Context` header.
+- **Strict bodies:** a schema with `additionalProperties: false` refuses unknown properties; they are not silently dropped.
+- **Unit tests** use the in-memory fakes in [`src/testing/fakes.ts`](src/testing/fakes.ts).
+- **Integration tests** build sessions from real Keycloak tokens with [`test/support/sessions.ts`](test/support/sessions.ts): it creates Keycloak users, gets tokens from `humanagi-test` (direct grants, dev and CI only) and calls the same `sessionFromTokens` the callback uses; `stepUpAt` sets the second factor by a direct UPDATE. `pnpm test:db` therefore needs the stack from `pnpm dev` running.
+- **The contract:** [`openapi/v1.json`](openapi/v1.json) is the committed OpenAPI document. After a deliberate change, run `pnpm --filter @humanagi/api openapi:update` and review the diff; CI's `oasdiff breaking` compares it with `main`'s (rule 18).
+- **The Keycloak realm** is applied by the realm script ([ADR-0036](../../docs/adr/0036-keycloak-realm-provisioning-script.md)) on every `pnpm dev`. Changes made in Keycloak's admin console to objects the script owns are overwritten on its next run.
+
+## Bootstrap
+
+People and tenants are created from the command line until F-31 and F-39 add screens ([ADR-0034](../../docs/adr/0034-tenant-provisioning-keycloak-postgresql.md)). The commands run in the one-shot `provision` container, which alone holds the provisioning secrets:
+
+```bash
+pnpm platform:create-super-admin --email ana@example.test --first-name Ana --last-name Admin
+pnpm tenant:create --name "Plant A" --alias plant-a \
+  --admin-email tara@plant-a.example.test --admin-first-name Tara --admin-last-name Admin
+pnpm person:reset-credentials --email tara@plant-a.example.test
+```
+
+- Each prints a sign-in link and a one-time code once, on the terminal only (`--json` for scripts). Send the code separately from the link. The code works for `AUTH_CODE_TTL_S` (72 hours by default); the first sign-in sets a password and an authenticator.
+- `tenant:create` resumes from its first missing step when run again, and prints a new code; the tenant cannot be signed in to until its last step.
+- `person:reset-credentials` ends every session of the person, replaces the password and the authenticator, clears a lockout, and prints a new code. Use it for a lost authenticator, an expired code, or a person who must lose access now.
+- **Keep at least two super admins.** Only a super admin can create tenants, and a lost authenticator is recovered by running `person:reset-credentials` on the host.
+- Exit codes: 0 done, 1 refused (the message says what to do), 2 could not run.
+
 ## Audit log
 
 Every command, configuration change, credential change made through the platform, and support access goes to the append-only, hash-chained audit log (CLAUDE.md rule 16, [ADR-0035](../../docs/adr/0035-audit-hash-chain.md)). The design is [`docs/designs/F-05-audit-log.md`](../../docs/designs/F-05-audit-log.md).

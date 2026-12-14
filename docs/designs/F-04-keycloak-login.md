@@ -1381,6 +1381,33 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
   - Lint (ESLint, Stylelint, Prettier), typecheck, `pnpm test` in every workspace, `pnpm test:db`, `check:docs`, `check:workspaces`, `check-isolation.sh` and the bundle budget pass.
   - `oasdiff breaking` against phase 5's snapshot reports no breaking change.
 
+**Phase 7 (documents), 2026-12-14.**
+
+- **ADRs:**
+  - ADR-0039 is new (the console session, backend-for-frontend).
+  - ADR-0031, ADR-0032, ADR-0034 and ADR-0036 are written in full and Accepted.
+  - ADR-0033 stays reserved for F-31, with its mechanism part and the one-expiry rule written.
+  - ADR-0026 lists ADR-0031, ADR-0032 and ADR-0039 as amending it.
+  - ADR-0037 has a dated note on the F-04 definer functions and the T2 relaxation.
+  - The ADR index now says "D-33 is reserved".
+- **CLAUDE.md and the design document, in step:**
+  - D-31, D-32, D-34, D-36 and D-39 in §17 and Table 24;
+  - the super admin narrowed to the platform in §6 and Table 9;
+  - PlatformGrant, ConsoleSession and PersonSettings in §15 and Table 19;
+  - the console's session cookie in §16 and the interface table;
+  - the User identity row (Table 8) and NFR-13.
+  - `pnpm check:docs` shows no drift.
+- **The backlog:**
+  - F-04's lines are reworded for the backend-for-frontend.
+  - F-31's first-admin line and F-39's provisioning-function line move to F-04.
+  - F-29 depends on F-04 and generates its secrets.
+- **Other designs:**
+  - F-02's deferred items are marked answered, its `super_admin` line corrected, and CUJ 4 carries the wall-screen note.
+  - F-05's F-04 line is answered.
+  - The design index row is updated.
+- **API README:** new "Sign-in and sessions" and "Bootstrap" sections; the `runOutsideEffect` example was updated in phase 1.
+- **Manual step for the author:** apply the same edits to the claude.ai original of the Architecture Design Document (Tables 8, 9, 19, 24, the interface table, NFR-13 and the tenancy bullets), and the F-05 edits still outstanding there, so the next re-export does not undo them.
+
 
 --------------------------------------------------------------------------------
 
