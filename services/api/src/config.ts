@@ -23,6 +23,8 @@ export interface Config {
   tls: TlsConfig;
   logLevel: string;
   nodeEnv: string;
+  /** The audit anchor runner (F-05, Technical Plan §7). */
+  audit: { anchorIntervalS: number; anchorDir: string };
 }
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -51,6 +53,16 @@ function port(env: Env, name: string, fallback: number): number {
   return value;
 }
 
+function anchorInterval(env: Env): number {
+  const raw = env["AUDIT_ANCHOR_INTERVAL_S"];
+  if (raw === undefined || raw === "") return 300;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 60) {
+    throw new ConfigError("AUDIT_ANCHOR_INTERVAL_S must be at least 60");
+  }
+  return value;
+}
+
 /** Reads the API configuration from the environment (variables set in docker-compose.yml). */
 export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync(path)): Config {
   const tlsDir = required(env, "TLS_DIR");
@@ -71,5 +83,12 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
     },
     logLevel: env.LOG_LEVEL && env.LOG_LEVEL !== "" ? env.LOG_LEVEL : "info",
     nodeEnv: env.NODE_ENV && env.NODE_ENV !== "" ? env.NODE_ENV : "production",
+    audit: {
+      anchorIntervalS: anchorInterval(env),
+      anchorDir:
+        env["AUDIT_ANCHOR_DIR"] && env["AUDIT_ANCHOR_DIR"] !== ""
+          ? env["AUDIT_ANCHOR_DIR"]
+          : "/var/lib/humanagi/audit-anchors",
+    },
   };
 }

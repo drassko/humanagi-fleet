@@ -1463,6 +1463,28 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
   - The fixture route, on a second server built only inside its own test, writes the declared action once (the check passes) and a different listed test action once (the check fails).
 - **Gate:** `pnpm test:db` 114 tests in 9 files; the API's 66 unit tests; lint, typecheck, the forward-only check, `check:docs` and `check:workspaces` pass.
 
+
+**Phase 3 (anchors and the verifier), 2026-12-14.**
+
+- **Beside the plan:**
+  - `src/audit/anchors.ts` (new) holds the anchor-line format, reading the last valid line, the torn-write-safe append, and line parsing. The runner and the verifier share it.
+  - The anchor line also carries `next` (the last chain the run reached, where the next run's budget starts) and `last_success_at`.
+  - `startAnchorRunner` takes a second argument, `schedule` (default `true`); the tests pass `false` and call `runOnce`.
+  - The CLI's argument parser has its own unit test, `verify-cli.test.ts`.
+  - `src/index.ts` holds the runner in a small object, so the shutdown handler, set up before the server listens, can stop it.
+- **Found:**
+  - `auditPage` selected `seq::text AS seq` and ordered by `seq`. In PostgreSQL, ORDER BY resolves to the output column first, so rows came back in text order (1, 10, 100, …, 2), giving a false `seq_gap` at row 2. The query now orders by `e.seq`. The catch-up and sweep tests found it.
+  - **Sweep starvation:** with one chain wrapping to 0 as soon as it reached its head, a small chain stayed first in every run and a large one was never swept. The sweep now runs in cycles: a chain that reaches its head waits there until every chain has, and then all start again from row 1. A chain found broken is parked at its head until the next cycle. This refines §7's "a chain whose sweep reaches its head starts again from row 1".
+  - **The tamper "unknown hash version" cannot be made in the database:** the table's `CHECK (hash_version = 1)` refuses it even with the triggers disabled. The unit test of `verifyRows` covers that reason instead.
+- **Unit tests:** the TypeScript hash matches all six vectors. The `verifyRows` and `compareAnchors` tests cover every reason, and the batching at 1,000 per chain. Anchor files cover parsing, the newest file, torn last lines and newline repair. The API now has 96 unit tests.
+- **Database tests:** `audit-anchor` (8) and `audit-verify` (11). Together with the earlier files, `pnpm test:db` is 133 tests in 11 files.
+- **End to end on the dev stack:**
+  - The image creates `/var/lib/humanagi/audit-anchors` owned by `node`; the named volume inherits it.
+  - With `AUDIT_ANCHOR_INTERVAL_S=60` set for the check only, the first run came after 60 s: outcome `ok`, three chains, 5 rows verified in 41 ms. It wrote `anchors-2026-12-14.ndjson`, mode 0640.
+  - `pnpm audit:verify -- --anchors …` reported every chain ok and exited 0.
+  - `check-isolation.sh` still passes, and the API is back on the default 300 s.
+- **Gate:** lint, typecheck, `pnpm test`, the forward-only check, `check:docs`, `check:workspaces` and the Compose configuration check pass.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

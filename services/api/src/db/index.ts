@@ -153,6 +153,7 @@ const TX_CONTEXT =
   "SELECT set_config('app.tenant_id', $1, true), set_config('app.request_id', $2, true), set_config('app.person_id', $3, true), set_config('app.actor_kind', $4, true), set_config('app.actor_id', $5, true), set_config('app.on_behalf_of', '', true)";
 const APPEND =
   "SELECT out_seq::text AS seq FROM app.audit_append($1, $2, $3::bigint, $4, $5::uuid, $6, $7::jsonb)";
+// Output names shadow columns in ORDER BY, so queries using these order by e.seq.
 const ROW_COLUMNS = `seq::text AS seq, hash_version, ((extract(epoch FROM recorded_at) * 1000000)::bigint)::text AS recorded_at_us,
   actor_kind, actor_id, on_behalf_of, request_id, action, stage, correlates_seq::text AS correlates_seq,
   target_kind, target_id, reason, details::text AS details_text, prev_hash, hash`;
@@ -488,7 +489,7 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
   ) {
     return tx(system(tenantId, requestId), async (q) => {
       const rows = await q.query<RawRow>(
-        `SELECT ${ROW_COLUMNS} FROM app.audit_events WHERE seq > $1::bigint ORDER BY seq LIMIT $2`,
+        `SELECT ${ROW_COLUMNS} FROM app.audit_events e WHERE e.seq > $1::bigint ORDER BY e.seq LIMIT $2`,
         [afterSeq.toString(), Math.min(Math.max(limit, 1), 1000)],
       );
       return rows.map(toAuditRow);

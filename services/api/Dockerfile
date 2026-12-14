@@ -35,6 +35,11 @@ WORKDIR /app
 # Owned by root and read-only for the node user that runs the service.
 # package.json "files" limits this to src (without tests) and healthcheck.mjs.
 COPY --from=deploy --chown=root:root /tmp/out /app
+# The audit anchor files (F-05): owned by node, so a new named volume mounted
+# here inherits that owner.
+RUN mkdir -p /var/lib/humanagi/audit-anchors \
+ && chown node:node /var/lib/humanagi/audit-anchors \
+ && chmod 0750 /var/lib/humanagi/audit-anchors
 USER node
 EXPOSE 8443
 CMD ["node", "--import", "tsx", "src/index.ts"]

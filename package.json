@@ -19,7 +19,8 @@
     "typecheck": "pnpm -r typecheck",
     "check:workspaces": "node tools/check-workspace-tests.mjs",
     "check:docs": "python3 tools/check_doc_drift.py",
-    "check:migrations": "bash tools/check-migrations-forward-only.sh"
+    "check:migrations": "bash tools/check-migrations-forward-only.sh",
+    "audit:verify": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml exec -T api node --import tsx src/audit/verify-cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

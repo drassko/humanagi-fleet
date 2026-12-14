@@ -63,3 +63,26 @@ describe("loadConfig", () => {
     expect(config.nodeEnv).toBe("production");
   });
 });
+
+describe("audit anchor settings (F-05)", () => {
+  it("defaults to every 300 s into /var/lib/humanagi/audit-anchors", () => {
+    expect(loadConfig(ENV, readFile).audit).toEqual({
+      anchorIntervalS: 300,
+      anchorDir: "/var/lib/humanagi/audit-anchors",
+    });
+  });
+
+  it("reads AUDIT_ANCHOR_INTERVAL_S and AUDIT_ANCHOR_DIR", () => {
+    const env = { ...ENV, AUDIT_ANCHOR_INTERVAL_S: "60", AUDIT_ANCHOR_DIR: "/tmp/anchors" };
+    expect(loadConfig(env, readFile).audit).toEqual({
+      anchorIntervalS: 60,
+      anchorDir: "/tmp/anchors",
+    });
+  });
+
+  it.each(["59", "0", "abc", "1.5"])("refuses AUDIT_ANCHOR_INTERVAL_S=%s", (value) => {
+    expect(() => loadConfig({ ...ENV, AUDIT_ANCHOR_INTERVAL_S: value }, readFile)).toThrow(
+      "AUDIT_ANCHOR_INTERVAL_S must be at least 60",
+    );
+  });
+});

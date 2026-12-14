@@ -3,11 +3,13 @@ import { pathToFileURL } from "node:url";
 import { createLogger } from "@humanagi/shared";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/index.js";
+import { startAnchorRunner, type AnchorRunner } from "./audit/anchor-runner.js";
 import { buildServer } from "./server.js";
 
 export const SERVICE_NAME = "api";
 const PORT = 8443;
-const SHUTDOWN_TIMEOUT_MS = 10_000;
+// Inside Compose's stop_grace_period of 15 s: the anchor runner gets 5 s of it.
+const SHUTDOWN_TIMEOUT_MS = 14_000;
 
 /** Starts the API: HTTPS on api:8443 inside the Docker network (not published). */
 export async function main(): Promise<void> {
@@ -19,6 +21,8 @@ export async function main(): Promise<void> {
   });
   const app = await buildServer({ config, db, logger });
 
+  // Set once the server listens; read by shutdown.
+  const anchors: { runner?: AnchorRunner } = {};
   let stopping = false;
   const shutdown = (signal: string) => {
     if (stopping) return;
@@ -30,8 +34,8 @@ export async function main(): Promise<void> {
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS);
     timer.unref();
-    app
-      .close()
+    (anchors.runner?.stop(5_000) ?? Promise.resolve())
+      .then(() => app.close())
       .then(() => db.close())
       .then(() => process.exit(0))
       .catch((err: unknown) => {
@@ -43,6 +47,13 @@ export async function main(): Promise<void> {
   process.on("SIGINT", () => shutdown("SIGINT"));
 
   await app.listen({ host: "0.0.0.0", port: PORT });
+  // Anchors outside the database (F-05, Technical Plan §7); the first run is one interval after start.
+  anchors.runner = startAnchorRunner({
+    db,
+    logger,
+    intervalS: config.audit.anchorIntervalS,
+    dir: config.audit.anchorDir,
+  });
 }
 
 /** True when this file is the process's entry point, not imported by a test. */
