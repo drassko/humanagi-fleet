@@ -69,6 +69,14 @@ async function checkPage(
   await page.evaluate((email) => {
     const key = document.querySelector("#kc-totp-secret-key");
     if (key !== null) key.textContent = "SECRET KEY";
+    // Keycloak lists the supported authenticator apps in no fixed order (it differs
+    // between machines); sort them so the snapshot compares the page, not the order.
+    const apps = document.querySelector("#kc-totp-supported-apps");
+    if (apps !== null) {
+      const items = Array.from(apps.children);
+      items.sort((a, b) => (a.textContent ?? "").localeCompare(b.textContent ?? ""));
+      apps.replaceChildren(...items);
+    }
     for (const input of Array.from(
       document.querySelectorAll<HTMLInputElement>("#kc-attempted-username, #username"),
     )) {

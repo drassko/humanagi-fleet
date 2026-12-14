@@ -5,9 +5,9 @@
         - listitem:
             - paragraph: Install an authenticator app on your phone, such as FreeOTP or Google Authenticator.
             - list:
+                - listitem: FreeOTP
                 - listitem: Google Authenticator
                 - listitem: Microsoft Authenticator
-                - listitem: FreeOTP
         - listitem:
             - paragraph: "Open the app and enter this key:"
             - paragraph: SECRET KEY
