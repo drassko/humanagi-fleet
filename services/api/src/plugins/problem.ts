@@ -5,7 +5,15 @@
  */
 import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
-import { isTenantContextError } from "../db/errors.js";
+import {
+  AuditEntryInvalid,
+  AuditMissing,
+  AuditWriteFailed,
+  CommitOutcomeUnknown,
+  isRetryableDbError,
+  isTenantContextError,
+  TransactionControlRefused,
+} from "../db/errors.js";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
@@ -70,7 +78,34 @@ export class RateLimitedError extends Error {
   }
 }
 
+export const COMMIT_UNKNOWN_DETAIL =
+  "The change may or may not have been saved. Check before trying again.";
+export const RETRY_DETAIL = "Try again in a moment.";
+/** Seconds a client should wait before retrying after a 503 from a busy or lost database. */
+export const RETRY_AFTER_S = 2;
+
+const AUDIT_ERRORS = [AuditWriteFailed, AuditMissing, AuditEntryInvalid, TransactionControlRefused];
+
 function handleError(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {
+  // The audit write path (F-05, Technical Plan §9), in this order.
+  if ((error as unknown) instanceof CommitOutcomeUnknown) {
+    request.log.error(
+      { err: error, audit_error: "CommitOutcomeUnknown" },
+      "commit outcome unknown",
+    );
+    return sendProblem(reply, problem("internal", request.id, { detail: COMMIT_UNKNOWN_DETAIL }));
+  }
+  const cause = (error as unknown) instanceof AuditWriteFailed ? error.cause : error;
+  if (isRetryableDbError(cause)) {
+    request.log.warn({ err: error }, "database busy or unreachable; the client may retry");
+    reply.header("Retry-After", String(RETRY_AFTER_S));
+    return sendProblem(reply, problem("service-unavailable", request.id, { detail: RETRY_DETAIL }));
+  }
+  const auditError = AUDIT_ERRORS.find((cls) => (error as unknown) instanceof cls);
+  if (auditError !== undefined) {
+    request.log.error({ err: error, audit_error: auditError.name }, "request failed");
+    return sendProblem(reply, problem("internal", request.id, { detail: INTERNAL_DETAIL }));
+  }
   if (error instanceof RateLimitedError) {
     // @fastify/rate-limit has already set Retry-After on the reply.
     return sendProblem(

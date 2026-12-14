@@ -13,6 +13,37 @@ export const openapiPlugin = fp<{ serveDocument: boolean }>(
         info: { title: "HumanAGI Fleet API", version: "1" },
         // Routes register their full /v1/... paths, so the server URL is the root.
         servers: [{ url: "/" }],
+        // A busy or unreachable database answers 503 with Retry-After (F-05,
+        // Technical Plan §9); routes that write reference this response.
+        components: {
+          headers: {
+            RetryAfter: {
+              description: "Seconds to wait before retrying the request.",
+              schema: { type: "integer", minimum: 1 },
+            },
+          },
+          responses: {
+            ServiceUnavailable: {
+              description: "The database was busy or unreachable; the request may be retried.",
+              headers: { "Retry-After": { $ref: "#/components/headers/RetryAfter" } },
+              content: {
+                "application/problem+json": {
+                  schema: {
+                    type: "object",
+                    required: ["type", "title", "status", "request_id"],
+                    properties: {
+                      type: { type: "string" },
+                      title: { type: "string" },
+                      status: { type: "integer" },
+                      detail: { type: "string" },
+                      request_id: { type: "string" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     });
     if (serveDocument) {

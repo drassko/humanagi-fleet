@@ -13,6 +13,7 @@ import { openapiPlugin } from "./plugins/openapi.js";
 import { problemPlugin } from "./plugins/problem.js";
 import { rateLimitPlugin } from "./plugins/rate-limit.js";
 import { genReqId, requestIdPlugin } from "./plugins/request-id.js";
+import type { NoAuditRoute } from "./audit/no-audit-routes.js";
 import { routeRegistryPlugin } from "./plugins/route-registry.js";
 import { healthRoutes } from "./routes/health.js";
 
@@ -43,6 +44,8 @@ export interface ServerOptions {
   logger: Logger;
   /** Extra routes registered after the built-in ones (tests only). */
   routes?: (app: FastifyInstance) => void | Promise<void>;
+  /** The reviewed "none" list; defaults to NO_AUDIT_ROUTES (tests pass their own). */
+  noAuditRoutes?: readonly NoAuditRoute[];
 }
 
 export interface Lifecycle {
@@ -60,6 +63,7 @@ export async function buildServer({
   db,
   logger,
   routes,
+  noAuditRoutes,
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -83,7 +87,7 @@ export async function buildServer({
 
   await app.register(requestIdPlugin);
   await app.register(problemPlugin);
-  await app.register(routeRegistryPlugin);
+  await app.register(routeRegistryPlugin, noAuditRoutes === undefined ? {} : { noAuditRoutes });
   await app.register(openapiPlugin, { serveDocument: config.nodeEnv === "development" });
   await app.register(rateLimitPlugin);
   await app.register(

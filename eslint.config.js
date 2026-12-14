@@ -66,6 +66,20 @@ const CLASS_RESTRICTIONS = [
 ];
 const RESERVED_CLASS = { pattern: "-hf-(?:status|sev)-", message: RESERVED_COLOUR_MESSAGE };
 
+// The audit write path stays in services/api/src/db (F-05, Technical Plan §5):
+// the audit functions and the actor settings appear in SQL nowhere else.
+const AUDIT_SQL =
+  "/\\b(platform_)?audit_(append|record_status|open_tenant_chain)\\b|set_config\\('app\\./";
+const AUDIT_SQL_MESSAGE = "Audit writes go through services/api/src/db (F-05).";
+const AUDIT_SQL_LITERAL = [
+  { selector: `Literal[value=${AUDIT_SQL}]`, message: AUDIT_SQL_MESSAGE },
+  { selector: `TemplateElement[value.raw=${AUDIT_SQL}]`, message: AUDIT_SQL_MESSAGE },
+];
+const AUDIT_EXEMPT = {
+  selector: "Property[key.name='auditExempt']",
+  message: "auditExempt is only for the anchor runner, the verifier and test fixtures (F-05).",
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -181,6 +195,40 @@ export default tseslint.config(
         "error",
         { restrict: [...CLASS_RESTRICTIONS, RESERVED_CLASS] },
       ],
+    },
+  },
+  // The audit write path (F-05). Non-overlapping files, each repeating the
+  // colour rules: a later no-restricted-syntax replaces an earlier one.
+  {
+    files: ["services/api/src/**/*.ts"],
+    ignores: ["services/api/src/db/**", "services/api/src/audit/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...COLOUR_LITERAL,
+        RESERVED_LITERAL,
+        ...AUDIT_SQL_LITERAL,
+        AUDIT_EXEMPT,
+      ],
+    },
+  },
+  {
+    files: ["services/api/src/audit/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...COLOUR_LITERAL, RESERVED_LITERAL, ...AUDIT_SQL_LITERAL],
+    },
+  },
+  {
+    files: ["services/api/test/**/*.ts"],
+    ignores: [
+      "services/api/test/db/fixtures/**",
+      "services/api/test/db/audit-*.int.test.ts",
+      "services/api/test/db/outside-effect.int.test.ts",
+      "services/api/test/db/cross-tenant.int.test.ts",
+      "services/api/test/db/functions.int.test.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", ...COLOUR_LITERAL, RESERVED_LITERAL, AUDIT_EXEMPT],
     },
   },
   // The one file that may hold reserved colours. Both rules are re-declared

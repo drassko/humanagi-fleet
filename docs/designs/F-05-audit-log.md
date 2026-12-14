@@ -1443,6 +1443,26 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
   - a direct INSERT as `humanagi_tenant_rw` is refused (42501);
   - a change without an entry is rolled back (`AuditMissing`).
 
+
+**Phase 2 (the API around it), 2026-12-14.**
+
+- **Route registry:** for state-changing methods only, a missing declaration, an action outside the closed list, and an unlisted `"none"` each stop startup. GET routes declare `"none"` freely. `ServerOptions.noAuditRoutes` passes the reviewed list; the unit tests pass their own for their POST test routes.
+- **Problem mapping** (in the order of §9):
+  - `CommitOutcomeUnknown` answers a 500 with "The change may or may not have been saved. Check before trying again." and no `Retry-After`;
+  - a retryable database error, including a retryable cause behind `AuditWriteFailed`, answers a 503 with `Retry-After: 2`;
+  - the other audit errors answer a 500, logged with `audit_error` and the class name.
+- **OpenAPI:** `components.headers.RetryAfter` and `components.responses.ServiceUnavailable`.
+- **Lint:** three non-overlapping objects (`src/**` except `src/db` and `src/audit`; `src/audit`; the API tests outside the allowed files), each repeating the colour rules. Negative check with throwaway files: the four expected errors appeared (audit SQL in a route module, in a template literal and in `src/audit`; `auditExempt` in a route module and in an unlisted test), and the two allowed uses passed (`auditExempt` in `src/audit`, audit SQL in a test).
+- **Beside the plan:**
+  - `runOutsideEffect` takes a logger as its last argument, because step 5 logs `audit.outcome.unrecorded`.
+  - Retries wait 100 ms, then 200 ms, between outcome attempts.
+  - A unique violation counts as "already recorded" only on the `audit_events_one_outcome` index.
+- **Outside-effects tests:** a wrapper around `db.tx` makes chosen attempts fail, so the tests do not depend on timing: three failed outcome attempts; an acknowledgement lost after a commit, then a unique violation on the retry; and transaction 1 failing or ending with its outcome unknown.
+- **Coverage test:**
+  - The main pass finds no state-changing route in F-05, so `ROUTE_DRIVERS` is empty.
+  - The fixture route, on a second server built only inside its own test, writes the declared action once (the check passes) and a different listed test action once (the check fails).
+- **Gate:** `pnpm test:db` 114 tests in 9 files; the API's 66 unit tests; lint, typecheck, the forward-only check, `check:docs` and `check:workspaces` pass.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

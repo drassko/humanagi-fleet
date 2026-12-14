@@ -2,7 +2,21 @@ import { Writable } from "node:stream";
 import { createLogger } from "@humanagi/shared";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import { INTERNAL_DETAIL, PROBLEM_TYPES } from "./plugins/problem.js";
+import { Type } from "typebox";
+import { withTestActions } from "./audit/actions.js";
+import {
+  AuditEntryInvalid,
+  AuditMissing,
+  AuditWriteFailed,
+  CommitOutcomeUnknown,
+  TransactionControlRefused,
+} from "./db/errors.js";
+import {
+  COMMIT_UNKNOWN_DETAIL,
+  INTERNAL_DETAIL,
+  PROBLEM_TYPES,
+  RETRY_DETAIL,
+} from "./plugins/problem.js";
 import { listRoutes } from "./plugins/route-registry.js";
 import { buildServer, type ServerOptions } from "./server.js";
 
@@ -26,12 +40,21 @@ afterEach(async () => {
   app = undefined;
 });
 
+// The POST test routes below write nothing; they are the tests' reviewed "none" list.
+const TEST_NO_AUDIT = [
+  "/v1/test/validate",
+  "/v1/test/json",
+  "/v1/test/declared",
+  "/v1/test/fail",
+].map((url) => ({ method: "POST", url, reason: "test route that writes nothing" }));
+
 async function build(overrides: Partial<ServerOptions> = {}) {
   const { lines, logger } = capture();
   app = await buildServer({
     config: { nodeEnv: "production" },
     db: { ping: () => Promise.resolve() },
     logger,
+    noAuditRoutes: TEST_NO_AUDIT,
     ...overrides,
   });
   await app.ready();
@@ -236,6 +259,123 @@ describe("route registry", () => {
       url: "/v1/test/declared",
       audit: "none",
     });
+  });
+
+  // F-05, Technical Plan §5.
+  it("refuses a POST route that declares 'none' but is not in the reviewed list", async () => {
+    await expect(
+      build({
+        routes: (a) => {
+          a.post("/v1/test/unlisted", { config: { audit: "none" } }, () => ({ ok: true }));
+        },
+      }),
+    ).rejects.toThrow('declares audit "none" but is not in NO_AUDIT_ROUTES');
+  });
+
+  it("refuses a route that declares an action outside the closed list", async () => {
+    await expect(
+      build({
+        routes: (a) => {
+          a.post("/v1/test/unknown", { config: { audit: { action: "site.renamed.now" } } }, () => ({
+            ok: true,
+          }));
+        },
+      }),
+    ).rejects.toThrow("declares an unknown audit action site.renamed.now");
+  });
+
+  it("starts with a route that declares a listed action, and with a test action while it is added", async () => {
+    await build({
+      routes: (a) => {
+        a.post("/v1/test/listed", { config: { audit: { action: "audit.chain.opened" } } }, () => ({
+          ok: true,
+        }));
+      },
+    });
+    await withTestActions(
+      {
+        "test.item.updated": {
+          targetKind: "test_item",
+          stages: ["done"],
+          details: Type.Object({}),
+        },
+      },
+      async () => {
+        await app?.close();
+        await build({
+          routes: (a) => {
+            a.post("/v1/test/item", { config: { audit: { action: "test.item.updated" } } }, () => ({
+              ok: true,
+            }));
+          },
+        });
+      },
+    );
+  });
+
+  it("lets a GET route declare 'none' without a list entry", async () => {
+    const { app } = await build({
+      noAuditRoutes: [],
+      routes: (a) => {
+        a.get("/v1/test/read", { config: { audit: "none" } }, () => ({ ok: true }));
+      },
+    });
+    expect((await app.inject({ method: "GET", url: "/v1/test/read" })).statusCode).toBe(200);
+  });
+});
+
+describe("audit errors (F-05, Technical Plan §9)", () => {
+  const failingWith = (error: Error) => (a: FastifyInstance) => {
+    a.post("/v1/test/fail", { config: { audit: "none" } }, () => {
+      throw error;
+    });
+  };
+  const send = (a: FastifyInstance) => a.inject({ method: "POST", url: "/v1/test/fail" });
+  const pgError = (code: string) => Object.assign(new Error("db said no"), { code });
+
+  it("CommitOutcomeUnknown gives a 500 saying the change may or may not have been saved", async () => {
+    const { app } = await build({ routes: failingWith(new CommitOutcomeUnknown("lost")) });
+    const res = await send(app);
+    expect(res.statusCode).toBe(500);
+    expect(res.headers["retry-after"]).toBeUndefined();
+    expect(res.json()).toMatchObject({
+      type: PROBLEM_TYPES.internal.type,
+      detail: COMMIT_UNKNOWN_DETAIL,
+    });
+  });
+
+  it("a retryable cause behind AuditWriteFailed, or a retryable database error, gives a 503 with Retry-After", async () => {
+    for (const error of [
+      new AuditWriteFailed("append failed", { cause: pgError("55P03") }),
+      pgError("40001"),
+      new Error("Connection terminated unexpectedly"),
+    ]) {
+      const { app } = await build({ routes: failingWith(error) });
+      const res = await send(app);
+      expect(res.statusCode).toBe(503);
+      expect(res.headers["retry-after"]).toBe("2");
+      expect(res.json()).toMatchObject({
+        type: PROBLEM_TYPES["service-unavailable"].type,
+        detail: RETRY_DETAIL,
+      });
+      await app.close();
+    }
+  });
+
+  it("other audit errors give a 500, logged with audit_error and the class name", async () => {
+    for (const error of [
+      new AuditWriteFailed("append failed", { cause: pgError("23514") }),
+      new AuditMissing("no entry"),
+      new AuditEntryInvalid("bad entry"),
+      new TransactionControlRefused("commit"),
+    ]) {
+      const { app, lines } = await build({ routes: failingWith(error) });
+      const res = await send(app);
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toMatchObject({ detail: INTERNAL_DETAIL });
+      expect(lines.some((l) => l["audit_error"] === error.name)).toBe(true);
+      await app.close();
+    }
   });
 });
 
