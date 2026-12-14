@@ -58,7 +58,7 @@ Depends on: F-00. Inputs: 10 (not blocking: working name until it arrives).
 - No raw hex values outside `tokens.css` (lint rule covering TypeScript and CSS).
 - A contribution contract that every later component follows: gallery entry in both themes, contrast-check registration, lint, test, prop naming, guideline file.
 
-### F-02 Console shell — Full — building
+### F-02 Console shell — Full — done
 Implements: CLAUDE.md §20.5; Tenancy (role-based navigation); D-07, D-13, D-14.
 Depends on: F-01. Inputs: none.
 **Stub until F-04:** navigation reads a `GET /v1/me`-shaped fixture (person, platform roles, tenant with site-scoped grants; F-04 adds settings) built from one role-to-capability map in `packages/shared` that the API also uses; the fixture exists in dev builds only, and a test proves it is not in production builds. Per-user settings (nav collapse, theme) are kept in browser storage. F-04 replaces the fixture with the real `/v1/me` and moves settings to the server.

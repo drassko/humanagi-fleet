@@ -1103,7 +1103,7 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
   - The RFC's F-02 bullet has its refinement note.
   - ADR-0025 has a dated note under Pinned images.
   - `apps/console/README.md` is new.
-- The F-02 status stays `building` until the manual review by a person (the Verification Plan): the shell in both themes, at desktop and narrow widths, as each persona in dev.
+- The manual review by a person (the Verification Plan): the shell in both themes, at desktop and narrow widths, as each persona in dev. Done by the author on 2026-12-14; F-02 is `done`.
 
 --------------------------------------------------------------------------------
 
