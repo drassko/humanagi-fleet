@@ -1,0 +1,123 @@
+import { Type } from "typebox";
+import { afterEach, describe, expect, it } from "vitest";
+import { isAuditAction, withTestActions, type AuditAction } from "./actions.js";
+import { AuditEntryInvalid, checkEntry, DETAILS_MAX_BYTES } from "./entry.js";
+
+const T = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01";
+
+describe("checkEntry", () => {
+  it("accepts F-05's own actions in their declared shapes", () => {
+    expect(
+      checkEntry({
+        action: "audit.chain.opened",
+        target: { kind: "tenant", id: T },
+        details: { opened_seq: "2" },
+      }),
+    ).toEqual({
+      action: "audit.chain.opened",
+      stage: "done",
+      correlatesSeq: null,
+      targetKind: "tenant",
+      targetId: T,
+      reason: null,
+      details: { opened_seq: "2" },
+    });
+    expect(
+      checkEntry({ action: "audit.tenant_chain.opened", target: { kind: "tenant" } }).details,
+    ).toEqual({});
+  });
+
+  it("refuses an unknown action", () => {
+    expect(() =>
+      checkEntry({ action: "site.updated" as AuditAction, target: { kind: "site" } }),
+    ).toThrow(AuditEntryInvalid);
+  });
+
+  it("refuses a stage the action does not allow", () => {
+    expect(() =>
+      checkEntry({ action: "audit.chain.opened", stage: "requested", target: { kind: "tenant" } }),
+    ).toThrow("Stage requested is not allowed");
+  });
+
+  it("refuses the wrong target kind, and a target ID that is not a UUID", () => {
+    expect(() => checkEntry({ action: "audit.chain.opened", target: { kind: "site" } })).toThrow(
+      "Target kind",
+    );
+    expect(() =>
+      checkEntry({ action: "audit.chain.opened", target: { kind: "tenant", id: "x" } }),
+    ).toThrow("not a UUID");
+  });
+
+  it("refuses details outside the declared shape", () => {
+    expect(() =>
+      checkEntry({
+        action: "audit.chain.opened",
+        target: { kind: "tenant" },
+        details: { name: "Ana" },
+      }),
+    ).toThrow("Details do not match");
+    expect(() =>
+      checkEntry({
+        action: "audit.chain.opened",
+        target: { kind: "tenant" },
+        details: { opened_seq: "x2" },
+      }),
+    ).toThrow("Details do not match");
+  });
+
+  it("refuses a reason longer than 500 characters, counting characters, not bytes", () => {
+    const base = { action: "audit.chain.opened", target: { kind: "tenant" } } as const;
+    expect(checkEntry({ ...base, reason: "č".repeat(500) }).reason).toHaveLength(500);
+    expect(() => checkEntry({ ...base, reason: "č".repeat(501) })).toThrow("Reason is longer");
+  });
+
+  describe("with test actions", () => {
+    afterEach(() => expect(isAuditAction("test.item.updated")).toBe(false));
+
+    it("an outcome needs the requested row, and only an outcome may name one", async () => {
+      await withTestActions(
+        {
+          "test.item.updated": {
+            targetKind: "test_item",
+            stages: ["requested", "succeeded", "failed"],
+            details: Type.Object({ note: Type.Optional(Type.String()) }),
+          },
+        },
+        () => {
+          const action = "test.item.updated" as AuditAction;
+          const target = { kind: "test_item" };
+          expect(() => checkEntry({ action, stage: "succeeded", target })).toThrow(
+            "needs the requested row",
+          );
+          expect(() =>
+            checkEntry({ action, stage: "requested", correlatesSeq: 1n, target }),
+          ).toThrow("Only an outcome");
+          expect(
+            checkEntry({ action, stage: "failed", correlatesSeq: 4n, target }).correlatesSeq,
+          ).toBe(4n);
+          expect(() =>
+            checkEntry({
+              action,
+              stage: "requested",
+              target,
+              details: { note: "x".repeat(DETAILS_MAX_BYTES) },
+            }),
+          ).toThrow(`longer than ${DETAILS_MAX_BYTES} bytes`);
+          return Promise.resolve();
+        },
+      );
+    });
+  });
+});
+
+describe("withTestActions", () => {
+  it("is refused outside NODE_ENV=test", async () => {
+    const previous = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
+    try {
+      await expect(withTestActions({}, () => Promise.resolve())).rejects.toThrow("tests only");
+    } finally {
+      process.env["NODE_ENV"] = previous;
+    }
+  });
+});

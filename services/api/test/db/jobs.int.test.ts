@@ -50,3 +50,15 @@ it("the job's ID is the transaction's request ID", async () => {
   );
   expect(rows).toEqual([{ request_id: "job-request-id" }]);
 });
+
+it("a job acts as the system, never as a person (F-05)", async () => {
+  const rows = await withJobTenant(
+    db,
+    { id: "job-actor", data: { tenant_id: seed.A.tenantId } },
+    (q) =>
+      q.query<{ kind: string; id: string }>(
+        "SELECT current_setting('app.actor_kind') AS kind, current_setting('app.actor_id') AS id",
+      ),
+  );
+  expect(rows).toEqual([{ kind: "system", id: "" }]);
+});

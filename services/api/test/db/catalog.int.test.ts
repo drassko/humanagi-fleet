@@ -206,6 +206,98 @@ describe("catalog and roles", () => {
     }
   });
 
+  // The audit log (F-05, plan item 11): exact grants, ALWAYS triggers, and each
+  // audit function's security, settings and EXECUTE grants.
+  it("grants on the audit tables are exactly the designed reads", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('audit_events', 'audit_heads', 'platform_audit_events', 'platform_audit_head')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "audit_events:humanagi_tenant_rw:SELECT",
+      "platform_audit_events:humanagi_api:SELECT",
+      "platform_audit_events:humanagi_platform:SELECT",
+    ]);
+  });
+
+  it("the four append-only triggers fire ALWAYS", async () => {
+    const result = await superuser.query<{ trigger: string }>(
+      `SELECT c.relname || ':' || t.tgname || ':' || t.tgenabled::text AS trigger
+       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+       WHERE c.relnamespace = 'app'::regnamespace AND NOT t.tgisinternal
+         AND c.relname IN ('audit_events', 'platform_audit_events')
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.trigger)).toEqual([
+      "audit_events:audit_events_append_only_row:A",
+      "audit_events:audit_events_append_only_truncate:A",
+      "platform_audit_events:platform_audit_events_append_only_row:A",
+      "platform_audit_events:platform_audit_events_append_only_truncate:A",
+    ]);
+  });
+
+  it("every audit function has its designed security, settings and grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      lock_timeout: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce('lock_timeout=5s' = ANY (p.proconfig), false) AS lock_timeout,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND (p.proname LIKE 'audit\\_%' OR p.proname LIKE 'platform\\_audit\\_%')
+       ORDER BY p.proname`,
+    );
+    const definer = (grantees: string[], lockTimeout = false) => ({
+      prosecdef: true,
+      search_path: true,
+      lock_timeout: lockTimeout,
+      grantees,
+    });
+    const invoker = { prosecdef: false, search_path: true, lock_timeout: false, grantees: [] };
+    const actual = Object.fromEntries(result.rows.map(({ proname, ...rest }) => [proname, rest]));
+    expect(actual).toEqual({
+      audit_append: definer(["humanagi_tenant_rw"], true),
+      audit_bytes_v1: invoker,
+      audit_chain_status: definer(["humanagi_tenant_rw"]),
+      audit_chains: definer(["humanagi_api"]),
+      audit_field_v1: invoker,
+      audit_hash_v1: invoker,
+      audit_init_platform_chain: definer([]),
+      audit_open_missing_chains: definer([]),
+      audit_open_tenant_chain: definer(["humanagi_platform"], true),
+      audit_platform_insert: definer([]),
+      audit_record_status: definer(["humanagi_tenant_rw"], true),
+      audit_refuse_change: invoker,
+      platform_audit_append: definer(["humanagi_platform"], true),
+      platform_audit_page: definer(["humanagi_api"]),
+      platform_audit_record_status: definer(["humanagi_api"], true),
+      platform_audit_rows_at: definer(["humanagi_api"]),
+      platform_audit_status: definer(["humanagi_api"]),
+    });
+  });
+
+  it("humanagi_platform has the same statement and idle limits as humanagi_api", async () => {
+    const result = await superuser.query<{ setting: string }>(
+      `SELECT unnest(s.setconfig) AS setting FROM pg_db_role_setting s
+       WHERE s.setrole = 'humanagi_platform'::regrole AND s.setdatabase = 0 ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.setting)).toEqual(
+      expect.arrayContaining(["idle_in_transaction_session_timeout=60s", "statement_timeout=30s"]),
+    );
+  });
+
   it("connects as humanagi_api over TLS 1.3", async () => {
     const db = createDb(dbConfig("humanagi_api"), { max: 1 });
     try {

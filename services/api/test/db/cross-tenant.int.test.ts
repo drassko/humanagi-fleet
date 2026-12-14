@@ -4,11 +4,12 @@
 // without editing this file (it fails until it has a row builder).
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createDb, type Db, type Query } from "../../src/db/index.js";
+import { createDb, type Db, type Query, type TxOptions } from "../../src/db/index.js";
 import {
   newRequestId,
   resetTenantTables,
   rowBuilders,
+  SEED,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
@@ -52,8 +53,12 @@ async function rowOf(table: string, tenantId: string): Promise<string> {
   return row.id;
 }
 
-function underA<T>(fn: (q: Query) => Promise<T>): Promise<T> {
-  return db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId() }, fn);
+function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {
+  return db.tx(
+    { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: { kind: "system" } },
+    fn,
+    options,
+  );
 }
 
 describe("tenant tables", () => {
@@ -88,7 +93,7 @@ describe.each(tables)("under tenant A's context: %s", (table) => {
     if (!builder) throw new Error(`add a builder for ${table}`);
     const { sql, params } = builder(seed, seed.B.tenantId);
     await expectSqlState(
-      underA((q) => q.query(sql, params)),
+      underA((q) => q.query(sql, params), SEED),
       "42501",
     );
   });
@@ -167,16 +172,86 @@ describe("constraints under tenant A's context", () => {
   });
 
   it("deleting a membership removes that person's grants in A only", async () => {
-    await underA((q) =>
-      q.query("DELETE FROM app.memberships WHERE tenant_id = $1 AND person_id = $2", [
-        seed.A.tenantId,
-        seed.persons.p2,
-      ]),
+    await underA(
+      (q) =>
+        q.query("DELETE FROM app.memberships WHERE tenant_id = $1 AND person_id = $2", [
+          seed.A.tenantId,
+          seed.persons.p2,
+        ]),
+      SEED,
     );
     const grants = await superuser.query<{ tenant_id: string }>(
       "SELECT tenant_id FROM app.role_grants WHERE person_id = $1",
       [seed.persons.p2],
     );
     expect(grants.rows.map((r) => r.tenant_id)).toEqual([seed.B.tenantId]);
+  });
+});
+
+// The tenant audit tables (F-05): append-only, written only through
+// app.audit_append, identified by (tenant_id, seq); the head table is unreadable.
+describe("audit tables under tenant A's context", () => {
+  const appendUnderA = () =>
+    underA(
+      (q) =>
+        q.query<{ seq: string }>(
+          "SELECT out_seq::text AS seq FROM app.audit_append('audit.chain.opened', 'done', NULL, 'tenant', NULL, NULL, '{}')",
+        ),
+      SEED,
+    );
+
+  it("are not in the generic loop", () => {
+    expect(tables).not.toContain("audit_events");
+    expect(tables).not.toContain("audit_heads");
+  });
+
+  it("a bulk select of audit_events returns only A's rows", async () => {
+    await appendUnderA();
+    const rows = await underA((q) =>
+      q.query<{ tenant_id: string }>("SELECT tenant_id FROM app.audit_events"),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((r) => r.tenant_id))).toEqual(new Set([seed.A.tenantId]));
+  });
+
+  it("refuses a direct INSERT, UPDATE and DELETE on audit_events", async () => {
+    await expectSqlState(
+      underA(
+        (q) =>
+          q.query("INSERT INTO app.audit_events (tenant_id, seq) VALUES ($1, 99)", [
+            seed.A.tenantId,
+          ]),
+        SEED,
+      ),
+      "42501",
+    );
+    await expectSqlState(
+      underA((q) => q.query("UPDATE app.audit_events SET reason = 'x'"), SEED),
+      "42501",
+    );
+    await expectSqlState(
+      underA((q) => q.query("DELETE FROM app.audit_events"), SEED),
+      "42501",
+    );
+  });
+
+  it("cannot read audit_heads", async () => {
+    await expectSqlState(
+      underA((q) => q.query("SELECT * FROM app.audit_heads")),
+      "42501",
+    );
+  });
+
+  it("an append under A never changes B's chain", async () => {
+    const before = await superuser.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM app.audit_events WHERE tenant_id = $1",
+      [seed.B.tenantId],
+    );
+    await appendUnderA();
+    const after = await superuser.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM app.audit_events WHERE tenant_id = $1",
+      [seed.B.tenantId],
+    );
+    expect(after.rows).toEqual(before.rows);
   });
 });

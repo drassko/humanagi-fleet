@@ -19,5 +19,6 @@ export async function withJobTenant<T>(
 ): Promise<T> {
   const tenantId = job.data.tenant_id;
   if (!isUuid(tenantId)) throw new TenantContextMissing("Job has no valid tenant_id");
-  return db.tx({ tenantId, requestId: job.id }, fn);
+  // A job acts as the system, never as the person who queued it (F-05, Technical Plan §5).
+  return db.tx({ tenantId, requestId: job.id, actor: { kind: "system" } }, fn);
 }

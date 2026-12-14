@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Db, Query } from "../../../../src/db/index.js";
+import { AUDIT_TABLES, resetAudit } from "../../support/connections.js";
 
 export type TenantKey = "A" | "B";
 
@@ -22,6 +23,9 @@ export interface Seeded {
 
 const requestId = (): string => `test-${randomUUID()}`;
 
+/** Fixture seeding writes tenant rows with nothing to audit (F-05, Technical Plan §5). */
+export const SEED = { auditExempt: "test fixture seed" } as const;
+
 /** Runs an INSERT … RETURNING id through a raw client or a transaction's `Query`. */
 async function one(q: Query | pg.Client, sql: string, params: unknown[]): Promise<string> {
   const rows =
@@ -35,12 +39,19 @@ async function one(q: Query | pg.Client, sql: string, params: unknown[]): Promis
 
 // Builders for platform tables, as humanagi_platform.
 
-export function seedTenant(platform: pg.Client, name: string, orgId: string): Promise<string> {
-  return one(
+/** A tenant and its audit chain, opened as provisioning will (F-05, Technical Plan §4). */
+export async function seedTenant(
+  platform: pg.Client,
+  name: string,
+  orgId: string,
+): Promise<string> {
+  const id = await one(
     platform,
     "INSERT INTO app.tenants (name, keycloak_org_id) VALUES ($1, $2) RETURNING id",
     [name, orgId],
   );
+  await platform.query("SELECT app.audit_open_tenant_chain($1, 'system', NULL, 'test:seed')", [id]);
+  return id;
 }
 
 export function seedPerson(platform: pg.Client, displayName: string): Promise<string> {
@@ -111,32 +122,44 @@ export const rowBuilders: Record<
   }),
 };
 
-/** Empties every table in schema `app`, as the superuser. Called in `beforeEach`. */
+const PLATFORM_AUDIT_TABLES = ["platform_audit_events", "platform_audit_head"];
+
+/**
+ * Empties every table in schema `app`, as the superuser. Called in `beforeEach`.
+ * The audit tables are emptied by `resetAudit`, which handles their triggers.
+ */
 export async function resetTenantTables(superuser: pg.Client): Promise<void> {
   const result = await superuser.query<{ relname: string }>(
     "SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')",
   );
-  if (result.rows.length === 0) return;
   const tables = result.rows
-    .map((row) => `app.${superuser.escapeIdentifier(row.relname)}`)
+    .map((row) => row.relname)
+    .filter((name) => !AUDIT_TABLES.includes(name) && !PLATFORM_AUDIT_TABLES.includes(name))
+    .map((name) => `app.${superuser.escapeIdentifier(name)}`)
     .join(", ");
-  await superuser.query(`TRUNCATE ${tables} CASCADE`);
+  if (tables !== "") await superuser.query(`TRUNCATE ${tables} CASCADE`);
+  await resetAudit(superuser);
 }
 
 async function seedTenantData(db: Db, tenantId: string, label: TenantKey, p1: string, p2: string) {
-  return db.tx({ tenantId, requestId: requestId() }, async (q) => {
-    const site1 = await seedSite(q, tenantId, `Plant ${label}1`);
-    const site2 = await seedSite(q, tenantId, `Plant ${label}2`);
-    const m1 = await seedMembership(q, tenantId, p1);
-    const m2 = await seedMembership(q, tenantId, p2);
-    const g1 = await seedGrant(q, tenantId, p1, "tenant_admin");
-    const g2 = await seedGrant(q, tenantId, p2, "operator", site1);
-    return {
-      siteIds: [site1, site2] as [string, string],
-      membershipIds: [m1, m2] as [string, string],
-      grantIds: [g1, g2] as [string, string],
-    };
-  });
+  const ctx = { tenantId, requestId: requestId(), actor: { kind: "system" as const } };
+  return db.tx(
+    ctx,
+    async (q) => {
+      const site1 = await seedSite(q, tenantId, `Plant ${label}1`);
+      const site2 = await seedSite(q, tenantId, `Plant ${label}2`);
+      const m1 = await seedMembership(q, tenantId, p1);
+      const m2 = await seedMembership(q, tenantId, p2);
+      const g1 = await seedGrant(q, tenantId, p1, "tenant_admin");
+      const g2 = await seedGrant(q, tenantId, p2, "operator", site1);
+      return {
+        siteIds: [site1, site2] as [string, string],
+        membershipIds: [m1, m2] as [string, string],
+        grantIds: [g1, g2] as [string, string],
+      };
+    },
+    SEED,
+  );
 }
 
 /**

@@ -1,0 +1,137 @@
+{
+  "_comment": "Synthetic test data, not real audit rows (F-05). Bytes built by an independent script from Technical Plan section 2. Check a hash with: xxd -r -p <<< \"$bytes_hex\" | openssl dgst -sha256",
+  "vectors": [
+    {
+      "name": "every nullable field null",
+      "input": {
+        "chain": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "seq": "7",
+        "recorded_at_us": "1797242400123456",
+        "actor_kind": "system",
+        "actor_id": null,
+        "on_behalf_of": null,
+        "request_id": "req-synthetic-1",
+        "action": "test.item.updated",
+        "stage": "done",
+        "correlates_seq": null,
+        "target_kind": "test_item",
+        "target_id": null,
+        "reason": null,
+        "details_text": "{}",
+        "prev_hash_hex": "8eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb4682"
+      },
+      "bytes_hex": "68756d616e6167692e61756469742e7631008eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb468201000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e01010000000800000000000000070100000008000662951ad5aa40010000000673797374656d0000010000000f7265712d73796e7468657469632d310100000011746573742e6974656d2e757064617465640100000004646f6e65000100000009746573745f6974656d000001000000027b7d",
+      "hash_hex": "d0069cc26da36f7f7a08c5546418ad13c128148a727d90a3c136d7c2d493a860"
+    },
+    {
+      "name": "non-ASCII text",
+      "input": {
+        "chain": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "seq": "7",
+        "recorded_at_us": "1797242400123456",
+        "actor_kind": "person",
+        "actor_id": "9c2d3e4f-0000-4000-8000-000000000001",
+        "on_behalf_of": null,
+        "request_id": "req-ü-1",
+        "action": "test.item.updated",
+        "stage": "done",
+        "correlates_seq": null,
+        "target_kind": "test_item",
+        "target_id": null,
+        "reason": "Odobreno — ćčšžđ ✓",
+        "details_text": "{}",
+        "prev_hash_hex": "8eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb4682"
+      },
+      "bytes_hex": "68756d616e6167692e61756469742e7631008eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb468201000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e01010000000800000000000000070100000008000662951ad5aa400100000006706572736f6e01000000109c2d3e4f0000400080000000000000010001000000087265712dc3bc2d310100000011746573742e6974656d2e757064617465640100000004646f6e65000100000009746573745f6974656d00010000001b4f646f6272656e6f20e2809420c487c48dc5a1c5bec49120e29c9301000000027b7d",
+      "hash_hex": "57a551da59c945a0c99a001428b91a1efadf669dce5977fcb201604686b15f91"
+    },
+    {
+      "name": "nested details keys",
+      "input": {
+        "chain": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "seq": "7",
+        "recorded_at_us": "1797242400123456",
+        "actor_kind": "system",
+        "actor_id": null,
+        "on_behalf_of": null,
+        "request_id": "req-synthetic-1",
+        "action": "test.item.updated",
+        "stage": "done",
+        "correlates_seq": null,
+        "target_kind": "test_item",
+        "target_id": null,
+        "reason": null,
+        "details_text": "{\"a\": {\"b\": [1, 2], \"id\": \"x\"}, \"site_id\": \"5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e02\"}",
+        "prev_hash_hex": "8eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb4682"
+      },
+      "bytes_hex": "68756d616e6167692e61756469742e7631008eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb468201000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e01010000000800000000000000070100000008000662951ad5aa40010000000673797374656d0000010000000f7265712d73796e7468657469632d310100000011746573742e6974656d2e757064617465640100000004646f6e65000100000009746573745f6974656d000001000000527b2261223a207b2262223a205b312c20325d2c20226964223a202278227d2c2022736974655f6964223a202235613165306334622d376432612d346633652d386236632d316132623363346435653032227d",
+      "hash_hex": "da5f8c4b355b3042207191c1dc653f1a3e555c8771a1c3ff12a52a3adbd642de"
+    },
+    {
+      "name": "platform chain",
+      "input": {
+        "chain": null,
+        "seq": "2",
+        "recorded_at_us": "1797242400123456",
+        "actor_kind": "system",
+        "actor_id": null,
+        "on_behalf_of": null,
+        "request_id": "test:seed",
+        "action": "audit.tenant_chain.opened",
+        "stage": "done",
+        "correlates_seq": null,
+        "target_kind": "tenant",
+        "target_id": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "reason": null,
+        "details_text": "{}",
+        "prev_hash_hex": "8eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb4682"
+      },
+      "bytes_hex": "68756d616e6167692e61756469742e7631008eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb468200010000000800000000000000020100000008000662951ad5aa40010000000673797374656d00000100000009746573743a73656564010000001961756469742e74656e616e745f636861696e2e6f70656e65640100000004646f6e6500010000000674656e616e7401000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e010001000000027b7d",
+      "hash_hex": "bdff87eb9eb6da2a70eb12662a04c613c5446e78a2d69bf7f73d19e9b19b9da9"
+    },
+    {
+      "name": "row 1 of a tenant chain",
+      "input": {
+        "chain": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "seq": "1",
+        "recorded_at_us": "1797242400123456",
+        "actor_kind": "system",
+        "actor_id": null,
+        "on_behalf_of": null,
+        "request_id": "test:seed",
+        "action": "audit.chain.opened",
+        "stage": "done",
+        "correlates_seq": null,
+        "target_kind": "tenant",
+        "target_id": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "reason": null,
+        "details_text": "{\"opened_seq\": \"2\"}",
+        "prev_hash_hex": "8eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb4682"
+      },
+      "bytes_hex": "68756d616e6167692e61756469742e7631008eec84e1164e4084230b8197ed54ac89439702ea670e67c61f2d017d9fcb468201000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e01010000000800000000000000010100000008000662951ad5aa40010000000673797374656d00000100000009746573743a73656564010000001261756469742e636861696e2e6f70656e65640100000004646f6e6500010000000674656e616e7401000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e010001000000137b226f70656e65645f736571223a202232227d",
+      "hash_hex": "a54bdbbf4bf4925b338d2e73342ca0e1fe7870efe61780d2da8c3e270ecee96f"
+    },
+    {
+      "name": "every field set",
+      "input": {
+        "chain": "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01",
+        "seq": "7",
+        "recorded_at_us": "1797242400123456",
+        "actor_kind": "support",
+        "actor_id": "9c2d3e4f-0000-4000-8000-000000000002",
+        "on_behalf_of": "7e2c4a91-5b3d-4c8e-a6f1-2d9b0c4e6a01",
+        "request_id": "req-synthetic-1",
+        "action": "test.item.updated",
+        "stage": "succeeded",
+        "correlates_seq": "6",
+        "target_kind": "test_item",
+        "target_id": "7e2c4a91-5b3d-4c8e-a6f1-2d9b0c4e6a02",
+        "reason": "Support session for ticket",
+        "details_text": "{\"role\": \"operator\"}",
+        "prev_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "bytes_hex": "68756d616e6167692e61756469742e763100000000000000000000000000000000000000000000000000000000000000000001000000105a1e0c4b7d2a4f3e8b6c1a2b3c4d5e01010000000800000000000000070100000008000662951ad5aa400100000007737570706f727401000000109c2d3e4f00004000800000000000000201000000107e2c4a915b3d4c8ea6f12d9b0c4e6a01010000000f7265712d73796e7468657469632d310100000011746573742e6974656d2e757064617465640100000009737563636565646564010000000800000000000000060100000009746573745f6974656d01000000107e2c4a915b3d4c8ea6f12d9b0c4e6a02010000001a537570706f72742073657373696f6e20666f72207469636b657401000000147b22726f6c65223a20226f70657261746f72227d",
+      "hash_hex": "64d6c0416e1260ca8aec36cd6efeecf84afcedfe84c8653757eb68056f778ce2"
+    }
+  ]
+}

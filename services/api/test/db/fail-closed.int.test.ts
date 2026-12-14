@@ -89,6 +89,29 @@ describe("outside db.tx", () => {
   });
 });
 
+describe("the audit tables outside db.tx (F-05)", () => {
+  it("humanagi_api is refused on audit_events and audit_heads", async () => {
+    await expectSqlState(api.query("SELECT * FROM app.audit_events"), "42501");
+    await expectSqlState(api.query("SELECT * FROM app.audit_heads"), "42501");
+  });
+
+  it("inside the tenant role without a tenant, audit_events raises and audit_heads is refused", async () => {
+    await api.query(TX_PRELUDE);
+    try {
+      const err = await expectSqlState(api.query("SELECT * FROM app.audit_events"), "P0001");
+      expect(err.hint).toBe("humanagi:tenant-context");
+    } finally {
+      await api.query("ROLLBACK");
+    }
+    await api.query(TX_PRELUDE);
+    try {
+      await expectSqlState(api.query("SELECT * FROM app.audit_heads"), "42501");
+    } finally {
+      await api.query("ROLLBACK");
+    }
+  });
+});
+
 describe("inside the tenant role without a tenant", () => {
   async function inTenantRole(setting: string | null, sql: string): Promise<unknown> {
     await api.query(TX_PRELUDE);
@@ -125,18 +148,27 @@ describe("the entry points refuse a missing tenant before any query", () => {
   it("tx refuses a tenant ID that is not a UUID", async () => {
     let ran = false;
     await expect(
-      db.tx({ tenantId: "not-a-uuid", requestId: newRequestId() }, () => {
-        ran = true;
-        return Promise.resolve();
-      }),
+      db.tx(
+        { tenantId: "not-a-uuid", requestId: newRequestId(), actor: { kind: "system" } },
+        () => {
+          ran = true;
+          return Promise.resolve();
+        },
+      ),
     ).rejects.toBeInstanceOf(TenantContextMissing);
     expect(ran).toBe(false);
   });
 
   it("tx refuses a person ID that is not a UUID", async () => {
     await expect(
-      db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId(), personId: "nobody" }, () =>
-        Promise.resolve(),
+      db.tx(
+        {
+          tenantId: seed.A.tenantId,
+          requestId: newRequestId(),
+          personId: "nobody",
+          actor: { kind: "system" },
+        },
+        () => Promise.resolve(),
       ),
     ).rejects.toBeInstanceOf(TenantContextMissing);
   });
@@ -149,10 +181,13 @@ describe("the entry points refuse a missing tenant before any query", () => {
 
   it("a Query used after its transaction ended throws", async () => {
     let kept: Query | undefined;
-    await db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId() }, (q) => {
-      kept = q;
-      return Promise.resolve();
-    });
+    await db.tx(
+      { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: { kind: "system" } },
+      (q) => {
+        kept = q;
+        return Promise.resolve();
+      },
+    );
     await expect(kept?.query("SELECT 1")).rejects.toThrow("Query used after its transaction ended");
   });
 });

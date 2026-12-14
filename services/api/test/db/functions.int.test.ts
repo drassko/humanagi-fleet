@@ -8,11 +8,14 @@ import {
   resetTenantTables,
   seedGrant,
   seedMembership,
+  SEED,
   seedPerson,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
 import { connect, dbConfig, expectSqlState } from "./support/connections.js";
+
+const SYSTEM = { kind: "system" } as const;
 
 let superuser: pg.Client;
 let platform: pg.Client;
@@ -95,10 +98,17 @@ describe("app.resolve_tenant", () => {
 
 describe("app.current_grants", () => {
   const grantsOf = (tenantId: string, personId?: string) =>
-    db.tx({ tenantId, requestId: newRequestId(), ...(personId ? { personId } : {}) }, (q) =>
-      q.query<{ role: string; site_id: string | null }>(
-        "SELECT role, site_id FROM app.current_grants() ORDER BY role",
-      ),
+    db.tx(
+      {
+        tenantId,
+        requestId: newRequestId(),
+        actor: { kind: "system" },
+        ...(personId ? { personId } : {}),
+      },
+      (q) =>
+        q.query<{ role: string; site_id: string | null }>(
+          "SELECT role, site_id FROM app.current_grants() ORDER BY role",
+        ),
     );
 
   it("returns an active member's grants in the current tenant", async () => {
@@ -109,18 +119,25 @@ describe("app.current_grants", () => {
 
   it("returns nothing for an invited member", async () => {
     const invited = await seedPerson(platform, "Invited Person (synthetic)");
-    await db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId() }, async (q) => {
-      await seedMembership(q, seed.A.tenantId, invited, "invited");
-      await seedGrant(q, seed.A.tenantId, invited, "viewer");
-    });
+    await db.tx(
+      { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: SYSTEM },
+      async (q) => {
+        await seedMembership(q, seed.A.tenantId, invited, "invited");
+        await seedGrant(q, seed.A.tenantId, invited, "viewer");
+      },
+      SEED,
+    );
     expect(await grantsOf(seed.A.tenantId, invited)).toEqual([]);
   });
 
   it("returns nothing for a suspended member", async () => {
-    await db.tx({ tenantId: seed.A.tenantId, requestId: newRequestId() }, (q) =>
-      q.query("UPDATE app.memberships SET status = 'suspended' WHERE person_id = $1", [
-        seed.persons.p2,
-      ]),
+    await db.tx(
+      { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: SYSTEM },
+      (q) =>
+        q.query("UPDATE app.memberships SET status = 'suspended' WHERE person_id = $1", [
+          seed.persons.p2,
+        ]),
+      SEED,
     );
     expect(await grantsOf(seed.A.tenantId, seed.persons.p2)).toEqual([]);
     // The suspension in A does not touch B.
@@ -130,8 +147,10 @@ describe("app.current_grants", () => {
   });
 
   it("never returns the same person's grants in another tenant", async () => {
-    await db.tx({ tenantId: seed.B.tenantId, requestId: newRequestId() }, (q) =>
-      seedGrant(q, seed.B.tenantId, seed.persons.p2, "analyst"),
+    await db.tx(
+      { tenantId: seed.B.tenantId, requestId: newRequestId(), actor: SYSTEM },
+      (q) => seedGrant(q, seed.B.tenantId, seed.persons.p2, "analyst"),
+      SEED,
     );
     const underA = await grantsOf(seed.A.tenantId, seed.persons.p2);
     expect(underA.map((g) => g.role)).toEqual(["operator"]);

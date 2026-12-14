@@ -551,7 +551,7 @@ The anchor runner's check is the same code, started from the last anchor line on
 | Cause (SQLSTATE) | Answer |
 | --- | --- |
 | `55P03` lock not available (the 5 s lock timeout), `57014` statement timeout (the 30 s limit), `40001`, `40P01`, connection lost (`08xxx`) before `COMMIT` was sent | `503`, type `urn:humanagi:problem:service-unavailable`, title "Service unavailable" (the existing problem type), `Retry-After: 2`, request ID |
-| A programming error: P0001 with hint `humanagi:audit-actor` ("audit actor not set", "audit actor is not the current person"), `humanagi:audit-chain` ("audit chain not opened", "audit chain already open"), `humanagi:audit-correlates` ("audit outcome has no request") or `humanagi:audit-append-only` ("audit rows are append-only"); a CHECK violation (`23514`); `AuditMissing`; `AuditEntryInvalid`; `TransactionControlRefused`; anything else | `500`, logged with the request ID |
+| A programming error: P0001 with hint `humanagi:audit-actor` ("audit actor not set", "audit actor is not the current person"), `humanagi:audit-chain` ("audit chain not opened", "audit chain already open"), `humanagi:audit-correlates` ("audit outcome has no request"), `humanagi:audit-status` ("audit status cannot go from broken to ok", "audit broken_at_seq only goes down") or `humanagi:audit-append-only` ("audit rows are append-only"); a CHECK violation (`23514`); `AuditMissing`; `AuditEntryInvalid`; `TransactionControlRefused`; anything else | `500`, logged with the request ID |
 | A connection error raised by the `COMMIT` statement itself: the commit may have succeeded (`CommitOutcomeUnknown`) | `500`, type `urn:humanagi:problem:internal`, with this detail instead of the default `INTERNAL_DETAIL` sentence: "The change may or may not have been saved. Check before trying again."; not retryable. A retry could repeat a change, or an outside call, that already happened |
 
 The same mapping applies to the same SQLSTATEs raised anywhere in a tenant transaction, so a lock timeout is never a 500. The API does not retry the transaction itself, because the request may not be idempotent; the problem body tells the client it may retry. Idempotency keys for state-changing requests are not part of F-05.
@@ -1411,6 +1411,37 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
 
 - **PostgreSQL's jsonb text output stays stable within the 17.x line.** The vectors pin it; F-29's upgrade check would catch a change.
 - **A failed reset leaves no trigger disabled.** `resetAudit` runs its `DISABLE`, TRUNCATE and `ENABLE ALWAYS` in one transaction, and DDL is transactional, so a failure rolls the disable back. Trigger DDL runs only in `resetAudit` and in the verifier tamper tests, and both re-enable the triggers in a `finally` within the same transaction. The catalog test, which checks `tgenabled = 'A'`, would catch a leftover only if it runs after such a test, so the build notes record the test order it was verified with.
+
+
+## Build notes
+
+**Phase 1 (the database and the tenant entry point), 2026-12-14.**
+
+- **Beside the plan:**
+  - The migration has two internal helpers the plan did not list, both with no grants:
+    - `app.audit_field_v1(bytea)` encodes one hashed field (a null tag, or a length plus the bytes), which keeps `app.audit_bytes_v1` readable;
+    - `app.audit_platform_insert(...)` is the platform append shared by `app.platform_audit_append` and `app.audit_open_tenant_chain`, so the second does not need the first's grant.
+  - The catalog test lists both, beside the other internal functions.
+  - `app.audit_open_tenant_chain` also has `lock_timeout = 5s`, because it locks the platform head.
+  - The record-status functions raise P0001 with the hint `humanagi:audit-status` for their two refusals; the §9 table maps them to a 500 like the other audit hints.
+  - All of plan item 6 is built now, including the runner and verifier methods; phase 3 tests them further.
+  - `firstKeyword` has its own unit test file, `src/db/index.test.ts`.
+- **Found:**
+  - A checked-out `pg` client emits `error` when its connection is cut, and Node crashes without a listener. `db.tx` now attaches a no-op listener for the transaction's lifetime; the failing query still reports the error. The connection-kill test covers it.
+  - node-postgres does not parse `name[]` arrays (the catalog test casts role names to `text[]`), and `text || "char"` is ambiguous (it casts `tgenabled` to text).
+- **Hash vectors:**
+  - The six vectors were built by an independent Python script from §2, and confirmed with `openssl`.
+  - The database functions matched them before the SQL was trusted.
+  - Each `details_text` is already in jsonb's normal form (checked against `::jsonb::text`).
+- **Data step:** on the dev database the migration opened the platform chain (row 1) and a chain for each of the two existing tenants; every stored hash recomputes and every link holds.
+- **Gate:**
+  - `pnpm test:db`: 107 tests in 7 files (57 existing, 50 new);
+  - `pnpm test`: the API has 59 unit tests;
+  - lint, typecheck, the forward-only check, `check:docs` and `check:workspaces` pass.
+- **Negative checks**, as tests:
+  - an UPDATE, DELETE or TRUNCATE on `audit_events` as `postgres`, as the owner and in a replica session is refused by the triggers;
+  - a direct INSERT as `humanagi_tenant_rw` is refused (42501);
+  - a change without an entry is rolled back (`AuditMissing`).
 
 --------------------------------------------------------------------------------
 

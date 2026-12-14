@@ -66,8 +66,18 @@ export async function expectSqlState(
   throw new Error(`Expected SQLSTATE ${code}, but the statement succeeded`);
 }
 
-/** Tables in schema `app` that have a `tenant_id` column: the tenant tables. */
-export async function tenantTables(client: pg.Client): Promise<string[]> {
+/** The tenant audit tables (F-05): append-only, written only through definer functions. */
+export const AUDIT_TABLES = ["audit_events", "audit_heads"];
+
+/**
+ * Tables in schema `app` that have a `tenant_id` column: the tenant tables.
+ * The generic loops skip the audit tables unless asked; they have their own
+ * expectations (F-05, Technical Plan §10).
+ */
+export async function tenantTables(
+  client: pg.Client,
+  options: { includeAppendOnly?: boolean } = {},
+): Promise<string[]> {
   const result = await client.query<{ relname: string }>(`
     SELECT c.relname
     FROM pg_catalog.pg_class c
@@ -79,9 +89,45 @@ export async function tenantTables(client: pg.Client): Promise<string[]> {
         WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
       )
     ORDER BY c.relname`);
-  return result.rows.map((row) => {
-    if (!/^[a-z_][a-z0-9_]*$/.test(row.relname))
-      throw new Error(`Unexpected table name ${row.relname}`);
-    return row.relname;
-  });
+  return result.rows
+    .map((row) => {
+      if (!/^[a-z_][a-z0-9_]*$/.test(row.relname))
+        throw new Error(`Unexpected table name ${row.relname}`);
+      return row.relname;
+    })
+    .filter((name) => options.includeAppendOnly === true || !AUDIT_TABLES.includes(name));
+}
+
+const AUDIT_TRIGGERS: [string, string][] = [
+  ["audit_events", "audit_events_append_only_row"],
+  ["audit_events", "audit_events_append_only_truncate"],
+  ["platform_audit_events", "platform_audit_events_append_only_row"],
+  ["platform_audit_events", "platform_audit_events_append_only_truncate"],
+];
+
+/**
+ * Empties the four audit tables, as the superuser, in one transaction: the
+ * append-only triggers are disabled for the TRUNCATE and re-enabled as ALWAYS
+ * (a plain ENABLE would drop that setting), then the platform chain is opened
+ * again. DDL is transactional, so a failure leaves no trigger disabled.
+ */
+export async function resetAudit(superuser: pg.Client): Promise<void> {
+  await superuser.query("BEGIN");
+  try {
+    for (const [table, trigger] of AUDIT_TRIGGERS)
+      await superuser.query(`ALTER TABLE app.${table} DISABLE TRIGGER ${trigger}`);
+    try {
+      await superuser.query(
+        "TRUNCATE app.audit_events, app.audit_heads, app.platform_audit_events, app.platform_audit_head",
+      );
+    } finally {
+      for (const [table, trigger] of AUDIT_TRIGGERS)
+        await superuser.query(`ALTER TABLE app.${table} ENABLE ALWAYS TRIGGER ${trigger}`);
+    }
+    await superuser.query("SELECT app.audit_init_platform_chain()");
+    await superuser.query("COMMIT");
+  } catch (err) {
+    await superuser.query("ROLLBACK");
+    throw err;
+  }
 }
