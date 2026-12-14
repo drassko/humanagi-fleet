@@ -117,7 +117,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["services/api/src/db/**/*.ts", "services/api/test/db/**/*.ts"],
+    files: ["services/api/src/db/**/*.ts", "services/api/test/**/*.ts"],
     rules: { "no-restricted-imports": "off" },
   },
   // The access contract is imported by the browser (F-02): no Node modules, no

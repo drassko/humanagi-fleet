@@ -1,19 +1,34 @@
-# Development override: the synthetic realm is imported at start; the API and the
-# console run their mounted source with hot reload (CLAUDE.md §18).
+# Development override: the API, the console and the one-shot tools run their
+# mounted source, the API with hot reload (CLAUDE.md §18). The realm is applied
+# by realm-provision on every `pnpm dev` (F-04); no realm file is imported.
 # `start-dev` is not used: it re-enables plain HTTP on 8080 even with
 # KC_HTTP_ENABLED=false, which rule 13 / ADR-0030 do not allow.
 services:
   keycloak:
-    command: ["start", "--import-realm"]
     environment:
-      SEED_PASSWORD_TENANT_A: ${SEED_PASSWORD_TENANT_A:?SEED_PASSWORD_TENANT_A is required}
-      SEED_PASSWORD_TENANT_B: ${SEED_PASSWORD_TENANT_B:?SEED_PASSWORD_TENANT_B is required}
+      # Theme edits show without a restart (dev only).
+      KC_SPI_THEME__CACHE_THEMES: "false"
+      KC_SPI_THEME__CACHE_TEMPLATES: "false"
+      KC_SPI_THEME__STATIC_MAX_AGE: "-1"
+
+  realm-provision:
+    environment:
+      # The direct-grant client for the API tests (F-04, Technical Plan §14). Dev and CI only.
+      KEYCLOAK_TEST_CLIENT: "1"
     volumes:
-      - ./fixtures/synthetic/realm-dev.json:/opt/keycloak/data/import/realm-dev.json:ro
+      - ../../services/api/src:/app/src:ro
+      - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+
+  provision:
+    volumes:
+      - ../../services/api/src:/app/src:ro
+      - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
 
   api:
     environment:
       NODE_ENV: development
+      # The end-to-end tests sign in many times a minute (F-04, Technical Plan §14).
+      AUTH_RATE_LIMIT_PER_MIN: "600"
     # tsx watch reloads on changes under src/. It does not watch node_modules,
     # so after editing packages/shared, restart api.
     command: ["node_modules/.bin/tsx", "watch", "src/index.ts"]

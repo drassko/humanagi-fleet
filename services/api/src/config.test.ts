@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "./config.js";
+import {
+  ConfigError,
+  loadConfig,
+  loadLifetimes,
+  loadProvisionConfig,
+  loadRealmConfig,
+} from "./config.js";
 
 const SECRET = "s3cr3t-db-password";
 const ENV = {
@@ -11,6 +17,10 @@ const ENV = {
   TLS_DIR: "/etc/humanagi/tls",
   NODE_ENV: "production",
   LOG_LEVEL: "debug",
+  PUBLIC_ORIGIN: "https://localhost:8443",
+  OIDC_INTERNAL_URL: "https://keycloak:8443/auth",
+  KEYCLOAK_CONSOLE_CLIENT_SECRET: "console-secret-value",
+  AUTH_COOKIE_KEY: Buffer.alloc(32, 7).toString("base64url"),
 };
 const readFile = (path: string) => Buffer.from(`contents of ${path}`);
 
@@ -84,5 +94,70 @@ describe("audit anchor settings (F-05)", () => {
     expect(() => loadConfig({ ...ENV, AUDIT_ANCHOR_INTERVAL_S: value }, readFile)).toThrow(
       "AUDIT_ANCHOR_INTERVAL_S must be at least 60",
     );
+  });
+});
+
+describe("auth settings (F-04)", () => {
+  it("reads the origin, the internal URL, the cookie key and the default lifetimes", () => {
+    const { auth } = loadConfig(ENV, readFile);
+    expect(auth).toMatchObject({
+      publicOrigin: "https://localhost:8443",
+      oidcInternalUrl: "https://keycloak:8443/auth",
+      sessionIdleS: 1800,
+      sessionMaxS: 36000,
+      mfaMaxAgeS: 36000,
+      rateLimitPerMin: 10,
+    });
+    expect(auth.cookieKey.length).toBe(32);
+  });
+
+  it("refuses a cookie key that is not 32 bytes of base64url, without printing it", () => {
+    for (const bad of ["short", Buffer.alloc(24).toString("base64url"), "not/base64+url=="]) {
+      expect(() => loadConfig({ ...ENV, AUTH_COOKIE_KEY: bad }, readFile)).toThrow(
+        "AUTH_COOKIE_KEY must be base64url of exactly 32 bytes",
+      );
+    }
+  });
+
+  it("refuses an origin with a path or plain http", () => {
+    for (const bad of ["http://localhost:8443", "https://localhost:8443/", "https://x/auth"]) {
+      expect(() => loadConfig({ ...ENV, PUBLIC_ORIGIN: bad }, readFile)).toThrow("PUBLIC_ORIGIN");
+    }
+  });
+
+  it("refuses a second-factor window longer than the session", () => {
+    expect(() => loadLifetimes({ AUTH_SESSION_MAX_S: "3600", AUTH_MFA_MAX_AGE_S: "7200" })).toThrow(
+      "AUTH_MFA_MAX_AGE_S must not exceed AUTH_SESSION_MAX_S",
+    );
+    expect(loadLifetimes({ AUTH_SESSION_MAX_S: "3600" }).mfaMaxAgeS).toBe(3600);
+  });
+});
+
+describe("loadRealmConfig and loadProvisionConfig (F-04)", () => {
+  const realmEnv = {
+    OIDC_INTERNAL_URL: "https://keycloak:8443/auth",
+    KEYCLOAK_ADMIN_USER: "admin",
+    KEYCLOAK_ADMIN_PASSWORD: "bootstrap-pw",
+    KEYCLOAK_REALM_ADMIN_CLIENT_SECRET: "realm-admin-secret",
+    KEYCLOAK_CONSOLE_CLIENT_SECRET: "console-secret",
+    KEYCLOAK_PROVISIONER_CLIENT_SECRET: "provisioner-secret",
+    PUBLIC_ORIGIN: "https://localhost:8443",
+  };
+
+  it("reads the realm script's settings without any database variable", () => {
+    expect(loadRealmConfig(realmEnv)).toMatchObject({ testClient: false, sessionIdleS: 1800 });
+    expect(loadRealmConfig({ ...realmEnv, KEYCLOAK_TEST_CLIENT: "1" }).testClient).toBe(true);
+  });
+
+  it("reads provisioning's platform database login and code lifetime", () => {
+    const config = loadProvisionConfig({
+      ...realmEnv,
+      DB_HOST: "postgres",
+      DB_NAME: "humanagi",
+      PLATFORM_DB_PASSWORD: "platform-pw",
+      TLS_DIR: "/etc/humanagi/tls",
+    });
+    expect(config.db.user).toBe("humanagi_platform");
+    expect(config.codeTtlS).toBe(259200);
   });
 });

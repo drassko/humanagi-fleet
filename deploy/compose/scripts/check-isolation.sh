@@ -158,6 +158,12 @@ else
   known "objectstore accepts TLS 1.2; RustFS has no minimum-version option (ADR-0030)"
 fi
 
+# api → keycloak (F-04): the API's sign-in calls reach Keycloak over TLS 1.3 only.
+probe "$api" -k --tlsv1.2 --tls-max 1.2 https://keycloak:8443/auth/realms/humanagi
+[ "$CODE" = 000 ] && pass "keycloak refuses TLS 1.2 from api" || fail "keycloak accepts TLS 1.2 from api ($CODE)"
+probe "$api" -k --tlsv1.3 https://keycloak:8443/auth/realms/humanagi
+[ "$CODE" = 200 ] && pass "api reaches keycloak over TLS 1.3" || fail "api cannot reach keycloak over TLS 1.3 ($CODE)"
+
 # The API (F-03): TLS 1.3 only, no plain HTTP, verified certificate for "api".
 probe "$nginx" -k --tlsv1.2 --tls-max 1.2 https://api:8443/v1/health
 [ "$CODE" = 000 ] && pass "api refuses TLS 1.2" || fail "api accepts TLS 1.2 ($CODE)"
@@ -210,6 +216,20 @@ if [ "$CODE" = 200 ] && [[ $CTYPE == text/html* ]]; then
 else
   fail "nginx / answered $CODE '${CTYPE}' (console-dev down, or proxy_ssl_verify, CA or name broken?)"
 fi
+# Keycloak's admin console, master realm and account console (F-04): refused from outside.
+for path in /auth/admin/ /auth/realms/master/ /auth/realms/humanagi/account; do
+  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 8 "https://${published}${path}") || true
+  [ "$code" = 404 ] && pass "${path} is refused through nginx" \
+    || fail "${path} through nginx answered ${code}; expected 404"
+done
+# The one-shot tools publish no port (they are not running, so read their definition).
+if "${compose[@]}" config --format json 2>/dev/null \
+  | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; sys.exit(any(s.get(n,{}).get("ports") for n in ("realm-provision","provision")))'; then
+  pass "realm-provision and provision publish no port"
+else
+  fail "realm-provision or provision publishes a port"
+fi
+
 for path in /v1/ready /v1/does-not-exist; do
   probe_content_type "https://${published}${path}"
   if [ "$CODE" = 404 ] && [[ $CTYPE == application/problem+json* ]]; then

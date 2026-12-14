@@ -1159,6 +1159,27 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
 - **Tests:** `identity.int.test.ts` (16 tests: every new function, the session CHECKs, the sweep, settings, `provision_tenant_admin` written once with its audit rows, the platform role still refused on tenant tables, `platformTx`'s commit check, `runOutsideEffect` on the platform chain); the catalog test gains three checks (grants on the F-04 tables, the F-04 functions' security and grants, and no function other than `session_create` naming `step_up_at`); three logger tests.
 - **Gate:** `pnpm test:db` 154 tests in 12 files; `pnpm test` passes in every workspace; lint, typecheck, `check:docs`, `check:workspaces`, both migration checks and the tools tests pass.
 
+**Phase 2 (realm script and the stack), 2026-12-14.**
+
+- **Code:**
+  - `src/keycloak/admin-client.ts`: `KeycloakAdmin`, password and client-credentials token sources, `createdId`; `undici` (8.14.1, catalog) with an `Agent` pinned to TLS 1.3, the CA from `NODE_EXTRA_CA_CERTS`.
+  - `src/keycloak/realm/spec.ts`, `apply.ts`, `cli.ts` as items 8 and §7. The flow is built by copying Keycloak's `browser` flow and replacing its password and conditional-OTP steps with two level-of-authentication subflows (`humanagi-browser-v1-loa-1`, `-loa-2`), as in the spikes.
+  - `src/config.ts`: `auth` in `loadConfig`, `loadLifetimes`, `loadRealmConfig`, `loadProvisionConfig`.
+- **Beside the plan:**
+  - The `humanagi-realm-admin` client in master needs the `kc-admin-api` default client scope; without it every Admin API call answers 401 (the same finding as the M0/M1 spike's Q3 for the provisioning account). The script adds it.
+  - Its master-realm rights are `create-realm` plus every role of master's `humanagi-realm` client except `impersonation`: `view-realm`, `view-identity-providers`, `manage-organizations`, `manage-identity-providers`, `create-client`, `manage-users`, `query-realms`, `view-authorization`, `query-clients`, `query-users`, `manage-events`, `manage-realm`, `view-organizations`, `view-events`, `view-users`, `view-clients`, `manage-authorization`, `manage-clients`, `query-organizations`, `query-groups` (ADR-0036 lists them).
+  - **The old seed was not detected as "old":** the realm import had stored the seed's members as UNMANAGED, so the check for MANAGED members found none, and the realm script converted the existing dev realm in place. No `pnpm dev:down -v` was needed on this stack. The exit-3 path stays for a realm that does hold MANAGED members; the seed's two organizations and users stay in the dev realm as unowned leftovers until the next reset.
+  - The sign-in pages' CSP is set to the spike's result (`script-src 'self' 'unsafe-inline'`); phase 6 re-checks it with the theme. HSTS on Keycloak's pages is off (`strictTransportSecurity` empty) until F-29 installs real certificates, as for the console.
+  - Compose passes empty values (`${VAR:-}`) for the lifetimes, so the defaults live in one place (`loadLifetimes`) and an `AUTH_SESSION_MAX_S` set alone cannot leave `AUTH_MFA_MAX_AGE_S` above it.
+  - Theme caching is off in the dev override (`KC_SPI_THEME__CACHE_THEMES`, `__CACHE_TEMPLATES`, `__STATIC_MAX_AGE`).
+  - `dev.sh` runs `realm-provision` after `wait-healthy.sh`, inside the 120 s budget; on this stack the whole run took 25 s to healthy plus a few seconds for the realm.
+- **Stack:** the two one-shot services, `api-test`'s new environment and Keycloak dependency, the `.env.example` keys (`SEED_PASSWORD_*` removed), `dev-secrets.sh`'s `AUTH_COOKIE_KEY` branch, the client-only certificate folders, the Nginx log format, refused paths and `login-actions` rate limit, the minimal theme, the realm file removed. `vitest.int.config.ts` includes `test/**/*.int.test.ts`; the lint exemption for the database driver covers `services/api/test/**`.
+- **Checks:**
+  - The realm script ran three times on the dev stack: the first run (bootstrap admin) created the master client, deleted the bootstrap admin, created the flow and the three clients; the next runs signed in with the client and only applied (exit 0).
+  - `pnpm test:db`: 158 tests in 13 files, including `test/keycloak/realm.int.test.ts` (4 tests: two runs leave the same state; a manual change is overwritten; `humanagi-test` removed with the flag off; the provisioning account is refused `realm-admin` with 403 and no realm role names a super admin).
+  - `check-isolation.sh` passes with the new probes (the three refused paths, api → Keycloak over TLS 1.3 only, no port on the one-shot services). A request with `?code=…&login_hint=…` left no query string in Nginx's access log.
+  - Lint, typecheck, `pnpm test` (the API's unit tests are now 109), `check:docs`, `check:workspaces`, the migration checks, the tools tests and the Compose configuration check against `.env.example` pass.
+
 
 --------------------------------------------------------------------------------
 

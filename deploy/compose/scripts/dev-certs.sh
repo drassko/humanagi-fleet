@@ -45,7 +45,7 @@ issue objectstore "DNS:objectstore,DNS:localhost" rustfs_cert.pem rustfs_key.pem
 issue api "DNS:api"
 issue console-dev "DNS:console-dev"
 # Clients only: trust the CA, no certificate of their own.
-for client in migrate db-provision api-test; do
+for client in migrate db-provision api-test realm-provision provision; do
   mkdir -p "$certs/$client"
   cp "$ca/ca.pem" "$certs/$client/ca.pem"
 done

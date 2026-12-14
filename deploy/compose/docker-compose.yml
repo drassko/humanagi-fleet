@@ -92,7 +92,9 @@ services:
       KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/humanagi/tls/tls.key
       KC_HTTPS_PROTOCOLS: TLSv1.3
       KC_HTTP_RELATIVE_PATH: /auth
-      KC_HOSTNAME: https://localhost:${HTTPS_PORT:?HTTPS_PORT is required}/auth
+      KC_HOSTNAME: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}/auth
+      # Requests from api to keycloak:8443 get internal endpoint URLs; `iss` stays public (F-04, Technical Plan §12).
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       # The management port (9000, health) inherits the HTTPS settings above:
       # it is reachable on the internal network, so it must not be plain HTTP.
@@ -103,6 +105,8 @@ services:
     volumes:
       - ./certs/keycloak:/etc/humanagi/tls:ro
       - ./keycloak/HealthCheck.java:/opt/humanagi/HealthCheck.java:ro
+      # The login theme (F-04, Technical Plan §11): stylesheets and one template, no Java build.
+      - ./keycloak/themes/humanagi:/opt/keycloak/themes/humanagi:ro
     healthcheck:
       # The image has no curl and bash cannot speak TLS: a JDK source-file probe.
       test:
@@ -169,6 +173,15 @@ services:
       TLS_DIR: /etc/humanagi/tls
       NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
       AUDIT_ANCHOR_INTERVAL_S: ${AUDIT_ANCHOR_INTERVAL_S:-300}
+      # Sign-in (F-04, Technical Plan §12). Empty lifetimes take the API's defaults.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      OIDC_INTERNAL_URL: https://keycloak:8443/auth
+      KEYCLOAK_CONSOLE_CLIENT_SECRET: ${KEYCLOAK_CONSOLE_CLIENT_SECRET:?KEYCLOAK_CONSOLE_CLIENT_SECRET is required}
+      AUTH_COOKIE_KEY: ${AUTH_COOKIE_KEY:?AUTH_COOKIE_KEY is required}
+      AUTH_SESSION_IDLE_S: ${AUTH_SESSION_IDLE_S:-}
+      AUTH_SESSION_MAX_S: ${AUTH_SESSION_MAX_S:-}
+      AUTH_MFA_MAX_AGE_S: ${AUTH_MFA_MAX_AGE_S:-}
+      AUTH_RATE_LIMIT_PER_MIN: ${AUTH_RATE_LIMIT_PER_MIN:-}
     volumes:
       - ./certs/api:/etc/humanagi/tls:ro
       # Audit anchors (F-05): copy them off the host at least daily.
@@ -179,6 +192,60 @@ services:
       timeout: 4s
       retries: 20
     stop_grace_period: 15s
+    networks: [internal]
+
+  # The realm script (F-04, Technical Plan §7): applies what the platform owns in
+  # Keycloak's realm. An explicit step, like migrate: `pnpm dev` in dev, later
+  # `humanagi install` and `upgrade`. Exit 3: an old dev seed realm (reset it).
+  realm-provision:
+    image: humanagi/api:dev
+    profiles: [tools]
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    entrypoint: ["node", "--import", "tsx", "src/keycloak/realm/cli.ts"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+      OIDC_INTERNAL_URL: https://keycloak:8443/auth
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:?KEYCLOAK_ADMIN_USER is required}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      KEYCLOAK_REALM_ADMIN_CLIENT_SECRET: ${KEYCLOAK_REALM_ADMIN_CLIENT_SECRET:?KEYCLOAK_REALM_ADMIN_CLIENT_SECRET is required}
+      KEYCLOAK_CONSOLE_CLIENT_SECRET: ${KEYCLOAK_CONSOLE_CLIENT_SECRET:?KEYCLOAK_CONSOLE_CLIENT_SECRET is required}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET is required}
+      AUTH_SESSION_IDLE_S: ${AUTH_SESSION_IDLE_S:-}
+      AUTH_SESSION_MAX_S: ${AUTH_SESSION_MAX_S:-}
+      AUTH_MFA_MAX_AGE_S: ${AUTH_MFA_MAX_AGE_S:-}
+      KEYCLOAK_TEST_CLIENT: ${KEYCLOAK_TEST_CLIENT:-}
+    volumes:
+      - ./certs/realm-provision:/etc/humanagi/tls:ro
+    networks: [internal]
+
+  # The bootstrap commands (F-04, Technical Plan §8): `pnpm platform:create-super-admin`,
+  # `pnpm tenant:create`, `pnpm person:reset-credentials`. Only this container
+  # holds the platform database password and the provisioning secret.
+  provision:
+    image: humanagi/api:dev
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    entrypoint: ["node", "--import", "tsx", "src/provision/cli.ts"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+      TLS_DIR: /etc/humanagi/tls
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      OIDC_INTERNAL_URL: https://keycloak:8443/auth
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET is required}
+      AUTH_CODE_TTL_S: ${AUTH_CODE_TTL_S:-}
+    volumes:
+      - ./certs/provision:/etc/humanagi/tls:ro
     networks: [internal]
 
   migrate:
@@ -234,14 +301,27 @@ services:
       target: test
     image: humanagi/api-test:dev
     profiles: [tools]
+    # The realm, provisioning and sign-in tests reach Keycloak (F-04, §14);
+    # `pnpm dev` has provisioned the realm before `pnpm test:db` runs.
     depends_on:
       postgres:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
     environment:
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
       CA_FILE: /etc/humanagi/tls/ca.pem
+      OIDC_INTERNAL_URL: https://keycloak:8443/auth
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:?KEYCLOAK_ADMIN_USER is required}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      KEYCLOAK_REALM_ADMIN_CLIENT_SECRET: ${KEYCLOAK_REALM_ADMIN_CLIENT_SECRET:?KEYCLOAK_REALM_ADMIN_CLIENT_SECRET is required}
+      KEYCLOAK_CONSOLE_CLIENT_SECRET: ${KEYCLOAK_CONSOLE_CLIENT_SECRET:?KEYCLOAK_CONSOLE_CLIENT_SECRET is required}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET is required}
+      AUTH_COOKIE_KEY: ${AUTH_COOKIE_KEY:?AUTH_COOKIE_KEY is required}
       TEST_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}

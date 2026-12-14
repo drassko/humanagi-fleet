@@ -25,6 +25,47 @@ export interface Config {
   nodeEnv: string;
   /** The audit anchor runner (F-05, Technical Plan §7). */
   audit: { anchorIntervalS: number; anchorDir: string };
+  /** Sign-in and sessions (F-04, Technical Plan §1 and §12). */
+  auth: AuthConfig;
+}
+
+/** Session lifetimes, shared by the API and the realm script (F-04, Technical Plan §1). */
+export interface Lifetimes {
+  sessionIdleS: number;
+  sessionMaxS: number;
+  mfaMaxAgeS: number;
+}
+
+export interface AuthConfig extends Lifetimes {
+  /** The browser-facing origin, e.g. https://localhost:8443 (no path). */
+  publicOrigin: string;
+  /** Keycloak inside the network, e.g. https://keycloak:8443/auth. */
+  oidcInternalUrl: string;
+  consoleClientSecret: string;
+  /** 32 bytes, from base64url (the login cookie's encryption key). */
+  cookieKey: Buffer;
+  rateLimitPerMin: number;
+}
+
+/** The realm script's configuration (F-04, Technical Plan §7); it has no database. */
+export interface RealmConfig extends Lifetimes {
+  keycloakUrl: string;
+  bootstrapUser: string;
+  bootstrapPassword: string;
+  realmAdminSecret: string;
+  consoleClientSecret: string;
+  provisionerSecret: string;
+  publicOrigin: string;
+  testClient: boolean;
+}
+
+/** The provisioning commands' configuration (F-04, Technical Plan §8). */
+export interface ProvisionConfig {
+  db: DbConfig;
+  keycloakUrl: string;
+  provisionerSecret: string;
+  publicOrigin: string;
+  codeTtlS: number;
 }
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -63,6 +104,105 @@ function anchorInterval(env: Env): number {
   return value;
 }
 
+function intSetting(env: Env, name: string, fallback: number, min: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min) {
+    throw new ConfigError(`${name} must be a whole number of at least ${min}`);
+  }
+  return value;
+}
+
+/** An https origin with no path, query or trailing slash. */
+function origin(env: Env, name: string): string {
+  const raw = required(env, name);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ConfigError(`${name} must be an https origin`);
+  }
+  if (url.protocol !== "https:" || url.origin !== raw) {
+    throw new ConfigError(`${name} must be an https origin such as https://localhost:8443`);
+  }
+  return raw;
+}
+
+/** An https URL without a trailing slash. */
+function httpsUrl(env: Env, name: string): string {
+  const raw = required(env, name);
+  if (!/^https:\/\/[^\s]+[^/]$/.test(raw)) {
+    throw new ConfigError(`${name} must be an https URL without a trailing slash`);
+  }
+  return raw;
+}
+
+export function loadLifetimes(env: Env): Lifetimes {
+  const sessionIdleS = intSetting(env, "AUTH_SESSION_IDLE_S", 1800, 60);
+  const sessionMaxS = intSetting(env, "AUTH_SESSION_MAX_S", 36000, 300);
+  const mfaMaxAgeS = intSetting(env, "AUTH_MFA_MAX_AGE_S", sessionMaxS, 60);
+  if (mfaMaxAgeS > sessionMaxS) {
+    throw new ConfigError("AUTH_MFA_MAX_AGE_S must not exceed AUTH_SESSION_MAX_S");
+  }
+  if (sessionIdleS > sessionMaxS) {
+    throw new ConfigError("AUTH_SESSION_IDLE_S must not exceed AUTH_SESSION_MAX_S");
+  }
+  return { sessionIdleS, sessionMaxS, mfaMaxAgeS };
+}
+
+function cookieKey(env: Env): Buffer {
+  const raw = required(env, "AUTH_COOKIE_KEY");
+  const key = /^[A-Za-z0-9_-]+$/.test(raw) ? Buffer.from(raw, "base64url") : Buffer.alloc(0);
+  if (key.length !== 32) {
+    throw new ConfigError("AUTH_COOKIE_KEY must be base64url of exactly 32 bytes");
+  }
+  return key;
+}
+
+function loadAuth(env: Env): AuthConfig {
+  return {
+    ...loadLifetimes(env),
+    publicOrigin: origin(env, "PUBLIC_ORIGIN"),
+    oidcInternalUrl: httpsUrl(env, "OIDC_INTERNAL_URL"),
+    consoleClientSecret: required(env, "KEYCLOAK_CONSOLE_CLIENT_SECRET"),
+    cookieKey: cookieKey(env),
+    rateLimitPerMin: intSetting(env, "AUTH_RATE_LIMIT_PER_MIN", 10, 1),
+  };
+}
+
+export function loadRealmConfig(env: Env): RealmConfig {
+  return {
+    ...loadLifetimes(env),
+    keycloakUrl: httpsUrl(env, "OIDC_INTERNAL_URL"),
+    bootstrapUser: required(env, "KEYCLOAK_ADMIN_USER"),
+    bootstrapPassword: required(env, "KEYCLOAK_ADMIN_PASSWORD"),
+    realmAdminSecret: required(env, "KEYCLOAK_REALM_ADMIN_CLIENT_SECRET"),
+    consoleClientSecret: required(env, "KEYCLOAK_CONSOLE_CLIENT_SECRET"),
+    provisionerSecret: required(env, "KEYCLOAK_PROVISIONER_CLIENT_SECRET"),
+    publicOrigin: origin(env, "PUBLIC_ORIGIN"),
+    testClient: env["KEYCLOAK_TEST_CLIENT"] === "1",
+  };
+}
+
+export function loadProvisionConfig(env: Env): ProvisionConfig {
+  const tlsDir = required(env, "TLS_DIR");
+  return {
+    db: {
+      host: required(env, "DB_HOST"),
+      port: port(env, "DB_PORT", 5432),
+      database: required(env, "DB_NAME"),
+      user: "humanagi_platform",
+      password: required(env, "PLATFORM_DB_PASSWORD"),
+      caFile: join(tlsDir, "ca.pem"),
+    },
+    keycloakUrl: httpsUrl(env, "OIDC_INTERNAL_URL"),
+    provisionerSecret: required(env, "KEYCLOAK_PROVISIONER_CLIENT_SECRET"),
+    publicOrigin: origin(env, "PUBLIC_ORIGIN"),
+    codeTtlS: intSetting(env, "AUTH_CODE_TTL_S", 259200, 300),
+  };
+}
+
 /** Reads the API configuration from the environment (variables set in docker-compose.yml). */
 export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync(path)): Config {
   const tlsDir = required(env, "TLS_DIR");
@@ -90,5 +230,6 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
           ? env["AUDIT_ANCHOR_DIR"]
           : "/var/lib/humanagi/audit-anchors",
     },
+    auth: loadAuth(env),
   };
 }

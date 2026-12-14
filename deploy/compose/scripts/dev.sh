@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `pnpm dev`: dev secrets → dev certificates → pull and build images → migrate →
-# provision database logins → start → wait until healthy.
+# provision database logins → start → wait until healthy → apply the Keycloak realm.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/dev-secrets.sh
@@ -17,5 +17,16 @@ started=$(date +%s)
 "${compose[@]}" run --rm db-provision
 "${compose[@]}" up -d
 bash scripts/wait-healthy.sh 120 "$started"
+# The realm script (F-04, Technical Plan §7). Exit 3: the volumes hold the old
+# dev seed realm, which the Admin API cannot convert.
+rc=0
+"${compose[@]}" run --rm realm-provision || rc=$?
+if [ "$rc" -eq 3 ]; then
+  echo "pnpm dev: the dev volumes hold the old seed realm. Reset them with 'pnpm dev:down -v', then run 'pnpm dev' again." >&2
+  exit 1
+elif [ "$rc" -ne 0 ]; then
+  echo "pnpm dev: realm-provision failed (exit $rc)." >&2
+  exit "$rc"
+fi
 port=$(grep '^HTTPS_PORT=' .env | cut -d= -f2)
 echo "Dev stack is up: https://localhost:${port}/ (console; Keycloak: https://localhost:${port}/auth/, API: https://localhost:${port}/v1/health). The dev CA certificate is deploy/compose/dev-ca/ca.pem."
