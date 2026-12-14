@@ -1064,6 +1064,13 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
 - The `SideNav` guideline (both copies) replaces "narrow screens start collapsed" with the stacked mode, and gains a Narrow screens section and its keyboard line.
 - Process note: running Prettier on the whole `packages/design-system` folder reformats the generated `tokens.css` and fails `pnpm check:docs`; format only the changed files there.
 
+**Phase 4 (serving), 2026-12-14.**
+
+- Found: Nginx runs only the template through `envsubst`, not the includes, so `console-dev.conf` cannot use `${HTTPS_PORT}`. The dev proxy sends the browser's own `Host` (`$http_host`, which carries the port). The WebSocket `map` (`$http_upgrade` to `$connection_upgrade`) sits in the template at `http` level, because an include inside `server` cannot hold a `map`; it is unused in the production image.
+- Beside the plan: the production `location /` also sends `Cache-Control: no-cache`, so a root file served directly (not through the fallback) is revalidated after an upgrade. The 503 problem body also carries a `detail` ("The API cannot be reached. Try again shortly."), as the API's own problems do. `console-dev` is tagged `humanagi/console-dev:dev`.
+- The image run alone (as in CI, port 8453, no `api` or `keycloak`): HTTP/2; gzip on `/`, `index.html` and assets; the five headers on every console location, including the 404 for a missing asset; `immutable` on `/assets/`, `no-cache` on `index.html` and `theme-init.js`; `/sites/abc` answers `index.html`; `/v1/me` answers the 503 problem+json with `request_id` equal to `X-Request-Id`. The `dev` target builds.
+- `pnpm dev`: every service healthy after 20 s, `console-dev` included. `check-isolation.sh`: all checks pass, with the new `console-dev` probes (no route out, refuses TLS 1.2 and plain HTTP, verified TLS 1.3 from Nginx, `/` through the published port is HTML from `console-dev`). On Docker Desktop, the console through Nginx loads with no console errors under the dev policy. A CSS edit reached the browser over `wss://localhost:8443` in 252 ms without `CHOKIDAR_USEPOLLING`. Vite 8.4.2 reads that variable itself.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

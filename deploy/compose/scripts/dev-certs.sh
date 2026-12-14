@@ -43,6 +43,7 @@ issue postgres "DNS:postgres,DNS:localhost"
 issue keycloak "DNS:keycloak,DNS:localhost"
 issue objectstore "DNS:objectstore,DNS:localhost" rustfs_cert.pem rustfs_key.pem
 issue api "DNS:api"
+issue console-dev "DNS:console-dev"
 # Clients only: trust the CA, no certificate of their own.
 for client in migrate db-provision api-test; do
   mkdir -p "$certs/$client"

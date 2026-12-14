@@ -1,5 +1,5 @@
-# Development override: the synthetic realm is imported at start; the API runs
-# its mounted source with hot reload (CLAUDE.md §18).
+# Development override: the synthetic realm is imported at start; the API and the
+# console run their mounted source with hot reload (CLAUDE.md §18).
 # `start-dev` is not used: it re-enables plain HTTP on 8080 even with
 # KC_HTTP_ENABLED=false, which rule 13 / ADR-0030 do not allow.
 services:
@@ -20,3 +20,45 @@ services:
     volumes:
       - ../../services/api/src:/app/src:ro
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+
+  # Plain Nginx with the configuration mounted from the repository: an edit needs
+  # only `docker compose restart nginx`. Its own tag, so it never replaces the
+  # production image built as humanagi/nginx:dev (F-02).
+  nginx:
+    build:
+      target: dev
+    image: humanagi/nginx-dev:dev
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/includes/console-dev.conf:/etc/nginx/humanagi/console.conf:ro
+      - ./nginx/includes/console-dev-headers.conf:/etc/nginx/humanagi/console-dev-headers.conf:ro
+
+  # The console's Vite dev server (F-02), over TLS 1.3 to nginx (ADR-0030).
+  # Source is mounted read-only and hot-reloads. After editing index.html or
+  # vite.config.ts: `docker compose restart console-dev`; after a dependency
+  # change: `docker compose up -d --build console-dev`.
+  console-dev:
+    build:
+      context: ../..
+      dockerfile: apps/console/Dockerfile.dev
+    image: humanagi/console-dev:dev
+    restart: unless-stopped
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:?HTTPS_PORT is required}
+      # Turn on if console edits are not picked up (bind mounts on macOS).
+      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
+    volumes:
+      - ./certs/console-dev:/etc/humanagi/tls:ro
+      - ../../apps/console/src:/app/apps/console/src:ro
+      - ../../apps/console/public:/app/apps/console/public:ro
+      - ../../apps/console/index.html:/app/apps/console/index.html:ro
+      - ../../apps/console/vite.config.ts:/app/apps/console/vite.config.ts:ro
+      - ../../packages/design-system/src:/app/packages/design-system/src:ro
+      - ../../packages/shared/src:/app/packages/shared/src:ro
+    healthcheck:
+      test: ["CMD", "node", "/app/apps/console/healthcheck.mjs"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    # Internal network only: no route out (ADR-0028).
+    networks: [internal]

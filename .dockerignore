@@ -12,3 +12,7 @@ concepts_brief.md
 egm_lite_checklist.md
 **/storybook-static
 **/__screenshots__
+# Local build and test output never enters an image (F-02).
+**/dist
+**/test-results
+**/playwright-report

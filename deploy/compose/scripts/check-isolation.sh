@@ -13,6 +13,10 @@
 # The API (F-03) is probed like the other services: no route out, TLS 1.3 only,
 # verified through nginx, /v1/ready hidden from the published port.
 #
+# console-dev (F-02, the Vite dev server) likewise: no route out, TLS 1.3 only,
+# no plain HTTP, verified through nginx. Production headers are checked by CI's
+# console-image job, not here (this runs the dev override).
+#
 # Known, recorded exceptions (reported, not failed):
 #   - nginx reaches the internet on Docker Desktop, which ignores the edge
 #     network's masquerade setting (ADR-0025). On Linux this check fails hard.
@@ -88,13 +92,14 @@ store=$(id_of objectstore)
 kc=$(id_of keycloak)
 nginx=$(id_of nginx)
 api=$(id_of api)
+consoledev=$(id_of console-dev)
 
 desktop=false
 docker info --format '{{.OperatingSystem}}' | grep -qi 'docker desktop' && desktop=true
 
 echo "== Outbound access (ADR-0028), probing $outside"
-for svc in postgres objectstore nginx api; do
-  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; esac
+for svc in postgres objectstore nginx api console-dev; do
+  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; esac
   probe "$id" "$outside"
   if [ "$CODE" = 000 ]; then
     pass "$svc has no route out"
@@ -164,6 +169,15 @@ for path in /v1/health /v1/ready; do
     || fail "api ${path} over verified TLS 1.3 returned $CODE"
 done
 
+# The console's dev server (F-02): TLS 1.3 only, no plain HTTP, certificate for "console-dev".
+probe "$nginx" -k --tlsv1.2 --tls-max 1.2 https://console-dev:5443/
+[ "$CODE" = 000 ] && pass "console-dev refuses TLS 1.2" || fail "console-dev accepts TLS 1.2 ($CODE)"
+probe "$nginx" http://console-dev:5443/
+[ "$CODE" = 000 ] && pass "console-dev refuses plain HTTP" || fail "console-dev answers plain HTTP ($CODE)"
+verified https://console-dev:5443/
+[ "$CODE" = 200 ] && pass "console-dev answers over verified TLS 1.3" \
+  || fail "console-dev over verified TLS 1.3 returned $CODE"
+
 # PostgreSQL is probed with psql inside its own container, over TCP to its
 # service name; both attempts must fail before any password is asked for.
 pg_try() {
@@ -188,6 +202,13 @@ if [ "$CODE" = 200 ] && [[ $CTYPE == application/json* ]]; then
   pass "nginx proxies /v1/health to api with certificate verification"
 else
   fail "nginx /v1/health answered $CODE '${CTYPE}' (no /v1/ route, or proxy_ssl_verify, CA or name broken?)"
+fi
+# The console through nginx: HTML from console-dev, so the proxy verified its certificate.
+probe_content_type "https://${published}/"
+if [ "$CODE" = 200 ] && [[ $CTYPE == text/html* ]]; then
+  pass "nginx proxies / to console-dev with certificate verification"
+else
+  fail "nginx / answered $CODE '${CTYPE}' (console-dev down, or proxy_ssl_verify, CA or name broken?)"
 fi
 for path in /v1/ready /v1/does-not-exist; do
   probe_content_type "https://${published}${path}"

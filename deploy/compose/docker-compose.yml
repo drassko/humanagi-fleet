@@ -117,8 +117,15 @@ services:
       start_period: 30s
     networks: [internal, egress]
 
+  # TLS for browsers; serves the console's files and proxies /auth/ and /v1/
+  # (F-02). The image carries the console and its configuration; only the
+  # certificate is mounted.
   nginx:
-    image: nginx:1.30.9-alpine
+    build:
+      context: ../..
+      dockerfile: deploy/compose/nginx/Dockerfile
+      target: runtime
+    image: humanagi/nginx:dev
     restart: unless-stopped
     # No depends_on keycloak: Nginx resolves it per request, and a Keycloak
     # failure must be reported by wait-healthy.sh, not abort `docker compose up`.
@@ -129,7 +136,6 @@ services:
       HTTPS_PORT: ${HTTPS_PORT:?HTTPS_PORT is required}
       NGINX_ENVSUBST_FILTER: "^HTTPS_PORT$"
     volumes:
-      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./certs/nginx:/etc/humanagi/tls:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "--cacert", "/etc/humanagi/tls/ca.pem", "https://localhost/healthz"]
