@@ -1,0 +1,6 @@
+{
+  "firstLoadJs": { "gzipKiB": 250, "rawKiB": 800 },
+  "routeChunk": { "gzipKiB": 100, "rawKiB": 350 },
+  "firstLoadCss": { "gzipKiB": 50, "rawKiB": 150 },
+  "overrides": {}
+}

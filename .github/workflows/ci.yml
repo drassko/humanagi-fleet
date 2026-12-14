@@ -27,12 +27,70 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      # Design-system stories as browser tests, both themes, with axe (F-01).
+      # Browser tests: design-system stories in both themes with axe (F-01), the
+      # component tests, and the console's shell project on its production build (F-02).
       - run: pnpm --filter @humanagi/design-system exec playwright install --with-deps chromium
+      # Same source, lockfile and settings as the image's build stage (F-02, Goal 7).
+      - run: pnpm --filter @humanagi/console build
+      - run: pnpm --filter @humanagi/console check:budget
       - run: pnpm test:e2e
       # The built gallery loads no remote fonts, stylesheets or icons (air-gapped installs).
       - run: pnpm --filter @humanagi/design-system build-storybook
       - run: pnpm --filter @humanagi/design-system check:offline
+
+  # The shipped Nginx image, run on its own (F-02, Goal 7): headers, compression,
+  # HTTP/2, Content Security Policy and other-origin requests during the scripted
+  # flows, first load under 3 s (NFR-01), the API-down 503, and the offline-asset
+  # check on the image's files. Chromium verifies TLS against the dev CA.
+  console-image:
+    runs-on: ubuntu-latest
+    needs: node
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # version from packageManager in package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @humanagi/console exec playwright install --with-deps chromium
+      - run: sudo apt-get install -y libnss3-tools
+      - run: docker build -f deploy/compose/nginx/Dockerfile --target runtime -t humanagi/nginx:ci .
+      - run: bash deploy/compose/scripts/dev-certs.sh
+      - name: Run the image alone (no api, no keycloak)
+        run: |
+          docker network create ci
+          docker run -d --name console-image --network ci -p 127.0.0.1:8443:443 \
+            -e HTTPS_PORT=8443 -v "$PWD/deploy/compose/certs/nginx:/etc/humanagi/tls:ro" humanagi/nginx:ci
+          for i in $(seq 1 30); do
+            curl -fsS --cacert deploy/compose/dev-ca/ca.pem https://localhost:8443/healthz && exit 0
+            sleep 1
+          done
+          docker logs console-image
+          exit 1
+      - name: Trust the dev CA in Chromium (NSS database)
+        run: |
+          mkdir -p ~/.pki/nssdb
+          certutil -d sql:$HOME/.pki/nssdb -N --empty-password
+          certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n humanagi-dev -i deploy/compose/dev-ca/ca.pem
+      - run: pnpm --filter @humanagi/console test:image
+        env:
+          BASE_URL: https://localhost:8443
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/deploy/compose/dev-ca/ca.pem
+      - name: Offline-asset check on the image's files
+        run: |
+          docker cp console-image:/usr/share/nginx/html console-files
+          pnpm --filter @humanagi/design-system exec tsx scripts/check-offline-assets.ts "$PWD/console-files"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: console-image-results
+          path: apps/console/test-results/
+          if-no-files-found: ignore
+      - name: Nginx log on failure
+        if: failure()
+        run: docker logs console-image
 
   python:
     runs-on: ubuntu-latest

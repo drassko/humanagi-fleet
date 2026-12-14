@@ -3,9 +3,12 @@
  * the built Storybook preview's assets, not the manager's own bundle, for fonts,
  * stylesheets or icons loaded from http(s) origins, and checks that the Roboto
  * and Roboto Mono woff2 files are bundled (F-01, file 30). F-02 runs the same
- * check on the console's build.
+ * check on the console's files copied out of the Nginx image, and also scans the
+ * root's own .html, .js and .css files (index.html, theme-init.js) for remote
+ * resource references: <link href>, <script src>, <img src>, <source src>,
+ * @import and url(). Never <a href>: Storybook's iframe.html links to its docs.
  *
- * Usage: tsx scripts/check-offline-assets.ts <storybook-static>
+ * Usage: tsx scripts/check-offline-assets.ts <storybook-static | console files>
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
@@ -13,6 +16,9 @@ import { basename, join, relative } from "node:path";
 // One alternation, so an `@import url(https:…)` is reported once, not by both forms.
 const CSS_REMOTE = /(?:@import\s+(?:url\()?\s*["']?|url\(\s*["']?)https?:/g;
 const JS_REMOTE = /https?:\/\/[^"'\s]+\.(woff2?|ttf|otf|css|svg)/g;
+// Resource-loading elements only; the attribute may follow others in the tag.
+const HTML_REMOTE =
+  /<(?:link|script|img|source)\b[^>]*?\s(?:href|src)\s*=\s*["']?\s*https?:[^"'\s>]*/gi;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -40,6 +46,22 @@ export function checkOfflineAssets(root: string): string[] {
       const text = readFileSync(file, "utf8");
       for (const match of text.matchAll(JS_REMOTE))
         problems.push(`${rel}: remote asset ${match[0]}`);
+    }
+  }
+  for (const name of readdirSync(root)) {
+    const file = join(root, name);
+    if (!statSync(file).isFile()) continue;
+    const text = readFileSync(file, "utf8");
+    if (name.endsWith(".html")) {
+      for (const match of text.matchAll(HTML_REMOTE)) problems.push(`${name}: remote ${match[0]}`);
+      for (const match of text.matchAll(CSS_REMOTE))
+        problems.push(`${name}: remote CSS ${match[0]}`);
+    } else if (name.endsWith(".css")) {
+      for (const match of text.matchAll(CSS_REMOTE))
+        problems.push(`${name}: remote CSS ${match[0]}`);
+    } else if (name.endsWith(".js")) {
+      for (const match of text.matchAll(JS_REMOTE))
+        problems.push(`${name}: remote asset ${match[0]}`);
     }
   }
   const fonts = files.map((file) => basename(file)).filter((name) => name.endsWith(".woff2"));

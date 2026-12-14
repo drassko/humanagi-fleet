@@ -42,6 +42,38 @@ describe("checkOfflineAssets", () => {
     ).toEqual([]);
   });
 
+  it("reports a remote stylesheet linked from index.html", () => {
+    const problems = checkOfflineAssets(
+      build({
+        ...FONTS,
+        "index.html":
+          '<html><head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto"></head></html>',
+      }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^index\.html: remote <link/);
+  });
+
+  it("reports remote scripts and inline url() in root files", () => {
+    const problems = checkOfflineAssets(
+      build({
+        ...FONTS,
+        "index.html":
+          '<script type="module" src="https://cdn.example.test/a.js"></script><style>@import url(https://cdn.example.test/b.css)</style>',
+        "theme-init.js": 'load("https://cdn.example.test/icons.svg")',
+      }),
+    );
+    expect(problems).toHaveLength(3);
+  });
+
+  it("allows links to other origins in index.html", () => {
+    expect(
+      checkOfflineAssets(
+        build({ ...FONTS, "index.html": '<a href="https://storybook.js.org/docs">Docs</a>' }),
+      ),
+    ).toEqual([]);
+  });
+
   it("requires both Roboto families", () => {
     expect(checkOfflineAssets(build({ "assets/roboto-mono-latin-400.woff2": "" }))).toEqual([
       "no Roboto woff2 file in the build",

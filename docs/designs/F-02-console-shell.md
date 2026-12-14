@@ -1071,6 +1071,25 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
 - The image run alone (as in CI, port 8453, no `api` or `keycloak`): HTTP/2; gzip on `/`, `index.html` and assets; the five headers on every console location, including the 404 for a missing asset; `immutable` on `/assets/`, `no-cache` on `index.html` and `theme-init.js`; `/sites/abc` answers `index.html`; `/v1/me` answers the 503 problem+json with `request_id` equal to `X-Request-Id`. The `dev` target builds.
 - `pnpm dev`: every service healthy after 20 s, `console-dev` included. `check-isolation.sh`: all checks pass, with the new `console-dev` probes (no route out, refuses TLS 1.2 and plain HTTP, verified TLS 1.3 from Nginx, `/` through the published port is HTML from `console-dev`). On Docker Desktop, the console through Nginx loads with no console errors under the dev policy. A CSS edit reached the browser over `wss://localhost:8443` in 252 ms without `CHOKIDAR_USEPOLLING`. Vite 8.4.2 reads that variable itself.
 
+**Phase 5 (checks and CI), 2026-12-14.**
+
+- **Bundle budget** (`check:budget` on the production build): first-load JavaScript 169.3 KiB gzip and 531.2 KiB raw; first-load CSS 14.8 KiB gzip and 89.5 KiB raw. There are no lazily loaded chunks in F-02 (the production feature list is empty). A route chunk's own CSS, when it has any, is checked against the CSS limit. Negative check: 300 KiB of random bytes appended to the entry chunk fails both limits.
+- **First load** on the image (macOS, Docker Desktop): a median of 280 ms over five runs (276–292 ms); 258 KB transferred; LCP and the shell-ready mark were 10 ms apart. This is the empty-shell baseline; from F-31 on the test measures a real page.
+- **Found:**
+  - The planned no-flash test cannot catch a missing `theme-init.js`. The parser's `data-theme="dark"` is not a mutation, so React setting the theme later still showed only the stored value. The test now also requires the first `data-theme` mutation to carry the stored theme before `<body>` exists. Negative check: with the script tag removed from the built `index.html`, the test fails.
+  - Base UI keeps the menu open after a radio choice. The CSP flow picks Light and then Dark in one opening and closes the menu with Escape.
+- **Beside the plan:**
+  - The shell specs run both themes inside the single `shell` project (a `theme` test option), instead of one project per theme.
+  - `playwright.image.config.ts` has `IMAGE_TRUST_ANY_CERT=1` for local runs only, because Chromium on macOS does not read the NSS database. CI never sets it, so there the browser verifies the dev CA.
+  - `answerMe` takes a network error as `{ networkError: true }`, because a string literal beside persona ids is lost in the union type.
+- **Negative checks on the running image:**
+  - an inline `<style>` in `index.html` fails the CSP test;
+  - an `<img>` from another origin fails the request check;
+  - removing the headers include from `/assets/` fails the headers test;
+  - a remote stylesheet `<link>` in the image's `index.html` fails the offline check.
+- `pnpm test:e2e`: 182 story tests, the drift test, 26 console component tests and 23 `shell` tests. On the image: 8 tests (the image project).
+- The `console-image` CI job has not run yet. It runs on the first push.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

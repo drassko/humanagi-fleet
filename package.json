@@ -13,7 +13,7 @@
     "db:migrate": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm migrate up",
     "test": "pnpm -r test",
     "test:db": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build api-test && docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm api-test",
-    "test:e2e": "pnpm --filter @humanagi/design-system test:stories && pnpm --filter @humanagi/design-system test:components && pnpm --filter @humanagi/console test:components",
+    "test:e2e": "pnpm --filter @humanagi/design-system test:stories && pnpm --filter @humanagi/design-system test:components && pnpm --filter @humanagi/console test:components && pnpm --filter @humanagi/console test:e2e",
     "lint": "eslint . && stylelint \"**/*.css\" && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",
