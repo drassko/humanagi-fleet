@@ -1,0 +1,10 @@
+- main:
+    - heading "Sign in" [level=1]
+    - text: Email
+    - textbox "Email": person@stack.example.test
+    - button "Restart login"
+    - text: Password
+    - textbox "Password" [invalid]
+    - button "Show password"
+    - text: The email or password is not right.
+    - button "Sign in"

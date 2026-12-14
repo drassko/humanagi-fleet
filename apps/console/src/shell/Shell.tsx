@@ -3,7 +3,7 @@ import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react";
 import type { FeatureDescriptor } from "./feature";
 import { navFor, useMe } from "./registry";
-import { readSettings, writeSettings } from "./settings";
+import { readSettings, saveSettings } from "./settings";
 import { useTheme } from "./ThemeProvider";
 
 export interface ShellProps {
@@ -71,7 +71,7 @@ export function DefaultShell({ features, onSignOut }: ShellProps) {
           collapsed={collapsed}
           onCollapsedChange={(next) => {
             setCollapsed(next);
-            writeSettings({ navCollapsed: next });
+            saveSettings({ navCollapsed: next });
           }}
           renderLink={({ href, children, ...rest }) => (
             <Link to={href} {...rest}>

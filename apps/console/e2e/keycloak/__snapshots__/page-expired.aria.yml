@@ -1,0 +1,9 @@
+- main:
+    - heading "Sign in" [level=1]
+    - text: Email
+    - textbox "Email": person@stack.example.test
+    - button "Restart login"
+    - text:  This step expired. Continue signing in. Password
+    - textbox "Password"
+    - button "Show password"
+    - button "Sign in"

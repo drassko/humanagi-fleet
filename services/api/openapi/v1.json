@@ -308,7 +308,8 @@
                   "required": [
                     "person",
                     "platform",
-                    "tenant"
+                    "tenant",
+                    "settings"
                   ],
                   "properties": {
                     "person": {
@@ -448,11 +449,98 @@
                           "additionalProperties": false
                         }
                       ]
+                    },
+                    "settings": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "theme",
+                            "navCollapsed"
+                          ],
+                          "properties": {
+                            "theme": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "dark"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "light"
+                                  ]
+                                }
+                              ]
+                            },
+                            "navCollapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   }
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/me/settings": {
+      "put": {
+        "summary": "Save the signed-in person's display settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "theme",
+                  "navCollapsed"
+                ],
+                "properties": {
+                  "theme": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "dark"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "light"
+                        ]
+                      }
+                    ]
+                  },
+                  "navCollapsed": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved"
           }
         }
       }

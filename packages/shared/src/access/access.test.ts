@@ -205,7 +205,17 @@ describe("parseMeClient", () => {
         alias: "tenant-a",
         grants: [{ role: "tenant_admin", siteId: null }],
       },
+      // Incomplete settings are not usable: the console keeps its own.
+      settings: null,
     });
+  });
+
+  it("reads settings, and treats missing ones as none saved", () => {
+    const settings = { theme: "light", navCollapsed: true };
+    expect(parseMeClient({ ...ME_FIXTURES.operator, settings })?.settings).toEqual(settings);
+    const older: Record<string, unknown> = { ...ME_FIXTURES.operator };
+    delete older["settings"];
+    expect(parseMeClient(older)?.settings).toBeNull();
   });
 
   it("makes a member whose only role is unknown a person with no access", () => {

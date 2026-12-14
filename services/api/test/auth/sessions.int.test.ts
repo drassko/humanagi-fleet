@@ -315,7 +315,26 @@ describe("sessions through the API", () => {
         alias: t.alias,
         grants: [{ role: "viewer", siteId: null }],
       },
+      settings: null,
     });
+  });
+
+  it("stores settings for the session's person, through the API", async () => {
+    const t = await tenant();
+    const user = await member(t, "viewer");
+    const ctx = `tenant:${t.tenantId}`;
+    const cookie = await sessionCookie(deps(), user, "auto");
+    const put = await inject(cookie, ctx, {
+      method: "PUT",
+      url: "/v1/me/settings",
+      headers: SAME_ORIGIN,
+      payload: { theme: "light", navCollapsed: true },
+    });
+    expect(put.statusCode).toBe(204);
+    // Another session of the same person sees them.
+    const other = await sessionCookie(deps(), user, "auto");
+    const res = await inject(other, ctx, { method: "GET", url: "/v1/me" });
+    expect(res.json()).toMatchObject({ settings: { theme: "light", navCollapsed: true } });
   });
 
   it("keeps two tenants' sessions apart, and refuses another tab's context", async () => {
@@ -474,6 +493,7 @@ describe("the permission matrix (§14)", () => {
     "POST /v1/auth/callback": all(303),
     "POST /v1/auth/logout": all(200),
     "GET /v1/me": signedIn(200),
+    "PUT /v1/me/settings": signedIn(204),
     "GET /v1/test/sites": { ...signedIn(200), platform: 403 },
     "GET /v1/test/users": { ...signedIn(403), tenantAdmin: 200 },
     "GET /v1/test/platform": { ...signedIn(403), platform: 200 },
@@ -525,7 +545,8 @@ describe("the permission matrix (§14)", () => {
         const res = await inject(cookie, context, {
           method: route.method,
           url: route.url,
-          ...(route.method === "POST" ? { headers: SAME_ORIGIN } : {}),
+          ...(route.method === "GET" ? {} : { headers: SAME_ORIGIN }),
+          ...(route.method === "PUT" ? { payload: { theme: "dark", navCollapsed: false } } : {}),
         });
         const want = EXPECTED[`${route.method} ${route.url}`]?.[persona];
         if (res.statusCode !== want)

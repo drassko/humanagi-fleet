@@ -4,6 +4,7 @@ import { page } from "vitest/browser";
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { renderApp, unmountApp } from "../test/render-app";
 import { navigation, setLoaded } from "./api";
+import { readSettings, SETTINGS_KEY } from "./settings";
 import type { FeatureDescriptor } from "./feature";
 import { MeLoadError } from "./me";
 
@@ -96,8 +97,8 @@ describe("the route tree", () => {
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect.poll(() => assign.mock.calls.length).toBe(1);
     expect(assign).toHaveBeenCalledWith("https://example.test/logout");
-    expect(fetchSpy.mock.calls[0]?.[0]).toBe("/v1/auth/logout");
-    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({
+    const logout = fetchSpy.mock.calls.find((call) => call[0] === "/v1/auth/logout");
+    expect(logout?.[1]).toMatchObject({
       method: "POST",
       credentials: "same-origin",
     });
@@ -197,5 +198,46 @@ describe("the route tree", () => {
     renderApp({ path: "/", me: persona("tenant-admin"), Shell: BrokenShell });
     await expect.element(page.getByText("Something went wrong on this page.")).toBeVisible();
     expect(document.querySelector('nav[aria-label="Main"]')).toBeNull();
+  });
+
+  describe("settings on the server (F-04 §9)", () => {
+    const puts = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls
+        .filter((c) => c[0] === "/v1/me/settings")
+        .map((c) => JSON.parse((c[1] as { body: string }).body) as unknown);
+
+    it("uploads the cached settings once when the person has none saved", async () => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme: "light", navCollapsed: true }));
+      const fetchSpy = vi
+        .spyOn(window, "fetch")
+        .mockResolvedValue(new Response(null, { status: 204 }));
+      renderApp({ path: "/", me: { ...persona("operator"), settings: null } });
+      await expect.element(page.getByRole("heading", { name: "Start" })).toBeVisible();
+      expect(puts(fetchSpy)).toEqual([{ theme: "light", navCollapsed: true }]);
+      fetchSpy.mockRestore();
+    });
+
+    it("lets the server's settings win over the cache, without uploading them back", async () => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme: "dark", navCollapsed: false }));
+      const fetchSpy = vi
+        .spyOn(window, "fetch")
+        .mockResolvedValue(new Response(null, { status: 204 }));
+      renderApp({
+        path: "/",
+        me: { ...persona("operator"), settings: { theme: "light", navCollapsed: true } },
+      });
+      await expect.element(page.getByRole("heading", { name: "Start" })).toBeVisible();
+      expect(document.documentElement.dataset.theme).toBe("light");
+      expect(readSettings()).toEqual({ theme: "light", navCollapsed: true });
+      await expect.element(page.getByRole("button", { name: "Expand menu" })).toBeVisible();
+      expect(puts(fetchSpy)).toEqual([]);
+
+      // A change the person makes is saved, and stays.
+      await page.getByRole("button", { name: /account menu/ }).click();
+      await page.getByRole("menuitemradio", { name: "Dark" }).click();
+      await expect.poll(() => puts(fetchSpy)).toEqual([{ theme: "dark", navCollapsed: true }]);
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      fetchSpy.mockRestore();
+    });
   });
 });

@@ -1,0 +1,4 @@
+- main:
+    - heading "Sign out" [level=1]
+    - paragraph: Sign out of HumanAGI Fleet?
+    - button "Sign out"

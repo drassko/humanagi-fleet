@@ -19,12 +19,14 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { SearchX } from "lucide-react";
-import type { ComponentType } from "react";
+import { useEffect, type ComponentType } from "react";
 import { readLoaded, setLoaded } from "./api";
 import type { FeatureDescriptor } from "./feature";
 import { loadedOf, MeLoadError, meQueryOptions, type MeSource } from "./me";
 import { buildFeatureRoutes, landingPath, MeContext, NotFound } from "./registry";
 import { signOut } from "./session";
+import { syncSettingsOnLoad } from "./settings";
+import { useTheme } from "./ThemeProvider";
 import { DefaultShell, type ShellProps } from "./Shell";
 import { FullPageState } from "./states/FullPageState";
 import {
@@ -117,6 +119,13 @@ export function createAppRouter({
 
   function AppLayout() {
     const { data: me, error } = useQuery(meQueryOptions(source));
+    const { setTheme } = useTheme();
+    const serverTheme = me?.settings?.theme;
+    useEffect(() => {
+      // A new answer from the server sets the theme state (beforeLoad already
+      // painted it); a change the person makes afterwards is not undone.
+      if (serverTheme !== undefined) setTheme(serverTheme, { save: false });
+    }, [serverTheme, setTheme]);
     // The session ended while the tab was open (the periodic refresh got 401).
     if (isUnauthenticated(error)) return <SignedOutPage loaded={readLoaded()} />;
     if (me === undefined) return <LoadingPage />;
@@ -136,6 +145,9 @@ export function createAppRouter({
       const me = await queryClient.ensureQueryData(meQueryOptions(source));
       // Every later request of this page carries this context (F-04 §2).
       setLoaded(loadedOf(me));
+      // The server's settings win; the first sign-in uploads the cached ones (§9).
+      const settings = syncSettingsOnLoad(me.settings);
+      document.documentElement.dataset.theme = settings.theme;
       return { me };
     },
     errorComponent: ({ error }) =>

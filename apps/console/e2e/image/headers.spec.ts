@@ -49,6 +49,25 @@ test("an asset: immutable, gzip-compressed, with the security headers", async ({
   expect(response.headers()["content-encoding"]).toBe("gzip");
 });
 
+test("the stable files for Keycloak's pages: 5-minute cache, CSS and script (F-04)", async ({
+  request,
+}) => {
+  for (const [path, type] of [
+    ["/assets-stable/keycloak-theme.css", "text/css"],
+    ["/assets-stable/theme-init.js", "javascript"],
+  ] as const) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    expectSecurityHeaders(response.headers());
+    expect(response.headers()["cache-control"], path).toBe("public, max-age=300");
+    expect(response.headers()["content-type"], path).toContain(type);
+  }
+  const css = await (await request.get("/assets-stable/keycloak-theme.css")).text();
+  expect(css).toContain("--bg-canvas");
+  const missing = await request.get("/assets-stable/nothing.css");
+  expect(missing.status()).toBe(404);
+});
+
 test("a missing asset is a 404, never index.html, and keeps the headers", async ({ request }) => {
   const response = await request.get("/assets/x.js");
   expect(response.status()).toBe(404);

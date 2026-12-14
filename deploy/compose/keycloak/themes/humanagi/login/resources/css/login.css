@@ -1,0 +1,248 @@
+/*
+ * Keycloak's sign-in pages in the console's look (F-04, Technical Plan §11).
+ * The console's build serves its tokens, theme, Base UI styles and fonts at
+ * /assets-stable/keycloak-theme.css (same origin, through Nginx). This file
+ * maps PatternFly 5's variables and Keycloak's classes onto those tokens: tokens
+ * only, no raw colours (rule 21). The layout follows the console's full-page
+ * states (No access, Signed out): one column on the canvas, no card.
+ */
+@import url("/assets-stable/keycloak-theme.css");
+
+/* PatternFly's globals, at the root where PatternFly declares them. */
+:root {
+  --pf-v5-global--BackgroundColor--100: var(--bg-raised);
+  --pf-v5-global--BackgroundColor--200: var(--bg-surface);
+  --pf-v5-global--BackgroundColor--light-100: var(--bg-canvas);
+  --pf-v5-global--Color--100: var(--text-primary);
+  --pf-v5-global--Color--200: var(--text-secondary);
+  --pf-v5-global--Color--dark-100: var(--text-primary);
+  --pf-v5-global--Color--dark-200: var(--text-secondary);
+  --pf-v5-global--Color--light-100: var(--on-accent);
+  --pf-v5-global--BorderColor--100: var(--border-control);
+  --pf-v5-global--BorderColor--200: var(--border-control);
+  --pf-v5-global--BorderColor--300: var(--border-control);
+  --pf-v5-global--primary-color--100: var(--accent);
+  --pf-v5-global--primary-color--200: var(--accent);
+  --pf-v5-global--primary-color--dark-100: var(--accent);
+  --pf-v5-global--active-color--100: var(--accent);
+  --pf-v5-global--link--Color: var(--accent);
+  --pf-v5-global--link--Color--hover: var(--accent);
+  --pf-v5-global--link--Color--dark: var(--accent);
+  --pf-v5-global--link--Color--dark--hover: var(--accent);
+  --pf-v5-global--FontFamily--text: var(--font-sans);
+  --pf-v5-global--FontFamily--heading: var(--font-sans);
+  --pf-v5-global--FontFamily--monospace: var(--font-mono);
+  --pf-v5-global--BorderRadius--sm: var(--radius-md);
+  --pf-v5-global--FontSize--md: 14px;
+  --pf-v5-global--FontSize--sm: 13px;
+  /* Field errors (§20.6 Field: errors replace help text in status-error). The
+     only reserved colour here; Stylelint allows it in this file and no other. */
+  --pf-v5-global--danger-color--100: var(--status-error);
+  --pf-v5-global--danger-color--200: var(--status-error);
+}
+
+/* The page: the canvas, one column like the console's full-page states. */
+html,
+body#keycloak-bg,
+.login-pf body {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+.pf-v5-c-login {
+  --pf-v5-c-login--PaddingTop: var(--space-7);
+  min-height: 100vh;
+  justify-content: center;
+}
+
+.pf-v5-c-login__container {
+  --pf-v5-c-login__container--MaxWidth: 32rem;
+  --pf-v5-c-login__container--xl--MaxWidth: 32rem;
+  grid-template-columns: minmax(0, 32rem);
+  grid-template-areas:
+    "header"
+    "main";
+  padding-inline: var(--space-6);
+}
+
+.pf-v5-c-login__header {
+  padding-block-end: var(--space-5);
+  padding-inline: 0;
+}
+
+/* The product name, as in the console's top bar (body-strong). keycloak.v2's
+   styles.css sets this one colour with !important, so ours must too. */
+#kc-header-wrapper {
+  color: var(--text-primary) !important;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 20px;
+  text-align: start;
+  text-transform: none;
+}
+
+.pf-v5-c-login__main {
+  --pf-v5-c-login__main--BackgroundColor: transparent;
+  --pf-v5-c-login__main--BoxShadow: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.pf-v5-c-login__main-header,
+.pf-v5-c-login__main-body,
+.pf-v5-c-login__main-footer {
+  padding-inline: 0;
+}
+
+.pf-v5-c-login__main-header {
+  --pf-v5-c-login__main-header--PaddingTop: 0;
+  border-top: 0;
+}
+
+/* The page title in the console's h1 style. */
+.pf-v5-c-login__main-header .pf-v5-c-title,
+#kc-page-title {
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+/* Fields: the label style above, inputs on bg-raised with a control border (§20.6 Field). */
+.pf-v5-c-form__label,
+.pf-v5-c-form__label-text {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-form-control--Color: var(--text-primary);
+  --pf-v5-c-form-control--before--BorderTopColor: var(--border-control);
+  --pf-v5-c-form-control--before--BorderRightColor: var(--border-control);
+  --pf-v5-c-form-control--before--BorderLeftColor: var(--border-control);
+  --pf-v5-c-form-control--before--BorderBottomColor: var(--border-control);
+  --pf-v5-c-form-control--after--BorderBottomColor: var(--border-control);
+  --pf-v5-c-form-control--hover--after--BorderBottomColor: var(--border-control);
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: var(--accent);
+  --pf-v5-c-form-control--m-readonly--BackgroundColor: var(--bg-surface);
+  --pf-v5-c-form-control--m-placeholder--Color: var(--text-muted);
+  min-height: var(--control-md);
+  border-radius: var(--radius-md);
+}
+
+.pf-v5-c-form-control > :is(input, select, textarea) {
+  color: var(--text-primary);
+}
+
+/* Focus ring: 2 px focus-ring colour, 2 px offset (§20.9). */
+:is(input, select, textarea, button, a):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Buttons: primary on accent, secondary on bg-raised with a control border (§20.6 Button). */
+.pf-v5-c-button {
+  --pf-v5-c-button--BorderRadius: var(--radius-md);
+  --pf-v5-c-button--FontWeight: 600;
+  --pf-v5-c-button--FontSize: 14px;
+  min-height: var(--control-md);
+}
+
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--accent);
+  --pf-v5-c-button--m-primary--Color: var(--on-accent);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--accent);
+  --pf-v5-c-button--m-primary--hover--Color: var(--on-accent);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--accent);
+  --pf-v5-c-button--m-primary--focus--Color: var(--on-accent);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--accent);
+  --pf-v5-c-button--m-primary--active--Color: var(--on-accent);
+}
+
+.pf-v5-c-button.pf-m-secondary,
+.pf-v5-c-button.pf-m-tertiary {
+  --pf-v5-c-button--m-secondary--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-button--m-secondary--Color: var(--text-primary);
+  --pf-v5-c-button--m-secondary--after--BorderColor: var(--border-control);
+  --pf-v5-c-button--m-secondary--hover--BackgroundColor: var(--bg-overlay);
+  --pf-v5-c-button--m-secondary--hover--Color: var(--text-primary);
+  --pf-v5-c-button--m-secondary--hover--after--BorderColor: var(--border-control);
+  --pf-v5-c-button--m-secondary--focus--Color: var(--text-primary);
+  --pf-v5-c-button--m-secondary--active--Color: var(--text-primary);
+  --pf-v5-c-button--m-tertiary--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-button--m-tertiary--Color: var(--text-primary);
+  --pf-v5-c-button--m-tertiary--after--BorderColor: var(--border-control);
+}
+
+.pf-v5-c-button.pf-m-link {
+  --pf-v5-c-button--m-link--Color: var(--accent);
+  --pf-v5-c-button--m-link--hover--Color: var(--accent);
+}
+
+.pf-v5-c-button.pf-m-control {
+  --pf-v5-c-button--m-control--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-button--m-control--Color: var(--text-secondary);
+  --pf-v5-c-button--m-control--hover--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-button--m-control--after--BorderTopColor: var(--border-control);
+  --pf-v5-c-button--m-control--after--BorderRightColor: var(--border-control);
+  --pf-v5-c-button--m-control--after--BorderBottomColor: var(--border-control);
+  --pf-v5-c-button--m-control--after--BorderLeftColor: var(--border-control);
+}
+
+a {
+  color: var(--accent);
+}
+
+/* Messages: a neutral notice on bg-raised; the words carry the meaning. */
+.pf-v5-c-alert {
+  --pf-v5-c-alert--m-inline--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-alert--m-inline--m-danger--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-alert--m-inline--m-info--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-alert--m-inline--m-success--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-alert--m-inline--m-warning--BackgroundColor: var(--bg-raised);
+  --pf-v5-c-alert--BorderTopColor: var(--border-control);
+  --pf-v5-c-alert--m-danger--BorderTopColor: var(--border-control);
+  --pf-v5-c-alert--m-info--BorderTopColor: var(--border-control);
+  --pf-v5-c-alert--m-success--BorderTopColor: var(--border-control);
+  --pf-v5-c-alert--m-warning--BorderTopColor: var(--border-control);
+  --pf-v5-c-alert--m-danger__title--Color: var(--text-primary);
+  --pf-v5-c-alert--m-info__title--Color: var(--text-primary);
+  --pf-v5-c-alert--m-success__title--Color: var(--text-primary);
+  --pf-v5-c-alert--m-warning__title--Color: var(--text-primary);
+  --pf-v5-c-alert--m-danger__icon--Color: var(--text-secondary);
+  --pf-v5-c-alert--m-info__icon--Color: var(--text-secondary);
+  --pf-v5-c-alert--m-success__icon--Color: var(--text-secondary);
+  --pf-v5-c-alert--m-warning__icon--Color: var(--text-secondary);
+  border-radius: var(--radius-md);
+}
+
+/* The required-field mark is not a status: no reserved colour (rule 22). */
+.pf-v5-c-form__label-required {
+  color: var(--text-secondary);
+}
+
+/* The sign-out confirmation: the question, then the button. */
+#kc-logout-confirm .instruction {
+  margin-block-end: var(--space-4);
+}
+
+/* The authenticator setup: the key in the data style (§20.2). */
+#kc-totp-secret-key {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* keycloak.v2's tooltip on "Restart login" uses fixed colours; give it the overlay. */
+.kc-login-tooltip .kc-tooltip-text {
+  background-color: var(--bg-overlay);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-overlay);
+}

@@ -21,4 +21,9 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
     url: "/v1/auth/logout",
     reason: "ends a session; Keycloak records the sign-out (F-04 §2)",
   },
+  {
+    method: "PUT",
+    url: "/v1/me/settings",
+    reason: "a display preference (theme, nav), not a configuration change under rule 16 (F-04 §9)",
+  },
 ];

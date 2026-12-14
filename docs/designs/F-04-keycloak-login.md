@@ -1324,6 +1324,63 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
   - The bundle budget holds.
   - CI's `console-stack` job has not run yet; it runs on the push.
 
+**Phase 6 (settings and the Keycloak theme), 2026-12-14.**
+
+- **Settings (item 33):**
+  - `PUT /v1/me/settings` (strict body `{ theme, navCollapsed }`, 204, listed in `NO_AUDIT_ROUTES`).
+  - `settings` in `/v1/me`, `null` until the first save. The shared schema has `SettingsSchema`; `parseMeClient` reads `settings`, and missing or incomplete settings read as `null`.
+  - The console:
+    - on load, the server's settings replace the cache and set the theme;
+    - with `settings: null`, it uploads the cached values once;
+    - every later change is written through the API, and `humanagi.settings.v1` stays as the cache that `theme-init.js` reads.
+  - A device whose cache differs from the server shows one theme switch on its first load: the cache paints first, then the server's value wins.
+- **Stable files (item 35):**
+  - The console's build has a second entry, `src/keycloak-theme.css` (the design system's theme, plus Tailwind scanning the Keycloak theme's folder). Its CSS is copied to `dist/assets-stable/keycloak-theme.css` after the build, found through the build manifest, because Rolldown merges identical CSS outputs under one hashed name.
+  - The fonts stay in `/assets/` under hashed names (immutable), referenced from the stable file.
+  - `theme-init.js` is emitted to `dist/assets-stable/`.
+  - A Vite middleware serves both paths in dev; Nginx serves `/assets-stable/` with `Cache-Control: public, max-age=300`, and a 404 for a missing file.
+  - The bundle-budget script now measures only the page entry (`index.html`).
+- **The theme (item 34), `deploy/compose/keycloak/themes/humanagi/login/`:**
+  - `theme.properties`: parent `keycloak.v2`, `styles=css/styles.css css/login.css`, and `darkMode=false`, so the theme follows the person's setting, not the operating system's.
+  - `template.ftl`: keycloak.v2's template from 26.8.2, changed where marked "HumanAGI":
+    - `theme-init.js` loads before the first paint;
+    - the body carries the canvas and type;
+    - the header shows the product name;
+    - the read-only email field has an accessible name.
+  - `resources/css/login.css`: imports `/assets-stable/keycloak-theme.css` and maps PatternFly 5's variables and Keycloak's classes onto the tokens, giving the console's full-page-state layout: one column on the canvas, no card.
+  - `messages/messages_en.properties`: wording in the console's voice.
+- **Beside the plan:**
+  - **Three overrides, not one.** Besides `template.ftl`, two more page templates fix accessibility defects in Keycloak's own markup:
+    - `login-config-totp.ftl`: both labels say `for="form-vertical-name"`;
+    - `logout-confirm.ftl`: the button has `tabindex="4"`.
+    Each is a copy from 26.8.2 with marked changes; the page tests catch an upgrade that changes them.
+  - **Field errors use `status-error`**, as the design system's Field does. Stylelint allows `var(--status-error)` in `login.css` and refuses every other reserved name there (checked with a probe). The required-field mark uses `text-secondary`.
+  - **A lockout shows the same words as a wrong password.** Keycloak gives `accountTemporarilyDisabledMessage` the same text on purpose, so the page does not reveal a lockout; the override keeps the two equal.
+  - **Strict bodies are now refused.** Fastify's validator silently removed unknown properties (`removeAdditional: true`). The API now sets `removeAdditional: false`, so `additionalProperties: false` refuses unknown properties, as the strict settings body needs. No existing route was affected (all tests pass).
+  - **Page comparison by accessibility tree, not pixels.** Pixel baselines made on macOS would not match CI's Linux rendering. Each page's tree is compared with a committed snapshot (`e2e/keycloak/__snapshots__/*.aria.yml`; the authenticator key, run-unique emails and the per-session URL are fixed or matched by pattern). A screenshot of each page and theme is attached to the report, and `KEYCLOAK_SHOTS_DIR=<folder>` keeps them for review.
+  - **Two pages are not reached:** the organization picker (a person in two organizations) and update profile (a person without a last name). The bootstrap commands create neither, and creating such users needs the realm-admin secret, which is in `.env` and was not read during the build. Both pages use the same stylesheet and frame.
+  - **A replayed form does not open Keycloak's separate "page expired" page.** Sent again, a used sign-in form returns to the password page with "This step expired. Continue signing in."; the test covers that.
+  - **The "Sign out" button.** Keycloak's logout confirmation now says "Sign out", and the phase-5 stack test clicks it by its ID (`#kc-logout`).
+- **CSP re-check (the phase-1 decision):**
+  - No page reports a violation under the realm's policy with the theme loaded: `style-src 'self'` holds with the stylesheet and fonts from `/assets-stable/` and `/assets/`.
+  - `script-src 'self' 'unsafe-inline'` stays for keycloak.v2's inline scripts, as decided. The console's policy is unchanged.
+- **Tests:**
+  - Shared 61.
+  - API unit tests 251: the settings body is strict, and `/v1/me` returns the saved settings.
+  - `pnpm test:db` 189: settings shared across a person's sessions; the permission matrix includes `PUT /v1/me/settings`.
+  - Console: 48 unit, 41 component (first upload, server wins, a change is saved and kept), 27 shell e2e, 9 image (the `/assets-stable/` cache and types).
+  - Stack: 21. The 9 sign-in scenarios, plus 12 in the `keycloak` project, which run in both themes with axe (contrast included), the CSP check and the tree snapshot:
+    - sign-in email, password and wrong password;
+    - second factor, then the sign-out confirmation;
+    - authenticator setup, then the new password;
+    - a page that has expired;
+    - lockout;
+    - an error page.
+- **Author's side-by-side review (2026-12-14):** the screenshots of every page in both themes, beside the console's Signed out page, were put to the author. The author approved phase 6 for commit with no requested changes.
+- **Gate:**
+  - Lint (ESLint, Stylelint, Prettier), typecheck, `pnpm test` in every workspace, `pnpm test:db`, `check:docs`, `check:workspaces`, `check-isolation.sh` and the bundle budget pass.
+  - `oasdiff breaking` against phase 5's snapshot reports no breaking change.
+
 
 --------------------------------------------------------------------------------
 

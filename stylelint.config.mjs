@@ -26,6 +26,16 @@ export default {
   },
   overrides: [
     {
+      // Keycloak's field errors use status-error, as the design system's Field
+      // does (F-04 §11); every other reserved name stays refused here.
+      files: ["deploy/compose/keycloak/themes/humanagi/login/resources/css/login.css"],
+      rules: {
+        "declaration-property-value-disallowed-list": {
+          "/.*/": ["/var\\(--(sev-|status-(?!error\\)))/"],
+        },
+      },
+    },
+    {
       // The theme registers the reserved names and the status tints (color-mix, §20.4).
       files: ["packages/design-system/src/styles/theme.css"],
       rules: {

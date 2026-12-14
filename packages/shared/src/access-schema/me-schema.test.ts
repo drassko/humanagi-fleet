@@ -37,6 +37,14 @@ describe("MeResponseSchema", () => {
     ).toBe(false);
   });
 
+  it("requires settings to be complete or null", () => {
+    const body = (settings: unknown) => ({ ...ME_FIXTURES.operator, settings });
+    expect(Value.Check(MeResponseSchema, body({ theme: "light", navCollapsed: true }))).toBe(true);
+    expect(Value.Check(MeResponseSchema, body(null))).toBe(true);
+    expect(Value.Check(MeResponseSchema, body({ theme: "light" }))).toBe(false);
+    expect(Value.Check(MeResponseSchema, body({ theme: "blue", navCollapsed: true }))).toBe(false);
+  });
+
   it("rejects an extra nested field", () => {
     const body = {
       ...ME_FIXTURES.tenantAdmin,

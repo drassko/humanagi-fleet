@@ -1,0 +1,35 @@
+- main:
+    - heading "Set up your authenticator app" [level=1]
+    - text:  Set up an authenticator app to finish signing in.
+    - list:
+        - listitem:
+            - paragraph: Install an authenticator app on your phone, such as FreeOTP or Google Authenticator.
+            - list:
+                - listitem: Google Authenticator
+                - listitem: Microsoft Authenticator
+                - listitem: FreeOTP
+        - listitem:
+            - paragraph: "Open the app and enter this key:"
+            - paragraph: SECRET KEY
+            - paragraph:
+                - link "Scan the code instead":
+                    - /url: /.*\/login-actions\/required-action\?.*execution=CONFIGURE_TOTP&mode=qr$/
+        - listitem:
+            - paragraph: "If the app asks, use these settings:"
+            - paragraph
+            - list:
+                - listitem: "Type: Time-based"
+                - listitem: "Algorithm: SHA1"
+                - listitem: "Digits: 6"
+                - listitem: "/Interval: \\d+/"
+            - paragraph
+        - listitem:
+            - paragraph: Enter the six-digit code the app shows.
+            - paragraph: Name this device, so you can tell it apart later.
+    - text: One-time code
+    - textbox "One-time code" [required]
+    - text: Device name
+    - textbox "Device name"
+    - checkbox "Sign out from other devices"
+    - text: Sign out from other devices
+    - button "Continue"

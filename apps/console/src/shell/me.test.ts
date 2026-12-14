@@ -10,6 +10,7 @@ const ME = {
     alias: "tenant-a",
     grants: [{ role: "tenant_admin", siteId: null }],
   },
+  settings: null,
 };
 
 function respond(body: unknown, init: ResponseInit = {}) {

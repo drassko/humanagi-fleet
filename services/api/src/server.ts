@@ -105,6 +105,10 @@ export async function buildServer({
     loggerInstance: logger,
     // One line per request is written by the request-id plugin instead.
     disableRequestLogging: true,
+    // A schema with additionalProperties: false refuses unknown properties
+    // instead of silently dropping them (Fastify's default), so strict bodies
+    // are strict (F-04 §9).
+    ajv: { customOptions: { removeAdditional: false } },
     ...(config.tls
       ? { https: { key: config.tls.key, cert: config.tls.cert, minVersion: "TLSv1.3" as const } }
       : {}),
@@ -138,7 +142,7 @@ export async function buildServer({
       clientSecret: auth.consoleClientSecret,
     });
   await app.register(authRoutes({ db, oidc: oidcClient, config: auth, now }));
-  await app.register(meRoutes({ db }));
+  await app.register(meRoutes({ db, now }));
   // An async wrapper, so an error thrown while registering routes (such as a
   // missing config.audit) rejects buildServer instead of escaping the loader.
   if (routes) await app.register(async (child) => routes(child));

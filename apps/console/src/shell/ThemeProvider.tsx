@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { readSettings, writeSettings, type Theme } from "./settings";
+import { readSettings, saveSettings, writeSettings, type Theme } from "./settings";
 
 interface ThemeValue {
   theme: Theme;
-  setTheme: (theme: Theme) => void;
+  /** `save: false` applies a theme the server already holds (F-04 §9). */
+  setTheme: (theme: Theme, options?: { save?: boolean }) => void;
 }
 
 const ThemeContext = createContext<ThemeValue | null>(null);
@@ -14,9 +15,10 @@ const ThemeContext = createContext<ThemeValue | null>(null);
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setState] = useState<Theme>(() => readSettings().theme);
-  const setTheme = useCallback((next: Theme) => {
+  const setTheme = useCallback((next: Theme, options: { save?: boolean } = {}) => {
     document.documentElement.dataset.theme = next;
-    writeSettings({ theme: next });
+    if (options.save === false) writeSettings({ theme: next });
+    else saveSettings({ theme: next });
     setState(next);
   }, []);
   const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);

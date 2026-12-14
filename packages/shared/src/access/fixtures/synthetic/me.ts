@@ -30,36 +30,43 @@ export const ME_FIXTURES = {
     person: person(10, "Sue Super"),
     platform: { roles: ["super_admin"] },
     tenant: null,
+    settings: null,
   },
   tenantAdmin: {
     person: person(1, "Tara Admin"),
     platform: { roles: [] },
     tenant: tenant([{ role: "tenant_admin", siteId: null }]),
+    settings: null,
   },
   siteManagerOneSite: {
     person: person(2, "Sam Manager"),
     platform: { roles: [] },
     tenant: tenant([{ role: "site_manager", siteId: SITE_A }]),
+    settings: null,
   },
   siteManagerAllSites: {
     person: person(3, "Sasha Manager"),
     platform: { roles: [] },
     tenant: tenant([{ role: "site_manager", siteId: null }]),
+    settings: null,
   },
   operator: {
     person: person(4, "Omar Operator"),
     platform: { roles: [] },
     tenant: tenant([{ role: "operator", siteId: SITE_A }]),
+    settings: null,
   },
   analyst: {
     person: person(5, "Ana Analyst"),
     platform: { roles: [] },
     tenant: tenant([{ role: "analyst", siteId: SITE_B }]),
+    settings: null,
   },
   viewer: {
     person: person(6, "Vic Viewer"),
     platform: { roles: [] },
     tenant: tenant([{ role: "viewer", siteId: null }]),
+    settings: null,
   },
   twoGrants: {
     person: person(7, "Tess Two"),
@@ -68,16 +75,20 @@ export const ME_FIXTURES = {
       { role: "site_manager", siteId: SITE_A },
       { role: "viewer", siteId: SITE_B },
     ]),
+    // Saved on the server (F-04 §9): the one persona whose settings are not null.
+    settings: { theme: "light", navCollapsed: false },
   },
   memberNoGrants: {
     person: person(8, "Nora Nogrants"),
     platform: { roles: [] },
     tenant: tenant([]),
+    settings: null,
   },
   noTenant: {
     person: { ...person(9, "Nat Notenant"), email: null },
     platform: { roles: [] },
     tenant: null,
+    settings: null,
   },
 } satisfies Record<string, MeResponse>;
 

@@ -67,6 +67,15 @@ describe("measureBuild", () => {
     expect(results["route CSS src/pages/Sites.tsx"]?.files).toEqual(["assets/Sites.css"]);
   });
 
+  it("measures the page entry only, not the Keycloak theme's stylesheet entry (F-04)", () => {
+    const withTheme: Manifest = {
+      ...MANIFEST,
+      "src/keycloak-theme.css": { file: "assets/index.css", isEntry: true },
+    };
+    const names = measureBuild(withTheme, BUDGET, sizeOf).map((r) => r.name);
+    expect(names).toEqual(measureBuild(MANIFEST, BUDGET, sizeOf).map((r) => r.name));
+  });
+
   it("fails a measurement over either limit", () => {
     const tight = { ...BUDGET, routeChunk: { gzipKiB: 100, rawKiB: 100 } };
     expect(byName(tight)["route chunk src/pages/Sites.tsx"]?.over).toBe(true);

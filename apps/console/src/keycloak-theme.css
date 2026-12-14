@@ -1,0 +1,8 @@
+/* The stylesheet Keycloak's sign-in pages load from /assets-stable/ (F-04,
+   Technical Plan §11; plan item 35): the design system's tokens, theme, Base UI
+   styles and fonts, compiled by the console's build under a fixed name. The
+   theme's own login.css maps Keycloak's classes onto these tokens. Tailwind also
+   scans the theme's template, so the utilities it uses exist here. */
+@import "@humanagi/design-system/theme.css";
+
+@source "../../../deploy/compose/keycloak/themes/humanagi/login";

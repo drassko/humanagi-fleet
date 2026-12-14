@@ -95,8 +95,12 @@ export function measureBuild(
   budget: Budget,
   sizeOf: (file: string) => Size,
 ): Measurement[] {
-  const entries = Object.entries(manifest).filter(([, chunk]) => chunk.isEntry === true);
-  if (entries.length !== 1) throw new Error(`expected one entry chunk, found ${entries.length}`);
+  // The page entry (index.html). Other entries, such as the stylesheet Keycloak's
+  // pages load from /assets-stable/ (F-04), are not part of the console's first load.
+  const entries = Object.entries(manifest).filter(
+    ([key, chunk]) => chunk.isEntry === true && key.endsWith(".html"),
+  );
+  if (entries.length !== 1) throw new Error(`expected one page entry, found ${entries.length}`);
   const [entryKey] = entries[0] as [string, ManifestChunk];
 
   // Static imports from the entry; a chunk shared by several imports counts once.

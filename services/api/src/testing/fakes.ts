@@ -148,8 +148,20 @@ export class FakeDb implements ServerDb {
     return Promise.resolve(p === undefined ? null : { id: p.id, name: p.name, email: p.email });
   };
 
-  settingsGet = (): Promise<Settings | null> => Promise.resolve(null);
-  settingsPut = () => Promise.resolve();
+  /** person ID → settings */
+  settings = new Map<string, Settings>();
+
+  settingsGet = (idHash: Buffer): Promise<Settings | null> => {
+    const s = this.sessions.get(idHash.toString("hex"));
+    return Promise.resolve(s === undefined ? null : (this.settings.get(s.personId) ?? null));
+  };
+
+  settingsPut = (idHash: Buffer, settings: Settings) => {
+    const s = this.sessions.get(idHash.toString("hex"));
+    if (s === undefined) return Promise.reject(new Error("session not found"));
+    this.settings.set(s.personId, { ...settings });
+    return Promise.resolve();
+  };
 
   /** A tenant with one organization; returns its IDs. */
   addTenant(name: string, status = "active"): { tenantId: string; orgId: string } {

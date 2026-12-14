@@ -136,7 +136,7 @@ test("sign-out ends our session and Keycloak's; the next sign-in asks for the pa
   await page.getByRole("button", { name: /account menu for/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   // Keycloak's logout confirmation (no ID token is sent, §5).
-  await page.getByRole("button", { name: /log ?out/i }).click();
+  await page.locator("#kc-logout").click();
   await expect(page).toHaveURL(/\/signed-out$/);
   await expect(page.getByRole("heading", { level: 1, name: "You're signed out" })).toBeVisible();
   expect((await me(page)).status).toBe(401);

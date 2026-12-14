@@ -689,6 +689,40 @@ describe("POST /v1/auth/logout and GET /v1/me", () => {
     expect(Value.Check(MeResponseSchema, res.json())).toBe(true);
   });
 
+  it("saves settings with a strict body and answers them in /v1/me", async () => {
+    const t = tenantWith([{ role: "viewer", siteId: null }]);
+    await t.enrol();
+    const cookie = await signIn("", claims({ authTime: T0.getTime() / 1000, orgs: [t.org] }));
+    const headers = { ...SAME_ORIGIN, ...asTenant(cookie, t.tenantId) };
+    const meNow = async () =>
+      (await app.inject({ method: "GET", url: "/v1/me", headers })).json<{ settings: unknown }>();
+    expect((await meNow()).settings).toBeNull();
+
+    const put = (payload: unknown) =>
+      app.inject({ method: "PUT", url: "/v1/me/settings", headers, payload: payload as object });
+    for (const bad of [
+      { theme: "light" },
+      { theme: "blue", navCollapsed: true },
+      { theme: "light", navCollapsed: true, colour: "red" },
+    ]) {
+      const res = await put(bad);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+      expect(res.json()).toMatchObject({ type: PROBLEM_TYPES.validation.type });
+    }
+    expect((await put({ theme: "light", navCollapsed: true })).statusCode).toBe(204);
+    expect((await meNow()).settings).toEqual({ theme: "light", navCollapsed: true });
+    const res = await meNow();
+    expect(Value.Check(MeResponseSchema, res)).toBe(true);
+
+    const none = await app.inject({
+      method: "PUT",
+      url: "/v1/me/settings",
+      headers: SAME_ORIGIN,
+      payload: { theme: "dark", navCollapsed: false },
+    });
+    expect(none.statusCode).toBe(401);
+  });
+
   it("ends the session and answers Keycloak's logout URL, with or without a session", async () => {
     const t = tenantWith([{ role: "viewer", siteId: null }]);
     await t.enrol();

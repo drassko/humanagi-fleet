@@ -27,6 +27,7 @@ const ME = {
   person: { id: "p", name: "Nora Nogrants", email: "nora@example.test" },
   platform: { roles: [] },
   tenant: null,
+  settings: null,
 };
 
 describe("error and access states", () => {

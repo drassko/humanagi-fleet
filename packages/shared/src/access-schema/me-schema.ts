@@ -27,6 +27,15 @@ export const GrantSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** The person's display settings (F-04 §9): the body of PUT /v1/me/settings. */
+export const SettingsSchema = Type.Object(
+  {
+    theme: Type.Union([Type.Literal("dark"), Type.Literal("light")]),
+    navCollapsed: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
 export const MeResponseSchema = Type.Object({
   person: Type.Object(
     {
@@ -53,4 +62,6 @@ export const MeResponseSchema = Type.Object({
       { additionalProperties: false },
     ),
   ]),
+  /** Null until the person's first save; the console then uploads its cached values. */
+  settings: Type.Union([SettingsSchema, Type.Null()]),
 });

@@ -17,6 +17,12 @@ export interface Grant {
   siteId: string | null;
 }
 
+/** Display settings, stored on the server since F-04 (§9). */
+export interface MeSettings {
+  theme: "dark" | "light";
+  navCollapsed: boolean;
+}
+
 export interface MeResponse {
   /** `email` is null when the identity provider supplies none (F-04 §9). */
   person: { id: string; name: string; email: string | null };
@@ -26,6 +32,16 @@ export interface MeResponse {
    * is its organization alias, used to sign in again to the same tenant.
    */
   tenant: null | { id: string; name: string; alias: string; grants: Grant[] };
+  /** Null when the person has saved none yet. */
+  settings: MeSettings | null;
+}
+
+/** The settings in a body, or null when absent or not usable (an older API answers none). */
+function readSettings(value: unknown): MeSettings | null {
+  if (!isRecord(value)) return null;
+  const { theme, navCollapsed } = value;
+  if ((theme !== "dark" && theme !== "light") || typeof navCollapsed !== "boolean") return null;
+  return { theme, navCollapsed };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,5 +90,10 @@ export function parseMeClient(body: unknown): MeResponse | null {
     tenant = { id: tenantId, name: tenantName, alias, grants: known };
   }
 
-  return { person: { id, name, email }, platform: { roles: platformRoles }, tenant };
+  return {
+    person: { id, name, email },
+    platform: { roles: platformRoles },
+    tenant,
+    settings: readSettings(body["settings"]),
+  };
 }
