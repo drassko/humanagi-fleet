@@ -150,7 +150,7 @@ pnpm install                     # all TypeScript workspaces
 pnpm dev                         # dev secrets + certs, pull and build images, migrate, provision database logins, docker compose up with the dev override, wait until healthy
 pnpm test                        # all TypeScript unit tests
 pnpm test:db                     # database tenancy tests, run inside the Docker network (api-test container)
-pnpm test:e2e                    # Storybook stories in both themes with axe (Vitest browser mode, Playwright); console end-to-end tests (Playwright Test) join in F-02
+pnpm test:e2e                    # Storybook stories and component tests in both themes with axe (Vitest browser mode, Playwright); console end-to-end tests (Playwright Test)
 pnpm lint && pnpm typecheck
 buf lint && buf breaking --against '.git#branch=main'   # in packages/proto
 uv run pytest                    # inside each Python worker
@@ -593,7 +593,7 @@ D-31 to D-36 are reserved for ADR-0031 to ADR-0036 and are listed here when thei
 
 ## 18. Deployment and operations
 
-- One `docker-compose.yml` + `.env` per install, signed images; profiles `gpu`, `monitoring` (phase 2).
+- One `docker-compose.yml` + `.env` per install, signed images; profiles `gpu`, `monitoring` (phase 2); the `nginx` image contains the console build.
 - The `humanagi` tool: `install` (generates unique credentials, incl. RustFS keys; prepares the RustFS volume for UID 10001), `upgrade` (pull images → migrations as one-shot container → restart), `backup`, `restore` (tested at every release), `status`, `logs`; `promote` in phase 2. Field engineers never edit Compose files; all config lives in `.env` (maps 1:1 to Helm values later).
 - Every container: health check, `restart: unless-stopped`; systemd starts the stack at boot. Service restart < 60 s.
 - Backups: pgBackRest nightly base + continuous WAL (RPO ≤ 15 min, to confirm); nightly object-store copy to a customer-chosen location; restore on a new host within one working day (to confirm).

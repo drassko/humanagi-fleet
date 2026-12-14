@@ -1088,7 +1088,22 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
   - removing the headers include from `/assets/` fails the headers test;
   - a remote stylesheet `<link>` in the image's `index.html` fails the offline check.
 - `pnpm test:e2e`: 182 story tests, the drift test, 26 console component tests and 23 `shell` tests. On the image: 8 tests (the image project).
-- The `console-image` CI job has not run yet. It runs on the first push.
+- **First CI run** (run 49251551362, on the phase 5 push): every job passed. In `console-image`, Chromium verified TLS through the NSS database (no `IMAGE_TRUST_ANY_CERT`). The 8 image tests passed, the first-load median was 460 ms on the shared runner, and the offline check passed on the image's files.
+
+**Phase 6 (documents), 2026-12-14.**
+
+- **`docs/backlog.md`:**
+  - F-02's stub line and its registration sentence are reworded as in Technical Plan §11.
+  - F-04 gains the `/v1/me` line, which lists the five items under Deferred to F-04.
+  - F-31 gains the preview move, the tooltip hover and the API helper.
+  - F-39 gains the preview move.
+  - F-29 gains HSTS.
+- **Other documents:**
+  - CLAUDE.md §4 and §18 are updated; `pnpm check:docs` finds no drift.
+  - The RFC's F-02 bullet has its refinement note.
+  - ADR-0025 has a dated note under Pinned images.
+  - `apps/console/README.md` is new.
+- The F-02 status stays `building` until the manual review by a person (the Verification Plan): the shell in both themes, at desktop and narrow widths, as each persona in dev.
 
 --------------------------------------------------------------------------------
 

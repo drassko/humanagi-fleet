@@ -198,7 +198,7 @@ A throwaway Keycloak 26.8.2 (`start-dev`) answered the open technical questions.
   - F-03 also has to build the `api` container, its TLS certificate, the Nginx `/v1` route and new isolation probes.
 - **Console shell (F-02):**
   - Two separate gates: role visibility, and which features exist yet.
-  - `GET /v1/me` returns capabilities from one role-to-capability map shared by API and console; F-02 uses a fixture, and F-04 swaps in the real source.
+  - `GET /v1/me` returns capabilities from one role-to-capability map shared by API and console; F-02 uses a fixture, and F-04 swaps in the real source. (Refined by F-02: `/v1/me` returns grants; both sides compute capabilities from them with the shared functions.)
   - Delegation rules: grant only at or below your own role and scope; the last tenant admin cannot be suspended; no self-suspension.
   - The Keycloak login and MFA pages must be themed from the design tokens (rule 23).
   - Defer the tenant switcher; nobody has two tenants in M1.

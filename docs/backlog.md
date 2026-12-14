@@ -61,10 +61,10 @@ Depends on: F-00. Inputs: 10 (not blocking: working name until it arrives).
 ### F-02 Console shell — Full — building
 Implements: CLAUDE.md §20.5; Tenancy (role-based navigation); D-07, D-13, D-14.
 Depends on: F-01. Inputs: none.
-**Stub until F-04:** navigation reads a `GET /v1/me`-shaped fixture (tenant, capabilities, sites, settings) built from one role-to-capability map in `packages/shared` that the API also uses; the fixture exists in dev builds only, and a test proves it is not in production builds. Per-user settings (nav collapse, theme) are kept in browser storage. F-04 replaces the fixture with the real `/v1/me` and moves settings to the server.
+**Stub until F-04:** navigation reads a `GET /v1/me`-shaped fixture (person, platform roles, tenant with site-scoped grants; F-04 adds settings) built from one role-to-capability map in `packages/shared` that the API also uses; the fixture exists in dev builds only, and a test proves it is not in production builds. Per-user settings (nav collapse, theme) are kept in browser storage. F-04 replaces the fixture with the real `/v1/me` and moves settings to the server.
 - Side navigation with burger collapse (232 ↔ 64 px), remembered per user; top bar with avatar menu (theme, sign out). Site selector, search and notifications appear only once they have a use.
 - Theme switch (dark/light) per user, applied to every page; no mixed-theme screens.
-- Two separate gates: items hidden by capability (role), and routes registered only for features that exist. M1 registers Sites, Users and, for the super admin, Tenants; later items register their own routes.
+- Two separate gates: items hidden by capability (role), and routes registered only for features that exist. F-02 provides the registry; Sites and Users are registered by F-31 and Tenants by F-39 (dev builds show previews); later items register their own routes.
 - A "no access" page (no membership or no grant) with sign out, instead of a raw error.
 - The console is served as static files by Nginx (SPA fallback, security headers); the dev setup stays same-origin through Nginx.
 - Lighthouse/Playwright: first load < 3 s on a LAN profile (NFR-01); the design defines the profile (latency, bandwidth, CPU) and the bundle budget, and CI enforces both.
@@ -106,6 +106,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: MFA by step-up for the sup
 - The M1 roles enforced in the API as in the roles table (a permission matrix for every M1 endpoint); site-scoped grants work; refusals use stable problem+json types.
 - Cross-tenant tests with tokens for two organizations, and negative tests for platform tokens on tenant routes.
 - Console shell (F-02) uses the real `/v1/me` instead of the fixture; per-user settings live in a per-person table keyed by the Keycloak subject (a new entity in both data-model tables).
+- Implements `GET /v1/me` on the strict `MeResponseSchema` from `@humanagi/shared/access-schema`; API permission checks use the grant functions and the role-to-capability map in `@humanagi/shared/access` (F-02); replaces the console's `signOut()`; decides the items under "Deferred to F-04" in `docs/designs/F-02-console-shell.md` (which login outcome shows No access, a 401 from `/v1/me`, platform and tenant authority in one session, `frame-ancestors`, the theme of Keycloak's pages); adapts the first-load test to an authenticated session.
 - Keycloak login and MFA pages follow the design-system themes (rule 23).
 
 ### F-31 Users, roles and sites admin — Full — todo
@@ -119,6 +120,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md` (ADR-0033, reserved; writte
 - Grants only at or below the granter's own role and scope; the last active tenant admin cannot be suspended or demoted; nobody suspends themselves.
 - Every change audited; items a role cannot use are hidden.
 - No reference screen exists: the design uses design-system components and the F-01 composition stories, and is reviewed by a person in both themes.
+- Moves the Sites and Users preview descriptors into `productionFeatures` (F-02) with real pages and updates the pinned-list test; adds hovering a nav tooltip to the image CSP test; adds the console's API helper and decides, with F-04's step-up rules, whether a 403 refreshes `me`.
 
 ### F-39 Super admin: create tenant and first tenant admin — Full — todo
 Implements: UC-19 (create part); Tenancy, identity and roles; ADR-0026; ADR-0031, ADR-0034.
@@ -128,6 +130,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on
 - The platform path never reads tenant data: the platform role can call only the provisioning function on tenant tables, and a test proves it reads zero tenant rows.
 - The super admin can invite an additional tenant admin to an existing tenant.
 - Tenant creation is written to the platform audit chain and to the new tenant's own chain.
+- Moves the Tenants preview descriptor into `productionFeatures` (F-02) with a real page and updates the pinned-list test.
 
 ## M2 — Robots connect
 
@@ -340,6 +343,7 @@ Depends on: F-03, F-12. Inputs: none.
 - `install` runs the realm provisioning script and the bootstrap command from F-04 to create the first super admin; `upgrade` reruns the realm script.
 - Key handling per ADR-0027 and ADR-0030: install generates the per-install keys (robot CA with offline root and intermediate, signing key and master key from ADR-0027; internal service CA from ADR-0030) and hands the robot root CA key to the operator; install issues one internal certificate per service and `upgrade` renews them before expiry; `status` shows each certificate's expiry; backup exports keys encrypted with an operator passphrase; intermediate and signing key rotation commands; restore tested with and without keys.
 - Internal TLS (ADR-0030) for `backup`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- Adds HSTS to the console's headers (`deploy/compose/nginx/includes/console-headers.conf`, F-02) once install certificates are provisioned and renewed, with a `max-age` chosen then.
 
 ### F-30 RustFS pilot test suite — Lite — todo
 Implements: Deployment (object storage); Risk R3; D-12.

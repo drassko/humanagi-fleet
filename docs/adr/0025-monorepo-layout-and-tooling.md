@@ -35,6 +35,8 @@ CLAUDE.md §4 proposes the repository layout and tooling defaults and says the f
 | Object storage | `rustfs/rustfs:1.0.7` | Runs as UID 10001 (matches CLAUDE.md §18); data in `/data`; credentials `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY`; TLS from `RUSTFS_TLS_PATH` (`rustfs_cert.pem`, `rustfs_key.pem`); `curl` present; health at `/health`. |
 | Identity | `quay.io/keycloak/keycloak:26.8.2` | Runs as UID 1000; bash and a JDK 21 (with `jdk.compiler` and `java.net.http`) present, no curl/openssl. The management port inherits HTTPS, so the health check is a JDK source-file probe (ADR-0030). `KC_CACHE=local` closes the cluster ports. `start-dev` re-enables plain HTTP even with `KC_HTTP_ENABLED=false`, so dev also uses `start --import-realm`. |
 | Reverse proxy | `nginx:1.30.9-alpine` | `curl` present for the health check. |
+
+*(Note, 2026-12-14, F-02: `nginx:1.30.9-alpine` is now the base of the `humanagi/nginx` image, which contains the console build; the decision is unchanged.)*
 | Migrations | `amacneil/dbmate:2.39.0` | Requires a `-- migrate:down` marker in every file; it stays empty (forward-only). `DBMATE_NO_DUMP_SCHEMA=true`. |
 
 **Tooling**
