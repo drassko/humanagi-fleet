@@ -1180,6 +1180,19 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
   - `check-isolation.sh` passes with the new probes (the three refused paths, api → Keycloak over TLS 1.3 only, no port on the one-shot services). A request with `?code=…&login_hint=…` left no query string in Nginx's access log.
   - Lint, typecheck, `pnpm test` (the API's unit tests are now 109), `check:docs`, `check:workspaces`, the migration checks, the tools tests and the Compose configuration check against `.env.example` pass.
 
+**Phase 3 (provisioning and the bootstrap commands), 2026-12-14.**
+
+- **Code:** `src/provision/credential.ts` (the one-time code: 20 characters from a 56-character alphabet without 0, O, 1, l, I; the temporary password with `UPDATE_PASSWORD` and `CONFIGURE_TOTP`), `service.ts` (`createSuperAdmin`, `createTenant`, `resetCredentials`, with `ProvisionRefused` for operator-actionable refusals), `cli.ts` (the three commands, `--json`, exit codes 0 done, 1 refused, 2 could not run); `holdsSuperAdmin` in `src/db/platform.ts`; the three root scripts.
+- **Beside the plan:**
+  - Keycloak's organization search matches names and domains, not aliases, so the service lists organizations (100 a page) and matches the alias exactly. Organization names are unique in Keycloak: a second tenant with an existing name and another alias is refused with a message.
+  - `tenant:create` steps 2 and 3 write their `platform.tenant.registered` entry only when they changed something, so a rerun of a finished command adds no empty rows; step 6 likewise.
+  - A rerun of a finished `tenant:create` or `create-super-admin` reuses the user it created and prints a new one-time code with a new expiry (the same path as a resumed run).
+  - The organization-membership call takes the user ID as a JSON string body (M0/M1 spike, Q6); 409 (already a member) counts as done.
+  - `person:reset-credentials` sets both required actions for every person it resets; in F-04 only admins exist, and F-31 decides the rule for other roles.
+- **Tests:** `credential.test.ts` (4: the code's alphabet and length, no repeats in 500, argument parsing); `test/provision/provision.int.test.ts` (8: a full `tenant:create` with its eight platform audit rows in order; a resume after a failure at the organization call and at the membership call, ending with one organization, one member, the same person and a new code; an existing account refused; an alias held by another tenant name refused; `create-super-admin` with one grant row across two runs; `reset-credentials` ending the person's sessions while Keycloak is unreachable; unknown and ambiguous emails refused). Failures are injected through the `fetch` passed to the Keycloak client.
+- **On the dev stack:** `pnpm platform:create-super-admin` and `pnpm tenant:create` created a super admin and the tenant `dev-plant` with its first admin, printing the link and a 20-character one-time code; a refusal exited 1 and a usage error 2. The links are those of §8 (`intent=platform` and `intent=tenant&org=<alias>`, each with `login_hint` and `step_up=1`).
+- **Gate:** `pnpm test:db` 166 tests in 14 files; `pnpm test` passes (the API's unit tests are now 113); lint, typecheck, `check:docs`, `check:workspaces` and both migration checks pass.
+
 
 --------------------------------------------------------------------------------
 

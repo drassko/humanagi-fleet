@@ -198,3 +198,12 @@ export async function findPersonsByEmail(
 }
 
 export { isUuid };
+
+/** Whether the person holds the super admin grant (provisioning reads it directly). */
+export async function holdsSuperAdmin(q: Query, personId: string): Promise<boolean> {
+  const rows = await q.query<{ held: boolean }>(
+    "SELECT EXISTS (SELECT 1 FROM app.platform_grants WHERE person_id = $1) AS held",
+    [personId],
+  );
+  return rows[0]?.held === true;
+}
