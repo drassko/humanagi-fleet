@@ -67,6 +67,12 @@ const ctx = (): TenantContext => ({
   actor: { kind: "system" },
 });
 
+/** The tenant runner for runOutsideEffect: each call opens its own db.tx with a fresh context. */
+const viaTx =
+  (d: Pick<Db, "tx">) =>
+  <T>(fn: (q: Query) => Promise<T>): Promise<T> =>
+    d.tx(ctx(), fn);
+
 const addSite = async (q: Query): Promise<void> => {
   await q.query("INSERT INTO app.sites (tenant_id, name, timezone) VALUES ($1, $2, 'UTC')", [
     seed.A.tenantId,
@@ -114,7 +120,7 @@ describe("runOutsideEffect", () => {
   it("records requested, makes the call, then records succeeded pointing at the request", async () => {
     const { logger, lines } = capture();
     const result = await withTestActions(TEST_ACTIONS, () =>
-      runOutsideEffect(db, ctx(), EFFECT, addSite, () => Promise.resolve("invited"), logger),
+      runOutsideEffect(viaTx(db), EFFECT, addSite, () => Promise.resolve("invited"), logger),
     );
     expect(result).toBe("invited");
     const rows = await outcomeRows();
@@ -128,8 +134,7 @@ describe("runOutsideEffect", () => {
     await expect(
       withTestActions(TEST_ACTIONS, () =>
         runOutsideEffect(
-          db,
-          ctx(),
+          viaTx(db),
           EFFECT,
           addSite,
           () => Promise.reject(new Error("refused")),
@@ -144,7 +149,7 @@ describe("runOutsideEffect", () => {
     const { logger, lines } = capture();
     const { wrapped, calls } = flaky((n) => (n === 1 ? "commit" : busy()));
     const result = await withTestActions(TEST_ACTIONS, () =>
-      runOutsideEffect(wrapped, ctx(), EFFECT, addSite, () => Promise.resolve("sent"), logger),
+      runOutsideEffect(viaTx(wrapped), EFFECT, addSite, () => Promise.resolve("sent"), logger),
     );
     expect(result).toBe("sent");
     expect(calls()).toBe(4); // transaction 1, then 3 outcome attempts
@@ -159,7 +164,7 @@ describe("runOutsideEffect", () => {
     const { logger, lines } = capture();
     const { wrapped } = flaky((n) => (n === 2 ? "commit-then-lose" : "commit"));
     await withTestActions(TEST_ACTIONS, () =>
-      runOutsideEffect(wrapped, ctx(), EFFECT, addSite, () => Promise.resolve("sent"), logger),
+      runOutsideEffect(viaTx(wrapped), EFFECT, addSite, () => Promise.resolve("sent"), logger),
     );
     expect((await outcomeRows()).map((r) => r.stage)).toEqual(["requested", "succeeded"]);
     expect(lines.some((l) => l["event"] === "audit.outcome.unrecorded")).toBe(false);
@@ -173,8 +178,7 @@ describe("runOutsideEffect", () => {
       await expect(
         withTestActions(TEST_ACTIONS, () =>
           runOutsideEffect(
-            wrapped,
-            ctx(),
+            viaTx(wrapped),
             EFFECT,
             addSite,
             () => {

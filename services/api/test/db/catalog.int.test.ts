@@ -224,6 +224,80 @@ describe("catalog and roles", () => {
     ]);
   });
 
+  // F-04 (plan item 6): the three platform tables are reachable only through
+  // definer functions, except humanagi_platform's grants on platform_grants.
+  it("grants on the F-04 tables are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('console_sessions', 'platform_grants', 'person_settings', 'tenants', 'persons')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "persons:humanagi_platform:INSERT",
+      "persons:humanagi_platform:SELECT",
+      "persons:humanagi_platform:UPDATE",
+      "platform_grants:humanagi_platform:INSERT",
+      "platform_grants:humanagi_platform:SELECT",
+      "tenants:humanagi_platform:INSERT",
+      "tenants:humanagi_platform:SELECT",
+      "tenants:humanagi_platform:UPDATE",
+    ]);
+  });
+
+  it("every F-04 function is a definer with a fixed search_path and its designed grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('upsert_person', 'person_code_used', 'tenant_summary', 'platform_grant_of',
+           'session_create', 'session_get', 'session_touch', 'session_delete', 'session_sweep',
+           'session_delete_by_person', 'settings_get', 'settings_put', 'provision_tenant_admin')
+       ORDER BY p.proname`,
+    );
+    const api = { prosecdef: true, search_path: true, grantees: ["humanagi_api"] };
+    const platformOnly = { prosecdef: true, search_path: true, grantees: ["humanagi_platform"] };
+    expect(Object.fromEntries(result.rows.map(({ proname, ...rest }) => [proname, rest]))).toEqual({
+      person_code_used: api,
+      platform_grant_of: api,
+      provision_tenant_admin: platformOnly,
+      session_create: api,
+      session_delete: api,
+      session_delete_by_person: platformOnly,
+      session_get: api,
+      session_sweep: api,
+      session_touch: api,
+      settings_get: api,
+      settings_put: api,
+      tenant_summary: api,
+      upsert_person: {
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_api", "humanagi_platform"],
+      },
+    });
+  });
+
+  it("no function other than session_create names step_up_at (no MFA bypass ships)", async () => {
+    const result = await superuser.query<{ proname: string }>(
+      `SELECT p.proname FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace AND p.prosrc LIKE '%step_up_at%'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.proname)).toEqual(["session_create"]);
+  });
+
   it("the four append-only triggers fire ALWAYS", async () => {
     const result = await superuser.query<{ trigger: string }>(
       `SELECT c.relname || ':' || t.tgname || ':' || t.tgenabled::text AS trigger

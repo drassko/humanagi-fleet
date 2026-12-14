@@ -16,6 +16,16 @@ export interface ActionSpec {
 }
 
 const Digits = Type.String({ pattern: "^[0-9]+$" });
+const Uuid = Type.String({
+  pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+});
+const Alias = Type.String({ pattern: "^[a-z0-9][a-z0-9-]{0,62}$" });
+/** The bootstrap command that wrote a platform row (F-04, Technical Plan §8). */
+const Command = Type.Union([
+  Type.Literal("platform:create-super-admin"),
+  Type.Literal("tenant:create"),
+  Type.Literal("person:reset-credentials"),
+]);
 
 export const AUDIT_ACTIONS = {
   // Row 1 of every chain. A tenant chain records the platform row that opened it.
@@ -29,6 +39,69 @@ export const AUDIT_ACTIONS = {
     targetKind: "tenant",
     stages: ["done"],
     details: Type.Object({}, { additionalProperties: false }),
+  },
+  // F-04 (Technical Plan §13). Platform-chain actions are written by the
+  // bootstrap commands as actor `system`, with the command's name in details.
+  "platform.tenant.requested": {
+    targetKind: "tenant",
+    stages: ["requested", "succeeded", "failed"],
+    details: Type.Object({ command: Command, alias: Alias }, { additionalProperties: false }),
+  },
+  "platform.tenant.registered": {
+    targetKind: "tenant",
+    stages: ["done"],
+    details: Type.Object(
+      { command: Command, tenant_id: Uuid, org_id: Type.String({ maxLength: 64 }) },
+      { additionalProperties: false },
+    ),
+  },
+  "platform.tenant.created": {
+    targetKind: "tenant",
+    stages: ["done"],
+    details: Type.Object({ command: Command, tenant_id: Uuid }, { additionalProperties: false }),
+  },
+  "platform.tenant_admin.invited": {
+    targetKind: "person",
+    stages: ["requested", "succeeded", "failed"],
+    details: Type.Object({ command: Command, tenant_id: Uuid }, { additionalProperties: false }),
+  },
+  "platform.super_admin.invited": {
+    targetKind: "person",
+    stages: ["requested", "succeeded", "failed"],
+    details: Type.Object({ command: Command }, { additionalProperties: false }),
+  },
+  "platform.super_admin.granted": {
+    targetKind: "person",
+    stages: ["done"],
+    details: Type.Object({ command: Command, person_id: Uuid }, { additionalProperties: false }),
+  },
+  "platform.credentials.reset": {
+    targetKind: "person",
+    stages: ["requested", "succeeded", "failed"],
+    details: Type.Object({ command: Command, person_id: Uuid }, { additionalProperties: false }),
+  },
+  "platform.person.provisioned": {
+    targetKind: "person",
+    stages: ["done"],
+    details: Type.Object(
+      { command: Command, person_id: Uuid, tenant_id: Type.Optional(Uuid) },
+      { additionalProperties: false },
+    ),
+  },
+  // Written inside app.provision_tenant_admin (the migration), listed here so
+  // the closed list names every action in the log.
+  "users.membership.created": {
+    targetKind: "membership",
+    stages: ["done"],
+    details: Type.Object({ tenant_id: Uuid, person_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.role_grant.granted": {
+    targetKind: "role_grant",
+    stages: ["done"],
+    details: Type.Object(
+      { tenant_id: Uuid, person_id: Uuid, role: Type.Literal("tenant_admin") },
+      { additionalProperties: false },
+    ),
   },
 } as const satisfies Record<string, ActionSpec>;
 

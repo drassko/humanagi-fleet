@@ -1,0 +1,185 @@
+/**
+ * The transaction core shared by the tenant entry point (`db.tx`, F-03/F-05)
+ * and the platform transaction (`platformDb.platformTx`, F-04): the statement
+ * guard, queued audit entries, the commit check (no change without an entry),
+ * the appends as the last statements, and commit-outcome handling.
+ */
+import type pg from "pg";
+import { checkEntry, type AuditEntry, type CheckedEntry } from "../audit/entry.js";
+import {
+  AuditMissing,
+  AuditWriteFailed,
+  commitError,
+  TransactionControlRefused,
+} from "./errors.js";
+
+/** The appended row of a queued entry; `seq` is readable only after the commit. */
+export interface AuditRef {
+  readonly seq: bigint;
+}
+
+/** What a transaction callback may do: parameterised queries, returning rows, and audit entries. */
+export interface Query {
+  query<R extends object = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<R[]>;
+  audit(entry: AuditEntry): AuditRef;
+}
+
+export interface TxOptions {
+  /** A fixed reason for a change with nothing to audit (the anchor runner, the verifier, test fixtures). */
+  auditExempt?: string;
+}
+
+const TRANSACTION_CONTROL = new Set([
+  "BEGIN",
+  "START",
+  "COMMIT",
+  "END",
+  "ROLLBACK",
+  "ABORT",
+  "SAVEPOINT",
+  "RELEASE",
+  "PREPARE",
+]);
+
+/**
+ * The first keyword of a statement, upper-cased, after whitespace, `--` and
+ * `/* *\/` comments and opening parentheses. Exported for the unit tests.
+ */
+export function firstKeyword(sql: string): string {
+  let i = 0;
+  for (;;) {
+    while (i < sql.length && /[\s(]/.test(sql.charAt(i))) i += 1;
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i);
+      i = end === -1 ? sql.length : end + 1;
+    } else if (sql.startsWith("/*", i)) {
+      const end = sql.indexOf("*/", i + 2);
+      i = end === -1 ? sql.length : end + 2;
+    } else {
+      break;
+    }
+  }
+  const match = /^[A-Za-z_]+/.exec(sql.slice(i));
+  return match ? match[0].toUpperCase() : "";
+}
+
+/** A queued entry's reference; `seq` is set after COMMIT. */
+class Ref implements AuditRef {
+  #seq: bigint | undefined;
+  #state: "pending" | "committed" | "rolled back" = "pending";
+  get seq(): bigint {
+    if (this.#state !== "committed" || this.#seq === undefined) {
+      throw new Error(`AuditRef read before its transaction committed (${this.#state})`);
+    }
+    return this.#seq;
+  }
+  commit(seq: bigint): void {
+    this.#seq = seq;
+    this.#state = "committed";
+  }
+  rollBack(): void {
+    this.#state = "rolled back";
+  }
+}
+
+export interface AuditedTxSpec {
+  /** The opening statements (BEGIN and, for tenants, the role switch). */
+  begin: string;
+  /** Sets the transaction's context after `begin`. */
+  setup(client: pg.PoolClient): Promise<void>;
+  /** Appends one checked entry and returns its sequence number. */
+  append(client: pg.PoolClient, entry: CheckedEntry): Promise<bigint>;
+}
+
+export async function runAuditedTx<T>(
+  pool: pg.Pool,
+  spec: AuditedTxSpec,
+  fn: (q: Query) => Promise<T>,
+  txOptions: TxOptions = {},
+): Promise<T> {
+  if (txOptions.auditExempt !== undefined && txOptions.auditExempt.trim() === "") {
+    throw new Error("auditExempt needs a reason");
+  }
+  const client = await pool.connect();
+  // A connection lost mid-transaction emits 'error' on the checked-out client;
+  // without a listener Node would crash. The failing query reports it instead.
+  const onClientError = (): void => undefined;
+  client.on("error", onClientError);
+  let open = true;
+  const queued: { entry: CheckedEntry; ref: Ref }[] = [];
+  const q: Query = {
+    async query<R extends object>(sql: string, params?: unknown[]): Promise<R[]> {
+      if (!open) throw new Error("Query used after its transaction ended");
+      if (TRANSACTION_CONTROL.has(firstKeyword(sql))) {
+        throw new TransactionControlRefused(
+          "Transaction control belongs to db.tx; handler code cannot run it",
+        );
+      }
+      // The extended protocol refuses more than one statement per call, so a
+      // statement cannot hide a COMMIT behind a semicolon.
+      const config = { text: sql, values: params ?? [], queryMode: "extended" } as pg.QueryConfig;
+      const result = await client.query<R>(config);
+      return result.rows;
+    },
+    audit(entry: AuditEntry): AuditRef {
+      if (!open) throw new Error("Query used after its transaction ended");
+      const ref = new Ref();
+      queued.push({ entry: checkEntry(entry), ref });
+      return ref;
+    },
+  };
+
+  let discard = false;
+  let committing = false;
+  try {
+    await client.query(spec.begin);
+    await spec.setup(client);
+    const value = await fn(q);
+    open = false;
+
+    // No change without an entry: a written or locked row assigns a transaction ID.
+    const wrote = await client.query<{ wrote: boolean }>(
+      "SELECT pg_current_xact_id_if_assigned() IS NOT NULL AS wrote",
+    );
+    if (wrote.rows[0]?.wrote && queued.length === 0 && txOptions.auditExempt === undefined) {
+      throw new AuditMissing("The transaction changed data without an audit entry");
+    }
+
+    // The appends come last, so the head lock is held only until the commit.
+    const seqs: bigint[] = [];
+    for (const { entry } of queued) {
+      try {
+        seqs.push(await spec.append(client, entry));
+      } catch (err) {
+        throw new AuditWriteFailed("The audit entry could not be written", { cause: err });
+      }
+    }
+
+    committing = true;
+    try {
+      await client.query("COMMIT");
+    } catch (err) {
+      throw commitError(err);
+    }
+    queued.forEach(({ ref }, i) => ref.commit(seqs[i] ?? 0n));
+    return value;
+  } catch (err) {
+    open = false;
+    for (const { ref } of queued) ref.rollBack();
+    if (!committing) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // The connection is unusable; it is destroyed instead of returned to the pool.
+        discard = true;
+      }
+    } else {
+      discard = true;
+    }
+    throw err;
+  } finally {
+    open = false;
+    client.removeListener("error", onClientError);
+    client.release(discard);
+  }
+}

@@ -8,22 +8,21 @@
  * the transaction's actor, `q.audit`, the commit check (no change without an
  * audit entry) and a statement guard that keeps handler code from ending the
  * transaction; and the reads and status writes the anchor runner and the
- * verifier use.
+ * verifier use. F-04 adds the sign-in and session lookups the API makes through
+ * narrow SECURITY DEFINER functions (design docs/designs/F-04-keycloak-login.md,
+ * Technical Plan §6). The transaction core lives in `audited-tx.ts`, shared
+ * with the platform transaction in `platform.ts`.
  */
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { checkEntry, type AuditEntry, type CheckedEntry } from "../audit/entry.js";
 import type { DbConfig } from "../config.js";
-import {
-  AuditMissing,
-  AuditWriteFailed,
-  commitError,
-  TenantContextMissing,
-  TransactionControlRefused,
-} from "./errors.js";
+import { runAuditedTx, type Query, type TxOptions } from "./audited-tx.js";
+import { TenantContextMissing } from "./errors.js";
 
 export { isTenantContextError, TenantContextMissing } from "./errors.js";
 export type { AuditEntry } from "../audit/entry.js";
+export { firstKeyword } from "./audited-tx.js";
+export type { AuditRef, Query, TxOptions } from "./audited-tx.js";
 export type { Stage } from "../audit/actions.js";
 
 /** Who makes the change. Later items add their kinds (F-08, F-21, F-24, F-40). */
@@ -35,22 +34,6 @@ export interface TenantContext {
   /** The person, for `app.current_grants()`; a `person` actor takes its ID from here. */
   personId?: string;
   actor: Actor;
-}
-
-export interface TxOptions {
-  /** A fixed reason for a change with nothing to audit (the anchor runner, the verifier, test fixtures). */
-  auditExempt?: string;
-}
-
-/** The appended row of a queued entry; `seq` is readable only after the commit. */
-export interface AuditRef {
-  readonly seq: bigint;
-}
-
-/** What a transaction callback may do: parameterised queries, returning rows, and audit entries. */
-export interface Query {
-  query<R extends object = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<R[]>;
-  audit(entry: AuditEntry): AuditRef;
 }
 
 export interface ResolvedTenant {
@@ -112,9 +95,55 @@ export interface ChainEntry {
   openedSeq: bigint | null;
 }
 
+/** A console session row (Technical Plan §1). */
+export interface SessionRow {
+  personId: string;
+  authority: "platform" | "tenant";
+  tenantId: string | null;
+  orgAlias: string | null;
+  kcSid: string;
+  stepUpAt: Date | null;
+  createdAt: Date;
+  lastActiveAt: Date;
+  expiresAt: Date;
+}
+
+export interface NewSession {
+  idHash: Buffer;
+  personId: string;
+  authority: "platform" | "tenant";
+  tenantId: string | null;
+  orgAlias: string | null;
+  kcSid: string;
+  stepUpAt: Date | null;
+  now: Date;
+  expiresAt: Date;
+}
+
+export interface Settings {
+  theme: "dark" | "light";
+  navCollapsed: boolean;
+}
+
 export interface Db {
   tx<T>(ctx: TenantContext, fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T>;
   resolveTenant(orgId: string): Promise<ResolvedTenant | null>;
+  // Sign-in and sessions (F-04, Technical Plan §6). Each runs on its own pool connection.
+  upsertPerson(
+    subject: string,
+    name: string,
+    email: string | null,
+  ): Promise<{ personId: string; codeExpiresAt: Date | null }>;
+  personCodeUsed(personId: string): Promise<void>;
+  tenantSummary(tenantId: string): Promise<{ name: string; status: string } | null>;
+  platformGrantOf(personId: string): Promise<boolean>;
+  sessionCreate(session: NewSession): Promise<void>;
+  sessionGet(idHash: Buffer): Promise<SessionRow | null>;
+  sessionTouch(idHash: Buffer, now: Date): Promise<void>;
+  sessionDelete(idHash: Buffer): Promise<void>;
+  sessionSweep(now: Date, idleS: number): Promise<number>;
+  settingsGet(idHash: Buffer): Promise<Settings | null>;
+  settingsPut(idHash: Buffer, settings: Settings, now: Date): Promise<void>;
   ping(): Promise<void>;
   close(): Promise<void>;
   // For the anchor runner and the verifier (F-05, Technical Plan §7 and §8).
@@ -167,59 +196,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
-}
-
-const TRANSACTION_CONTROL = new Set([
-  "BEGIN",
-  "START",
-  "COMMIT",
-  "END",
-  "ROLLBACK",
-  "ABORT",
-  "SAVEPOINT",
-  "RELEASE",
-  "PREPARE",
-]);
-
-/**
- * The first keyword of a statement, upper-cased, after whitespace, `--` and
- * `/* *\/` comments and opening parentheses. Exported for the unit tests.
- */
-export function firstKeyword(sql: string): string {
-  let i = 0;
-  for (;;) {
-    while (i < sql.length && /[\s(]/.test(sql.charAt(i))) i += 1;
-    if (sql.startsWith("--", i)) {
-      const end = sql.indexOf("\n", i);
-      i = end === -1 ? sql.length : end + 1;
-    } else if (sql.startsWith("/*", i)) {
-      const end = sql.indexOf("*/", i + 2);
-      i = end === -1 ? sql.length : end + 2;
-    } else {
-      break;
-    }
-  }
-  const match = /^[A-Za-z_]+/.exec(sql.slice(i));
-  return match ? match[0].toUpperCase() : "";
-}
-
-/** A queued entry's reference; `seq` is set after COMMIT. */
-class Ref implements AuditRef {
-  #seq: bigint | undefined;
-  #state: "pending" | "committed" | "rolled back" = "pending";
-  get seq(): bigint {
-    if (this.#state !== "committed" || this.#seq === undefined) {
-      throw new Error(`AuditRef read before its transaction committed (${this.#state})`);
-    }
-    return this.#seq;
-  }
-  commit(seq: bigint): void {
-    this.#seq = seq;
-    this.#state = "committed";
-  }
-  rollBack(): void {
-    this.#state = "rolled back";
-  }
 }
 
 const toBigint = (v: string | null): bigint | null => (v === null ? null : BigInt(v));
@@ -328,66 +304,21 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     if (ctx.actor.kind === "person" && ctx.personId === undefined) {
       throw new TenantContextMissing("person actor without personId");
     }
-    if (txOptions.auditExempt !== undefined && txOptions.auditExempt.trim() === "") {
-      throw new Error("auditExempt needs a reason");
-    }
     const actorId = ctx.actor.kind === "person" ? (ctx.personId ?? "") : "";
-
-    const client = await pool.connect();
-    // A connection lost mid-transaction emits 'error' on the checked-out client;
-    // without a listener Node would crash. The failing query reports it instead.
-    const onClientError = (): void => undefined;
-    client.on("error", onClientError);
-    let open = true;
-    const queued: { entry: CheckedEntry; ref: Ref }[] = [];
-    const q: Query = {
-      async query<R extends object>(sql: string, params?: unknown[]): Promise<R[]> {
-        if (!open) throw new Error("Query used after its transaction ended");
-        if (TRANSACTION_CONTROL.has(firstKeyword(sql))) {
-          throw new TransactionControlRefused(
-            "Transaction control belongs to db.tx; handler code cannot run it",
-          );
-        }
-        // The extended protocol refuses more than one statement per call, so a
-        // statement cannot hide a COMMIT behind a semicolon.
-        const config = { text: sql, values: params ?? [], queryMode: "extended" } as pg.QueryConfig;
-        const result = await client.query<R>(config);
-        return result.rows;
-      },
-      audit(entry: AuditEntry): AuditRef {
-        if (!open) throw new Error("Query used after its transaction ended");
-        const ref = new Ref();
-        queued.push({ entry: checkEntry(entry), ref });
-        return ref;
-      },
-    };
-
-    let discard = false;
-    let committing = false;
-    try {
-      await client.query(TX_PRELUDE);
-      await client.query(TX_CONTEXT, [
-        ctx.tenantId,
-        ctx.requestId,
-        ctx.personId ?? "",
-        ctx.actor.kind,
-        actorId,
-      ]);
-      const value = await fn(q);
-      open = false;
-
-      // No change without an entry: a written or locked row assigns a transaction ID.
-      const wrote = await client.query<{ wrote: boolean }>(
-        "SELECT pg_current_xact_id_if_assigned() IS NOT NULL AS wrote",
-      );
-      if (wrote.rows[0]?.wrote && queued.length === 0 && txOptions.auditExempt === undefined) {
-        throw new AuditMissing("The transaction changed data without an audit entry");
-      }
-
-      // The appends come last, so the head lock is held only until the commit.
-      const seqs: bigint[] = [];
-      for (const { entry } of queued) {
-        try {
+    return runAuditedTx(
+      pool,
+      {
+        begin: TX_PRELUDE,
+        async setup(client) {
+          await client.query(TX_CONTEXT, [
+            ctx.tenantId,
+            ctx.requestId,
+            ctx.personId ?? "",
+            ctx.actor.kind,
+            actorId,
+          ]);
+        },
+        async append(client, entry) {
           const rows = await client.query<{ seq: string }>(APPEND, [
             entry.action,
             entry.stage,
@@ -397,39 +328,12 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
             entry.reason,
             JSON.stringify(entry.details),
           ]);
-          seqs.push(BigInt(rows.rows[0]?.seq ?? "0"));
-        } catch (err) {
-          throw new AuditWriteFailed("The audit entry could not be written", { cause: err });
-        }
-      }
-
-      committing = true;
-      try {
-        await client.query("COMMIT");
-      } catch (err) {
-        throw commitError(err);
-      }
-      queued.forEach(({ ref }, i) => ref.commit(seqs[i] ?? 0n));
-      return value;
-    } catch (err) {
-      open = false;
-      for (const { ref } of queued) ref.rollBack();
-      if (!committing) {
-        try {
-          await client.query("ROLLBACK");
-        } catch {
-          // The connection is unusable; it is destroyed instead of returned to the pool.
-          discard = true;
-        }
-      } else {
-        discard = true;
-      }
-      throw err;
-    } finally {
-      open = false;
-      client.removeListener("error", onClientError);
-      client.release(discard);
-    }
+          return BigInt(rows.rows[0]?.seq ?? "0");
+        },
+      },
+      fn,
+      txOptions,
+    );
   }
 
   async function resolveTenant(orgId: string): Promise<ResolvedTenant | null> {
@@ -439,6 +343,115 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     );
     const row = result.rows[0];
     return row ? { tenantId: row.tenant_id, status: row.status } : null;
+  }
+
+  // Sign-in and sessions (F-04, Technical Plan §6) ----------------------------
+
+  async function upsertPerson(subject: string, name: string, email: string | null) {
+    const result = await pool.query<{ id: string; code_expires_at: Date | null }>(
+      "SELECT out_id AS id, out_code_expires_at AS code_expires_at FROM app.upsert_person($1, $2, $3)",
+      [subject, name, email],
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error("upsert_person returned no row");
+    return { personId: row.id, codeExpiresAt: row.code_expires_at };
+  }
+
+  async function personCodeUsed(personId: string): Promise<void> {
+    await pool.query("SELECT app.person_code_used($1)", [personId]);
+  }
+
+  async function tenantSummary(tenantId: string) {
+    const result = await pool.query<{ name: string; status: string }>(
+      "SELECT out_name AS name, out_status AS status FROM app.tenant_summary($1)",
+      [tenantId],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async function platformGrantOf(personId: string): Promise<boolean> {
+    const result = await pool.query<{ held: boolean }>("SELECT app.platform_grant_of($1) AS held", [
+      personId,
+    ]);
+    return result.rows[0]?.held === true;
+  }
+
+  async function sessionCreate(s: NewSession): Promise<void> {
+    await pool.query("SELECT app.session_create($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
+      s.idHash,
+      s.personId,
+      s.authority,
+      s.tenantId,
+      s.orgAlias,
+      s.kcSid,
+      s.stepUpAt,
+      s.now,
+      s.expiresAt,
+    ]);
+  }
+
+  async function sessionGet(idHash: Buffer): Promise<SessionRow | null> {
+    const result = await pool.query<{
+      person_id: string;
+      authority: "platform" | "tenant";
+      session_tenant_id: string | null;
+      session_org_alias: string | null;
+      kc_sid: string;
+      step_up_at: Date | null;
+      created_at: Date;
+      last_active_at: Date;
+      expires_at: Date;
+    }>(
+      "SELECT person_id, authority, session_tenant_id, session_org_alias, kc_sid, step_up_at, created_at, last_active_at, expires_at FROM app.session_get($1)",
+      [idHash],
+    );
+    const r = result.rows[0];
+    if (!r) return null;
+    return {
+      personId: r.person_id,
+      authority: r.authority,
+      tenantId: r.session_tenant_id,
+      orgAlias: r.session_org_alias,
+      kcSid: r.kc_sid,
+      stepUpAt: r.step_up_at,
+      createdAt: r.created_at,
+      lastActiveAt: r.last_active_at,
+      expiresAt: r.expires_at,
+    };
+  }
+
+  async function sessionTouch(idHash: Buffer, now: Date): Promise<void> {
+    await pool.query("SELECT app.session_touch($1, $2)", [idHash, now]);
+  }
+
+  async function sessionDelete(idHash: Buffer): Promise<void> {
+    await pool.query("SELECT app.session_delete($1)", [idHash]);
+  }
+
+  async function sessionSweep(now: Date, idleS: number): Promise<number> {
+    const result = await pool.query<{ n: number }>("SELECT app.session_sweep($1, $2) AS n", [
+      now,
+      idleS,
+    ]);
+    return result.rows[0]?.n ?? 0;
+  }
+
+  async function settingsGet(idHash: Buffer): Promise<Settings | null> {
+    const result = await pool.query<{ theme: "dark" | "light"; nav_collapsed: boolean }>(
+      "SELECT out_theme AS theme, out_nav_collapsed AS nav_collapsed FROM app.settings_get($1)",
+      [idHash],
+    );
+    const r = result.rows[0];
+    return r ? { theme: r.theme, navCollapsed: r.nav_collapsed } : null;
+  }
+
+  async function settingsPut(idHash: Buffer, s: Settings, now: Date): Promise<void> {
+    await pool.query("SELECT app.settings_put($1, $2, $3, $4)", [
+      idHash,
+      s.theme,
+      s.navCollapsed,
+      now,
+    ]);
   }
 
   async function ping(): Promise<void> {
@@ -586,6 +599,17 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
   return {
     tx,
     resolveTenant,
+    upsertPerson,
+    personCodeUsed,
+    tenantSummary,
+    platformGrantOf,
+    sessionCreate,
+    sessionGet,
+    sessionTouch,
+    sessionDelete,
+    sessionSweep,
+    settingsGet,
+    settingsPut,
     ping,
     close,
     auditChains,

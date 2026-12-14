@@ -1,6 +1,13 @@
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { correlationId, createLogger, isSecretKey, withContext } from "./logger.js";
+import {
+  correlationId,
+  createLogger,
+  isSecretKey,
+  REDACTED,
+  withContext,
+  withExactRedaction,
+} from "./logger.js";
 
 function capture() {
   const lines: Record<string, unknown>[] = [];
@@ -151,5 +158,37 @@ describe("correlation IDs", () => {
       "x",
     );
     expect(lines[0]).toMatchObject({ correlation_id: "c-1", request_id: "q-1" });
+  });
+});
+
+describe("withExactRedaction (F-04, Technical Plan §12)", () => {
+  it("redacts the named keys at any depth and leaves similar names alone", () => {
+    const { lines, stream } = capture();
+    const log = withExactRedaction(createLogger("api", stream), ["code", "state", "nonce"]);
+    log.info(
+      { code: "abc", body: { state: "s1", nonce: "n1" }, statusCode: 302, err_code: "E1" },
+      "cb",
+    );
+    expect(lines[0]).toMatchObject({
+      code: REDACTED,
+      body: { state: REDACTED, nonce: REDACTED },
+      statusCode: 302,
+      err_code: "E1",
+    });
+  });
+
+  it("leaves the root logger unchanged: state and code stay visible elsewhere", () => {
+    const { lines, stream } = capture();
+    createLogger("api", stream).info({ state: "ok", code: "55P03" }, "anchor");
+    expect(lines[0]).toMatchObject({ state: "ok", code: "55P03" });
+  });
+
+  it("still applies the root list (secrets) after the exact keys", () => {
+    const { lines, stream } = capture();
+    withExactRedaction(createLogger("api", stream), ["code"]).warn({
+      client_secret: "x",
+      code: "y",
+    });
+    expect(lines[0]).toMatchObject({ client_secret: REDACTED, code: REDACTED });
   });
 });

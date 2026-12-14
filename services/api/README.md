@@ -41,10 +41,10 @@ A state-changing route that writes nothing to tenant tables (for example a logou
 A Keycloak call or a robot command cannot be rolled back with the transaction. Use `runOutsideEffect` from [`src/audit/outside-effect.ts`](src/audit/outside-effect.ts):
 
 ```ts
-const result = await runOutsideEffect(db, ctx, { action, target, details }, async (q) => { /* database change */ }, () => keycloak.call(), logger);
+const result = await runOutsideEffect((fn) => db.tx(ctx, fn), { action, target, details }, async (q) => { /* database change */ }, () => keycloak.call(), logger);
 ```
 
-It commits the change with a `requested` row, makes the call only after that commit, then writes `succeeded` or `failed` pointing at the request. The outcome write is retried up to 3 times and never repeats the call; if it still fails, `audit.outcome.unrecorded` is logged and the call's own result is returned.
+The first argument runs one transaction: `(fn) => db.tx(ctx, fn)` for a tenant change, or `(fn) => platformDb.platformTx(pctx, fn)` for a platform one (F-04). It commits the change with a `requested` row, makes the call only after that commit, then writes `succeeded` or `failed` pointing at the request. The outcome write is retried up to 3 times and never repeats the call; if it still fails, `audit.outcome.unrecorded` is logged and the call's own result is returned.
 
 ### Anchors: copy them off the host
 

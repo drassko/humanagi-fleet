@@ -135,3 +135,50 @@ export function withContext<L extends { child(bindings: LogContext): L }>(
 ): L {
   return logger.child(context);
 }
+
+/**
+ * Replaces the values of the given keys (exact, case-sensitive names) at any
+ * depth. Used for fields that are secret in one module but ordinary elsewhere:
+ * the sign-in module's `code`, `state` and `nonce` (F-04, Technical Plan §12),
+ * which the root list cannot hold without hiding every `err.code` and the audit
+ * runner's chain `state`.
+ */
+export function redactExact(
+  value: unknown,
+  keys: ReadonlySet<string>,
+  seen: WeakSet<object> = new WeakSet(),
+): unknown {
+  if (value === null || typeof value !== "object" || isKeptAsIs(value)) return value;
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((v) => redactExact(v, keys, seen));
+  if (value instanceof Error) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, keys.has(k) ? REDACTED : redactExact(v, keys, seen)]),
+  );
+}
+
+type LogFn = (obj: object, msg?: string) => void;
+export interface ExactRedactingLogger {
+  debug: LogFn;
+  info: LogFn;
+  warn: LogFn;
+  error: LogFn;
+}
+
+/**
+ * A logger whose calls first redact the given exact keys, then go through the
+ * wrapped logger (and so through the root list as well).
+ */
+export function withExactRedaction(
+  logger: Pick<Logger, "debug" | "info" | "warn" | "error">,
+  keys: readonly string[],
+): ExactRedactingLogger {
+  const set = new Set(keys);
+  const wrap =
+    (level: "debug" | "info" | "warn" | "error"): LogFn =>
+    (obj, msg) => {
+      logger[level](redactExact(obj, set) as object, msg);
+    };
+  return { debug: wrap("debug"), info: wrap("info"), warn: wrap("warn"), error: wrap("error") };
+}

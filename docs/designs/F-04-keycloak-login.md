@@ -421,7 +421,7 @@ One forward-only migration (`db/migrations/<timestamp>_identity.sql`), following
 | `app.session_create(…)`, `app.session_get(id_hash)`, `app.session_touch(id_hash)`, `app.session_delete(id_hash)`, `app.session_sweep()` | `humanagi_api` | The session table; nothing else reads it |
 | `app.session_delete_by_person(person_id)` | `humanagi_platform` | Ends every session of a person; used by `person:reset-credentials` |
 | `app.settings_get(id_hash)`, `app.settings_put(id_hash, theme, nav_collapsed)` | `humanagi_api` | The settings of the person whose session this is; the person is found inside the function, never passed in |
-| `app.provision_tenant_admin(tenant_id, person_id, request_id)` | `humanagi_platform` | Sets the tenant for its own scope, inserts the `active` membership and the `tenant_admin` grant (or finds them on a resumed run), and appends `membership.created` and `role_grant.granted` to the tenant's chain. The only way the platform role touches tenant tables (F-39's "reads zero tenant rows" test moves here). Actor `system` |
+| `app.provision_tenant_admin(tenant_id, person_id, request_id)` | `humanagi_platform` | Sets the tenant for its own scope, inserts the `active` membership and the `tenant_admin` grant (or finds them on a resumed run), and appends `users.membership.created` and `users.role_grant.granted` to the tenant's chain. The only way the platform role touches tenant tables (F-39's "reads zero tenant rows" test moves here). Actor `system` |
 
 Platform-role writes to `tenants`, `persons` and `platform_grants` happen in the provisioning container through the platform transaction helper (§8).
 
@@ -542,8 +542,8 @@ New actions in the closed list (ten):
 | `platform.super_admin.granted` | Platform | `done` | The platform grant row |
 | `platform.credentials.reset` | Platform | `requested`, `succeeded`, `failed` | `person:reset-credentials` (the `requested` transaction also ends the sessions and sets the code's expiry) |
 | `platform.person.provisioned` | Platform | `done` | The person row and code expiry written by a bootstrap command |
-| `membership.created` | Tenant | `done` | The first admin's membership |
-| `role_grant.granted` | Tenant | `done` | The first admin's `tenant_admin` grant |
+| `users.membership.created` | Tenant | `done` | The first admin's membership |
+| `users.role_grant.granted` | Tenant | `done` | The first admin's `tenant_admin` grant |
 
 The audit coverage test's drivers authenticate with test sessions (§14).
 
@@ -830,7 +830,7 @@ Seven phases, each committed separately and green on its own (`pnpm lint`, `pnpm
 ##### 4. `services/api/src/audit/actions.ts` (Modify)
 
 - **Type / Scope:** the closed list.
-- **Proposed changes:** the ten actions of §13. Target kinds: `tenant` for `platform.tenant.*`; `person` for `platform.tenant_admin.invited`, `platform.super_admin.*`, `platform.credentials.reset`, `platform.person.provisioned`; `membership` and `role_grant` for the tenant-chain actions. `details` (IDs and fixed values only): the command name on every platform action; `tenant_id` on the tenant and admin actions; `role` on `role_grant.granted`.
+- **Proposed changes:** the ten actions of §13. Target kinds: `tenant` for `platform.tenant.*`; `person` for `platform.tenant_admin.invited`, `platform.super_admin.*`, `platform.credentials.reset`, `platform.person.provisioned`; `membership` and `role_grant` for the tenant-chain actions. `details` (IDs and fixed values only): the command name on every platform action; `tenant_id` on the tenant and admin actions; `role` on `users.role_grant.granted`.
 
 ##### 5. `packages/shared/src/logger.ts` and its test (Modify)
 
@@ -1133,7 +1133,31 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
 
 ## Build notes
 
-(Added per phase during the build.)
+**Phase 1 (spike and database), 2026-12-14.**
+
+- **Spike** (throwaway Keycloak 26.8.2, `start-dev`, removed afterwards; realm with the step-up flow of §7: level 1 password with maximum age 36000 s, level 2 OTP with maximum age 0, AMR references `pwd` and `otp`, `acr.loa.map`, OTP not reusable; a confidential client with PKCE and `response_mode=form_post`):
+  - `prompt=login` with `acr_values=mfa` inside an existing Keycloak session asks for the password and the OTP; `prompt=login` alone asks for the password; `auth_time` is renewed each time. **As designed.**
+  - `acr_values=mfa` without `prompt=login` right after a level-1 sign-in asks only for the OTP; asked again seconds later, it asks for the OTP again (level-2 maximum age 0). **As designed.** `auth_time` also moves on such a step-up.
+  - A first request with `acr_values=mfa` while `CONFIGURE_TOTP` is pending runs the password and the authenticator setup and returns `acr` `mfa`. **As designed.**
+  - `amr` after that first enrolment is `["pwd"]`, without `otp`. **Anticipated:** `acr` is authoritative and the missing `otp` is logged as a warning (§3).
+  - `max_age=0` inside an existing session does **not** force a new sign-in (no password asked, `auth_time` unchanged). **Differs:** the listed fallback is invalid. It is not needed, because `prompt=login` works; §3's fallback line is to be removed when the design is next edited.
+  - Logout with `client_id` and `post_logout_redirect_uri` and no `id_token_hint` shows Keycloak's "Logging out" confirmation (fields `session_code`, `confirmLogout`) and then redirects to the signed-out page; the next sign-in asks for the password. **As designed.**
+  - The form-post response is an HTML page that submits itself through an inline `<script>` (with a `history.replaceState` call containing a per-request URL) and an inline `onload` handler; `keycloak.v2`'s sign-in page has 6 inline scripts and an import map. **Anticipated loosening (§11):** the sign-in pages' CSP needs `script-src 'self' 'unsafe-inline'`; a hash cannot cover the per-request URL. The final policy is set and recorded in phase 6.
+  - **Deferred to a real browser:** the login cookie arriving at the form post through Nginx, and the theme loading the console's stable files, are checked by the end-to-end tests of phases 4–6.
+  - Stop rule: the two differences above (the invalid `max_age=0` fallback; the CSP loosening) are recorded for the author's decision before phase 4.
+- **Migration** `20261214100000_identity.sql`: as item 2. Beside the plan:
+  - The tenant-chain actions are `users.membership.created` and `users.role_grant.granted`: F-05's format CHECK requires three dot-separated parts. §13 and the closed list use these names.
+  - `app.console_sessions` has a CHECK that a tenant session has a tenant and an alias and a platform session has neither, and cascades on person and tenant deletion.
+  - `app.provision_tenant_admin` sets the transaction-local `app.tenant_id`, `app.actor_kind`, `app.actor_id` and `app.request_id`, and restores `app.tenant_id` afterwards.
+- **Code:**
+  - `src/db/audited-tx.ts` (new): the transaction core moved out of `db.tx` (statement guard, queued entries, commit check, appends, commit outcome), shared by `db.tx` and `platformDb.platformTx`. `firstKeyword`, `Query`, `AuditRef` and `TxOptions` are re-exported from `src/db/index.ts`, so callers are unchanged.
+  - `src/db/platform.ts` (new): `createPlatformDb` and the typed helpers of item 3. `platformTx` accepts the `system` actor only in F-04.
+  - `src/db/index.ts`: the eleven named methods of item 3.
+  - `runOutsideEffect(run, effect, change, call, logger)`; the F-05 tests use a `viaTx` runner, and the API README example is updated.
+  - The closed list gains the ten actions of §13.
+  - `packages/shared/src/logger.ts`: `redactExact` and `withExactRedaction`; the root list is unchanged.
+- **Tests:** `identity.int.test.ts` (16 tests: every new function, the session CHECKs, the sweep, settings, `provision_tenant_admin` written once with its audit rows, the platform role still refused on tenant tables, `platformTx`'s commit check, `runOutsideEffect` on the platform chain); the catalog test gains three checks (grants on the F-04 tables, the F-04 functions' security and grants, and no function other than `session_create` naming `step_up_at`); three logger tests.
+- **Gate:** `pnpm test:db` 154 tests in 12 files; `pnpm test` passes in every workspace; lint, typecheck, `check:docs`, `check:workspaces`, both migration checks and the tools tests pass.
 
 
 --------------------------------------------------------------------------------

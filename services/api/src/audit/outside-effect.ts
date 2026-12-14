@@ -14,7 +14,7 @@
  *    outside change has happened, so the client must not be told otherwise.
  */
 import type { Logger } from "@humanagi/shared";
-import type { AuditRef, Db, Query, TenantContext } from "../db/index.js";
+import type { AuditRef, Query } from "../db/index.js";
 import type { AuditAction } from "./actions.js";
 
 export interface OutsideEffect {
@@ -38,9 +38,14 @@ function isRecordedAlready(err: unknown): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Runs one transaction. Callers pass `(fn) => db.tx(ctx, fn)` for a tenant
+ * change or `(fn) => platformDb.platformTx(pctx, fn)` for a platform one (F-04).
+ */
+export type TxRunner = <T>(fn: (q: Query) => Promise<T>) => Promise<T>;
+
 export async function runOutsideEffect<R>(
-  db: Pick<Db, "tx">,
-  ctx: TenantContext,
+  run: TxRunner,
   effect: OutsideEffect,
   change: (q: Query) => Promise<void>,
   call: () => Promise<R>,
@@ -55,7 +60,7 @@ export async function runOutsideEffect<R>(
   // 1. The change and the request, in one transaction. Any error, including
   //    CommitOutcomeUnknown, propagates before the call is made.
   let requested: AuditRef | undefined;
-  await db.tx(ctx, async (q) => {
+  await run(async (q) => {
     await change(q);
     requested = q.audit({ ...entry, stage: "requested" });
   });
@@ -79,7 +84,7 @@ export async function runOutsideEffect<R>(
   let recorded = false;
   for (let attempt = 1; attempt <= OUTCOME_ATTEMPTS && !recorded; attempt += 1) {
     try {
-      await db.tx(ctx, (q) => {
+      await run((q) => {
         q.audit({ ...entry, stage, correlatesSeq: requestedSeq });
         return Promise.resolve();
       });
