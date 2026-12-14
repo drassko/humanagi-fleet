@@ -84,7 +84,7 @@ Depends on: F-00. Inputs: none.
 - `api` runs in Compose behind Nginx at `/v1` (problem+json errors, request ID, OpenAPI from schemas).
 - Internal TLS (ADR-0030) for `api`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full`, verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports. (`api`'s object-storage client arrives with F-12, which carries its TLS criterion.)
 
-### F-05 Audit log — Full — building
+### F-05 Audit log — Full — done
 Implements: Security controls (Audit); NFR-14; ADR-0035 (written in this item). Design: `docs/designs/F-05-audit-log.md`. Decided in `docs/designs/RFC-m1-identity-tenancy.md`: one chain per tenant plus a platform chain, cross-anchored when a tenant is created; chain heads anchored outside the database from the start; Keycloak's own login and credential events are scoped out of the chain (Keycloak's event store records them). **The design must decide:** how concurrent writes are ordered and whether append-only is enforced by grants or triggers.
 Depends on: F-03. Inputs: none.
 **Stub until F-04:** the actor comes from the test database context; F-04 supplies the real actor from the token.

@@ -1,7 +1,7 @@
 # F-05 Audit log
 
 - **Author:** Dragan Stankovski
-- **Status:** Approved (EGM review stages 5–9 resolved, 2026-12-14; Stage 7 ended at its five-round cap, and Stage 9 was concluded after two rounds by the author, with remaining detail decided during the build and recorded in the build notes)
+- **Status:** Done (built in four phases; CI green 2026-12-14). Approved after EGM review stages 5–9 were resolved (2026-12-14; Stage 7 ended at its five-round cap, and Stage 9 was concluded after two rounds by the author, with remaining detail decided during the build and recorded in the build notes)
 - **Date:** 2026-12-14
 - **Backlog item:** F-05 (milestone M1; designed in the full workflow of CLAUDE.md §5.1: brainstorm, draft, multi-stage review)
 - **Implements:** CLAUDE.md §2 rule 16 (every command, configuration change, credential change and support access goes to the append-only, hash-chained audit log); [Architecture Design Document](../architecture/architecture-design.md) Table 8 "Security controls" (the Audit row) and NFR-14 (tamper-evident audit log, at least 12 months); [ADR-0035](../adr/0035-audit-hash-chain.md) (reserved; written in this item).
@@ -1506,7 +1506,7 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
 - **Beside the plan:**
   - The Table 8 Audit row in the design document lacked "credential change" before this item; the §11 wording adds it.
   - The design document's NFR-14 row ("Append-only table with a hash chain") is unchanged.
-  - F-05's backlog status stays `building` until CI passes on the pushed branch (definition of done); the author marks it `done`.
+  - F-05's backlog status stayed `building` until CI passed on the pushed branch (definition of done); CI was green on 2026-12-14 and the author marked it `done`.
 - **Not done by Claude Code:** the claude.ai original of the Architecture Design Document still needs the same edits: the Table 8 Audit row, the AuditEvent, PlatformAuditEvent and AuditHead rows, the decision-log sentence and the D-35 row. Until then the next re-export would undo them.
 - **Test order** (the unverified assumption on disabled triggers): `pnpm test:db` ran the files one at a time in this order: `catalog`, `audit-chain`, `audit-verify`, `audit-write`, `audit-anchor`, `cross-tenant`, `outside-effect`, `fail-closed`, `audit-coverage`, `functions`, `jobs`. Because `catalog` runs first, it does not see what later tests leave behind. After the full run, a query on the dev database showed all four audit triggers with `tgenabled = 'A'`.
 - **Gate:**
