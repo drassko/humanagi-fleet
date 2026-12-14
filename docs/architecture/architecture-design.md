@@ -235,7 +235,7 @@ Every connection is opened from the less trusted side towards the platform, and 
 | Robot identity | Per-robot client certificate issued at provisioning; revocable from the console | 1 |
 | User identity | Keycloak OIDC; SSO with Entra ID or LDAP; MFA required for admins | 1 |
 | Authorization | Role checks in the API plus PostgreSQL row-level security | 1 |
-| Audit | Every command, configuration change and support access, in an append-only, hash-chained table | 1 |
+| Audit | Every command, configuration change, credential change made through the platform, and support access, in an append-only, hash-chained table. Credential changes made inside Keycloak (logins, password and authenticator changes) are recorded by Keycloak's event store, kept at least 12 months | 1 |
 | Data integrity | SHA-256 per chunk and per run; schema validation on ingest | 1 |
 | Encryption at rest | Encrypted volumes for PostgreSQL and object storage; encrypted backups | 1 |
 | Privacy | Optional face blurring before images are viewed; no face or voice storage in Meet & Greet | 1 |
@@ -735,7 +735,9 @@ About thirty core entities cover both robot roles, maps and customer integration
 | GuideRequest | query, resolved place, route revisions, outcome | Robot |
 | Command | type, payload, expiry, state, ack time, issued by | Robot |
 | TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
-| AuditEvent | time, actor, action, target, reason, previous-row hash | Tenant |
+| AuditEvent | chain (tenant), sequence, time, actor kind and ID, on behalf of, request ID, action, stage, target, reason, details, previous hash, hash, hash version | Tenant |
+| PlatformAuditEvent | the AuditEvent fields without a tenant; one platform chain | Platform |
+| AuditHead | chain head (sequence, hash) and verification status | Tenant |
 | MapBundle | map version, keep-out and speed masks, checksum, signature, robot acknowledgements | MapVersion |
 | TemporaryClosure | edge or area, reason, expiry, created by | MapVersion |
 | IntegrationCredential | type (API key or OAuth client), name, prefix, secret hash, scopes, sites, robots, data types, expiry, IP allowlist, status, created by, last used | Tenant |
@@ -888,7 +890,7 @@ None of these blocks phase 1 design work; each has a default the design already 
 
 ## Decision log
 
-This design is based on 32 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01). D-31 to D-36 are reserved for decisions taken in the M1 identity and tenancy RFC; they are listed here when their backlog items accept them. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
+This design is based on 33 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01, D-35 in F-05). D-31 to D-34 and D-36 are reserved for decisions taken in the M1 identity and tenancy RFC; they are listed here when their backlog items accept them. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
 
 *Table 24 - Decision log*
 
@@ -924,5 +926,6 @@ This design is based on 32 decisions (D-25 and D-30 were decided in backlog item
 | D-28 | Outbound network access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets; application emails are sent by `exporter` | 1 |
 | D-29 | Robot protocol: the Envelope wrapper, its field numbers and services are fixed; existing Edge Comms Agent messages fill the body unchanged; additions use new field numbers; fields 30–39 reserved for the config path | 1 |
 | D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |
+| D-35 | Audit log: one hash chain per tenant plus a platform chain, written only by database functions in the same transaction as the change, and anchored outside the database by a log line and an anchor file copied off the host; Keycloak's own login and credential events stay in its event store | 1 |
 | D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed | 1 |
 | D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role hf- token names; reserved colours only in tones.ts; Storybook with axe in both themes | 1 |

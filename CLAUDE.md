@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0038 (one per decision D-01 … D-38; ADR-0031 to ADR-0036 are reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0038 (one per decision D-01 … D-38; ADR-0031 to ADR-0034 and ADR-0036 are reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -62,7 +62,7 @@ Break none of these. If a task seems to require it, stop and ask.
 13. TLS 1.3 everywhere; mutual TLS for robots, with the tenant and robot ID taken from the client certificate.
 14. **Outbound access only by allow-list** (ADR-0028): only `exporter` (customer storage, webhooks, cloud sign-in, SMTP relay) and `keycloak` (tenant identity providers, SMTP relay) can reach outside, each only to its configured hosts; workers only through an optional model-download proxy; every other container has no route out. Application emails are sent by `exporter`. Data ports (PostgreSQL, object storage) are never published outside the Docker network.
 15. Secrets never appear in logs, URLs, error messages or the console after creation. API keys are stored as Argon2id hashes; stored customer secrets use envelope encryption.
-16. Every command, configuration change, credential change and support access goes to the **append-only, hash-chained audit log**.
+16. Every command, configuration change, credential change made through the platform, and support access goes to the **append-only, hash-chained audit log**. Credential changes made inside Keycloak (logins, password and authenticator changes) are recorded by Keycloak's event store, kept at least 12 months.
 17. Integration credentials can never exceed the permissions of the admin who created them. Revocation is effective everywhere within 60 s.
 
 **Contracts**
@@ -510,7 +510,9 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | GuideRequest | query, resolved place, route revisions, outcome | Robot |
 | Command | type, payload, expiry, state, ack time, issued by | Robot |
 | TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
-| AuditEvent | time, actor, action, target, reason, previous-row hash | Tenant |
+| AuditEvent | chain (tenant), sequence, time, actor kind and ID, on behalf of, request ID, action, stage, target, reason, details, previous hash, hash, hash version | Tenant |
+| PlatformAuditEvent | the AuditEvent fields without a tenant; one platform chain | Platform |
+| AuditHead | chain head (sequence, hash) and verification status | Tenant |
 | IntegrationCredential | type, name, prefix, secret hash, scopes, sites, robots, data types, expiry, IP allowlist, status, created by, last used | Tenant |
 | ExportProfile | destination, prefix, encrypted credential ref, scope, trigger, format, privacy | Tenant |
 | ExportDelivery | run/batch, files, bytes, attempts, status, delivered at | ExportProfile |
@@ -552,7 +554,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 
 ## 17. Decision log (D-01 … D-38)
 
-D-31 to D-36 are reserved for ADR-0031 to ADR-0036 and are listed here when their backlog items accept them.
+D-31 to D-34 and D-36 are reserved for ADR-0031 to ADR-0034 and ADR-0036 and are listed here when their backlog items accept them.
 
 | ID | Decision |
 | --- | --- |
@@ -586,6 +588,7 @@ D-31 to D-36 are reserved for ADR-0031 to ADR-0036 and are listed here when thei
 | D-28 | Outbound access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets |
 | D-29 | Robot protocol: fixed Envelope and field numbers; existing Edge Comms Agent messages fill the body; fields 30–39 for the config path |
 | D-30 | TLS 1.3 with certificate verification on every internal hop; per-install internal service CA |
+| D-35 | Audit log: one hash chain per tenant plus a platform chain, written only by database functions in the same transaction as the change, anchored outside the database; Keycloak's own events stay in its event store |
 | D-37 | Database roles: schema owner and tenant role never log in; tenant tables reachable only through one entry point that switches to the tenant role and sets the tenant per transaction; policies fail closed |
 | D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role hf- token names; reserved colours only in tones.ts; Storybook with axe in both themes |
 

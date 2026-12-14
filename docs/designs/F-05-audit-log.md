@@ -1485,6 +1485,35 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
   - `check-isolation.sh` still passes, and the API is back on the default 300 s.
 - **Gate:** lint, typecheck, `pnpm test`, the forward-only check, `check:docs`, `check:workspaces` and the Compose configuration check pass.
 
+**Phase 4 (checks and documents), 2026-12-14.**
+
+- **Migrations check:**
+  - `tools/check-audit-migrations.sh` compares the migration timestamps as text against `20261214000000`. It skips files without a numeric timestamp. A marker counts only when it has a reason after `audit-reviewed:`.
+  - Five pytest tests: the real migrations, a clean later migration, an unmarked `CREATE OR REPLACE FUNCTION app.audit_append`, a marked line, and a marker without a reason.
+  - CI's `repo-checks` runs the script after the forward-only check. The root script is `check:audit-migrations`.
+  - **Negative check:** a copy of `db/migrations` plus a throwaway migration running `UPDATE app.audit_events …` without the marker failed with exit 1 and named the file and line. The copy was removed.
+- **Documents:**
+  - ADR-0035 is Accepted. The ADR index row and the reserved range now read "D-31 to D-34 and D-36".
+  - Changed in both CLAUDE.md and the design document:
+    - rule 16 and the Table 8 Audit row;
+    - the AuditEvent data-model row, with new PlatformAuditEvent and AuditHead rows;
+    - D-35 in §17 and in Table 24, where the decision count is now 33.
+  - CLAUDE.md's reference list says ADR-0035 was written in F-05.
+  - ADR-0037 has the dated note under its role table.
+  - The backlog has the §11 lines for F-04, F-05, F-08, F-10, F-28, F-29, F-31, F-39 and F-40.
+  - The design index row says the item is built; it becomes Done once CI is green.
+  - `services/api/README.md` has the audit log guide.
+- **Beside the plan:**
+  - The Table 8 Audit row in the design document lacked "credential change" before this item; the §11 wording adds it.
+  - The design document's NFR-14 row ("Append-only table with a hash chain") is unchanged.
+  - F-05's backlog status stays `building` until CI passes on the pushed branch (definition of done); the author marks it `done`.
+- **Not done by Claude Code:** the claude.ai original of the Architecture Design Document still needs the same edits: the Table 8 Audit row, the AuditEvent, PlatformAuditEvent and AuditHead rows, the decision-log sentence and the D-35 row. Until then the next re-export would undo them.
+- **Test order** (the unverified assumption on disabled triggers): `pnpm test:db` ran the files one at a time in this order: `catalog`, `audit-chain`, `audit-verify`, `audit-write`, `audit-anchor`, `cross-tenant`, `outside-effect`, `fail-closed`, `audit-coverage`, `functions`, `jobs`. Because `catalog` runs first, it does not see what later tests leave behind. After the full run, a query on the dev database showed all four audit triggers with `tgenabled = 'A'`.
+- **Gate:**
+  - Tests: `pnpm test:db` (133 tests in 11 files), `pnpm test`, and pytest on `tools/` (19 tests) pass.
+  - Static checks: lint, typecheck, Prettier on the changed files, and Ruff on the new test pass.
+  - Repository checks: `check:docs` (no drift), `check:workspaces`, the forward-only check and `check:audit-migrations` pass.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

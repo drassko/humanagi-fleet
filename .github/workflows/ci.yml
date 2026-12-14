@@ -132,6 +132,7 @@ jobs:
           node-version-file: .node-version
       - run: node tools/check-workspace-tests.mjs
       - run: bash tools/check-migrations-forward-only.sh
+      - run: bash tools/check-audit-migrations.sh
       - run: uv run --no-project --with pytest pytest tools/
       - run: python3 tools/check_doc_drift.py
       - name: Compose files are valid and .env.example is complete

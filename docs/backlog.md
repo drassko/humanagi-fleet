@@ -85,14 +85,14 @@ Depends on: F-00. Inputs: none.
 - Internal TLS (ADR-0030) for `api`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full`, verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports. (`api`'s object-storage client arrives with F-12, which carries its TLS criterion.)
 
 ### F-05 Audit log — Full — building
-Implements: Security controls (Audit); NFR-14; ADR-0035 (reserved; written in this item). Decided in `docs/designs/RFC-m1-identity-tenancy.md`: one chain per tenant plus a platform chain, cross-anchored when a tenant is created; chain heads anchored outside the database from the start; Keycloak's own login and credential events are scoped out of the chain (Keycloak's event store records them). **The design must decide:** how concurrent writes are ordered and whether append-only is enforced by grants or triggers.
+Implements: Security controls (Audit); NFR-14; ADR-0035 (written in this item). Design: `docs/designs/F-05-audit-log.md`. Decided in `docs/designs/RFC-m1-identity-tenancy.md`: one chain per tenant plus a platform chain, cross-anchored when a tenant is created; chain heads anchored outside the database from the start; Keycloak's own login and credential events are scoped out of the chain (Keycloak's event store records them). **The design must decide:** how concurrent writes are ordered and whether append-only is enforced by grants or triggers.
 Depends on: F-03. Inputs: none.
 **Stub until F-04:** the actor comes from the test database context; F-04 supplies the real actor from the token.
 - Append-only, hash-chained AuditEvent table; actor columns are fixed in this item because audit rows are never migrated.
 - A verifier (command and test) detects an edited row, a deleted middle row, reordered rows and a forged hash.
 - Every state-changing endpoint writes an audit entry (actor, action, target, reason); a route-registry test fails for any state-changing route without one.
-- Each chain's latest hash, sequence number and time are written to the structured log every few minutes and on every verifier run.
-- CLAUDE.md §2 rule 16 and the design document are amended in the same PR to state that credential changes inside Keycloak are recorded by Keycloak's event store (enabled by the realm script).
+- Each chain's latest hash, sequence number and time are written to the structured log and to an anchor file every few minutes, by the anchor runner only (the verifier writes no anchors).
+- CLAUDE.md §2 rule 16 and the design document are amended in the same PR to state that credential changes made inside Keycloak are recorded by Keycloak's event store (enabled by the realm script, kept at least 12 months); credential changes made through the platform are audited in the chain.
 
 ### F-04 Keycloak login and roles — Full — todo
 Implements: Tenancy, identity and roles (roles table); Security controls; D-13; ADR-0026 (shared realm, tenant = Organization; per-request token → tenant → RoleGrant check); ADR-0031, ADR-0032, ADR-0034, ADR-0036 (reserved; written in this item).
@@ -108,6 +108,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: MFA by step-up for the sup
 - Console shell (F-02) uses the real `/v1/me` instead of the fixture; per-user settings live in a per-person table keyed by the Keycloak subject (a new entity in both data-model tables).
 - Implements `GET /v1/me` on the strict `MeResponseSchema` from `@humanagi/shared/access-schema`; API permission checks use the grant functions and the role-to-capability map in `@humanagi/shared/access` (F-02); replaces the console's `signOut()`; decides the items under "Deferred to F-04" in `docs/designs/F-02-console-shell.md` (which login outcome shows No access, a 401 from `/v1/me`, platform and tenant authority in one session, `frame-ancestors`, the theme of Keycloak's pages); adapts the first-load test to an authenticated session.
 - Keycloak login and MFA pages follow the design-system themes (rule 23).
+- Audit (F-05, `docs/designs/F-05-audit-log.md`): the realm script keeps user and admin events for at least 12 months (rule 16's record of credential changes made inside Keycloak); tokens produce the `person` actor in `db.tx`'s context; a platform transaction helper for `humanagi_platform` writers with the same commit check and `auditExempt` rule as `db.tx`, appending through `app.platform_audit_append`, and a decision on which platform changes are audited (for example a `persons` refresh at login); `pnpm tenant:create` and the bootstrap command call `app.audit_open_tenant_chain`; the audit coverage test's route drivers authenticate with tokens.
 
 ### F-31 Users, roles and sites admin — Full — todo
 Implements: UC-17; Tenancy, identity and roles (roles table); D-13, D-14; ADR-0026.
@@ -118,7 +119,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md` (ADR-0033, reserved; writte
 - Invitations: single use, expiring, rate-limited, reissue revokes the old code; a person who already has an account accepts without a new credential.
 - `pnpm tenant:create` gains the first tenant admin's invitation (link and code printed once).
 - Grants only at or below the granter's own role and scope; the last active tenant admin cannot be suspended or demoted; nobody suspends themselves.
-- Every change audited; items a role cannot use are hidden.
+- Every change audited; items a role cannot use are hidden. Keycloak calls (invitations, credential changes) use `runOutsideEffect` (F-05 design, Technical Plan §6): an intent row before the call, an outcome row after it.
 - No reference screen exists: the design uses design-system components and the F-01 composition stories, and is reviewed by a person in both themes.
 - Moves the Sites and Users preview descriptors into `productionFeatures` (F-02) with real pages and updates the pinned-list test; adds hovering a nav tooltip to the image CSP test; adds the console's API helper and decides, with F-04's step-up rules, whether a 403 refreshes `me`.
 
@@ -129,7 +130,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on
 - The super admin creates a tenant: its Keycloak Organization and the first tenant admin's invitation (F-31's building block). Creation is idempotent across Keycloak and PostgreSQL, fails closed (no access in any half-finished state), and can be retried.
 - The platform path never reads tenant data: the platform role can call only the provisioning function on tenant tables, and a test proves it reads zero tenant rows.
 - The super admin can invite an additional tenant admin to an existing tenant.
-- Tenant creation is written to the platform audit chain and to the new tenant's own chain.
+- Tenant creation is written to the platform audit chain and to the new tenant's own chain (`app.audit_open_tenant_chain`); Keycloak calls use `runOutsideEffect` (F-05 design, Technical Plan §6).
 - Moves the Tenants preview descriptor into `productionFeatures` (F-02) with a real page and updates the pinned-list test.
 
 ## M2 — Robots connect
@@ -164,6 +165,7 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 - Status and pose published as live events; a status change reaches a WebSocket subscriber ≤ 5 s (measured end to end in the console in F-10); a command reaches a LAN robot ≤ 1 s.
 - Reconnect storms (50 simulated robots reconnecting at once) handled without errors.
 - A test proves the correlation ID of a command request reaches `robot-link`'s logs for that command.
+- Commands are audited with `runOutsideEffect` (F-05 design, Technical Plan §6): a `requested` row before the command is sent, and the robot's answer correlated to it; a reviewed migration (`-- audit-reviewed:` marker) widens the audit `stage` CHECK with `accepted`, `rejected` and `completed`.
 - Telemetry (pose, battery, activity, link type) stored in the `TelemetrySample` hypertable at 1 Hz for trail replay (F-14).
 - Internal TLS (ADR-0030) for `robot-link`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 
@@ -176,6 +178,7 @@ Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette
 - Fleet grid of RobotCards sorted by attention; KPI tiles; open alarms panel; upcoming missions.
 - Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, Return to dock, StopButton with mandatory hint and press-and-hold).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
+- A Stop request answered with 503 (its audit row could not be written, F-05) shows "Stop request not sent" with the E-stop hint, and can be retried.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
 - Adds RobotCard, KpiTile, Telemetry and StopButton to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
 
@@ -327,12 +330,14 @@ Implements: Tenancy, identity and roles; Security controls; D-13; ADR-0026, ADR-
 Depends on: F-04, F-31, F-39. Inputs: none.
 - SSO federation configurable per tenant (Entra ID, LDAP), working through the ADR-0028 egress rules; LDAP federation tested in CI against a containerised LDAP server; Entra ID checked manually and the result recorded in the PR.
 - Tenant identity-provider links configured per tenant organization; whether upstream MFA is trusted is decided here.
-- Super admin support access is time-boxed, needs a reason, and appears in the tenant's audit log (F-05).
+- Super admin support access is time-boxed, needs a reason, and appears in the tenant's audit log (F-05), with actor kind `support` and `on_behalf_of` set to the support-access grant.
+- Reading the audit log: an API route and a console page for tenant admins, including the support-access entries; who may read which rows, how a row's IDs are shown with names, how `reason` is shown only to roles that may see it, and how `requested` rows without an outcome are shown ("outcome not recorded"). Every console field that collects a reason says "Don't include names or contact details".
 
 ### F-28 Super admin: licenses, tenant lifecycle, sensor catalogue — Full — todo
 Implements: UC-19 (beyond creation), UC-20; Licensing; screen 07; D-15, D-18.
 Depends on: F-04, F-11, F-39. Inputs: none.
 - Tenant lifecycle beyond creation (F-39): suspend, licence assignment, the licence columns added with defaults and backfilled for tenants created before this item; signed license file checked offline (robots, sites, modules, retention, storage tier); sensor catalogue screen.
+- Licence-tier retention skips the audit tables (`app.audit_events`, `app.platform_audit_events` and their heads): audit rows are never deleted (F-05).
 
 ### F-29 The `humanagi` tool, backups and restore — Full — todo
 Implements: Deployment; NFR-08, NFR-09, NFR-11; D-01, D-02, D-12.
@@ -343,6 +348,7 @@ Depends on: F-03, F-12. Inputs: none.
 - `install` runs the realm provisioning script and the bootstrap command from F-04 to create the first super admin; `upgrade` reruns the realm script.
 - Key handling per ADR-0027 and ADR-0030: install generates the per-install keys (robot CA with offline root and intermediate, signing key and master key from ADR-0027; internal service CA from ADR-0030) and hands the robot root CA key to the operator; install issues one internal certificate per service and `upgrade` renews them before expiry; `status` shows each certificate's expiry; backup exports keys encrypted with an operator passphrase; intermediate and signing key rotation commands; restore tested with and without keys.
 - Internal TLS (ADR-0030) for `backup`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- Audit (F-05, `docs/designs/F-05-audit-log.md`): `restore` records the restore in every audit chain, and the verifier reports a declared restore apart from tampering, with its own state and exit code; `humanagi audit verify` (using `--from-anchor` around upgrades) and `humanagi audit export-anchors`, which records each export so `status` reports a stale copy off the host; `status` shows the age of the last successful anchor run; `humanagi audit acknowledge` clears a broken state through its own definer function and is audited in the platform chain; `upgrade` runs the verifier before and after, and its notes say that rolling back to an image without F-05 leaves changes in that window unaudited.
 - Adds HSTS to the console's headers (`deploy/compose/nginx/includes/console-headers.conf`, F-02) once install certificates are provisioned and renewed, with a `max-age` chosen then.
 
 ### F-30 RustFS pilot test suite — Lite — todo
