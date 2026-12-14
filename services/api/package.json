@@ -17,7 +17,8 @@
     "start": "node --import tsx src/index.ts",
     "test": "vitest run",
     "test:db": "vitest run --config vitest.int.config.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "openapi:update": "UPDATE_OPENAPI=1 vitest run src/openapi.test.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -26,12 +27,14 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fastify/cookie": "catalog:",
     "@fastify/rate-limit": "catalog:",
     "@fastify/swagger": "catalog:",
     "@fastify/type-provider-typebox": "catalog:",
     "@humanagi/shared": "workspace:*",
     "fastify": "catalog:",
     "fastify-plugin": "catalog:",
+    "jose": "catalog:",
     "pg": "catalog:",
     "tsx": "catalog:",
     "typebox": "catalog:",

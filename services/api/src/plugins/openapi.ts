@@ -1,6 +1,7 @@
 /**
  * OpenAPI 3.1 built from the route schemas (CLAUDE.md §5.3). The document is
- * served only in development; the CI diff check starts in F-04.
+ * served only in development; a committed snapshot and CI's breaking-change
+ * check guard it (F-04, plan item 28).
  */
 import swagger from "@fastify/swagger";
 import fp from "fastify-plugin";
@@ -16,6 +17,10 @@ export const openapiPlugin = fp<{ serveDocument: boolean }>(
         // A busy or unreachable database answers 503 with Retry-After (F-05,
         // Technical Plan §9); routes that write reference this response.
         components: {
+          // The console's session (F-04, Technical Plan §1). F-21 and F-24 add bearer schemes.
+          securitySchemes: {
+            consoleSession: { type: "apiKey", in: "cookie", name: "__Host-hf_session" },
+          },
           headers: {
             RetryAfter: {
               description: "Seconds to wait before retrying the request.",
@@ -47,8 +52,10 @@ export const openapiPlugin = fp<{ serveDocument: boolean }>(
       },
     });
     if (serveDocument) {
-      app.get("/v1/openapi.json", { schema: { hide: true }, config: { audit: "none" } }, () =>
-        app.swagger(),
+      app.get(
+        "/v1/openapi.json",
+        { schema: { hide: true }, config: { auth: "public", audit: "none" } },
+        () => app.swagger(),
       );
     }
   },

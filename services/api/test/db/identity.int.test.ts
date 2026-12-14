@@ -209,6 +209,27 @@ describe("settings", () => {
     expect(await count("SELECT * FROM app.person_settings")).toBe(1);
   });
 
+  it("app.session_person answers the session's person only, found by the session", async () => {
+    const idHash = hash();
+    await db.sessionCreate({
+      idHash,
+      personId: seed.persons.p2,
+      authority: "tenant",
+      tenantId: seed.A.tenantId,
+      orgAlias: "tenant-a",
+      kcSid: "kc",
+      stepUpAt: null,
+      now: T0,
+      expiresAt: at(3600),
+    });
+    expect(await db.sessionPerson(idHash)).toEqual({
+      id: seed.persons.p2,
+      name: "Person Two (synthetic)",
+      email: null,
+    });
+    expect(await db.sessionPerson(hash())).toBeNull();
+  });
+
   it("refuses a write without a session", async () => {
     await expectSqlState(
       db.settingsPut(hash(), { theme: "dark", navCollapsed: false }, T0),

@@ -18,10 +18,14 @@ export interface Grant {
 }
 
 export interface MeResponse {
-  person: { id: string; name: string; email: string };
+  /** `email` is null when the identity provider supplies none (F-04 §9). */
+  person: { id: string; name: string; email: string | null };
   platform: { roles: PlatformRole[] };
-  /** The organization of the current session; null when the person has none. */
-  tenant: null | { id: string; name: string; grants: Grant[] };
+  /**
+   * The tenant of the current session; null for a platform session. `alias`
+   * is its organization alias, used to sign in again to the same tenant.
+   */
+  tenant: null | { id: string; name: string; alias: string; grants: Grant[] };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -40,9 +44,8 @@ export function parseMeClient(body: unknown): MeResponse | null {
   const person = body["person"];
   if (!isRecord(person)) return null;
   const { id, name, email } = person;
-  if (typeof id !== "string" || typeof name !== "string" || typeof email !== "string") {
-    return null;
-  }
+  if (typeof id !== "string" || typeof name !== "string") return null;
+  if (typeof email !== "string" && email !== null) return null;
 
   const platform = body["platform"];
   if (!isRecord(platform) || !Array.isArray(platform["roles"])) return null;
@@ -56,8 +59,9 @@ export function parseMeClient(body: unknown): MeResponse | null {
   let tenant: MeResponse["tenant"] = null;
   if (tenantBody !== null) {
     if (!isRecord(tenantBody)) return null;
-    const { id: tenantId, name: tenantName, grants } = tenantBody;
+    const { id: tenantId, name: tenantName, alias, grants } = tenantBody;
     if (typeof tenantId !== "string" || typeof tenantName !== "string") return null;
+    if (typeof alias !== "string") return null;
     if (!Array.isArray(grants)) return null;
     const known: Grant[] = [];
     for (const grant of grants as unknown[]) {
@@ -67,7 +71,7 @@ export function parseMeClient(body: unknown): MeResponse | null {
       if (typeof siteId !== "string" && siteId !== null) return null;
       if (isTenantRole(role)) known.push({ role, siteId });
     }
-    tenant = { id: tenantId, name: tenantName, grants: known };
+    tenant = { id: tenantId, name: tenantName, alias, grants: known };
   }
 
   return { person: { id, name, email }, platform: { roles: platformRoles }, tenant };

@@ -1,13 +1,17 @@
 /**
- * Assembles the API (F-03, T4): TLS 1.3, request IDs, problem+json errors, the
- * route registry, OpenAPI, rate limiting, then the routes. Used by index.ts and
+ * Assembles the API (F-03, T4; F-04): TLS 1.3, request IDs, problem+json errors,
+ * the route registry, OpenAPI, rate limiting, the session check and CSRF guard,
+ * then the routes. Used by index.ts and
  * by the tests, which leave out TLS and call `inject`.
  */
 import type { Server } from "node:http";
 import { BlockList, isIPv4 } from "node:net";
 import Fastify, { type FastifyHttpOptions, type FastifyInstance } from "fastify";
 import type { Logger } from "@humanagi/shared";
-import type { TlsConfig } from "./config.js";
+import { authenticatePlugin } from "./auth/authenticate.js";
+import { createOidc, type Oidc } from "./auth/oidc.js";
+import { authRoutes } from "./auth/routes.js";
+import type { AuthConfig, TlsConfig } from "./config.js";
 import type { Db } from "./db/index.js";
 import { openapiPlugin } from "./plugins/openapi.js";
 import { problemPlugin } from "./plugins/problem.js";
@@ -16,6 +20,7 @@ import { genReqId, requestIdPlugin } from "./plugins/request-id.js";
 import type { NoAuditRoute } from "./audit/no-audit-routes.js";
 import { routeRegistryPlugin } from "./plugins/route-registry.js";
 import { healthRoutes } from "./routes/health.js";
+import { meRoutes } from "./routes/me.js";
 
 // Private address ranges: the Docker network Nginx reaches the API from.
 const PRIVATE = new BlockList();
@@ -38,10 +43,33 @@ export function trustNginxHop(address: string, hop: number): boolean {
   return PRIVATE.check(plain, isIPv4(plain) ? "ipv4" : "ipv6");
 }
 
+/** The database methods the server uses; tests pass fakes or the real `Db`. */
+export type ServerDb = Pick<
+  Db,
+  | "ping"
+  | "tx"
+  | "resolveTenant"
+  | "upsertPerson"
+  | "personCodeUsed"
+  | "tenantSummary"
+  | "platformGrantOf"
+  | "sessionCreate"
+  | "sessionGet"
+  | "sessionTouch"
+  | "sessionDelete"
+  | "sessionPerson"
+  | "settingsGet"
+  | "settingsPut"
+>;
+
 export interface ServerOptions {
-  config: { nodeEnv: string; tls?: TlsConfig };
-  db: Pick<Db, "ping">;
+  config: { nodeEnv: string; tls?: TlsConfig; auth: AuthConfig };
+  db: ServerDb;
   logger: Logger;
+  /** The clock for sessions and sign-in (tests inject one). */
+  now?: () => Date;
+  /** Keycloak's OIDC endpoints (tests inject a fake). */
+  oidc?: Oidc;
   /** Extra routes registered after the built-in ones (tests only). */
   routes?: (app: FastifyInstance) => void | Promise<void>;
   /** The reviewed "none" list; defaults to NO_AUDIT_ROUTES (tests pass their own). */
@@ -64,6 +92,8 @@ export async function buildServer({
   logger,
   routes,
   noAuditRoutes,
+  now = () => new Date(),
+  oidc,
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -90,9 +120,25 @@ export async function buildServer({
   await app.register(routeRegistryPlugin, noAuditRoutes === undefined ? {} : { noAuditRoutes });
   await app.register(openapiPlugin, { serveDocument: config.nodeEnv === "development" });
   await app.register(rateLimitPlugin);
+  const { auth } = config;
+  const lifetimes = {
+    sessionIdleS: auth.sessionIdleS,
+    sessionMaxS: auth.sessionMaxS,
+    mfaMaxAgeS: auth.mfaMaxAgeS,
+  };
+  await app.register(authenticatePlugin, { db, publicOrigin: auth.publicOrigin, lifetimes, now });
   await app.register(
     healthRoutes({ ping: () => db.ping(), isShuttingDown: () => app.lifecycle.shuttingDown }),
   );
+  const oidcClient =
+    oidc ??
+    createOidc({
+      publicOrigin: auth.publicOrigin,
+      internalUrl: auth.oidcInternalUrl,
+      clientSecret: auth.consoleClientSecret,
+    });
+  await app.register(authRoutes({ db, oidc: oidcClient, config: auth, now }));
+  await app.register(meRoutes({ db }));
   // An async wrapper, so an error thrown while registering routes (such as a
   // missing config.audit) rejects buildServer instead of escaping the loader.
   if (routes) await app.register(async (child) => routes(child));

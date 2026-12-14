@@ -15,6 +15,7 @@ import { actionSpec, withTestActions, type AuditAction } from "../../src/audit/a
 import { createDb, type Db } from "../../src/db/index.js";
 import { listRoutes, type RegisteredRoute } from "../../src/plugins/route-registry.js";
 import { buildServer } from "../../src/server.js";
+import { loadAuth } from "../../src/config.js";
 import { resetTenantTables, seedTwoTenants, type Seeded } from "./fixtures/synthetic/tenants.js";
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
 import { connect, dbConfig } from "./support/connections.js";
@@ -52,8 +53,12 @@ function harness(app: FastifyInstance): DriverHarness {
   return {
     app,
     tenantId: seed.A.tenantId,
+    // Drivers act as the console: same-origin requests (the CSRF guard, F-04 §4).
     inject: (options: InjectOptions, requestId: string) =>
-      app.inject({ ...options, headers: { ...options.headers, "x-request-id": requestId } }),
+      app.inject({
+        ...options,
+        headers: { ...options.headers, "sec-fetch-site": "same-origin", "x-request-id": requestId },
+      }),
   };
 }
 
@@ -76,7 +81,11 @@ async function assertAudited(route: RegisteredRoute, tenantId: string, requestId
 
 describe("route coverage", () => {
   it("every state-changing route has a driver that commits its declared action", async () => {
-    const app = await buildServer({ config: { nodeEnv: "test" }, db, logger: quiet() });
+    const app = await buildServer({
+      config: { nodeEnv: "test", auth: loadAuth(process.env) },
+      db,
+      logger: quiet(),
+    });
     try {
       await app.ready();
       const routes = listRoutes(app).filter(
@@ -101,13 +110,13 @@ describe("route coverage", () => {
     await withTestActions({ [declared]: spec, [written]: spec }, async () => {
       // The fixture route builds its tenant context from its own body: test code only.
       const app = await buildServer({
-        config: { nodeEnv: "test" },
+        config: { nodeEnv: "test", auth: loadAuth(process.env) },
         db,
         logger: quiet(),
         routes: (a) => {
           a.post<{ Body: { tenantId: string; action: AuditAction } }>(
             "/v1/test/coverage",
-            { config: { audit: { action: declared } } },
+            { config: { auth: "public", audit: { action: declared } } },
             async (request) => {
               await db.tx(
                 {

@@ -83,3 +83,23 @@ export function isCapability(value: unknown): value is Capability {
 export function isPlatformCapability(value: unknown): value is PlatformCapability {
   return (PLATFORM_CAPABILITIES as readonly unknown[]).includes(value);
 }
+
+/**
+ * Capabilities that, at a level, only a `tenant_admin` grant gives (F-04 §3).
+ * A route needing one of them must also require a recent second factor; the
+ * API's route registry refuses it otherwise. Derived from ROLE_CAPABILITIES,
+ * so a role that later gains a capability at that level takes it off the list.
+ */
+export const ADMIN_ONLY_CAPABILITIES: RoleCapabilities = Object.freeze({
+  tenantLevel: adminOnly("tenantLevel"),
+  siteLevel: adminOnly("siteLevel"),
+});
+
+function adminOnly(level: keyof RoleCapabilities): readonly Capability[] {
+  const others = TENANT_ROLES.filter((role) => role !== "tenant_admin").flatMap(
+    (role) => ROLE_CAPABILITIES[role][level],
+  );
+  return Object.freeze(
+    ROLE_CAPABILITIES.tenant_admin[level].filter((capability) => !others.includes(capability)),
+  );
+}

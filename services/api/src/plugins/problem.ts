@@ -32,6 +32,33 @@ export const PROBLEM_TYPES = {
     title: "Too many requests",
     status: 429,
   },
+  // Sign-in and sessions (F-04, Technical Plan §4).
+  unauthenticated: {
+    type: "urn:humanagi:problem:unauthenticated",
+    title: "Sign-in required",
+    status: 401,
+  },
+  "wrong-authority": {
+    type: "urn:humanagi:problem:wrong-authority",
+    title: "Wrong kind of session",
+    status: 403,
+  },
+  "step-up-required": {
+    type: "urn:humanagi:problem:step-up-required",
+    title: "Second factor required",
+    status: 403,
+  },
+  "cross-site": {
+    type: "urn:humanagi:problem:cross-site",
+    title: "Cross-site request",
+    status: 403,
+  },
+  forbidden: { type: "urn:humanagi:problem:forbidden", title: "Not allowed", status: 403 },
+  "session-changed": {
+    type: "urn:humanagi:problem:session-changed",
+    title: "Session changed",
+    status: 409,
+  },
 } as const;
 
 export type ProblemSlug = keyof typeof PROBLEM_TYPES;
@@ -78,6 +105,17 @@ export class RateLimitedError extends Error {
   }
 }
 
+/** A refusal a handler or hook throws; answered as its problem type, with no other detail. */
+export class ProblemError extends Error {
+  override name = "ProblemError";
+  constructor(
+    readonly slug: ProblemSlug,
+    readonly detail?: string,
+  ) {
+    super(slug);
+  }
+}
+
 export const COMMIT_UNKNOWN_DETAIL =
   "The change may or may not have been saved. Check before trying again.";
 export const RETRY_DETAIL = "Try again in a moment.";
@@ -87,6 +125,10 @@ export const RETRY_AFTER_S = 2;
 const AUDIT_ERRORS = [AuditWriteFailed, AuditMissing, AuditEntryInvalid, TransactionControlRefused];
 
 function handleError(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {
+  if ((error as unknown) instanceof ProblemError) {
+    const { slug, detail } = error as unknown as ProblemError;
+    return sendProblem(reply, problem(slug, request.id, detail === undefined ? {} : { detail }));
+  }
   // The audit write path (F-05, Technical Plan §9), in this order.
   if ((error as unknown) instanceof CommitOutcomeUnknown) {
     request.log.error(

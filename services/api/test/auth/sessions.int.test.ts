@@ -1,0 +1,539 @@
+// Synthetic test data (CLAUDE.md §5.2): tenants, sites and people under example.test; not real data.
+/**
+ * Sign-in and sessions against the dev stack's Keycloak and PostgreSQL (F-04,
+ * Technical Plan §14; plan item 27). Runs in api-test after `pnpm dev`.
+ * Outcomes that need a browser (Keycloak's error, the step-up legs,
+ * stale_authentication) are covered by src/auth tests and the end-to-end tests.
+ */
+import { Writable } from "node:stream";
+import { createLogger } from "@humanagi/shared";
+import type { FastifyInstance, InjectOptions } from "fastify";
+import type pg from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { NO_AUDIT_ROUTES } from "../../src/audit/no-audit-routes.js";
+import type { Oidc } from "../../src/auth/oidc.js";
+import { hashSessionId } from "../../src/auth/session.js";
+import { startSweeper } from "../../src/auth/sweeper.js";
+import { createDb, type Db } from "../../src/db/index.js";
+import { createPlatformDb, type PlatformDb } from "../../src/db/platform.js";
+import { clientCredentialsToken, KeycloakAdmin } from "../../src/keycloak/admin-client.js";
+import { PROVISIONER_CLIENT } from "../../src/keycloak/realm/spec.js";
+import { PROBLEM_TYPES } from "../../src/plugins/problem.js";
+import { listRoutes } from "../../src/plugins/route-registry.js";
+import { createProvisioning } from "../../src/provision/service.js";
+import { buildServer } from "../../src/server.js";
+import {
+  resetTenantTables,
+  SEED,
+  seedGrant,
+  seedMembership,
+  seedSite,
+  seedTenant,
+} from "../db/fixtures/synthetic/tenants.js";
+import { connect, dbConfig } from "../db/support/connections.js";
+import {
+  authCfg,
+  cleanupKeycloak,
+  createOrg,
+  createUser,
+  personFor,
+  realmAdmin,
+  realmCfg,
+  sessionCookie,
+  signInWithTokens,
+  stackOidc,
+  type TestUser,
+} from "../support/sessions.js";
+
+let superuser: pg.Client;
+let platform: pg.Client;
+let platformDb: PlatformDb;
+let db: Db;
+let admin: KeycloakAdmin;
+let oidc: Oidc;
+let app: FastifyInstance;
+let clock: Date;
+
+const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
+const quiet = () => createLogger("api", new Writable({ write: (_c, _e, cb) => cb() }));
+const now = () => clock;
+
+function testRoutes(a: FastifyInstance) {
+  a.get("/v1/test/sites", { config: { auth: { authority: "tenant" }, audit: "none" } }, (req) =>
+    req.tenantTx(async (q) =>
+      (await q.query<{ id: string }>("SELECT id FROM app.sites ORDER BY id")).map((r) => r.id),
+    ),
+  );
+  a.get(
+    "/v1/test/users",
+    {
+      config: {
+        auth: {
+          authority: "tenant",
+          capability: { name: "users.manage", level: "tenant" },
+          mfa: true,
+        },
+        audit: "none",
+      },
+    },
+    (req) => req.tenantTx(() => Promise.resolve({ ok: true })),
+  );
+  a.get(
+    "/v1/test/platform",
+    { config: { auth: { authority: "platform", mfa: true }, audit: "none" } },
+    () => ({
+      ok: true,
+    }),
+  );
+}
+
+beforeAll(async () => {
+  superuser = await connect("postgres");
+  platform = await connect("humanagi_platform");
+  platformDb = createPlatformDb(dbConfig("humanagi_platform"));
+  db = createDb(dbConfig("humanagi_api"));
+  admin = realmAdmin();
+  oidc = stackOidc();
+  app = await buildServer({
+    config: { nodeEnv: "test", auth: authCfg },
+    db,
+    oidc,
+    logger: quiet(),
+    now,
+    noAuditRoutes: NO_AUDIT_ROUTES,
+    routes: testRoutes,
+  });
+  await app.ready();
+});
+
+afterAll(async () => {
+  await app.close();
+  await cleanupKeycloak(admin);
+  await db.close();
+  await platformDb.close();
+  await platform.end();
+  await superuser.end();
+});
+
+beforeEach(async () => {
+  clock = new Date();
+  await resetTenantTables(superuser);
+});
+
+afterEach(async () => {
+  await cleanupKeycloak(admin);
+});
+
+/** A tenant with a Keycloak organization and one site. */
+async function tenant(status = "active") {
+  const org = await createOrg(admin);
+  const tenantId = await seedTenant(platform, `Synthetic ${org.alias}`, org.orgId);
+  if (status !== "active")
+    await superuser.query("UPDATE app.tenants SET status = $2 WHERE id = $1", [tenantId, status]);
+  const siteId = await db.tx(
+    { tenantId, requestId: `test-${org.alias}`, actor: { kind: "system" } },
+    (q) => seedSite(q, tenantId, "Site 1"),
+    SEED,
+  );
+  return { ...org, tenantId, siteId };
+}
+
+type Role = "tenant_admin" | "site_manager" | "viewer";
+
+/** A user in the tenant's organization, with a membership and grants. */
+async function member(
+  t: { orgId: string; tenantId: string; siteId: string },
+  role: Role | null,
+  membership: "active" | "suspended" | null = "active",
+): Promise<TestUser & { personId: string }> {
+  const user = await createUser(admin, t.orgId);
+  const personId = await personFor(db, user, oidc);
+  if (membership !== null) {
+    await db.tx(
+      { tenantId: t.tenantId, requestId: `test-${personId}`, actor: { kind: "system" } },
+      async (q) => {
+        await seedMembership(q, t.tenantId, personId, membership);
+        if (role !== null)
+          await seedGrant(q, t.tenantId, personId, role, role === "site_manager" ? t.siteId : null);
+      },
+      SEED,
+    );
+  }
+  return { ...user, personId };
+}
+
+async function superAdmin(): Promise<TestUser & { personId: string }> {
+  const user = await createUser(admin);
+  const personId = await personFor(db, user, oidc);
+  await platform.query(
+    "INSERT INTO app.platform_grants (person_id, role) VALUES ($1, 'super_admin')",
+    [personId],
+  );
+  return { ...user, personId };
+}
+
+const deps = () => ({ db, oidc, superuser, now });
+
+function inject(cookie: string | null, context: string | null, options: InjectOptions) {
+  const headers: Record<string, string> = {
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (cookie !== null) headers["cookie"] = `__Host-hf_session=${cookie}`;
+  if (context !== null) headers["x-hf-context"] = context;
+  return app.inject({ ...options, headers });
+}
+
+describe("the outcome table with real tokens", () => {
+  it("creates a tenant session for an active member", async () => {
+    const t = await tenant();
+    const user = await member(t, "viewer");
+    const result = await signInWithTokens(deps(), user, "auto");
+    expect(result).toMatchObject({
+      kind: "session",
+      session: { authority: "tenant", tenantId: t.tenantId, orgAlias: t.alias, stepUpAt: null },
+    });
+  });
+
+  it("asks a tenant admin for the second factor", async () => {
+    const t = await tenant();
+    const user = await member(t, "tenant_admin");
+    expect(await signInWithTokens(deps(), user, "tenant", t.alias)).toMatchObject({
+      kind: "step-up",
+      person: user.personId,
+      org: t.alias,
+      loginHint: user.email,
+    });
+  });
+
+  it.each<[string, () => Promise<{ user: TestUser; intent: "auto" | "platform"; reason: string }>]>(
+    [
+      [
+        "a tenant still provisioning",
+        async () => ({
+          user: await member(await tenant("provisioning"), "viewer"),
+          intent: "auto",
+          reason: "tenant_unavailable",
+        }),
+      ],
+      [
+        "a suspended tenant",
+        async () => ({
+          user: await member(await tenant("suspended"), "viewer"),
+          intent: "auto",
+          reason: "tenant_unavailable",
+        }),
+      ],
+      [
+        "an organization unknown to the platform",
+        async () => ({
+          user: await createUser(admin, (await createOrg(admin)).orgId),
+          intent: "auto",
+          reason: "tenant_unavailable",
+        }),
+      ],
+      [
+        "a person in no organization",
+        async () => ({ user: await createUser(admin), intent: "auto", reason: "no_organization" }),
+      ],
+      [
+        "a member of an organization without a membership",
+        async () => ({
+          user: await member(await tenant(), null, null),
+          intent: "auto",
+          reason: "no_membership",
+        }),
+      ],
+      [
+        "a suspended membership",
+        async () => ({
+          user: await member(await tenant(), "viewer", "suspended"),
+          intent: "auto",
+          reason: "no_membership",
+        }),
+      ],
+      [
+        "the platform without the grant",
+        async () => ({
+          user: await createUser(admin),
+          intent: "platform",
+          reason: "no_platform_access",
+        }),
+      ],
+    ],
+  )("refuses %s", async (_name, setup) => {
+    const { user, intent, reason } = await setup();
+    expect(await signInWithTokens(deps(), user, intent)).toEqual({ kind: "refused", reason });
+    expect((await superuser.query("SELECT 1 FROM app.console_sessions")).rowCount).toBe(0);
+  });
+
+  it("refuses a one-time code past its expiry for any intent, and clears one within it", async () => {
+    const t = await tenant();
+    const user = await member(t, "viewer");
+    await superuser.query("UPDATE app.persons SET code_expires_at = $2 WHERE id = $1", [
+      user.personId,
+      new Date(clock.getTime() - 1000),
+    ]);
+    for (const intent of ["auto", "platform"] as const) {
+      expect(await signInWithTokens(deps(), user, intent)).toEqual({
+        kind: "refused",
+        reason: "code_expired",
+      });
+    }
+    await superuser.query("UPDATE app.persons SET code_expires_at = $2 WHERE id = $1", [
+      user.personId,
+      new Date(clock.getTime() + 60_000),
+    ]);
+    expect((await signInWithTokens(deps(), user, "auto")).kind).toBe("session");
+    const row = await superuser.query("SELECT code_expires_at FROM app.persons WHERE id = $1", [
+      user.personId,
+    ]);
+    expect(row.rows[0]).toEqual({ code_expires_at: null });
+  });
+
+  it("creates a platform session for a super admin", async () => {
+    const user = await superAdmin();
+    expect(await signInWithTokens(deps(), user, "platform")).toMatchObject({
+      kind: "session",
+      session: { authority: "platform", tenantId: null, orgAlias: null },
+    });
+  });
+});
+
+describe("sessions through the API", () => {
+  it("answers /v1/me with the tenant's name and alias from the database", async () => {
+    const t = await tenant();
+    const user = await member(t, "viewer");
+    const cookie = await sessionCookie(deps(), user, "auto");
+    const res = await inject(cookie, `tenant:${t.tenantId}`, { method: "GET", url: "/v1/me" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      person: { id: user.personId, name: "Synthetic Person", email: user.email },
+      platform: { roles: [] },
+      tenant: {
+        id: t.tenantId,
+        name: `Synthetic ${t.alias}`,
+        alias: t.alias,
+        grants: [{ role: "viewer", siteId: null }],
+      },
+    });
+  });
+
+  it("keeps two tenants' sessions apart, and refuses another tab's context", async () => {
+    const a = await tenant();
+    const b = await tenant();
+    const ca = await sessionCookie(deps(), await member(a, "viewer"), "auto");
+    const cb = await sessionCookie(deps(), await member(b, "viewer"), "auto");
+    expect(
+      (await inject(ca, `tenant:${a.tenantId}`, { method: "GET", url: "/v1/test/sites" })).json(),
+    ).toEqual([a.siteId]);
+    expect(
+      (await inject(cb, `tenant:${b.tenantId}`, { method: "GET", url: "/v1/test/sites" })).json(),
+    ).toEqual([b.siteId]);
+    const crossed = await inject(ca, `tenant:${b.tenantId}`, {
+      method: "GET",
+      url: "/v1/test/sites",
+    });
+    expect(crossed.statusCode).toBe(409);
+    expect(crossed.json()).toMatchObject({ type: PROBLEM_TYPES["session-changed"].type });
+  });
+
+  it("asks for a recent second factor on an admin route (injected window)", async () => {
+    const t = await tenant();
+    const user = await member(t, "tenant_admin");
+    const ctx = `tenant:${t.tenantId}`;
+    const without = await sessionCookie(deps(), user, "auto");
+    const res = await inject(without, ctx, { method: "GET", url: "/v1/test/users" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["step-up-required"].type });
+
+    const fresh = await sessionCookie(deps(), user, "auto", { stepUpAt: clock });
+    expect((await inject(fresh, ctx, { method: "GET", url: "/v1/test/users" })).statusCode).toBe(
+      200,
+    );
+    const old = await sessionCookie(deps(), user, "auto", {
+      stepUpAt: new Date(clock.getTime() - (authCfg.mfaMaxAgeS + 1) * 1000),
+    });
+    expect((await inject(old, ctx, { method: "GET", url: "/v1/test/users" })).statusCode).toBe(403);
+  });
+
+  it("refuses a membership suspended during the session on the next request", async () => {
+    const t = await tenant();
+    const user = await member(t, "tenant_admin");
+    const ctx = `tenant:${t.tenantId}`;
+    const cookie = await sessionCookie(deps(), user, "auto", { stepUpAt: clock });
+    expect((await inject(cookie, ctx, { method: "GET", url: "/v1/test/users" })).statusCode).toBe(
+      200,
+    );
+    await superuser.query("UPDATE app.memberships SET status = 'suspended' WHERE person_id = $1", [
+      user.personId,
+    ]);
+    const res = await inject(cookie, ctx, { method: "GET", url: "/v1/test/users" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES.forbidden.type });
+  });
+
+  it("ends a session when its tenant is no longer active", async () => {
+    const t = await tenant();
+    const cookie = await sessionCookie(deps(), await member(t, "viewer"), "auto");
+    await superuser.query("UPDATE app.tenants SET status = 'suspended' WHERE id = $1", [
+      t.tenantId,
+    ]);
+    expect(
+      (await inject(cookie, `tenant:${t.tenantId}`, { method: "GET", url: "/v1/me" })).statusCode,
+    ).toBe(401);
+    expect((await superuser.query("SELECT 1 FROM app.console_sessions")).rowCount).toBe(0);
+  });
+
+  it("ends a platform session on the next request once the grant is gone, and refuses tenant routes", async () => {
+    const user = await superAdmin();
+    const cookie = await sessionCookie(deps(), user, "platform", { stepUpAt: clock });
+    expect(
+      (await inject(cookie, "platform", { method: "GET", url: "/v1/test/platform" })).statusCode,
+    ).toBe(200);
+    const wrong = await inject(cookie, "platform", { method: "GET", url: "/v1/test/sites" });
+    expect(wrong.json()).toMatchObject({ type: PROBLEM_TYPES["wrong-authority"].type });
+    await superuser.query("DELETE FROM app.platform_grants WHERE person_id = $1", [user.personId]);
+    expect(
+      (await inject(cookie, "platform", { method: "GET", url: "/v1/test/platform" })).statusCode,
+    ).toBe(401);
+  });
+
+  it("ends an idle session (injected clock), and the sweeper deletes ended rows", async () => {
+    const t = await tenant();
+    const user = await member(t, "viewer");
+    const idle = await sessionCookie(deps(), user, "auto");
+    const kept = await sessionCookie(deps(), user, "auto");
+    clock = new Date(clock.getTime() + (authCfg.sessionIdleS + 1) * 1000);
+    expect(
+      (await inject(idle, `tenant:${t.tenantId}`, { method: "GET", url: "/v1/me" })).statusCode,
+    ).toBe(401);
+    const left = await superuser.query<{ id_hash: Buffer }>(
+      "SELECT id_hash FROM app.console_sessions",
+    );
+    expect(left.rows.map((r) => r.id_hash.toString("hex"))).toEqual([
+      hashSessionId(kept).toString("hex"),
+    ]);
+    const sweeper = startSweeper({ db, logger: quiet(), idleS: authCfg.sessionIdleS, now });
+    expect(await sweeper.runOnce()).toBe(1);
+    await sweeper.stop();
+  });
+
+  it("person:reset-credentials ends the person's sessions", async () => {
+    const t = await tenant();
+    const user = await member(t, "viewer");
+    const cookie = await sessionCookie(deps(), user, "auto");
+    const provisioning = createProvisioning({
+      platformDb,
+      keycloak: new KeycloakAdmin(
+        realmCfg.keycloakUrl,
+        clientCredentialsToken(
+          realmCfg.keycloakUrl,
+          "humanagi",
+          PROVISIONER_CLIENT,
+          realmCfg.provisionerSecret,
+        ),
+      ),
+      publicOrigin: realmCfg.publicOrigin,
+      codeTtlS: 3600,
+      logger: quiet(),
+    });
+    await provisioning.resetCredentials(user.email);
+    expect(
+      (await inject(cookie, `tenant:${t.tenantId}`, { method: "GET", url: "/v1/me" })).statusCode,
+    ).toBe(401);
+  });
+
+  it("starts a sign-in at Keycloak's public authorization endpoint", async () => {
+    const res = await app.inject({ method: "GET", url: "/v1/auth/login?intent=platform" });
+    expect(res.statusCode).toBe(303);
+    expect(res.headers.location).toMatch(
+      new RegExp(`^${authCfg.publicOrigin}/auth/realms/humanagi/protocol/openid-connect/auth\\?`),
+    );
+  });
+});
+
+describe("the permission matrix (§14)", () => {
+  type Persona = "none" | "platform" | "tenantAdmin" | "siteManager" | "viewer" | "suspended";
+  const PERSONAS: Persona[] = [
+    "none",
+    "platform",
+    "tenantAdmin",
+    "siteManager",
+    "viewer",
+    "suspended",
+  ];
+  const all = (status: number) =>
+    Object.fromEntries(PERSONAS.map((p) => [p, status])) as Record<Persona, number>;
+  const signedIn = (status: number) => ({ ...all(status), none: 401 });
+
+  /** Every route, keyed "METHOD url"; a route without an entry fails the test. */
+  const EXPECTED: Record<string, Record<Persona, number>> = {
+    "GET /v1/health": all(200),
+    "GET /v1/ready": all(200),
+    "GET /v1/auth/login": all(303),
+    "POST /v1/auth/callback": all(303),
+    "POST /v1/auth/logout": all(200),
+    "GET /v1/me": signedIn(200),
+    "GET /v1/test/sites": { ...signedIn(200), platform: 403 },
+    "GET /v1/test/users": { ...signedIn(403), tenantAdmin: 200 },
+    "GET /v1/test/platform": { ...signedIn(403), platform: 200 },
+  };
+
+  it("answers every route as expected for every kind of session", async () => {
+    const t = await tenant();
+    const cookies: Record<Persona, { cookie: string | null; context: string | null }> = {
+      none: { cookie: null, context: null },
+      platform: {
+        cookie: await sessionCookie(deps(), await superAdmin(), "platform", { stepUpAt: clock }),
+        context: "platform",
+      },
+      tenantAdmin: {
+        cookie: await sessionCookie(deps(), await member(t, "tenant_admin"), "auto", {
+          stepUpAt: clock,
+        }),
+        context: `tenant:${t.tenantId}`,
+      },
+      siteManager: {
+        cookie: await sessionCookie(deps(), await member(t, "site_manager"), "auto"),
+        context: `tenant:${t.tenantId}`,
+      },
+      viewer: {
+        cookie: await sessionCookie(deps(), await member(t, "viewer"), "auto"),
+        context: `tenant:${t.tenantId}`,
+      },
+      suspended: { cookie: "", context: `tenant:${t.tenantId}` },
+    };
+    // A session whose membership is suspended after it was created.
+    const s = await member(t, "viewer");
+    cookies.suspended.cookie = await sessionCookie(deps(), s, "auto");
+    await superuser.query("UPDATE app.memberships SET status = 'suspended' WHERE person_id = $1", [
+      s.personId,
+    ]);
+
+    const routes = listRoutes(app).filter((r) => r.method !== "HEAD");
+    const keys = routes.map((r) => `${r.method} ${r.url}`).sort();
+    expect(keys).toEqual(Object.keys(EXPECTED).sort());
+
+    // Logout ends the session, so it runs last.
+    const ordered = [...routes].sort(
+      (x, y) => Number(x.url === "/v1/auth/logout") - Number(y.url === "/v1/auth/logout"),
+    );
+    const failures: string[] = [];
+    for (const route of ordered) {
+      for (const persona of PERSONAS) {
+        const { cookie, context } = cookies[persona];
+        const res = await inject(cookie, context, {
+          method: route.method,
+          url: route.url,
+          ...(route.method === "POST" ? { headers: SAME_ORIGIN } : {}),
+        });
+        const want = EXPECTED[`${route.method} ${route.url}`]?.[persona];
+        if (res.statusCode !== want)
+          failures.push(
+            `${route.method} ${route.url} as ${persona}: ${res.statusCode}, expected ${want}`,
+          );
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+});

@@ -20,7 +20,7 @@ function person(n: number, name: string): MeResponse["person"] {
 }
 
 function tenant(grants: NonNullable<MeResponse["tenant"]>["grants"]): MeResponse["tenant"] {
-  return { id: TENANT_ID, name: "Tenant A", grants };
+  return { id: TENANT_ID, name: "Tenant A", alias: "tenant-a", grants };
 }
 
 /** The dev personas (F-02, Technical Plan §6). */

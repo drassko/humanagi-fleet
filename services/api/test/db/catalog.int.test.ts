@@ -263,7 +263,8 @@ describe("catalog and roles", () => {
        WHERE p.pronamespace = 'app'::regnamespace
          AND p.proname IN ('upsert_person', 'person_code_used', 'tenant_summary', 'platform_grant_of',
            'session_create', 'session_get', 'session_touch', 'session_delete', 'session_sweep',
-           'session_delete_by_person', 'settings_get', 'settings_put', 'provision_tenant_admin')
+           'session_delete_by_person', 'session_person', 'settings_get', 'settings_put',
+           'provision_tenant_admin')
        ORDER BY p.proname`,
     );
     const api = { prosecdef: true, search_path: true, grantees: ["humanagi_api"] };
@@ -276,6 +277,7 @@ describe("catalog and roles", () => {
       session_delete: api,
       session_delete_by_person: platformOnly,
       session_get: api,
+      session_person: api,
       session_sweep: api,
       session_touch: api,
       settings_get: api,

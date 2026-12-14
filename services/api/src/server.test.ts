@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import { withTestActions } from "./audit/actions.js";
+import { NO_AUDIT_ROUTES } from "./audit/no-audit-routes.js";
 import {
   AuditEntryInvalid,
   AuditMissing,
@@ -19,6 +20,10 @@ import {
 } from "./plugins/problem.js";
 import { listRoutes } from "./plugins/route-registry.js";
 import { buildServer, type ServerOptions } from "./server.js";
+import { FakeDb, FakeOidc, TEST_AUTH } from "./testing/fakes.js";
+
+/** What the console's own fetches carry; the CSRF guard needs it on state-changing requests. */
+const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -40,19 +45,22 @@ afterEach(async () => {
   app = undefined;
 });
 
-// The POST test routes below write nothing; they are the tests' reviewed "none" list.
+// The POST test routes below write nothing; they join the reviewed "none" list.
 const TEST_NO_AUDIT = [
-  "/v1/test/validate",
-  "/v1/test/json",
-  "/v1/test/declared",
-  "/v1/test/fail",
-].map((url) => ({ method: "POST", url, reason: "test route that writes nothing" }));
+  ...NO_AUDIT_ROUTES,
+  ...["/v1/test/validate", "/v1/test/json", "/v1/test/declared", "/v1/test/fail"].map((url) => ({
+    method: "POST",
+    url,
+    reason: "test route that writes nothing",
+  })),
+];
 
 async function build(overrides: Partial<ServerOptions> = {}) {
   const { lines, logger } = capture();
   app = await buildServer({
-    config: { nodeEnv: "production" },
-    db: { ping: () => Promise.resolve() },
+    config: { nodeEnv: "production", auth: TEST_AUTH },
+    db: new FakeDb(),
+    oidc: new FakeOidc(),
     logger,
     noAuditRoutes: TEST_NO_AUDIT,
     ...overrides,
@@ -77,7 +85,9 @@ describe("health", () => {
   });
 
   it("GET /v1/ready returns a 503 problem when the database does not answer", async () => {
-    const { app } = await build({ db: { ping: () => Promise.reject(new Error("down")) } });
+    const db = new FakeDb();
+    db.ping = () => Promise.reject(new Error("down"));
+    const { app } = await build({ db });
     const res = await app.inject({ method: "GET", url: "/v1/ready" });
     expect(res.statusCode).toBe(503);
     expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/);
@@ -114,7 +124,7 @@ describe("problems", () => {
     const secret = "postgres://u:hunter2-secret@db/x";
     const { app, lines } = await build({
       routes: (a) => {
-        a.get("/v1/test/boom", { config: { audit: "none" } }, () => {
+        a.get("/v1/test/boom", { config: { auth: "public", audit: "none" } }, () => {
           throw new Error(`connection failed: ${secret}`);
         });
       },
@@ -136,7 +146,7 @@ describe("problems", () => {
         a.post(
           "/v1/test/validate",
           {
-            config: { audit: "none" },
+            config: { auth: "public", audit: "none" },
             schema: {
               body: {
                 type: "object",
@@ -149,7 +159,12 @@ describe("problems", () => {
         );
       },
     });
-    const res = await app.inject({ method: "POST", url: "/v1/test/validate", payload: {} });
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/test/validate",
+      headers: SAME_ORIGIN,
+      payload: {},
+    });
     expect(res.statusCode).toBe(400);
     const body = res.json<{ type: string; errors: { path: string; message: string }[] }>();
     expect(body.type).toBe(PROBLEM_TYPES.validation.type);
@@ -161,13 +176,15 @@ describe("problems", () => {
   it("malformed JSON gives a bad-request problem, not a 500", async () => {
     const { app } = await build({
       routes: (a) => {
-        a.post("/v1/test/json", { config: { audit: "none" } }, () => ({ ok: true }));
+        a.post("/v1/test/json", { config: { auth: "public", audit: "none" } }, () => ({
+          ok: true,
+        }));
       },
     });
     const res = await app.inject({
       method: "POST",
       url: "/v1/test/json",
-      headers: { "content-type": "application/json" },
+      headers: { ...SAME_ORIGIN, "content-type": "application/json" },
       payload: "{not json",
     });
     expect(res.statusCode).toBe(400);
@@ -190,7 +207,9 @@ describe("request IDs", () => {
   it("logs one line per request with both IDs and no query string", async () => {
     const { app, lines } = await build({
       routes: (a) => {
-        a.get("/v1/test/logged", { config: { audit: "none" } }, () => ({ ok: true }));
+        a.get("/v1/test/logged", { config: { auth: "public", audit: "none" } }, () => ({
+          ok: true,
+        }));
       },
     });
     await app.inject({
@@ -242,7 +261,7 @@ describe("route registry", () => {
     await expect(
       build({
         routes: (a) => {
-          a.post("/v1/test/undeclared", () => ({ ok: true }));
+          a.post("/v1/test/undeclared", { config: { auth: "public" } }, () => ({ ok: true }));
         },
       }),
     ).rejects.toThrow("Route POST /v1/test/undeclared must declare config.audit");
@@ -251,13 +270,16 @@ describe("route registry", () => {
   it("starts with a POST route that declares audit 'none', and lists it", async () => {
     const { app } = await build({
       routes: (a) => {
-        a.post("/v1/test/declared", { config: { audit: "none" } }, () => ({ ok: true }));
+        a.post("/v1/test/declared", { config: { auth: "public", audit: "none" } }, () => ({
+          ok: true,
+        }));
       },
     });
     expect(listRoutes(app)).toContainEqual({
       method: "POST",
       url: "/v1/test/declared",
       audit: "none",
+      auth: "public",
     });
   });
 
@@ -266,7 +288,9 @@ describe("route registry", () => {
     await expect(
       build({
         routes: (a) => {
-          a.post("/v1/test/unlisted", { config: { audit: "none" } }, () => ({ ok: true }));
+          a.post("/v1/test/unlisted", { config: { auth: "public", audit: "none" } }, () => ({
+            ok: true,
+          }));
         },
       }),
     ).rejects.toThrow('declares audit "none" but is not in NO_AUDIT_ROUTES');
@@ -276,9 +300,13 @@ describe("route registry", () => {
     await expect(
       build({
         routes: (a) => {
-          a.post("/v1/test/unknown", { config: { audit: { action: "site.renamed.now" } } }, () => ({
-            ok: true,
-          }));
+          a.post(
+            "/v1/test/unknown",
+            { config: { auth: "public", audit: { action: "site.renamed.now" } } },
+            () => ({
+              ok: true,
+            }),
+          );
         },
       }),
     ).rejects.toThrow("declares an unknown audit action site.renamed.now");
@@ -287,9 +315,13 @@ describe("route registry", () => {
   it("starts with a route that declares a listed action, and with a test action while it is added", async () => {
     await build({
       routes: (a) => {
-        a.post("/v1/test/listed", { config: { audit: { action: "audit.chain.opened" } } }, () => ({
-          ok: true,
-        }));
+        a.post(
+          "/v1/test/listed",
+          { config: { auth: "public", audit: { action: "audit.chain.opened" } } },
+          () => ({
+            ok: true,
+          }),
+        );
       },
     });
     await withTestActions(
@@ -304,9 +336,13 @@ describe("route registry", () => {
         await app?.close();
         await build({
           routes: (a) => {
-            a.post("/v1/test/item", { config: { audit: { action: "test.item.updated" } } }, () => ({
-              ok: true,
-            }));
+            a.post(
+              "/v1/test/item",
+              { config: { auth: "public", audit: { action: "test.item.updated" } } },
+              () => ({
+                ok: true,
+              }),
+            );
           },
         });
       },
@@ -315,9 +351,9 @@ describe("route registry", () => {
 
   it("lets a GET route declare 'none' without a list entry", async () => {
     const { app } = await build({
-      noAuditRoutes: [],
+      noAuditRoutes: NO_AUDIT_ROUTES,
       routes: (a) => {
-        a.get("/v1/test/read", { config: { audit: "none" } }, () => ({ ok: true }));
+        a.get("/v1/test/read", { config: { auth: "public", audit: "none" } }, () => ({ ok: true }));
       },
     });
     expect((await app.inject({ method: "GET", url: "/v1/test/read" })).statusCode).toBe(200);
@@ -326,11 +362,12 @@ describe("route registry", () => {
 
 describe("audit errors (F-05, Technical Plan §9)", () => {
   const failingWith = (error: Error) => (a: FastifyInstance) => {
-    a.post("/v1/test/fail", { config: { audit: "none" } }, () => {
+    a.post("/v1/test/fail", { config: { auth: "public", audit: "none" } }, () => {
       throw error;
     });
   };
-  const send = (a: FastifyInstance) => a.inject({ method: "POST", url: "/v1/test/fail" });
+  const send = (a: FastifyInstance) =>
+    a.inject({ method: "POST", url: "/v1/test/fail", headers: SAME_ORIGIN });
   const pgError = (code: string) => Object.assign(new Error("db said no"), { code });
 
   it("CommitOutcomeUnknown gives a 500 saying the change may or may not have been saved", async () => {
@@ -383,7 +420,7 @@ describe("rate limiting", () => {
   const limited = (a: FastifyInstance) => {
     a.get(
       "/v1/test/limited",
-      { config: { audit: "none", rateLimit: { max: 1, timeWindow: 60_000 } } },
+      { config: { auth: "public", audit: "none", rateLimit: { max: 1, timeWindow: 60_000 } } },
       () => ({ ok: true }),
     );
   };
@@ -431,7 +468,7 @@ describe("rate limiting", () => {
 
 describe("OpenAPI", () => {
   it("serves /v1/openapi.json in development", async () => {
-    const { app } = await build({ config: { nodeEnv: "development" } });
+    const { app } = await build({ config: { nodeEnv: "development", auth: TEST_AUTH } });
     const res = await app.inject({ method: "GET", url: "/v1/openapi.json" });
     expect(res.statusCode).toBe(200);
     const doc = res.json<{ openapi: string; paths: Record<string, unknown> }>();

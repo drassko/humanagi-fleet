@@ -29,14 +29,27 @@ export const GrantSchema = Type.Object(
 
 export const MeResponseSchema = Type.Object({
   person: Type.Object(
-    { id: Uuid, name: Type.String(), email: Type.String({ format: "email" }) },
+    {
+      id: Uuid,
+      // Keycloak's name, or its username when the person has no name (F-04 §9).
+      name: Type.String(),
+      // Null when the identity provider supplies no email (F-04 §9).
+      email: Type.Union([Type.String({ format: "email" }), Type.Null()]),
+    },
     { additionalProperties: false },
   ),
   platform: Type.Object({ roles: Type.Array(PlatformRoleSchema) }, { additionalProperties: false }),
   tenant: Type.Union([
     Type.Null(),
     Type.Object(
-      { id: Uuid, name: Type.String(), grants: Type.Array(GrantSchema) },
+      {
+        id: Uuid,
+        name: Type.String(),
+        // The organization alias of the session, so the console can sign in
+        // again to the same tenant (F-04 §9).
+        alias: Type.String(),
+        grants: Type.Array(GrantSchema),
+      },
       { additionalProperties: false },
     ),
   ]),

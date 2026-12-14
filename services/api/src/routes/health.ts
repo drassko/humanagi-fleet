@@ -31,7 +31,7 @@ export function healthRoutes(deps: HealthDeps) {
     typed.get(
       "/v1/health",
       {
-        config: { audit: "none" },
+        config: { auth: "public", audit: "none" },
         schema: { response: { 200: Type.Object({ status: Type.Literal("ok") }) } },
       },
       () => ({ status: "ok" as const }),
@@ -40,7 +40,7 @@ export function healthRoutes(deps: HealthDeps) {
     typed.get(
       "/v1/ready",
       {
-        config: { audit: "none" },
+        config: { auth: "public", audit: "none" },
         schema: {
           response: {
             200: Type.Object({ status: Type.Literal("ready") }),

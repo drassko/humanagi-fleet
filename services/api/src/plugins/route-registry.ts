@@ -1,5 +1,7 @@
 /**
- * Every route declares what it writes to the audit log (F-03 for F-05, rule 16).
+ * Every route declares what it writes to the audit log (F-03 for F-05, rule 16)
+ * and what sign-in it needs (F-04, Technical Plan §3: `config.auth`, checked by
+ * `checkAuthDeclaration`).
  * For a state-changing route, startup stops when the declaration is missing,
  * names an action outside the closed list, or is `"none"` without an entry in
  * the reviewed list (F-05, Technical Plan §5). GET routes may declare `"none"`
@@ -8,6 +10,7 @@
 import type { FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import { isAuditAction } from "../audit/actions.js";
+import { checkAuthDeclaration, type AuthDeclaration } from "../auth/declaration.js";
 import { NO_AUDIT_ROUTES, type NoAuditRoute } from "../audit/no-audit-routes.js";
 
 export type AuditDeclaration = { action: string } | "none";
@@ -25,6 +28,7 @@ export interface RegisteredRoute {
   method: string;
   url: string;
   audit: AuditDeclaration | undefined;
+  auth: AuthDeclaration;
 }
 
 export interface RouteRegistryOptions {
@@ -41,8 +45,10 @@ export const routeRegistryPlugin = fp<RouteRegistryOptions>(
     app.decorate("routeRegistry", routes);
     app.addHook("onRoute", (route) => {
       const methods = Array.isArray(route.method) ? route.method : [route.method];
-      const audit = (route.config as { audit?: AuditDeclaration } | undefined)?.audit;
+      const config = route.config as { audit?: AuditDeclaration; auth?: unknown } | undefined;
+      const audit = config?.audit;
       for (const method of methods) {
+        checkAuthDeclaration(method, route.url, config?.auth);
         if (STATE_CHANGING.has(method)) {
           if (audit === undefined) {
             throw new Error(`Route ${method} ${route.url} must declare config.audit`);
@@ -59,14 +65,14 @@ export const routeRegistryPlugin = fp<RouteRegistryOptions>(
             );
           }
         }
-        routes.push({ method, url: route.url, audit });
+        routes.push({ method, url: route.url, audit, auth: config?.auth as AuthDeclaration });
       }
     });
   },
   { name: "humanagi-route-registry" },
 );
 
-/** Every route registered on `app`, with its audit declaration (the coverage test reads this). */
+/** Every route registered on `app`, with its declarations (the coverage, matrix and CSRF tests read this). */
 export function listRoutes(app: FastifyInstance): readonly RegisteredRoute[] {
   return app.routeRegistry;
 }

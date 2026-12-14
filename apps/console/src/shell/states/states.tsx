@@ -33,7 +33,8 @@ export function NoAccess({ me, onSignOut }: { me: MeResponse; onSignOut: () => v
       actions={[{ children: "Sign out", variant: "primary", onClick: onSignOut }]}
     >
       <p className="text-body text-hf-secondary">
-        Signed in as {me.person.name} ({me.person.email}).
+        Signed in as {me.person.name}
+        {me.person.email === null ? "" : ` (${me.person.email})`}.
       </p>
       <p className="text-body text-hf-primary">
         You don&apos;t have access to HumanAGI Fleet yet. Ask your administrator to add you.

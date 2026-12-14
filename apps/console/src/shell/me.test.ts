@@ -4,7 +4,12 @@ import { fetchMe, MeLoadError } from "./me";
 const ME = {
   person: { id: "p1", name: "Tara Admin", email: "tara@example.test" },
   platform: { roles: [] },
-  tenant: { id: "t1", name: "Tenant A", grants: [{ role: "tenant_admin", siteId: null }] },
+  tenant: {
+    id: "t1",
+    name: "Tenant A",
+    alias: "tenant-a",
+    grants: [{ role: "tenant_admin", siteId: null }],
+  },
 };
 
 function respond(body: unknown, init: ResponseInit = {}) {

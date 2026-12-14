@@ -135,6 +135,20 @@ jobs:
       - run: bash tools/check-audit-migrations.sh
       - run: uv run --no-project --with pytest pytest tools/
       - run: python3 tools/check_doc_drift.py
+      # No breaking REST change without a new major version (rule 18; F-04 plan item 28).
+      # The unit tests keep the snapshot equal to the generated document.
+      - name: OpenAPI has no breaking change against main
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          if git cat-file -e origin/main:services/api/openapi/v1.json 2>/dev/null; then
+            git show origin/main:services/api/openapi/v1.json > /tmp/openapi-main.json
+            docker run --rm -v /tmp/openapi-main.json:/base.json:ro \
+              -v "$PWD/services/api/openapi/v1.json:/revision.json:ro" \
+              tufin/oasdiff:v1.44.0@sha256:7e3e566705f9076de86bd02928d24bedeafd09194aece0ff36a9e29385bbe456 \
+              breaking /base.json /revision.json --fail-on ERR
+          else
+            echo "main has no services/api/openapi/v1.json yet; the breaking-change check starts once it does."
+          fi
       - name: Compose files are valid and .env.example is complete
         run: >
           docker compose --env-file deploy/compose/.env.example

@@ -9,7 +9,8 @@ export interface TopBarProps {
   center?: ReactNode;
   /** Notifications; the avatar menu follows it. */
   end?: ReactNode;
-  user: { name: string; email: string };
+  /** `email` is null when the person's identity provider supplies none. */
+  user: { name: string; email: string | null };
   /** The avatar menu: account actions and the Theme radio group. */
   menuItems: MenuItem[];
 }
@@ -33,7 +34,7 @@ export function TopBar({ start, center, end, user, menuItems }: TopBarProps) {
         {end}
         <Menu
           // The visible initials start the name (WCAG 2.5.3, label in name).
-          label={`${initials(user.name)}, account menu for ${user.name} (${user.email})`}
+          label={`${initials(user.name)}, account menu for ${user.name}${user.email === null ? "" : ` (${user.email})`}`}
           items={menuItems}
           trigger={
             <button

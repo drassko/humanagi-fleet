@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADMIN_ONLY_CAPABILITIES,
   CAPABILITIES,
   PLATFORM_ROLE_CAPABILITIES,
   ROLE_CAPABILITIES,
@@ -14,8 +15,9 @@ import {
   capabilitiesOf,
   platformCan,
 } from "./evaluate.js";
-import { ME_FIXTURES, SITE_A, SITE_B } from "./fixtures/synthetic/me.js";
+import { ME_FIXTURES, PERSONAS, SITE_A, SITE_B, personaById } from "./fixtures/synthetic/me.js";
 import { parseMeClient, type Grant } from "./me.js";
+import { SIGN_IN_REFUSALS, isSignInRefusal } from "./sign-in-outcomes.js";
 
 const OTHER_SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5eff";
 
@@ -152,9 +154,8 @@ describe("grant checks", () => {
 });
 
 describe("accessState", () => {
-  it("is platform for a super admin, with or without a tenant", () => {
+  it("is platform for a super admin", () => {
     expect(accessState(ME_FIXTURES.superAdmin)).toBe("platform");
-    expect(accessState(ME_FIXTURES.superAdminWithTenant)).toBe("platform");
   });
 
   it("is tenant for a person with a grant, even one with no M1 capability", () => {
@@ -171,6 +172,14 @@ describe("accessState", () => {
 describe("parseMeClient", () => {
   it("accepts every fixture unchanged", () => {
     for (const me of Object.values(ME_FIXTURES)) expect(parseMeClient(me)).toEqual(me);
+  });
+
+  it("accepts a person without an email (null)", () => {
+    const body = {
+      ...ME_FIXTURES.tenantAdmin,
+      person: { ...ME_FIXTURES.tenantAdmin.person, email: null },
+    };
+    expect(parseMeClient(body)?.person.email).toBeNull();
   });
 
   it("ignores extra fields and drops roles it does not know", () => {
@@ -193,6 +202,7 @@ describe("parseMeClient", () => {
       tenant: {
         id: ME_FIXTURES.tenantAdmin.tenant.id,
         name: "Tenant A",
+        alias: "tenant-a",
         grants: [{ role: "tenant_admin", siteId: null }],
       },
     });
@@ -211,24 +221,67 @@ describe("parseMeClient", () => {
     ["not an object", "hello"],
     ["no person", { platform: { roles: [] }, tenant: null }],
     ["a person without an email", { ...ME_FIXTURES.noTenant, person: { id: "x", name: "y" } }],
+    [
+      "an email that is neither a string nor null",
+      { ...ME_FIXTURES.noTenant, person: { id: "x", name: "y", email: 7 } },
+    ],
+    [
+      "a tenant without an alias",
+      { ...ME_FIXTURES.noTenant, tenant: { id: "t", name: "T", grants: [] } },
+    ],
     ["no platform roles", { ...ME_FIXTURES.noTenant, platform: {} }],
     ["a non-string platform role", { ...ME_FIXTURES.noTenant, platform: { roles: [1] } }],
-    ["a tenant without grants", { ...ME_FIXTURES.noTenant, tenant: { id: "t", name: "T" } }],
+    [
+      "a tenant without grants",
+      { ...ME_FIXTURES.noTenant, tenant: { id: "t", name: "T", alias: "t" } },
+    ],
     [
       "a grant whose role is not a string",
       {
         ...ME_FIXTURES.noTenant,
-        tenant: { id: "t", name: "T", grants: [{ role: 1, siteId: null }] },
+        tenant: { id: "t", name: "T", alias: "t", grants: [{ role: 1, siteId: null }] },
       },
     ],
     [
       "a grant whose siteId is neither a string nor null",
       {
         ...ME_FIXTURES.noTenant,
-        tenant: { id: "t", name: "T", grants: [{ role: "viewer", siteId: 7 }] },
+        tenant: { id: "t", name: "T", alias: "t", grants: [{ role: "viewer", siteId: 7 }] },
       },
     ],
   ])("rejects %s", (_label, body) => {
     expect(parseMeClient(body)).toBeNull();
+  });
+});
+
+describe("ADMIN_ONLY_CAPABILITIES", () => {
+  it("lists what only a tenant admin holds, at each level", () => {
+    expect([...ADMIN_ONLY_CAPABILITIES.tenantLevel].sort()).toEqual([
+      "sites.manage",
+      "users.manage",
+    ]);
+    expect(ADMIN_ONLY_CAPABILITIES.siteLevel).toEqual([]);
+  });
+});
+
+describe("personas", () => {
+  it("have unique ids and are found by id", () => {
+    expect(new Set(PERSONAS.map((p) => p.id)).size).toBe(PERSONAS.length);
+    for (const p of PERSONAS) expect(personaById(p.id)).toBe(p);
+    expect(personaById("nobody")).toBeUndefined();
+  });
+
+  it("never pair a platform role with a tenant", () => {
+    for (const p of PERSONAS) {
+      if (p.me.platform.roles.length > 0) expect(p.me.tenant).toBeNull();
+    }
+  });
+});
+
+describe("sign-in refusals", () => {
+  it("are thirteen unique codes", () => {
+    expect(new Set(SIGN_IN_REFUSALS).size).toBe(13);
+    expect(isSignInRefusal("login_expired")).toBe(true);
+    expect(isSignInRefusal("signed_in")).toBe(false);
   });
 });

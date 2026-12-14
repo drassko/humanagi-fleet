@@ -150,7 +150,7 @@ No design decision is open. The author decided the following in the brainstorm a
 A short test on Keycloak 26.8.2 before the build, recorded in the build notes (the same list as Detailed Implementation Plan item 1; "the M0/M1 spike" means the earlier evidence in `RFC-m1-keycloak-spike.md`):
 - with the level-2 maximum age set to 0, every request with `acr_values=mfa` asks for the OTP, even a second sign-in minutes after the first;
 - `prompt=login` with `acr_values=mfa` asks for the password and the OTP even inside an existing Keycloak session; `acr_values=mfa` without `prompt=login`, right after a level-1 sign-in, asks only for the OTP;
-- `prompt=login` inside a live Keycloak session gives a new `auth_time` (fallback if not: every sign-in also sends `max_age=0`, for which OIDC requires a fresh `auth_time`), and the immediate step-up leg's `auth_time` is no earlier than the sign-in's start;
+- `prompt=login` inside a live Keycloak session gives a new `auth_time` (confirmed; the earlier `max_age=0` fallback was dropped after the spike showed it does not force a sign-in in 26.8.2), and the immediate step-up leg's `auth_time` is no earlier than the sign-in's start;
 - `amr` contains `otp` after a first enrolment (fallback if not: the warning described in Technical Plan §3);
 - `acr_values=mfa` sent while the `CONFIGURE_TOTP` required action is pending returns `acr` level 2 after the setup;
 - the login cookie arrives at the callback's form post;
@@ -960,7 +960,7 @@ Seven phases, each committed separately and green on its own (`pnpm lint`, `pnpm
 
 - **Type / Scope:** the sign-in module (§1–§5).
 - **Proposed changes:**
-  - `oidc.ts` (with the `undici` agent of item 7): discovery and keys from the internal URL (cached, refreshed on an unknown key ID); the authorization URL with `prompt=login` (or the spike's `max_age=0` fallback), `acr_values=mfa` when asked, scopes by intent and `response_mode=form_post`; the code exchange; ID token verification including the `auth_time` freshness check; `acr` normalisation; the Keycloak logout URL;
+  - `oidc.ts` (with the `undici` agent of item 7): discovery and keys from the internal URL (cached, refreshed on an unknown key ID); the authorization URL with `prompt=login`, `acr_values=mfa` when asked, scopes by intent and `response_mode=form_post`; the code exchange; ID token verification including the `auth_time` freshness check; `acr` normalisation; the Keycloak logout URL;
   - `login-cookie.ts`: `__Secure-hf_login` as an encrypted JWT (`jose`, `dir`/`A256GCM`, 600 s) holding the fields of §1, including `started_at`, the `acr_values` flag, the step-up flag and the first leg's person and organization;
   - `return-to.ts`: the exact rule of §2;
   - `session.ts`: `sessionFromTokens(tokens, expected: { clientId; nonce?; startedAt?; mfaRequested; intent; org? })` returning `{ kind: "session", … } | { kind: "step-up", person, org } | { kind: "refused", reason }`, shared by the callback (`humanagi-console`, the cookie's nonce and start) and the tests (`humanagi-test`, no nonce): verify the ID token, read the claims, resolve the person, read the tenant or platform data (§2 step 6), run `outcome.ts`, and create the session row with the API's clock; plus cookie issue and clearing, lifetimes and the activity rule;
@@ -1144,7 +1144,7 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
   - Logout with `client_id` and `post_logout_redirect_uri` and no `id_token_hint` shows Keycloak's "Logging out" confirmation (fields `session_code`, `confirmLogout`) and then redirects to the signed-out page; the next sign-in asks for the password. **As designed.**
   - The form-post response is an HTML page that submits itself through an inline `<script>` (with a `history.replaceState` call containing a per-request URL) and an inline `onload` handler; `keycloak.v2`'s sign-in page has 6 inline scripts and an import map. **Anticipated loosening (§11):** the sign-in pages' CSP needs `script-src 'self' 'unsafe-inline'`; a hash cannot cover the per-request URL. The final policy is set and recorded in phase 6.
   - **Deferred to a real browser:** the login cookie arriving at the form post through Nginx, and the theme loading the console's stable files, are checked by the end-to-end tests of phases 4–6.
-  - Stop rule: the two differences above (the invalid `max_age=0` fallback; the CSP loosening) are recorded for the author's decision before phase 4.
+  - Stop rule: the two differences above were put to the author before phase 4. **Decided (author, 2026-12-14):** the `max_age=0` fallback is dropped from the design; `script-src 'self' 'unsafe-inline'` is accepted on Keycloak's sign-in pages only (the console keeps its strict CSP), re-checked in phase 6 with the theme.
 - **Migration** `20261214100000_identity.sql`: as item 2. Beside the plan:
   - The tenant-chain actions are `users.membership.created` and `users.role_grant.granted`: F-05's format CHECK requires three dot-separated parts. §13 and the closed list use these names.
   - `app.console_sessions` has a CHECK that a tenant session has a tenant and an alias and a platform session has neither, and cascades on person and tenant deletion.
@@ -1192,6 +1192,76 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
 - **Tests:** `credential.test.ts` (4: the code's alphabet and length, no repeats in 500, argument parsing); `test/provision/provision.int.test.ts` (8: a full `tenant:create` with its eight platform audit rows in order; a resume after a failure at the organization call and at the membership call, ending with one organization, one member, the same person and a new code; an existing account refused; an alias held by another tenant name refused; `create-super-admin` with one grant row across two runs; `reset-credentials` ending the person's sessions while Keycloak is unreachable; unknown and ambiguous emails refused). Failures are injected through the `fetch` passed to the Keycloak client.
 - **On the dev stack:** `pnpm platform:create-super-admin` and `pnpm tenant:create` created a super admin and the tenant `dev-plant` with its first admin, printing the link and a 20-character one-time code; a refusal exited 1 and a usage error 2. The links are those of §8 (`intent=platform` and `intent=tenant&org=<alias>`, each with `login_hint` and `step_up=1`).
 - **Gate:** `pnpm test:db` 166 tests in 14 files; `pnpm test` passes (the API's unit tests are now 113); lint, typecheck, `check:docs`, `check:workspaces` and both migration checks pass.
+
+**Phase 4 (sign-in in the API), 2026-12-14.**
+
+- **Code:**
+  - `src/auth/`: `oidc.ts`, `login-cookie.ts`, `return-to.ts`, `outcome.ts`, `session.ts`, `declaration.ts`, `authenticate.ts`, `csrf.ts`, `routes.ts`, `sweeper.ts` and `log.ts`, as items 20–21.
+  - `src/routes/me.ts`; the route registry requires `auth`; `NO_AUDIT_ROUTES` lists the callback and logout.
+  - The problem types of §4; the OpenAPI cookie scheme; `server.ts` and `index.ts` wiring, with the sweeper stopped beside the anchor runner.
+  - Dependencies: `jose` 6.3.1 and `@fastify/cookie` 11.1.5 (catalog).
+  - Shared contract (item 26): `person.email` nullable and `tenant.alias` in the schema and in `parseMeClient`; `SIGN_IN_REFUSALS`; `ADMIN_ONLY_CAPABILITIES`; the persona set at `@humanagi/shared/access/fixtures` (`PERSONAS`, `personaById`, `ME_FIXTURES`), without `superAdminWithTenant`.
+  - `services/api/openapi/v1.json` with its snapshot test and `openapi:update` script; CI's `oasdiff breaking` (pinned `tufin/oasdiff:v1.44.0` by digest).
+- **Beside the plan:**
+  - **New migration `20261214120000_session_person.sql`.** `/v1/me` needs the person's name and email, and the API role reaches `persons` only through definer functions; the identity migration had none that returns them. `app.session_person(id_hash)` finds the person through the session, as `settings_get` does, so no person ID is passed in (ADR-0037 T2). It is in the catalog test and has its own test.
+  - **No discovery document.** Requested from inside the network, Keycloak's discovery names internal URLs (the backchannel setting), and the browser needs the public authorization URL. So the API uses Keycloak's fixed endpoint paths: the authorization and logout URLs under the public issuer, and the token and key endpoints under `OIDC_INTERNAL_URL`. Keys are fetched at first use and cached, and fetched again for an unknown key ID at most every 30 s. The sign-in start fetches them when none are cached, so an unreachable Keycloak answers 503 with `Retry-After`, as §12 requires.
+  - **One more problem type, `forbidden` (403).** It answers a route whose capability the grants do not give; §4 named no type for that case. Handlers and hooks throw `ProblemError(slug)`.
+  - **Two cases the outcome table did not name:**
+    - An ID token that fails verification for any reason other than freshness (signature, issuer, audience, `azp`, nonce, expiry, no `sid`) ends as `login_error`.
+    - A callback post without a usable body ends as `login_expired`, not as a JSON 400 shown in the browser.
+  - **`ADMIN_ONLY_CAPABILITIES` is derived from `ROLE_CAPABILITIES`.** At tenant level it holds both `users.manage` and `sites.manage`, because only `tenant_admin` gives either there; §3 named only `users.manage`. At site level it is empty, because `site_manager` holds both.
+  - **`request.tenantTx(fn)` passes `(q, grants)`.** A tenant route with a capability that answers without calling it is turned into a 500 by an `onSend` guard, so a handler cannot skip the check silently.
+  - **The order of checks in `authenticate`:**
+    1. CSRF;
+    2. the session row and its deadlines;
+    3. the tenant's status or the platform grant (401 and the row deleted);
+    4. the touch;
+    5. the authority;
+    6. `X-HF-Context`;
+    7. the second factor, checked here from the route's declaration rather than inside `tenantTx`, because it does not depend on grants.
+  - **Test sessions for tenant admins.** `sessionFromTokens` answers `step-up` for a tenant admin, because the password grant has no OTP. Its result carries the `pending` session, and the test helper creates it with `createSession` and then sets `step_up_at` by UPDATE. The callback never uses `pending`.
+  - **Cross-tenant through sessions and the permission matrix** are in `test/auth/sessions.int.test.ts`. `cross-tenant.int.test.ts` is unchanged: it tests the database layer.
+  - **No coverage drivers.** F-04 adds no audited state-changing route, so `ROUTE_DRIVERS` stays empty; the harness now sends same-origin requests and points at `sessionCookie` for later items.
+  - **Persona fixtures, part done.** The console keeps its own personas until phase 5 (item 30). In phase 4 they only gained `alias`. The design system's `TopBar` accepts a null email, and the No access page leaves the email out when there is none.
+  - **The OpenAPI snapshot is compared as JSON** and listed in `.prettierignore`. The login and callback routes document their 303 answers.
+- **Not yet verified:**
+  - That the login cookie arrives with Keycloak's form post through Nginx. Through Nginx, the sign-in start answers 303 to the public Keycloak URL and sets `__Secure-hf_login` with `Max-Age=600; Path=/v1/auth/; HttpOnly; Secure; SameSite=Lax`; `/v1/me` without a session answers 401; a logout without `Sec-Fetch-Site` or `Origin` answers 403 `cross-site`. A browser-equivalent sign-in needs a Keycloak user, and the realm-admin secret is not readable from the build session. This moves to phase 5's end-to-end sign-in tests (item 31), where every sign-in scenario depends on it.
+- **Tests:**
+  - API unit tests: 250, up from 113. They cover:
+    - every outcome-table row, and that an earlier row wins;
+    - `return_to` bypass forms;
+    - the login cookie (round trip, sealed contents, tampering, another key, expiry);
+    - the CSRF rules;
+    - `acr` handling and the organization claim;
+    - ID token verification with locally signed tokens, including the key refetch;
+    - the code exchange;
+    - the routes and `authenticate` through the server with in-memory fakes:
+      - the sign-in, step-up and refusal flows;
+      - expiry and the touch;
+      - the authority and the context header;
+      - capabilities;
+      - the second-factor window;
+      - logout and `/v1/me`;
+    - the registry's `auth` refusals;
+    - the sweeper;
+    - the OpenAPI snapshot.
+  - `test/auth/sessions.int.test.ts` (21 tests) runs with real Keycloak tokens from `humanagi-test` and the real database. It covers:
+    - the outcome rows that need no browser, including `code_expired` for every intent;
+    - `/v1/me`;
+    - cross-tenant reads and `session-changed`;
+    - the second-factor window;
+    - a membership suspended mid-session;
+    - a tenant no longer active;
+    - a removed super admin grant;
+    - idle expiry and the sweeper;
+    - `person:reset-credentials` ending sessions;
+    - the sign-in start;
+    - the permission matrix: every registered route × {no session, platform, tenant admin, site manager, viewer, suspended}. A route without an expectation fails the test.
+- **Gate:**
+  - `pnpm test:db`: 188 tests in 15 files.
+  - `pnpm test` passes in every workspace.
+  - Lint, typecheck, `check:docs`, `check:workspaces`, both migration checks, the tools tests and `check-isolation.sh` pass.
+  - `oasdiff breaking` passes locally from the pinned image.
 
 
 --------------------------------------------------------------------------------

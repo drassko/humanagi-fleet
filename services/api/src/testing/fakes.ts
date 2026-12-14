@@ -1,0 +1,226 @@
+// Synthetic test data: not real people or tenants (CLAUDE.md §5.2).
+/**
+ * In-memory fakes for the API's unit tests: a database holding sessions,
+ * persons, tenants, memberships and grants, and an OIDC client that returns
+ * preset claims. The integration tests in `test/` use the real ones.
+ */
+import { randomUUID } from "node:crypto";
+import type { Grant } from "@humanagi/shared/access";
+import type { AuthConfig } from "../config.js";
+import type { Query, SessionRow, Settings } from "../db/index.js";
+import type { ServerDb } from "../server.js";
+import { IdpUnavailable, TokenInvalid, type IdClaims, type Oidc } from "../auth/oidc.js";
+
+export const TEST_ORIGIN = "https://console.example.test";
+
+export const TEST_AUTH: AuthConfig = {
+  publicOrigin: TEST_ORIGIN,
+  oidcInternalUrl: "https://keycloak.example.test/auth",
+  consoleClientSecret: "test-secret",
+  cookieKey: Buffer.alloc(32, 7),
+  rateLimitPerMin: 1000,
+  sessionIdleS: 1800,
+  sessionMaxS: 36000,
+  mfaMaxAgeS: 36000,
+};
+
+export interface FakeTenant {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export class FakeDb implements ServerDb {
+  sessions = new Map<string, SessionRow>();
+  persons = new Map<
+    string,
+    { id: string; name: string; email: string | null; codeExpiresAt: Date | null }
+  >();
+  tenants = new Map<string, FakeTenant>();
+  /** org ID → tenant ID */
+  orgs = new Map<string, string>();
+  memberships = new Map<string, string>(); // `${tenant}/${person}` → status
+  grants = new Map<string, Grant[]>(); // `${tenant}/${person}` → grants
+  platformGrants = new Set<string>();
+  touches = 0;
+
+  ping = () => Promise.resolve();
+
+  async tx<T>(
+    ctx: { tenantId: string; personId?: string },
+    fn: (q: Query) => Promise<T>,
+  ): Promise<T> {
+    const key = `${ctx.tenantId}/${ctx.personId ?? ""}`;
+    const q: Query = {
+      query: <R extends object>(sql: string): Promise<R[]> => {
+        if (sql.includes("app.memberships")) {
+          const status = this.memberships.get(key);
+          return Promise.resolve((status === undefined ? [] : [{ status }]) as R[]);
+        }
+        if (sql.includes("app.current_grants()")) {
+          const active = this.memberships.get(key) === "active";
+          const rows = active ? (this.grants.get(key) ?? []) : [];
+          return Promise.resolve(rows.map((g) => ({ role: g.role, site_id: g.siteId })) as R[]);
+        }
+        return Promise.reject(new Error(`FakeDb: unexpected query ${sql}`));
+      },
+      audit: () => {
+        throw new Error("FakeDb: audit not supported");
+      },
+    };
+    return fn(q);
+  }
+
+  resolveTenant = (orgId: string) => {
+    const tenantId = this.orgs.get(orgId);
+    const t = tenantId === undefined ? undefined : this.tenants.get(tenantId);
+    return Promise.resolve(t === undefined ? null : { tenantId: t.id, status: t.status });
+  };
+
+  upsertPerson = (subject: string, name: string, email: string | null) => {
+    const person = this.persons.get(subject) ?? {
+      id: randomUUID(),
+      name,
+      email,
+      codeExpiresAt: null,
+    };
+    Object.assign(person, { name, email });
+    this.persons.set(subject, person);
+    return Promise.resolve({ personId: person.id, codeExpiresAt: person.codeExpiresAt });
+  };
+
+  personCodeUsed = (personId: string) => {
+    for (const p of this.persons.values()) if (p.id === personId) p.codeExpiresAt = null;
+    return Promise.resolve();
+  };
+
+  tenantSummary = (tenantId: string) => {
+    const t = this.tenants.get(tenantId);
+    return Promise.resolve(t === undefined ? null : { name: t.name, status: t.status });
+  };
+
+  platformGrantOf = (personId: string) => Promise.resolve(this.platformGrants.has(personId));
+
+  sessionCreate = (s: {
+    idHash: Buffer;
+    personId: string;
+    authority: "platform" | "tenant";
+    tenantId: string | null;
+    orgAlias: string | null;
+    kcSid: string;
+    stepUpAt: Date | null;
+    now: Date;
+    expiresAt: Date;
+  }) => {
+    this.sessions.set(s.idHash.toString("hex"), {
+      personId: s.personId,
+      authority: s.authority,
+      tenantId: s.tenantId,
+      orgAlias: s.orgAlias,
+      kcSid: s.kcSid,
+      stepUpAt: s.stepUpAt,
+      createdAt: s.now,
+      lastActiveAt: s.now,
+      expiresAt: s.expiresAt,
+    });
+    return Promise.resolve();
+  };
+
+  sessionGet = (idHash: Buffer) =>
+    Promise.resolve(this.sessions.get(idHash.toString("hex")) ?? null);
+
+  sessionTouch = (idHash: Buffer, now: Date) => {
+    const s = this.sessions.get(idHash.toString("hex"));
+    if (s !== undefined) s.lastActiveAt = now;
+    this.touches += 1;
+    return Promise.resolve();
+  };
+
+  sessionDelete = (idHash: Buffer) => {
+    this.sessions.delete(idHash.toString("hex"));
+    return Promise.resolve();
+  };
+
+  sessionPerson = (idHash: Buffer) => {
+    const s = this.sessions.get(idHash.toString("hex"));
+    const p =
+      s === undefined ? undefined : [...this.persons.values()].find((x) => x.id === s.personId);
+    return Promise.resolve(p === undefined ? null : { id: p.id, name: p.name, email: p.email });
+  };
+
+  settingsGet = (): Promise<Settings | null> => Promise.resolve(null);
+  settingsPut = () => Promise.resolve();
+
+  /** A tenant with one organization; returns its IDs. */
+  addTenant(name: string, status = "active"): { tenantId: string; orgId: string } {
+    const tenantId = randomUUID();
+    const orgId = randomUUID();
+    this.tenants.set(tenantId, { id: tenantId, name, status });
+    this.orgs.set(orgId, tenantId);
+    return { tenantId, orgId };
+  }
+
+  member(tenantId: string, personId: string, status: string, grants: Grant[]): void {
+    this.memberships.set(`${tenantId}/${personId}`, status);
+    this.grants.set(`${tenantId}/${personId}`, grants);
+  }
+}
+
+export function claims(overrides: Partial<IdClaims> = {}): IdClaims {
+  return {
+    sub: "subject-1",
+    sid: "kc-sid-1",
+    acr: "1",
+    amr: ["pwd"],
+    authTime: Math.floor(Date.now() / 1000),
+    orgs: [],
+    name: "Tara Admin",
+    preferredUsername: "tara@example.test",
+    email: "tara@example.test",
+    ...overrides,
+  };
+}
+
+/** An OIDC client whose exchange and verify answer from a queue of results. */
+export class FakeOidc implements Oidc {
+  readonly issuer = `${TEST_ORIGIN}/auth/realms/humanagi`;
+  readonly redirectUri = `${TEST_ORIGIN}/v1/auth/callback`;
+  /** What the next `verify` returns, in order; an Error is thrown. */
+  next: (IdClaims | Error)[] = [];
+  down = false;
+  lastNonce: string | undefined;
+
+  authorizationUrl(req: {
+    state: string;
+    promptLogin: boolean;
+    mfa: boolean;
+    loginHint?: string;
+    scope: string;
+  }) {
+    const p = new URLSearchParams({ state: req.state, scope: req.scope });
+    if (req.promptLogin) p.set("prompt", "login");
+    if (req.mfa) p.set("acr_values", "mfa");
+    if (req.loginHint !== undefined) p.set("login_hint", req.loginHint);
+    return `${this.issuer}/protocol/openid-connect/auth?${p.toString()}`;
+  }
+
+  exchange(code: string) {
+    if (this.down || code === "refused") return Promise.reject(new IdpUnavailable("down"));
+    return Promise.resolve({ idToken: `token-for-${code}` });
+  }
+
+  verify(_idToken: string, expect: { nonce?: string }) {
+    this.lastNonce = expect.nonce;
+    const result = this.next.shift();
+    if (result === undefined) return Promise.reject(new TokenInvalid("no claims queued"));
+    return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
+  }
+
+  ready() {
+    return this.down ? Promise.reject(new IdpUnavailable("down")) : Promise.resolve();
+  }
+
+  logoutUrl() {
+    return `${this.issuer}/protocol/openid-connect/logout?client_id=humanagi-console`;
+  }
+}

@@ -160,7 +160,8 @@ function cookieKey(env: Env): Buffer {
   return key;
 }
 
-function loadAuth(env: Env): AuthConfig {
+/** The sign-in part of the configuration (the API tests read it alone). */
+export function loadAuth(env: Env): AuthConfig {
   return {
     ...loadLifetimes(env),
     publicOrigin: origin(env, "PUBLIC_ORIGIN"),

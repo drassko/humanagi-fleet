@@ -120,6 +120,12 @@ export interface NewSession {
   expiresAt: Date;
 }
 
+export interface SessionPerson {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
 export interface Settings {
   theme: "dark" | "light";
   navCollapsed: boolean;
@@ -142,6 +148,8 @@ export interface Db {
   sessionTouch(idHash: Buffer, now: Date): Promise<void>;
   sessionDelete(idHash: Buffer): Promise<void>;
   sessionSweep(now: Date, idleS: number): Promise<number>;
+  /** The session's person (name and email for `/v1/me`), found by the session, never by ID. */
+  sessionPerson(idHash: Buffer): Promise<SessionPerson | null>;
   settingsGet(idHash: Buffer): Promise<Settings | null>;
   settingsPut(idHash: Buffer, settings: Settings, now: Date): Promise<void>;
   ping(): Promise<void>;
@@ -436,6 +444,14 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     return result.rows[0]?.n ?? 0;
   }
 
+  async function sessionPerson(idHash: Buffer): Promise<SessionPerson | null> {
+    const result = await pool.query<{ id: string; name: string; email: string | null }>(
+      "SELECT out_id AS id, out_name AS name, out_email AS email FROM app.session_person($1)",
+      [idHash],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async function settingsGet(idHash: Buffer): Promise<Settings | null> {
     const result = await pool.query<{ theme: "dark" | "light"; nav_collapsed: boolean }>(
       "SELECT out_theme AS theme, out_nav_collapsed AS nav_collapsed FROM app.settings_get($1)",
@@ -608,6 +624,7 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     sessionTouch,
     sessionDelete,
     sessionSweep,
+    sessionPerson,
     settingsGet,
     settingsPut,
     ping,

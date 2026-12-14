@@ -2,7 +2,7 @@
  * State-changing routes allowed to declare `audit: "none"` (F-05, Technical
  * Plan §5). Each entry needs a reason a reviewer accepts. `"none"` is for routes
  * that write nothing to tenant tables: a route that writes must audit, and the
- * commit check in db.tx refuses it otherwise. Empty in F-05.
+ * commit check in db.tx refuses it otherwise.
  */
 export interface NoAuditRoute {
   method: string;
@@ -10,4 +10,15 @@ export interface NoAuditRoute {
   reason: string;
 }
 
-export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [];
+export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
+  {
+    method: "POST",
+    url: "/v1/auth/callback",
+    reason: "creates a session and refreshes the person; Keycloak records the sign-in (F-04 §2)",
+  },
+  {
+    method: "POST",
+    url: "/v1/auth/logout",
+    reason: "ends a session; Keycloak records the sign-out (F-04 §2)",
+  },
+];

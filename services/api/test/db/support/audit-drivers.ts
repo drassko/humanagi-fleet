@@ -4,6 +4,8 @@
 // the commit check in db.tx covers them.
 import type { FastifyInstance, InjectOptions } from "fastify";
 
+// Routes that need a session get one from test/support/sessions.ts
+// (`sessionCookie`), from real Keycloak tokens (F-04, plan item 27).
 export interface DriverHarness {
   /** A server built with a real Db, logged in as humanagi_api. */
   app: FastifyInstance;

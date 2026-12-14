@@ -23,6 +23,20 @@ describe("MeResponseSchema", () => {
     }
   });
 
+  it("accepts a null email and requires the tenant alias", () => {
+    expect(
+      Value.Check(MeResponseSchema, {
+        ...ME_FIXTURES.tenantAdmin,
+        person: { ...ME_FIXTURES.tenantAdmin.person, email: null },
+      }),
+    ).toBe(true);
+    const withoutAlias: Record<string, unknown> = { ...ME_FIXTURES.tenantAdmin.tenant };
+    delete withoutAlias["alias"];
+    expect(
+      Value.Check(MeResponseSchema, { ...ME_FIXTURES.tenantAdmin, tenant: withoutAlias }),
+    ).toBe(false);
+  });
+
   it("rejects an extra nested field", () => {
     const body = {
       ...ME_FIXTURES.tenantAdmin,
@@ -52,7 +66,7 @@ describe("MeResponseSchema", () => {
     expect(
       Value.Check(MeResponseSchema, {
         ...ME_FIXTURES.noTenant,
-        person: { ...ME_FIXTURES.noTenant.person, email: "not-an-email" },
+        person: { ...ME_FIXTURES.tenantAdmin.person, email: "not-an-email" },
       }),
     ).toBe(false);
   });
