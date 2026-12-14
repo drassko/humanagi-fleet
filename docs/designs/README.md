@@ -17,6 +17,7 @@ Approved per-feature designs from the EGM workflow, one file per backlog item: `
 | --- | --- | --- | --- | --- |
 | [F-00-repository-scaffolding.md](F-00-repository-scaffolding.md) | F-00 Repository scaffolding (Lite) | Approved, built | 2026-12-12 | Dragan Stankovski |
 | [F-01-design-system.md](F-01-design-system.md) | F-01 Design system package (Full) | Done (built in six phases; composition stories reviewed by a person in both themes; CI green 2026-12-13) | 2026-12-13 | Dragan Stankovski |
+| [F-02-console-shell.md](F-02-console-shell.md) | F-02 Console shell (Full) | Approved (EGM review stages 5–9 resolved; five critic rounds, Stage 9 re-audit) | 2026-12-14 | Dragan Stankovski |
 | [F-03-tenancy-rls.md](F-03-tenancy-rls.md) | F-03 Tenancy and row-level security (Full) | Done (built in five phases; CI green 2026-12-13) | 2026-12-13 | Dragan Stankovski |
 | [RFC-m1-identity-tenancy.md](RFC-m1-identity-tenancy.md) | M0 + M1 brainstorm brief | RFC | 2026-12-13 | Dragan Stankovski |
 | [RFC-m1-keycloak-spike.md](RFC-m1-keycloak-spike.md) | Keycloak 26.8.2 spike for M1 | RFC | 2026-12-13 | Dragan Stankovski |
