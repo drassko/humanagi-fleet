@@ -138,7 +138,8 @@ services:
       - "127.0.0.1:${HTTP_PORT:?HTTP_PORT is required}:80"
     environment:
       HTTPS_PORT: ${HTTPS_PORT:?HTTPS_PORT is required}
-      NGINX_ENVSUBST_FILTER: "^HTTPS_PORT$"
+      KEYCLOAK_LOGIN_RATE_PER_MIN: ${KEYCLOAK_LOGIN_RATE_PER_MIN:-30}
+      NGINX_ENVSUBST_FILTER: "^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN)$"
     volumes:
       - ./certs/nginx:/etc/humanagi/tls:ro
     healthcheck:

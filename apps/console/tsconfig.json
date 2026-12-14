@@ -14,6 +14,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",
-    "playwright.image.config.ts"
+    "playwright.image.config.ts",
+    "playwright.stack.config.ts"
   ]
 }

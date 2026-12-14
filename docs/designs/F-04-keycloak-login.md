@@ -1263,6 +1263,67 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
   - Lint, typecheck, `check:docs`, `check:workspaces`, both migration checks, the tools tests and `check-isolation.sh` pass.
   - `oasdiff breaking` passes locally from the pinned image.
 
+**Phase 5 (the console), 2026-12-14.**
+
+- **Code:**
+  - `src/shell/api.ts` (new):
+    - `apiFetch`, which sends `X-HF-Context` and, on the periodic refresh, `X-HF-Background: 1`; it reloads the tab on `session-changed` and signs in again with `step_up=1` on `step-up-required`;
+    - the sign-in links (`intent=platform`, `intent=tenant&org=<alias>`, or `intent=auto`, each with `return_to`).
+  - `src/shell/session.ts`:
+    - `announceSignIn` strips `signed_in=1` and posts `{ type: "signed-in" }` on `BroadcastChannel("humanagi.session")`; `reloadOnSignIn` reloads the other tabs;
+    - `signOut` posts to `/v1/auth/logout` and goes to the Keycloak logout URL it returns.
+  - The router:
+    - a 401 from `/v1/me` shows Signed out, on the first load and on the periodic refresh; it never redirects by itself;
+    - `/no-access?reason=<code>` shows one sentence per code (`REFUSAL_TEXT`, with a test that every code has one), "Sign in again" (or "Try again" for `idp_unavailable`), "Sign out", and "Sign in to the platform" for `no_organization`.
+  - Signed out offers "Sign in" for the authority the tab loaded, and "Sign in to the platform" unless that authority was the platform.
+  - **Removed:** the persona picker, its store and the console's personas. The tests and `e2e/support/me.ts` use `@humanagi/shared/access/fixtures`. `dev-hooks.ts` keeps only the preview-feature seam (`DevModule`).
+  - **End-to-end tests against the stack** (`playwright.stack.config.ts`, `pnpm test:stack`):
+    - `e2e/auth/totp.ts`, with the RFC 6238 test vectors;
+    - `e2e/auth/stack.ts`, which drives Keycloak's pages;
+    - `e2e/auth/global-setup.ts` and `e2e/auth/sign-in.spec.ts`;
+    - CI job `console-stack`.
+  - The README describes signing in with the bootstrap commands.
+- **Beside the plan:**
+  - **Where `X-HF-Context` comes from.** It comes only from what this page has loaded, kept in memory. The copy in `sessionStorage` only chooses which sign-in a signed-out tab offers. Sending the stored copy would make a reloaded tab answer every `/v1/me` with `session-changed` and reload forever.
+  - **Navigation in one place.** Every full-page navigation goes through one `navigation` object, so component tests can check where the console sends the browser.
+  - **Sign out without the API.** If the API cannot be reached, Sign out still shows Signed out (§5).
+  - **The production build guard** now also refuses `packages/shared/src/access/fixtures/`. The personas used to live in `src/dev/`, which the guard already covered.
+  - **The shared persona set** gains `site-manager-all`, and its labels say "Site A/B" where the console's said "Plant A/B".
+  - **Keycloak's sign-in form limit at Nginx is configurable:** `KEYCLOAK_LOGIN_RATE_PER_MIN`, default 30 (as before), 600 in the dev override. The stack tests sign in many times from one address and hit the limit. The image and Compose substitute it beside `HTTPS_PORT`.
+  - **The person refused with `no_membership`** is the first admin of a second tenant. The global setup suspends that membership after the person's first sign-in, by SQL in the postgres container (`docker compose exec … psql`, dev stack only). No bootstrap command creates a member without a membership.
+  - **What the stack tests found on Keycloak 26.8.2:**
+    - a `login_hint` skips the username page;
+    - a first sign-in runs the authenticator setup before the password change;
+    - "Unable to scan?" reloads the page in manual mode, which shows the Base32 secret in `#kc-totp-secret-key`.
+  - **The first-load test** stays in `console-image` with its stubbed `/v1/me`, as planned.
+- **Verified:**
+  - **The open item from phase 4.** The login cookie arrives with Keycloak's form post through Nginx. A real super admin's first sign-in (one-time code, authenticator setup, OTP, new password) ended in a platform session with `step_up` set, and every stack test signs in the same way.
+  - **A first sign-in with the authenticator setup pending ends at level 2.** The super admin's platform session exists only at level 2.
+- **Tests:**
+  - Console unit tests: 47.
+  - Console component tests: 39. New cases:
+    - Signed out on a 401, on the first load and on the refresh;
+    - `/no-access` reasons;
+    - the real sign-out;
+    - `apiFetch` (context, background, `session-changed`, `step-up-required`);
+    - the cross-tab broadcast;
+    - the sign-in links.
+  - `shell` e2e: 27, with Signed out on 401 and a refused sign-in in both themes with axe.
+  - Image e2e: 8.
+  - Stack e2e: 9, about 4 minutes, mostly waiting for fresh TOTP steps. Each test watches for CSP violations:
+    - the super admin's and the tenant admin's first sign-ins;
+    - a later sign-in with `intent=auto` (password, then the OTP step-up);
+    - No access for a suspended membership;
+    - sign-out ending Keycloak's session, with the next sign-in asking for the password;
+    - a sign-in started from a link on another site;
+    - several tabs showing Signed out, then reloading after one sign-in;
+    - two second-factor sign-ins in a row, each asking for the password and then the OTP;
+    - `prompt=login` removed from the redirect, refused as `stale_authentication`.
+- **Gate:**
+  - Lint, typecheck, `pnpm test` in every workspace, `check:docs`, `check:workspaces`, the migration checks, the tools tests, `check-isolation.sh` and the Compose configuration check pass.
+  - The bundle budget holds.
+  - CI's `console-stack` job has not run yet; it runs on the push.
+
 
 --------------------------------------------------------------------------------
 

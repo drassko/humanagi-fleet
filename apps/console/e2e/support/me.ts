@@ -1,10 +1,10 @@
 /**
  * Test helpers for the console's end-to-end tests (F-02, plan item 62).
- * `/v1/me` is answered from the synthetic dev personas.
+ * `/v1/me` is answered from the shared synthetic personas (`@humanagi/shared/access/fixtures`).
  */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page } from "@playwright/test";
-import { personaById } from "../../src/dev/fixtures/synthetic/personas";
+import { personaById } from "@humanagi/shared/access/fixtures";
 import { SETTINGS_KEY, type Theme } from "../../src/shell/settings";
 
 export const THEMES: readonly Theme[] = ["dark", "light"];
@@ -15,8 +15,16 @@ export type MeAnswer =
   | { status: number; problem?: Record<string, unknown>; requestId?: string }
   | { networkError: true };
 
-/** Answers `/v1/me` for this page: a persona by id, a problem, or a network error. */
+/**
+ * Answers `/v1/me` for this page: a persona by id, a problem, or a network
+ * error. Sign out is answered too, with a logout URL that comes straight back
+ * to `/signed-out`, as Keycloak's logout page does after its confirmation.
+ */
 export async function answerMe(page: Page, answer: MeAnswer): Promise<void> {
+  await page.unroute("**/v1/auth/logout");
+  await page.route("**/v1/auth/logout", (route) =>
+    route.fulfill({ json: { logoutUrl: "/signed-out" } }),
+  );
   await page.unroute("**/v1/me");
   await page.route("**/v1/me", async (route) => {
     if (typeof answer === "string") {

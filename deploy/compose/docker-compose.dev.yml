@@ -43,6 +43,9 @@ services:
     build:
       target: dev
     image: humanagi/nginx-dev:dev
+    environment:
+      # The stack tests sign in many times from one address (F-04, plan item 31).
+      KEYCLOAK_LOGIN_RATE_PER_MIN: "600"
     volumes:
       - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./nginx/includes/console-dev.conf:/etc/nginx/humanagi/console.conf:ro

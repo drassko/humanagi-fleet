@@ -2,7 +2,7 @@ import { CAPABILITIES, PLATFORM_CAPABILITIES } from "@humanagi/shared/access";
 import { Building2 } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { previewFeatures } from "../dev/preview-features";
-import { PERSONAS, personaById } from "../dev/fixtures/synthetic/personas";
+import { PERSONAS, personaById } from "@humanagi/shared/access/fixtures";
 import type { FeatureDescriptor } from "./feature";
 import { consoleCan, isChunkLoadError, landingPath, navFor, validateFeatures } from "./registry";
 
@@ -97,6 +97,7 @@ describe("consoleCan", () => {
         "super-admin": [[], ["tenants.manage"]],
         "tenant-admin": [["sites.manage", "users.manage"], []],
         "site-manager": [["sites.manage", "users.manage"], []],
+        "site-manager-all": [["sites.manage", "users.manage"], []],
         "two-grants": [["sites.manage", "users.manage"], []],
       };
       expect([tenantCaps, platformCaps], persona.id).toEqual(expected[persona.id] ?? [[], []]);

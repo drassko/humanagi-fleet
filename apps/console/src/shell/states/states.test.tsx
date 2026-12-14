@@ -1,8 +1,10 @@
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { SIGN_IN_REFUSALS } from "@humanagi/shared/access";
+import { navigation } from "../api";
 import { MeLoadError } from "../me";
-import { CantLoad, InShellError, NoAccess, SignedOutPage } from "./states";
+import { CantLoad, InShellError, NoAccess, REFUSAL_TEXT, SignedOutPage } from "./states";
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -93,10 +95,28 @@ describe("error and access states", () => {
     await expect.element(page.getByText("Something went wrong on this page.")).toBeVisible();
   });
 
-  it("Signed out shows Sign in again and an optional extra", async () => {
-    render(<SignedOutPage extra={<p>Dev personas</p>} />);
+  it("Signed out offers Sign in for the loaded tenant and Sign in to the platform", async () => {
+    const assign = vi.spyOn(navigation, "assign").mockImplementation(() => undefined);
+    render(<SignedOutPage loaded={{ authority: "tenant", tenantId: "t1", alias: "plant" }} />);
     await expect.element(page.getByRole("heading", { name: "You're signed out" })).toHaveFocus();
-    await expect.element(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
-    await expect.element(page.getByText("Dev personas")).toBeVisible();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const url = new URL(assign.mock.calls[0]?.[0] ?? "", "https://x.test");
+    expect(url.pathname).toBe("/v1/auth/login");
+    expect(url.searchParams.get("intent")).toBe("tenant");
+    expect(url.searchParams.get("org")).toBe("plant");
+    await expect
+      .element(page.getByRole("button", { name: "Sign in to the platform" }))
+      .toBeVisible();
+    assign.mockRestore();
+  });
+
+  it("Signed out for a platform tab offers only the platform sign-in", async () => {
+    render(<SignedOutPage loaded={{ authority: "platform" }} />);
+    await expect.element(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    expect(document.body.textContent).not.toContain("Sign in to the platform");
+  });
+
+  it("has a sentence for every refusal code", () => {
+    expect(Object.keys(REFUSAL_TEXT).sort()).toEqual([...SIGN_IN_REFUSALS].sort());
   });
 });

@@ -10,7 +10,7 @@ export interface FullPageStateProps {
   children?: ReactNode;
   /** Up to three actions; the first is the primary one. */
   actions: ButtonProps[];
-  /** Below the actions (the dev Signed out page puts the persona list here). */
+  /** Below the actions. */
   extra?: ReactNode;
 }
 

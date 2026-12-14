@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { DevHooks } from "../shell/dev-hooks";
 import type { FeatureDescriptor } from "../shell/feature";
 import type { MeSource } from "../shell/me";
 import { createAppRouter } from "../shell/router";
@@ -25,14 +24,12 @@ export function renderApp({
   me,
   source,
   features = [],
-  devHooks = null,
   Shell,
 }: {
   path?: string;
   me?: MeResponse;
   source?: MeSource;
   features?: readonly FeatureDescriptor[];
-  devHooks?: DevHooks | null;
   Shell?: ComponentType<ShellProps>;
 }) {
   unmountApp();
@@ -43,7 +40,6 @@ export function renderApp({
     features,
     source: meSource,
     queryClient,
-    devHooks,
     ...(Shell === undefined ? {} : { Shell }),
     history: createMemoryHistory({ initialEntries: [path] }),
   });

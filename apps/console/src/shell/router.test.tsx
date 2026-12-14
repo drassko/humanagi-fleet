@@ -1,9 +1,9 @@
 import { Building2, Landmark } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
-import { personaById } from "../dev/fixtures/synthetic/personas";
+import { personaById } from "@humanagi/shared/access/fixtures";
 import { renderApp, unmountApp } from "../test/render-app";
-import { NoPersonaChosen } from "./dev-hooks";
+import { navigation, setLoaded } from "./api";
 import type { FeatureDescriptor } from "./feature";
 import { MeLoadError } from "./me";
 
@@ -36,11 +36,73 @@ describe("the route tree", () => {
     expect(source).not.toHaveBeenCalled();
   });
 
-  it("sends a dev load with no persona to Signed out, without a loop", async () => {
-    const source = vi.fn(() => Promise.reject(new NoPersonaChosen()));
-    renderApp({ path: "/", source });
+  it("shows Signed out on a 401 from /v1/me, without a loop or a redirect", async () => {
+    const assign = vi.spyOn(navigation, "assign").mockImplementation(() => undefined);
+    const source = vi.fn(() =>
+      Promise.reject(new MeLoadError({ title: "Sign-in required", transient: false, status: 401 })),
+    );
+    renderApp({ path: "/fleet", source });
     await expect.element(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
     expect(source).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Sign in to the platform" }).click();
+    expect(assign).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/v1\/auth\/login\?intent=platform&/),
+    );
+    assign.mockRestore();
+  });
+
+  it("shows Signed out when the periodic refresh gets a 401", async () => {
+    let calls = 0;
+    const source = () =>
+      (calls += 1) === 1
+        ? Promise.resolve(persona("operator"))
+        : Promise.reject(
+            new MeLoadError({ title: "Sign-in required", transient: false, status: 401 }),
+          );
+    const { queryClient } = renderApp({ path: "/", source });
+    await expect.element(page.getByRole("heading", { name: "Start" })).toBeVisible();
+    await queryClient.refetchQueries({ queryKey: ["me"] });
+    await expect.element(page.getByRole("heading", { name: "You're signed out" })).toBeVisible();
+  });
+
+  it("shows a refused sign-in's reason on /no-access", async () => {
+    renderApp({ path: "/no-access?reason=no_organization" });
+    await expect.element(page.getByRole("heading", { name: "No access" })).toBeVisible();
+    await expect
+      .element(page.getByText("This account does not belong to an organization on HumanAGI Fleet."))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Sign in to the platform" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  });
+
+  it("shows a neutral sentence for an unknown reason, and Try again when Keycloak was down", async () => {
+    renderApp({ path: "/no-access?reason=<script>" });
+    await expect.element(page.getByText("The sign-in did not complete.")).toBeVisible();
+    renderApp({ path: "/no-access?reason=idp_unavailable" });
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(document.body.textContent).not.toContain("Sign in to the platform");
+  });
+
+  it("signs out through the API, then Keycloak's logout page", async () => {
+    const assign = vi.spyOn(navigation, "assign").mockImplementation(() => undefined);
+    const fetchSpy = vi
+      .spyOn(window, "fetch")
+      .mockResolvedValue(Response.json({ logoutUrl: "https://example.test/logout" }));
+    setLoaded(null);
+    renderApp({ path: "/", me: persona("no-membership") });
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect.poll(() => assign.mock.calls.length).toBe(1);
+    expect(assign).toHaveBeenCalledWith("https://example.test/logout");
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe("/v1/auth/logout");
+    expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({
+      method: "POST",
+      credentials: "same-origin",
+    });
+    fetchSpy.mockRestore();
+    assign.mockRestore();
   });
 
   it("signs out from No access", async () => {

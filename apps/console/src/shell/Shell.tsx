@@ -1,7 +1,6 @@
 import { SideNav, TopBar, type MenuItem } from "@humanagi/design-system";
 import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import type { DevHooks } from "./dev-hooks";
 import type { FeatureDescriptor } from "./feature";
 import { navFor, useMe } from "./registry";
 import { readSettings, writeSettings } from "./settings";
@@ -9,7 +8,6 @@ import { useTheme } from "./ThemeProvider";
 
 export interface ShellProps {
   features: readonly FeatureDescriptor[];
-  devHooks: DevHooks | null;
   onSignOut: () => void;
 }
 
@@ -17,19 +15,18 @@ export interface ShellProps {
 export const SHELL_READY_MARK = "hf:shell-ready";
 
 /** The app frame: SideNav, TopBar and the page (F-02, Technical Plan §4). */
-export function DefaultShell({ features, devHooks, onSignOut }: ShellProps) {
+export function DefaultShell({ features, onSignOut }: ShellProps) {
   const me = useMe();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [collapsed, setCollapsed] = useState(() => readSettings().navCollapsed);
-  const [overlayOpen, setOverlayOpen] = useState(false);
 
   const { items, groups } = navFor(features, me);
   const currentId =
     items.find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))?.id ?? "";
 
-  // A refreshed `me` (new grants, a persona switch) runs every route's gate again.
+  // A refreshed `me` (new grants) runs every route's gate again.
   const previousMe = useRef(me);
   useEffect(() => {
     if (previousMe.current !== me) {
@@ -59,10 +56,8 @@ export function DefaultShell({ features, devHooks, onSignOut }: ShellProps) {
       value: theme,
       onValueChange: (value) => setTheme(value === "light" ? "light" : "dark"),
     },
-    ...(devHooks?.menuItems?.(() => setOverlayOpen(true)) ?? []),
     { type: "action", id: "sign-out", label: "Sign out", onSelect: onSignOut },
   ];
-  const Overlay = devHooks?.Overlay;
 
   return (
     <div className="flex min-h-screen flex-wrap bg-hf-canvas text-hf-primary max-md:flex-col">
@@ -95,9 +90,6 @@ export function DefaultShell({ features, devHooks, onSignOut }: ShellProps) {
           <Outlet />
         </main>
       </div>
-      {Overlay === undefined ? null : (
-        <Overlay isOpen={overlayOpen} onOpenChange={setOverlayOpen} />
-      )}
     </div>
   );
 }

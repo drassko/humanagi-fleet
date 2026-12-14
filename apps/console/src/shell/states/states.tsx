@@ -3,8 +3,8 @@
  * Can't load, Signed out and the full-page Something went wrong. In the shell:
  * Not found, Start and the in-shell Something went wrong.
  */
-import { Button, EmptyState, Notice } from "@humanagi/design-system";
-import type { MeResponse } from "@humanagi/shared/access";
+import { Button, EmptyState, Notice, type ButtonProps } from "@humanagi/design-system";
+import type { MeResponse, SignInRefusal } from "@humanagi/shared/access";
 import {
   CircleAlert,
   CloudOff,
@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { navigation, signInUrl, type Loaded } from "../api";
 import { MeLoadError } from "../me";
 import { FullPageState } from "./FullPageState";
 import { PageHeading } from "./PageHeading";
@@ -254,14 +255,79 @@ export function StartPage() {
   return <EmptyPage title="Start" icon={LayoutDashboard} message="No pages are available yet." />;
 }
 
-export function SignedOutPage({ extra }: { extra?: ReactNode }) {
+/** "Sign in" for the authority the tab was loaded with, and "Sign in to the platform" (F-04 §10). */
+function signInActions(loaded: Loaded | null, primaryLabel = "Sign in"): ButtonProps[] {
+  const actions: ButtonProps[] = [
+    {
+      children: primaryLabel,
+      variant: "primary",
+      onClick: () => navigation.assign(signInUrl({ loaded })),
+    },
+  ];
+  if (loaded?.authority !== "platform") {
+    actions.push({
+      children: "Sign in to the platform",
+      onClick: () => navigation.assign(signInUrl({ loaded, platform: true })),
+    });
+  }
+  return actions;
+}
+
+/**
+ * Signed out: after Sign out, and wherever `/v1/me` answers 401. It does not
+ * redirect by itself, so a person with several idle tabs signs in once and
+ * the other tabs reload (F-04 §10).
+ */
+export function SignedOutPage({ loaded }: { loaded: Loaded | null }) {
   return (
-    <FullPageState
-      icon={LogOut}
-      title="You're signed out"
-      actions={[{ children: "Sign in again", variant: "primary", onClick: () => reloadPage("/") }]}
-      extra={extra}
-    />
+    <FullPageState icon={LogOut} title="You're signed out" actions={signInActions(loaded)}>
+      <p className="text-body text-hf-primary">Sign in to continue.</p>
+    </FullPageState>
+  );
+}
+
+/** One sentence per refused sign-in (F-04 §2); no personal data comes in the URL. */
+export const REFUSAL_TEXT: Record<SignInRefusal, string> = {
+  login_expired: "The sign-in took too long, or another sign-in started in this browser.",
+  login_error: "The sign-in was cancelled or could not be completed.",
+  idp_unavailable: "The sign-in service could not be reached.",
+  stale_authentication: "The sign-in did not ask for your password, so it was not accepted.",
+  code_expired: "Your one-time code has expired. Ask your administrator for a new one.",
+  step_up_failed: "The second factor was not completed.",
+  step_up_mismatch: "The second step of the sign-in was completed with another account.",
+  no_platform_access: "This account is not a platform administrator.",
+  no_organization: "This account does not belong to an organization on HumanAGI Fleet.",
+  ambiguous_organization:
+    "This account belongs to more than one organization. Sign in again and choose one.",
+  organization_mismatch: "This account does not belong to the organization of the link you used.",
+  tenant_unavailable: "This organization is not available on HumanAGI Fleet.",
+  no_membership:
+    "You don't have access to this organization yet. Ask your administrator to add you.",
+};
+
+/** `/no-access?reason=<code>`: a refused sign-in (F-04 §2, §10). */
+export function SignInRefusedPage({
+  reason,
+  loaded,
+  onSignOut,
+}: {
+  reason: SignInRefusal | null;
+  loaded: Loaded | null;
+  onSignOut: () => void;
+}) {
+  const again = reason === "idp_unavailable" ? "Try again" : "Sign in again";
+  const [primary, platform] = signInActions(loaded, again);
+  const actions: ButtonProps[] = [
+    ...(primary === undefined ? [] : [primary]),
+    { children: "Sign out", onClick: onSignOut },
+    ...(reason === "no_organization" && platform !== undefined ? [platform] : []),
+  ];
+  return (
+    <FullPageState icon={LockKeyhole} title="No access" actions={actions}>
+      <p className="text-body text-hf-primary">
+        {reason === null ? "The sign-in did not complete." : REFUSAL_TEXT[reason]}
+      </p>
+    </FullPageState>
   );
 }
 

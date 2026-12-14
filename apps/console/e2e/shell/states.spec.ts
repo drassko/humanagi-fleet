@@ -86,6 +86,27 @@ for (const theme of THEMES) {
       await expectAccessible(page);
     });
 
+    test("Signed out when there is no session (401), with both sign-ins", async ({ page }) => {
+      await answerMe(page, { status: 401, problem: { title: "Sign-in required" } });
+      await page.goto("/fleet");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "You're signed out" }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Sign in to the platform" })).toBeVisible();
+      await expect(page).toHaveURL(/\/fleet$/);
+      await expectAccessible(page);
+    });
+
+    test("No access for a refused sign-in, with its reason", async ({ page }) => {
+      await answerMe(page, { status: 401 });
+      await page.goto("/no-access?reason=no_membership");
+      await expect(page.getByRole("heading", { level: 1, name: "No access" })).toBeVisible();
+      await expect(page.getByText("You don't have access to this organization yet.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+      await expectAccessible(page);
+    });
+
     test("Signed out after Sign out", async ({ page }) => {
       await answerMe(page, "tenant-admin");
       await page.goto("/");

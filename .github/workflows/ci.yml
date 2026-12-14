@@ -92,6 +92,46 @@ jobs:
         if: failure()
         run: docker logs console-image
 
+  # Real sign-ins against the dev stack (F-04, plan item 31): Nginx, the API,
+  # Keycloak's pages and PostgreSQL. The bootstrap commands create the people;
+  # Chromium verifies TLS against the dev CA.
+  console-stack:
+    runs-on: ubuntu-latest
+    needs: node
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # version from packageManager in package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @humanagi/console exec playwright install --with-deps chromium
+      - run: sudo apt-get install -y libnss3-tools
+      - name: Start the dev stack
+        run: bash deploy/compose/scripts/dev.sh
+      - name: Trust the dev CA in Chromium (NSS database)
+        run: |
+          mkdir -p ~/.pki/nssdb
+          certutil -d sql:$HOME/.pki/nssdb -N --empty-password
+          certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n humanagi-dev -i deploy/compose/dev-ca/ca.pem
+      - run: pnpm test:stack
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/deploy/compose/dev-ca/ca.pem
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: console-stack-results
+          path: apps/console/test-results/
+          if-no-files-found: ignore
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml logs --no-color --tail 100
+      - name: Stop the stack
+        if: always()
+        run: docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml down -v
+
   python:
     runs-on: ubuntu-latest
     strategy:

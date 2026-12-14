@@ -9,7 +9,7 @@ log_format hf_noquery '$remote_addr [$time_local] "$request_method $uri $server_
 
 # Keycloak's sign-in form posts, per client IP (F-04, Technical Plan §12): one
 # source cannot keep a person locked out by failing passwords.
-limit_req_zone $binary_remote_addr zone=kc_login:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=kc_login:10m rate=${KEYCLOAK_LOGIN_RATE_PER_MIN}r/m;
 
 # WebSocket upgrade for the dev console's hot reload (console-dev.conf).
 map $http_upgrade $connection_upgrade {

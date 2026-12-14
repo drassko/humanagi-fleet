@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { previewFeatures } from "../dev/preview-features";
-import { personaById } from "../dev/fixtures/synthetic/personas";
+import { personaById } from "@humanagi/shared/access/fixtures";
 import { renderApp, unmountApp } from "../test/render-app";
-import type { DevHooks } from "./dev-hooks";
 import { readSettings, SETTINGS_KEY } from "./settings";
 import { SHELL_READY_MARK } from "./Shell";
 
@@ -30,21 +29,12 @@ describe("the shell", () => {
     await expect.element(accountMenu()).toHaveAccessibleName(/^OO, account menu for Omar Operator/);
   });
 
-  it("offers Theme and Sign out, and no dev items without dev hooks", async () => {
+  it("offers Theme and Sign out, and no dev persona items", async () => {
     renderApp({ path: "/", me: persona("operator") });
     await accountMenu().click();
     await expect.element(page.getByRole("menuitemradio", { name: "Light" })).toBeVisible();
     await expect.element(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
     expect(document.body.textContent).not.toContain("Dev persona");
-  });
-
-  it("adds the dev items when dev hooks are given", async () => {
-    const devHooks: DevHooks = {
-      menuItems: (open) => [{ type: "action", id: "dev", label: "Dev persona…", onSelect: open }],
-    };
-    renderApp({ path: "/", me: persona("operator"), devHooks });
-    await accountMenu().click();
-    await expect.element(page.getByRole("menuitem", { name: "Dev persona…" })).toBeVisible();
   });
 
   it("switches the whole page to light and remembers it", async () => {

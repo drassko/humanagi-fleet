@@ -5,9 +5,14 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const devDir = path.join(import.meta.dirname, "src", "dev") + path.sep;
+/** The shared synthetic personas (F-04): tests only, never shipped. */
+const fixturesDir =
+  path.join(import.meta.dirname, "..", "..", "packages", "shared", "src", "access", "fixtures") +
+  path.sep;
 
 /**
- * Fails a production build that contains dev-only code or TypeBox (F-02,
+ * Fails a production build that contains dev-only code, the synthetic
+ * personas or TypeBox (F-02,
  * Technical Plan §1 and §6): dev code enters only through an
  * `import.meta.env.DEV` branch, and TypeBox's first check probes `new Function`,
  * which the console's Content Security Policy reports.
@@ -20,7 +25,11 @@ function forbiddenModulesInBuild(): Plugin {
       for (const chunk of Object.values(bundle)) {
         if (chunk.type !== "chunk") continue;
         for (const id of chunk.moduleIds) {
-          if (id.startsWith(devDir) || /[\\/]node_modules[\\/](\.pnpm[\\/])?typebox/.test(id)) {
+          if (
+            id.startsWith(devDir) ||
+            id.startsWith(fixturesDir) ||
+            /[\\/]node_modules[\\/](\.pnpm[\\/])?typebox/.test(id)
+          ) {
             this.error(`Not allowed in a production build: ${id}`);
           }
         }

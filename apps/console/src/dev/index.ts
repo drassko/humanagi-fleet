@@ -1,29 +1,11 @@
 /**
  * Dev-only code (F-02, Technical Plan §6). main.tsx imports this only inside
  * an `import.meta.env.DEV` branch, and the build guard fails a production
- * build that contains any of it.
+ * build that contains any of it. Since F-04 a dev build signs in with
+ * Keycloak like production; only the preview pages remain here.
  */
-import { NoPersonaChosen, type DevHooks } from "../shell/dev-hooks";
-import type { MeSource } from "../shell/me";
-import { personaById } from "./fixtures/synthetic/personas";
-import { choosePersona, chosenPersonaId } from "./persona-store";
-import { PersonaDialog, PersonaList } from "./PersonaPicker";
+import type { DevModule } from "../shell/dev-hooks";
+import { previewFeatures } from "./preview-features";
 
-export { previewFeatures } from "./preview-features";
-
-/** Answers /v1/me with the chosen persona; with none chosen, Signed out lists them. */
-export const meSource: MeSource = () => {
-  const id = chosenPersonaId();
-  const persona = id === null ? undefined : personaById(id);
-  if (persona === undefined) return Promise.reject(new NoPersonaChosen());
-  return Promise.resolve(structuredClone(persona.me));
-};
-
-export const devHooks: DevHooks = {
-  onSignOut: () => choosePersona(null),
-  menuItems: (open) => [
-    { type: "action", id: "dev-persona", label: "Dev persona…", onSelect: open },
-  ],
-  Overlay: PersonaDialog,
-  SignedOutExtra: PersonaList,
-};
+export const devModule: DevModule = { previewFeatures };
+export { previewFeatures };

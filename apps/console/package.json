@@ -12,7 +12,8 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview --port 4173 --strictPort",
-    "check:budget": "tsx scripts/check-bundle-budget.ts"
+    "check:budget": "tsx scripts/check-bundle-budget.ts",
+    "test:stack": "playwright test -c playwright.stack.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

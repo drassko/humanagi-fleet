@@ -16,7 +16,25 @@ pnpm dev:down     # stop the stack
 - After editing `index.html` or `vite.config.ts`: `docker compose restart console-dev` (in `deploy/compose`, with both Compose files).
 - After a dependency change: `docker compose up -d --build console-dev`.
 - If file changes are missed on macOS, set `CHOKIDAR_USEPOLLING=true` in `deploy/compose/.env` and restart `console-dev`.
-- Until F-04 adds Keycloak login, a dev build answers `GET /v1/me` from synthetic personas (`src/dev/fixtures/synthetic/personas.ts`). The Signed out page lists them; the avatar menu has "Dev persona…". Dev builds also show preview pages for Sites, Users and roles, and Tenants (`src/dev/preview-features.ts`). None of `src/dev/` reaches a production build: the build fails if it does.
+- Dev builds also show preview pages for Sites, Users and roles, and Tenants (`src/dev/preview-features.ts`). None of `src/dev/` reaches a production build: the build fails if it does.
+
+## Signing in
+
+A dev build signs in through Keycloak, as production does (F-04, [`docs/designs/F-04-keycloak-login.md`](../../docs/designs/F-04-keycloak-login.md)). Create the people with the bootstrap commands, from the repository root:
+
+```bash
+pnpm platform:create-super-admin --email you@example.test --first-name Ana --last-name Admin
+pnpm tenant:create --name "Plant A" --alias plant-a \
+  --admin-email admin@plant-a.example.test --admin-first-name Tara --admin-last-name Admin
+pnpm person:reset-credentials --email admin@plant-a.example.test   # a new one-time code
+```
+
+Each command prints a sign-in link and a one-time code. Open the link, sign in with the code, set up an authenticator app (Keycloak shows the secret under "Unable to scan?") and choose a password. The code works for 72 hours.
+
+- With no session the console shows Signed out, with "Sign in" for the tab's tenant (or the platform) and "Sign in to the platform". It never redirects by itself; after a sign-in in one tab, the other tabs reload.
+- A refused sign-in lands on `/no-access?reason=<code>`, with one sentence per reason (`src/shell/states/states.tsx`).
+- Every API call goes through `apiFetch` (`src/shell/api.ts`), which sends `X-HF-Context`, reloads the tab on `session-changed` and signs in again with the second factor on `step-up-required`.
+- Component and `shell` tests answer `/v1/me` from the shared personas (`@humanagi/shared/access/fixtures`).
 
 ## Adding a feature page
 
@@ -37,11 +55,12 @@ If the page had a preview in `src/dev/preview-features.ts`, move its descriptor 
 
 | Command (in `apps/console`) | What it runs |
 | --- | --- |
-| `pnpm test` | Unit tests in Node (settings, `me` loading, retry schedule, registry, personas, budget script) |
-| `pnpm test:components` | Component tests in Chromium (Shell, router, states) |
+| `pnpm test` | Unit tests in Node (settings, `me` loading, retry schedule, registry, TOTP, budget script) |
+| `pnpm test:components` | Component tests in Chromium (Shell, router, states, `apiFetch`, the cross-tab sign-in) |
 | `pnpm build && pnpm check:budget` | Production build, then the bundle budget (`bundle-budget.json`: gzip at level 6 and raw) |
 | `pnpm test:e2e` | The `shell` project: every error and access state, keyboard paths and the theme, on `vite preview`, with axe in both themes |
 | `pnpm test:image` | The `image` project, against a running Nginx image (see below) |
+| `pnpm test:stack` | The `auth` project: real sign-ins against the running dev stack (`pnpm dev` first; locally add `STACK_TRUST_ANY_CERT=1`). Its global setup runs the bootstrap commands with run-unique emails, so it reruns on the same stack |
 
 `pnpm test:e2e` at the repository root runs the design system's story and component tests, then the console's component and `shell` tests.
 

@@ -1,12 +1,13 @@
 /**
- * The console's route tree (F-02, Technical Plan §2): root, `/signed-out`, the
- * `_app` gate that loads `/v1/me`, and the `_shell` layout with the landing,
+ * The console's route tree (F-02, Technical Plan §2; F-04 §10): root,
+ * `/signed-out`, `/no-access` (a refused sign-in), the `_app` gate that loads
+ * `/v1/me` (a 401 shows Signed out), and the `_shell` layout with the landing,
  * catch-all and feature routes. Errors are caught in three ways: `_app` for a
  * failed `/v1/me` (Can't load); each `_shell` child route for an error in a
  * page (in the shell); anything above a page — the Shell, `_app`, the root —
  * as the full-page Something went wrong.
  */
-import { accessState } from "@humanagi/shared/access";
+import { accessState, isSignInRefusal } from "@humanagi/shared/access";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -14,14 +15,14 @@ import {
   createRouter,
   Outlet,
   redirect,
+  useSearch,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { SearchX } from "lucide-react";
 import type { ComponentType } from "react";
-import type { DevHooks } from "./dev-hooks";
-import { NoPersonaChosen } from "./dev-hooks";
+import { readLoaded, setLoaded } from "./api";
 import type { FeatureDescriptor } from "./feature";
-import { MeLoadError, meQueryOptions, type MeSource } from "./me";
+import { loadedOf, MeLoadError, meQueryOptions, type MeSource } from "./me";
 import { buildFeatureRoutes, landingPath, MeContext, NotFound } from "./registry";
 import { signOut } from "./session";
 import { DefaultShell, type ShellProps } from "./Shell";
@@ -33,6 +34,7 @@ import {
   NoAccess,
   reloadPage,
   SignedOutPage,
+  SignInRefusedPage,
   SomethingWentWrongPage,
   StartPage,
 } from "./states/states";
@@ -41,7 +43,6 @@ export interface AppRouterOptions {
   features: readonly FeatureDescriptor[];
   source: MeSource;
   queryClient: QueryClient;
-  devHooks: DevHooks | null;
   /** Replaced in tests (a Shell that throws). */
   Shell?: ComponentType<ShellProps>;
   /** A memory history in tests. */
@@ -72,7 +73,6 @@ export function createAppRouter({
   features,
   source,
   queryClient,
-  devHooks,
   Shell = DefaultShell,
   history,
 }: AppRouterOptions) {
@@ -80,7 +80,6 @@ export function createAppRouter({
     void signOut({
       queryClient,
       navigateToSignedOut: () => router.navigate({ to: "/signed-out" }),
-      devHooks,
     });
 
   const rootRoute = createRootRoute({
@@ -89,17 +88,37 @@ export function createAppRouter({
     notFoundComponent: FullPageNotFound,
   });
 
-  const SignedOutExtra = devHooks?.SignedOutExtra;
   const signedOutRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/signed-out",
-    component: () => (
-      <SignedOutPage {...(SignedOutExtra === undefined ? {} : { extra: <SignedOutExtra /> })} />
-    ),
+    component: () => <SignedOutPage loaded={readLoaded()} />,
   });
 
+  function NoAccessRoute() {
+    const search: Record<string, unknown> = useSearch({ strict: false });
+    const reason = search["reason"];
+    return (
+      <SignInRefusedPage
+        reason={isSignInRefusal(reason) ? reason : null}
+        loaded={readLoaded()}
+        onSignOut={doSignOut}
+      />
+    );
+  }
+
+  const noAccessRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/no-access",
+    component: NoAccessRoute,
+  });
+
+  const isUnauthenticated = (error: unknown) =>
+    error instanceof MeLoadError && error.status === 401;
+
   function AppLayout() {
-    const { data: me } = useQuery(meQueryOptions(source));
+    const { data: me, error } = useQuery(meQueryOptions(source));
+    // The session ended while the tab was open (the periodic refresh got 401).
+    if (isUnauthenticated(error)) return <SignedOutPage loaded={readLoaded()} />;
     if (me === undefined) return <LoadingPage />;
     if (accessState(me) === "none") return <NoAccess me={me} onSignOut={doSignOut} />;
     return (
@@ -114,16 +133,15 @@ export function createAppRouter({
     id: "_app",
     pendingComponent: LoadingPage,
     beforeLoad: async () => {
-      try {
-        return { me: await queryClient.ensureQueryData(meQueryOptions(source)) };
-      } catch (error) {
-        // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router's redirect() is thrown by design
-        if (error instanceof NoPersonaChosen) throw redirect({ to: "/signed-out" });
-        throw error;
-      }
+      const me = await queryClient.ensureQueryData(meQueryOptions(source));
+      // Every later request of this page carries this context (F-04 §2).
+      setLoaded(loadedOf(me));
+      return { me };
     },
     errorComponent: ({ error }) =>
-      error instanceof MeLoadError ? (
+      isUnauthenticated(error) ? (
+        <SignedOutPage loaded={readLoaded()} />
+      ) : error instanceof MeLoadError ? (
         <CantLoad
           error={error}
           attempt={async () => {
@@ -140,7 +158,7 @@ export function createAppRouter({
   const shellRoute = createRoute({
     getParentRoute: () => appRoute,
     id: "_shell",
-    component: () => <Shell features={features} devHooks={devHooks} onSignOut={doSignOut} />,
+    component: () => <Shell features={features} onSignOut={doSignOut} />,
     errorComponent: ({ error }) => <SomethingWentWrongPage error={error} />,
   });
 
@@ -165,6 +183,7 @@ export function createAppRouter({
 
   const routeTree = rootRoute.addChildren([
     signedOutRoute,
+    noAccessRoute,
     appRoute.addChildren([
       shellRoute.addChildren([
         landingRoute,

@@ -26,9 +26,11 @@ RUN pnpm install --frozen-lockfile --filter "@humanagi/console..." \
  && rm -rf apps/console/dist/.vite
 
 FROM nginx:1.30.9-alpine AS runtime
-# Only HTTPS_PORT is substituted in the template, as in Compose, so the image
+# Only HTTPS_PORT and KEYCLOAK_LOGIN_RATE_PER_MIN are substituted in the template, as in Compose, so the image
 # run alone (CI's console-image job) behaves the same.
-ENV NGINX_ENVSUBST_FILTER=^HTTPS_PORT$
+ENV NGINX_ENVSUBST_FILTER=^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN)$
+# Keycloak's sign-in form posts per minute per client IP (F-04 §12); Compose may override it.
+ENV KEYCLOAK_LOGIN_RATE_PER_MIN=30
 COPY --from=build /repo/apps/console/dist /usr/share/nginx/html
 COPY deploy/compose/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY deploy/compose/nginx/includes/console.conf deploy/compose/nginx/includes/console-headers.conf /etc/nginx/humanagi/

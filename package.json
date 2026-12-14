@@ -24,7 +24,8 @@
     "platform:create-super-admin": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm provision platform:create-super-admin",
     "tenant:create": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm provision tenant:create",
     "person:reset-credentials": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm provision person:reset-credentials",
-    "audit:verify": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml exec -T api node --import tsx src/audit/verify-cli.ts"
+    "audit:verify": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml exec -T api node --import tsx src/audit/verify-cli.ts",
+    "test:stack": "pnpm --filter @humanagi/console test:stack"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
