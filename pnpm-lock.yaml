@@ -325,6 +325,9 @@ importers:
       pino:
         specifier: 'catalog:'
         version: 10.4.0
+      typebox:
+        specifier: 'catalog:'
+        version: 1.4.9
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

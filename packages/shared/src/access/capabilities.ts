@@ -1,0 +1,85 @@
+/**
+ * Roles, capabilities and the role-to-capability map shared by the console and
+ * the API (F-02, Technical Plan §1). Browser-safe: no Node imports.
+ *
+ * Sources: CLAUDE.md §6 for the tenant roles; RFC decision 7 and backlog F-04
+ * for the super admin's platform-only scope (ADR-0031, written in F-04). The
+ * vocabulary only grows: a later item adds capabilities as new entries, never
+ * renames or removes one (rule 18).
+ */
+
+/** Tenant roles, as stored in `app.role_grants.role` (F-03). */
+export const TENANT_ROLES = [
+  "tenant_admin",
+  "site_manager",
+  "operator",
+  "analyst",
+  "viewer",
+] as const;
+export type TenantRole = (typeof TENANT_ROLES)[number];
+
+/** Platform roles. Not a tenant grant; F-04 issues it in the token. */
+export const PLATFORM_ROLES = ["super_admin"] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+
+/** Tenant capabilities, named `<area>.<verb>`. */
+export const CAPABILITIES = ["sites.manage", "users.manage"] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+/** Platform capabilities, held only through a platform role. */
+export const PLATFORM_CAPABILITIES = ["tenants.manage"] as const;
+export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[number];
+
+/**
+ * What a role may do at each level. Tenant level: actions on the tenant as a
+ * whole (create a site, grant a role on all sites). Site level: actions at a
+ * site, wherever the grant applies (one site, or all sites when `siteId` is
+ * null). An all-sites grant never adds tenant-level capabilities.
+ */
+export interface RoleCapabilities {
+  readonly tenantLevel: readonly Capability[];
+  readonly siteLevel: readonly Capability[];
+}
+
+const NONE: RoleCapabilities = Object.freeze({
+  tenantLevel: Object.freeze([]),
+  siteLevel: Object.freeze([]),
+});
+
+export const ROLE_CAPABILITIES: Readonly<Record<TenantRole, RoleCapabilities>> = Object.freeze({
+  tenant_admin: Object.freeze({
+    tenantLevel: Object.freeze(["sites.manage", "users.manage"] as const),
+    siteLevel: Object.freeze(["sites.manage", "users.manage"] as const),
+  }),
+  // Own sites only (CLAUDE.md §6). F-31 decides which user actions
+  // `users.manage` allows at site level.
+  site_manager: Object.freeze({
+    tenantLevel: Object.freeze([]),
+    siteLevel: Object.freeze(["sites.manage", "users.manage"] as const),
+  }),
+  operator: NONE,
+  analyst: NONE,
+  viewer: NONE,
+});
+
+export const PLATFORM_ROLE_CAPABILITIES: Readonly<
+  Record<PlatformRole, readonly PlatformCapability[]>
+> = Object.freeze({
+  super_admin: Object.freeze(["tenants.manage"] as const),
+});
+
+export function isTenantRole(value: unknown): value is TenantRole {
+  return (TENANT_ROLES as readonly unknown[]).includes(value);
+}
+
+export function isPlatformRole(value: unknown): value is PlatformRole {
+  return (PLATFORM_ROLES as readonly unknown[]).includes(value);
+}
+
+export function isCapability(value: unknown): value is Capability {
+  return (CAPABILITIES as readonly unknown[]).includes(value);
+}
+
+export function isPlatformCapability(value: unknown): value is PlatformCapability {
+  return (PLATFORM_CAPABILITIES as readonly unknown[]).includes(value);
+}

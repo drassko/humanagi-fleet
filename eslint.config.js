@@ -1,8 +1,17 @@
 // @ts-check
+import { builtinModules } from "node:module";
 import js from "@eslint/js";
 import globals from "globals";
 import betterTailwind from "eslint-plugin-better-tailwindcss";
 import tseslint from "typescript-eslint";
+
+// One entry point to PostgreSQL (F-03, ADR-0037).
+const PG_PATHS = [
+  { name: "pg", message: "Use services/api/src/db (ADR-0037)." },
+  { name: "pg-pool", message: "Use services/api/src/db (ADR-0037)." },
+];
+const BROWSER_SAFE =
+  "@humanagi/shared/access is imported by the browser: no Node modules, pino or TypeBox (F-02).";
 
 // Design-system colour rules (F-01, rules 21 and 22, ADR-0038).
 const RESERVED_COLOUR_MESSAGE =
@@ -64,6 +73,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/coverage/**",
       "**/storybook-static/**",
+      "**/playwright-report/**",
+      "**/test-results/**",
       "docs/**",
       "workers/**",
       "edge/**",
@@ -86,10 +97,7 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            { name: "pg", message: "Use services/api/src/db (ADR-0037)." },
-            { name: "pg-pool", message: "Use services/api/src/db (ADR-0037)." },
-          ],
+          paths: PG_PATHS,
         },
       ],
     },
@@ -97,6 +105,49 @@ export default tseslint.config(
   {
     files: ["services/api/src/db/**/*.ts", "services/api/test/db/**/*.ts"],
     rules: { "no-restricted-imports": "off" },
+  },
+  // The access contract is imported by the browser (F-02): no Node modules, no
+  // logger, no TypeBox (its first check probes `new Function`, which the
+  // console's Content Security Policy reports). A file-scoped rule replaces the
+  // global one, so the pg paths are repeated.
+  {
+    files: ["packages/shared/src/access/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [...PG_PATHS, ...builtinModules.map((name) => ({ name, message: BROWSER_SAFE }))],
+          patterns: [
+            { group: ["node:*", "pino", "pino/*", "typebox", "typebox/*"], message: BROWSER_SAFE },
+          ],
+        },
+      ],
+    },
+  },
+  // The console never loads TypeBox or the server-only schema (F-02).
+  {
+    files: ["apps/console/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: PG_PATHS,
+          patterns: [
+            {
+              group: ["typebox", "typebox/*", "@humanagi/shared/access-schema"],
+              message:
+                "The console checks /v1/me with parseMeClient; TypeBox is server-only (F-02).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // theme-init.js runs in the browser before any module (F-02).
+  {
+    files: ["apps/console/public/**/*.js"],
+    languageOptions: { globals: globals.browser, sourceType: "script" },
   },
   // No raw colours and no reserved colours in TypeScript (rules 21 and 22).
   {

@@ -1,0 +1,74 @@
+/**
+ * The `GET /v1/me` response and the console's lenient check of it (F-02,
+ * Technical Plan §1). No TypeBox here: TypeBox 1.4.9 probes `new Function`
+ * before its first check, which a `script-src 'self'` policy reports as a
+ * violation. The strict schema the API uses is in `../access-schema/`.
+ */
+import {
+  isPlatformRole,
+  isTenantRole,
+  type PlatformRole,
+  type TenantRole,
+} from "./capabilities.js";
+
+/** A role grant; `siteId: null` means every site, including future ones. */
+export interface Grant {
+  role: TenantRole;
+  siteId: string | null;
+}
+
+export interface MeResponse {
+  person: { id: string; name: string; email: string };
+  platform: { roles: PlatformRole[] };
+  /** The organization of the current session; null when the person has none. */
+  tenant: null | { id: string; name: string; grants: Grant[] };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads a `/v1/me` body the console can use, or returns null. Unknown
+ * properties are ignored and roles the console does not know are dropped, so a
+ * console left open across an upgrade keeps working when the API adds a field
+ * or a role. Anything the console cannot use is rejected.
+ */
+export function parseMeClient(body: unknown): MeResponse | null {
+  if (!isRecord(body)) return null;
+
+  const person = body["person"];
+  if (!isRecord(person)) return null;
+  const { id, name, email } = person;
+  if (typeof id !== "string" || typeof name !== "string" || typeof email !== "string") {
+    return null;
+  }
+
+  const platform = body["platform"];
+  if (!isRecord(platform) || !Array.isArray(platform["roles"])) return null;
+  const platformRoles: PlatformRole[] = [];
+  for (const role of platform["roles"] as unknown[]) {
+    if (typeof role !== "string") return null;
+    if (isPlatformRole(role)) platformRoles.push(role);
+  }
+
+  const tenantBody = body["tenant"];
+  let tenant: MeResponse["tenant"] = null;
+  if (tenantBody !== null) {
+    if (!isRecord(tenantBody)) return null;
+    const { id: tenantId, name: tenantName, grants } = tenantBody;
+    if (typeof tenantId !== "string" || typeof tenantName !== "string") return null;
+    if (!Array.isArray(grants)) return null;
+    const known: Grant[] = [];
+    for (const grant of grants as unknown[]) {
+      if (!isRecord(grant)) return null;
+      const { role, siteId } = grant;
+      if (typeof role !== "string") return null;
+      if (typeof siteId !== "string" && siteId !== null) return null;
+      if (isTenantRole(role)) known.push({ role, siteId });
+    }
+    tenant = { id: tenantId, name: tenantName, grants: known };
+  }
+
+  return { person: { id, name, email }, platform: { roles: platformRoles }, tenant };
+}

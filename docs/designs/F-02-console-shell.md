@@ -1037,6 +1037,13 @@ Removed in review (kept here so a reader does not look for them): `apps/console/
 
 The three assumptions are risks in Risks & Mitigations, with their fallbacks: Chromium trusting the NSS-installed CA; `CSPProvider disableStyleElements` covering every Base UI `<style>` the shell uses; first-load stability on shared runners. TypeBox under `script-src 'self'` was checked during the review and decided: the console uses the hand-written `parseMeClient`.
 
+## Build notes
+
+**Phase 1 (access contract), 2026-12-14.**
+
+- `MeResponseSchema` writes the role literals out instead of mapping `TENANT_ROLES` and `PLATFORM_ROLES` through `Type.Literal`: a mapped array loses its tuple type, and TypeBox then infers `never` for the role fields. The type-equality test (`Static<typeof MeResponseSchema>` equals `MeResponse`) caught it; a runtime test keeps the written-out literals equal to the lists in `capabilities.ts`.
+- Negative check: an import of `fs`, `typebox` or `pino` in `packages/shared/src/access/` and of `@humanagi/shared/access-schema` in `apps/console/src/` each fail lint with the browser-safe message.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

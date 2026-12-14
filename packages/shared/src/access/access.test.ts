@@ -1,0 +1,234 @@
+import { describe, expect, it } from "vitest";
+import {
+  CAPABILITIES,
+  PLATFORM_ROLE_CAPABILITIES,
+  ROLE_CAPABILITIES,
+  TENANT_ROLES,
+  type Capability,
+} from "./capabilities.js";
+import {
+  accessState,
+  canAnywhere,
+  canAtSite,
+  canTenantWide,
+  capabilitiesOf,
+  platformCan,
+} from "./evaluate.js";
+import { ME_FIXTURES, SITE_A, SITE_B } from "./fixtures/synthetic/me.js";
+import { parseMeClient, type Grant } from "./me.js";
+
+const OTHER_SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5eff";
+
+describe("role-to-capability map", () => {
+  it("gives the tenant admin both capabilities at both levels", () => {
+    expect(ROLE_CAPABILITIES.tenant_admin).toEqual({
+      tenantLevel: ["sites.manage", "users.manage"],
+      siteLevel: ["sites.manage", "users.manage"],
+    });
+  });
+
+  it("gives the site manager both capabilities at site level only", () => {
+    expect(ROLE_CAPABILITIES.site_manager).toEqual({
+      tenantLevel: [],
+      siteLevel: ["sites.manage", "users.manage"],
+    });
+  });
+
+  it.each(["operator", "analyst", "viewer"] as const)("gives %s no M1 capability", (role) => {
+    expect(ROLE_CAPABILITIES[role]).toEqual({ tenantLevel: [], siteLevel: [] });
+  });
+
+  it("gives the super admin tenants.manage", () => {
+    expect(PLATFORM_ROLE_CAPABILITIES.super_admin).toEqual(["tenants.manage"]);
+  });
+
+  it("is frozen", () => {
+    expect(Object.isFrozen(ROLE_CAPABILITIES)).toBe(true);
+    expect(Object.isFrozen(ROLE_CAPABILITIES.tenant_admin.tenantLevel)).toBe(true);
+    expect(Object.isFrozen(PLATFORM_ROLE_CAPABILITIES)).toBe(true);
+  });
+});
+
+describe("capabilitiesOf", () => {
+  it("puts a one-site grant under that site", () => {
+    expect(capabilitiesOf([{ role: "site_manager", siteId: SITE_A }])).toEqual({
+      tenantLevel: [],
+      allSites: [],
+      bySite: { [SITE_A]: ["sites.manage", "users.manage"] },
+    });
+  });
+
+  it("puts an all-sites site-manager grant under allSites, never tenantLevel", () => {
+    expect(capabilitiesOf([{ role: "site_manager", siteId: null }])).toEqual({
+      tenantLevel: [],
+      allSites: ["sites.manage", "users.manage"],
+      bySite: {},
+    });
+  });
+
+  it("merges mixed grants and leaves out sites without capabilities", () => {
+    expect(
+      capabilitiesOf([
+        { role: "site_manager", siteId: SITE_A },
+        { role: "viewer", siteId: SITE_B },
+        { role: "site_manager", siteId: SITE_A },
+      ]),
+    ).toEqual({
+      tenantLevel: [],
+      allSites: [],
+      bySite: { [SITE_A]: ["sites.manage", "users.manage"] },
+    });
+  });
+
+  it("is empty for no grants", () => {
+    expect(capabilitiesOf([])).toEqual({ tenantLevel: [], allSites: [], bySite: {} });
+  });
+});
+
+describe("grant checks", () => {
+  const oneSite: Grant[] = [{ role: "site_manager", siteId: SITE_A }];
+  const allSites: Grant[] = [{ role: "site_manager", siteId: null }];
+  const admin: Grant[] = [{ role: "tenant_admin", siteId: null }];
+
+  it("lets a one-site manager act at that site only, never tenant-wide", () => {
+    expect(canAnywhere(oneSite, "sites.manage")).toBe(true);
+    expect(canAtSite(oneSite, "sites.manage", SITE_A)).toBe(true);
+    expect(canAtSite(oneSite, "sites.manage", SITE_B)).toBe(false);
+    expect(canTenantWide(oneSite, "sites.manage")).toBe(false);
+  });
+
+  it("lets an all-sites manager act at every site, still never tenant-wide", () => {
+    expect(canAnywhere(allSites, "users.manage")).toBe(true);
+    expect(canAtSite(allSites, "users.manage", SITE_A)).toBe(true);
+    expect(canAtSite(allSites, "users.manage", OTHER_SITE)).toBe(true);
+    expect(canTenantWide(allSites, "users.manage")).toBe(false);
+  });
+
+  it("lets a tenant admin act anywhere and tenant-wide", () => {
+    expect(canAnywhere(admin, "sites.manage")).toBe(true);
+    expect(canTenantWide(admin, "sites.manage")).toBe(true);
+    expect(canAtSite(admin, "sites.manage", OTHER_SITE)).toBe(true);
+  });
+
+  it("gives operators, analysts and viewers nothing", () => {
+    for (const role of ["operator", "analyst", "viewer"] as const) {
+      const grants: Grant[] = [{ role, siteId: null }];
+      for (const c of CAPABILITIES) {
+        expect(canAnywhere(grants, c)).toBe(false);
+        expect(canTenantWide(grants, c)).toBe(false);
+        expect(canAtSite(grants, c, SITE_A)).toBe(false);
+      }
+    }
+  });
+
+  it("gives tenants.manage only through the platform role", () => {
+    expect(platformCan(["super_admin"], "tenants.manage")).toBe(true);
+    expect(platformCan([], "tenants.manage")).toBe(false);
+  });
+
+  // For every grant combination: anywhere = tenant-wide, or at some site. The
+  // sites tested are the grants' own plus one no grant names, so an all-sites
+  // grant is covered.
+  it("agrees: canAnywhere is canTenantWide or canAtSite at some site", () => {
+    const scopes = [SITE_A, SITE_B, null];
+    const singles: Grant[] = TENANT_ROLES.flatMap((role) =>
+      scopes.map((siteId) => ({ role, siteId })),
+    );
+    const combos: Grant[][] = [[]];
+    for (const a of singles) {
+      combos.push([a]);
+      for (const b of singles) combos.push([a, b]);
+    }
+    for (const grants of combos) {
+      const sites = [
+        ...new Set([...grants.flatMap((g) => (g.siteId === null ? [] : [g.siteId])), OTHER_SITE]),
+      ];
+      for (const c of CAPABILITIES as readonly Capability[]) {
+        const expected = canTenantWide(grants, c) || sites.some((s) => canAtSite(grants, c, s));
+        expect(canAnywhere(grants, c), JSON.stringify({ grants, c })).toBe(expected);
+      }
+    }
+  });
+});
+
+describe("accessState", () => {
+  it("is platform for a super admin, with or without a tenant", () => {
+    expect(accessState(ME_FIXTURES.superAdmin)).toBe("platform");
+    expect(accessState(ME_FIXTURES.superAdminWithTenant)).toBe("platform");
+  });
+
+  it("is tenant for a person with a grant, even one with no M1 capability", () => {
+    expect(accessState(ME_FIXTURES.operator)).toBe("tenant");
+    expect(accessState(ME_FIXTURES.tenantAdmin)).toBe("tenant");
+  });
+
+  it("is none without a tenant or without grants", () => {
+    expect(accessState(ME_FIXTURES.noTenant)).toBe("none");
+    expect(accessState(ME_FIXTURES.memberNoGrants)).toBe("none");
+  });
+});
+
+describe("parseMeClient", () => {
+  it("accepts every fixture unchanged", () => {
+    for (const me of Object.values(ME_FIXTURES)) expect(parseMeClient(me)).toEqual(me);
+  });
+
+  it("ignores extra fields and drops roles it does not know", () => {
+    const body = {
+      ...ME_FIXTURES.tenantAdmin,
+      settings: { theme: "light" },
+      platform: { roles: ["auditor"] },
+      tenant: {
+        ...ME_FIXTURES.tenantAdmin.tenant,
+        plan: "gold",
+        grants: [
+          { role: "tenant_admin", siteId: null, since: "2026" },
+          { role: "robot_whisperer", siteId: SITE_A },
+        ],
+      },
+    };
+    expect(parseMeClient(body)).toEqual({
+      person: ME_FIXTURES.tenantAdmin.person,
+      platform: { roles: [] },
+      tenant: {
+        id: ME_FIXTURES.tenantAdmin.tenant.id,
+        name: "Tenant A",
+        grants: [{ role: "tenant_admin", siteId: null }],
+      },
+    });
+  });
+
+  it("makes a member whose only role is unknown a person with no access", () => {
+    const me = parseMeClient({
+      ...ME_FIXTURES.operator,
+      tenant: { ...ME_FIXTURES.operator.tenant, grants: [{ role: "new_role", siteId: null }] },
+    });
+    expect(me).not.toBeNull();
+    expect(accessState(me!)).toBe("none");
+  });
+
+  it.each([
+    ["not an object", "hello"],
+    ["no person", { platform: { roles: [] }, tenant: null }],
+    ["a person without an email", { ...ME_FIXTURES.noTenant, person: { id: "x", name: "y" } }],
+    ["no platform roles", { ...ME_FIXTURES.noTenant, platform: {} }],
+    ["a non-string platform role", { ...ME_FIXTURES.noTenant, platform: { roles: [1] } }],
+    ["a tenant without grants", { ...ME_FIXTURES.noTenant, tenant: { id: "t", name: "T" } }],
+    [
+      "a grant whose role is not a string",
+      {
+        ...ME_FIXTURES.noTenant,
+        tenant: { id: "t", name: "T", grants: [{ role: 1, siteId: null }] },
+      },
+    ],
+    [
+      "a grant whose siteId is neither a string nor null",
+      {
+        ...ME_FIXTURES.noTenant,
+        tenant: { id: "t", name: "T", grants: [{ role: "viewer", siteId: 7 }] },
+      },
+    ],
+  ])("rejects %s", (_label, body) => {
+    expect(parseMeClient(body)).toBeNull();
+  });
+});

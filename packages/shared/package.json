@@ -5,7 +5,9 @@
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./access": "./src/access/index.ts",
+    "./access-schema": "./src/access-schema/index.ts"
   },
   "files": [
     "src",
@@ -21,6 +23,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "pino": "catalog:"
+    "pino": "catalog:",
+    "typebox": "catalog:"
   }
 }
