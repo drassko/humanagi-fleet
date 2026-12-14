@@ -1,7 +1,7 @@
 # F-04 Keycloak login and roles
 
 - **Author:** Dragan Stankovski
-- **Status:** Approved (EGM review stages 5–9 resolved, 2026-12-14; Stage 7 ended at its five-round cap with the round 5 fixes applied; Stage 8 led to the simplifications recorded in Alternatives and Risks; Stage 9 was concluded after two rounds by the author, with remaining detail decided during the build and recorded in the build notes)
+- **Status:** Done (built in seven phases, CI green 2026-12-15). Approved (EGM review stages 5–9 resolved, 2026-12-14; Stage 7 ended at its five-round cap with the round 5 fixes applied; Stage 8 led to the simplifications recorded in Alternatives and Risks; Stage 9 was concluded after two rounds by the author, with remaining detail decided during the build and recorded in the build notes)
 - **Date:** 2026-12-14
 - **Backlog item:** F-04 (milestone M1; designed in the full workflow of CLAUDE.md §5.1: brainstorm, draft, multi-stage review)
 - **Implements:** CLAUDE.md §6 (tenancy, identity and roles) and the design document's "Tenancy, identity and roles" section and Table 9; design document Table 8 (User identity, Authorization); NFR-13 (every request checked for user, role and tenant); D-13; [ADR-0026](../adr/0026-keycloak-shared-realm-organizations.md). Writes the reserved [ADR-0031](../adr/0031-platform-admin-path.md), [ADR-0032](../adr/0032-mfa-step-up-for-admin-roles.md), [ADR-0034](../adr/0034-tenant-provisioning-keycloak-postgresql.md) and [ADR-0036](../adr/0036-keycloak-realm-provisioning-script.md); writes the mechanism part of the reserved [ADR-0033](../adr/0033-invitations-temporary-password-and-code.md); adds ADR-0039 (console session).

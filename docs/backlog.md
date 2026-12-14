@@ -94,7 +94,7 @@ Depends on: F-03. Inputs: none.
 - Each chain's latest hash, sequence number and time are written to the structured log and to an anchor file every few minutes, by the anchor runner only (the verifier writes no anchors).
 - CLAUDE.md §2 rule 16 and the design document are amended in the same PR to state that credential changes made inside Keycloak are recorded by Keycloak's event store (enabled by the realm script, kept at least 12 months); credential changes made through the platform are audited in the chain.
 
-### F-04 Keycloak login and roles — Full — building
+### F-04 Keycloak login and roles — Full — done
 Implements: Tenancy, identity and roles (roles table); Security controls; D-13; ADR-0026 (shared realm, tenant = Organization); ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 (written in this item); the mechanism part of ADR-0033. Design: `docs/designs/F-04-keycloak-login.md`.
 Depends on: F-02, F-03, F-05. Inputs: none.
 Decided in `docs/designs/RFC-m1-identity-tenancy.md`: MFA by step-up for the super admin and tenant admin (ADR-0032); the super admin limited to the platform (ADR-0031); realm configuration by our own idempotent script (ADR-0036); per-user settings on the server. SSO federation and super admin support access moved to F-40.
