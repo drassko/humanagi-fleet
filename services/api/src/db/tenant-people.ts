@@ -17,6 +17,7 @@ export interface GrantRow {
 }
 
 export interface PersonRow {
+  membershipId: string;
   personId: string;
   name: string;
   email: string | null;
@@ -70,6 +71,7 @@ export function decodeCursor(cursor: string): { name: string; personId: string }
 }
 
 interface PersonDbRow {
+  membership_id: string;
   person_id: string;
   name: string;
   email: string | null;
@@ -97,7 +99,7 @@ export async function listPeople(
 ): Promise<Page<PersonRow>> {
   const rows = await q.query<PersonDbRow>(
     `WITH people AS (SELECT * FROM app.tenant_people())
-     SELECT m.person_id, p.out_name AS name, p.out_email AS email, m.status, m.invited_until,
+     SELECT m.id AS membership_id, m.person_id, p.out_name AS name, p.out_email AS email, m.status, m.invited_until,
             m.invited_by, ib.out_name AS invited_by_name, m.account_created,
             ${GRANTS_JSON} AS grants
      FROM app.memberships m
@@ -108,7 +110,7 @@ export async function listPeople(
              SELECT 1 FROM app.role_grants x
              WHERE x.person_id = m.person_id AND (x.site_id = $1::uuid OR x.site_id IS NULL)))
        AND ($2::text IS NULL OR (p.out_name, m.person_id) > ($2::text, $3::uuid))
-     GROUP BY m.person_id, p.out_name, p.out_email, m.status, m.invited_until, m.invited_by,
+     GROUP BY m.id, m.person_id, p.out_name, p.out_email, m.status, m.invited_until, m.invited_by,
               ib.out_name, m.account_created
      ORDER BY p.out_name, m.person_id
      LIMIT $4`,
@@ -132,7 +134,7 @@ export async function listPeople(
 export async function personById(q: Query, personId: string): Promise<PersonRow | null> {
   const rows = await q.query<PersonDbRow>(
     `WITH people AS (SELECT * FROM app.tenant_people())
-     SELECT m.person_id, p.out_name AS name, p.out_email AS email, m.status, m.invited_until,
+     SELECT m.id AS membership_id, m.person_id, p.out_name AS name, p.out_email AS email, m.status, m.invited_until,
             m.invited_by, ib.out_name AS invited_by_name, m.account_created,
             ${GRANTS_JSON} AS grants
      FROM app.memberships m
@@ -140,7 +142,7 @@ export async function personById(q: Query, personId: string): Promise<PersonRow 
      LEFT JOIN people ib ON ib.out_person_id = m.invited_by
      LEFT JOIN app.role_grants g ON g.person_id = m.person_id
      WHERE m.person_id = $1
-     GROUP BY m.person_id, p.out_name, p.out_email, m.status, m.invited_until, m.invited_by,
+     GROUP BY m.id, m.person_id, p.out_name, p.out_email, m.status, m.invited_until, m.invited_by,
               ib.out_name, m.account_created`,
     [personId],
   );
@@ -150,6 +152,7 @@ export async function personById(q: Query, personId: string): Promise<PersonRow 
 
 function toPerson(r: PersonDbRow): PersonRow {
   return {
+    membershipId: r.membership_id,
     personId: r.person_id,
     name: r.name,
     email: r.email,

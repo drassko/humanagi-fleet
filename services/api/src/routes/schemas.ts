@@ -85,6 +85,7 @@ export const GrantSchema = Type.Object(
 
 export const PersonSchema = Type.Object(
   {
+    membershipId: Uuid,
     personId: Uuid,
     name: Type.String(),
     email: Type.Union([Type.String(), Type.Null()]),

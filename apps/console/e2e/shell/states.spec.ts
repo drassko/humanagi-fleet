@@ -9,7 +9,7 @@ for (const theme of THEMES) {
     test.use({ theme });
 
     test("the landing page for a tenant persona", async ({ page }) => {
-      await answerMe(page, "tenant-admin");
+      await answerMe(page, "operator");
       await page.goto("/");
       await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();
       await expect(page.getByText("No pages are available yet.")).toBeVisible();
@@ -69,7 +69,7 @@ for (const theme of THEMES) {
       await page.evaluate(() => {
         (window as unknown as { __beforeRetry: boolean }).__beforeRetry = true;
       });
-      await answerMe(page, "tenant-admin");
+      await answerMe(page, "operator");
       const loaded = page.waitForEvent("load");
       await page.getByRole("button", { name: "Retry now" }).click();
       await loaded;
@@ -79,7 +79,7 @@ for (const theme of THEMES) {
     });
 
     test("Not found for an unknown path, inside the shell", async ({ page }) => {
-      await answerMe(page, "tenant-admin");
+      await answerMe(page, "operator");
       await page.goto("/no/such/page");
       await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -108,9 +108,9 @@ for (const theme of THEMES) {
     });
 
     test("Signed out after Sign out", async ({ page }) => {
-      await answerMe(page, "tenant-admin");
+      await answerMe(page, "operator");
       await page.goto("/");
-      await page.getByRole("button", { name: /account menu for Tara Admin/ }).click();
+      await page.getByRole("button", { name: /account menu for Omar Operator/ }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
       await expect(
         page.getByRole("heading", { level: 1, name: "You're signed out" }),

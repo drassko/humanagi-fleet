@@ -43,7 +43,7 @@ test("only the stored theme appears on <html>, also after a reload", async ({ pa
       subtree: true,
     });
   });
-  await answerMe(page, "tenant-admin");
+  await answerMe(page, "operator");
 
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();

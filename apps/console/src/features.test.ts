@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { previewFeatures } from "./dev/preview-features";
 import { productionFeatures } from "./features";
 
 describe("productionFeatures", () => {
-  // F-31 changes this test when it registers Sites and Users (CUJ 6).
-  it("registers no feature pages in F-02", () => {
-    expect(productionFeatures).toEqual([]);
+  // F-31 registered Sites and Users (CUJ 6); F-39 adds Tenants.
+  it("registers Sites and Users, with the preview's ids, paths and capabilities", () => {
+    expect(
+      productionFeatures.map((f) => ({
+        id: f.id,
+        path: f.path,
+        capability: f.capability,
+        nav: f.nav.label,
+      })),
+    ).toEqual([
+      { id: "sites", path: "/sites", capability: "sites.manage", nav: "Sites" },
+      { id: "users", path: "/users", capability: "users.manage", nav: "Users and roles" },
+    ]);
+  });
+
+  it("leaves only Tenants as a preview", () => {
+    expect(previewFeatures.map((f) => f.id)).toEqual(["tenants"]);
   });
 });

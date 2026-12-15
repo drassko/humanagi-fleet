@@ -58,6 +58,7 @@ const personRow = () =>
     ? []
     : [
         {
+          membership_id: MEMBERSHIP,
           person_id: TARGET,
           name: "Target Person",
           email: "target@example.test",
@@ -80,10 +81,11 @@ beforeEach(async () => {
   db.onQuery = (text, params) => {
     if (text.includes("app.current_grants()")) return undefined;
     sql.push(text);
-    if (text.includes("AS membership_id")) return memberRow();
+
     if (text.startsWith("DELETE FROM app.memberships"))
       return target === undefined ? [] : [{ id: MEMBERSHIP }];
     if (text.includes("app.tenant_org_id()")) return [{ org: "org-1" }];
+    if (text.includes("AS membership_id") && !text.includes("invited_by_name")) return memberRow();
     if (text.includes("invited_by_name")) {
       if (text.includes("LIMIT $4")) return personRow();
       return personRow();

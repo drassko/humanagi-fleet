@@ -40,6 +40,7 @@ export interface GrantResponse extends GrantRow {
 }
 
 export interface PersonResponse {
+  membershipId: string;
   personId: string;
   name: string;
   email: string | null;
@@ -53,6 +54,7 @@ export interface PersonResponse {
 /** The answer shape of a person; `grants` defaults to the person's own, all editable. */
 export function personResponse(row: PersonRow, grants?: GrantResponse[]): PersonResponse {
   return {
+    membershipId: row.membershipId,
     personId: row.personId,
     name: row.name,
     email: row.email,

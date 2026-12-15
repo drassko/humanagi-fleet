@@ -1,13 +1,14 @@
 /**
- * The shell by keyboard alone (F-02, Goal 5; plan item 63). The production
- * build registers no features in F-02, so the reachable controls are the
- * burger button and the avatar menu; per-persona nav items are tested in
- * registry.test.ts with the preview features.
+ * The shell by keyboard alone (F-02, Goal 5; plan item 63). These tests use
+ * the operator persona, which has no M1 pages and lands on Start, so the
+ * reachable controls are the burger button and the avatar menu; per-persona
+ * nav items are tested in registry.test.ts, and the F-31 pages in
+ * sites.spec.ts and users.spec.ts.
  */
 import { answerMe, expect, test } from "../support/me";
 
 test.beforeEach(async ({ page }) => {
-  await answerMe(page, "tenant-admin");
+  await answerMe(page, "operator");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeFocused();
 });
@@ -26,7 +27,7 @@ test("the burger button and the avatar menu are reachable with Tab", async ({ pa
     );
   }
   expect(reached).toContain("Collapse menu");
-  expect(reached.some((name) => name.includes("account menu for Tara Admin"))).toBe(true);
+  expect(reached.some((name) => name.includes("account menu for Omar Operator"))).toBe(true);
 });
 
 test("every avatar menu item is reachable with the arrow keys", async ({ page }) => {

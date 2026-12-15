@@ -71,10 +71,18 @@ export async function watchPage(page: Page, origin: string): Promise<PageWatch> 
   };
 }
 
-/** No axe violations on the page as it is now. */
+/** No axe violations on the page as it is now, once running animations (a dialog fading in) end. */
 export async function expectAccessible(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  );
   const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  // Each violation names its elements, so a failure says where to look.
+  expect(
+    violations.map(
+      (v) => `${v.id}: ${v.help} at ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`,
+    ),
+  ).toEqual([]);
 }
 
 /**

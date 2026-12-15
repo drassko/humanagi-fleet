@@ -41,7 +41,7 @@ test("first load: median of five runs under 3,000 ms", async ({ browser, baseURL
     });
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    await answerMe(page, "tenant-admin");
+    await answerMe(page, "operator");
 
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();

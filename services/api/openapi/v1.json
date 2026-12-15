@@ -932,6 +932,7 @@
                       "items": {
                         "type": "object",
                         "required": [
+                          "membershipId",
                           "personId",
                           "name",
                           "email",
@@ -942,6 +943,10 @@
                           "grants"
                         ],
                         "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "personId": {
                             "type": "string",
                             "format": "uuid"
@@ -1396,6 +1401,7 @@
                 "schema": {
                   "type": "object",
                   "required": [
+                    "membershipId",
                     "personId",
                     "name",
                     "email",
@@ -1406,6 +1412,10 @@
                     "grants"
                   ],
                   "properties": {
+                    "membershipId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "personId": {
                       "type": "string",
                       "format": "uuid"
@@ -1593,6 +1603,7 @@
                 "schema": {
                   "type": "object",
                   "required": [
+                    "membershipId",
                     "personId",
                     "name",
                     "email",
@@ -1603,6 +1614,10 @@
                     "grants"
                   ],
                   "properties": {
+                    "membershipId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "personId": {
                       "type": "string",
                       "format": "uuid"
@@ -1820,6 +1835,7 @@
                       "items": {
                         "type": "object",
                         "required": [
+                          "membershipId",
                           "personId",
                           "name",
                           "email",
@@ -1830,6 +1846,10 @@
                           "grants"
                         ],
                         "properties": {
+                          "membershipId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
                           "personId": {
                             "type": "string",
                             "format": "uuid"

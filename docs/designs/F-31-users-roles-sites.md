@@ -1275,6 +1275,32 @@ Files to modify:
   - Passed: lint, typecheck, `pnpm test` (330 API tests), `pnpm test:db` (255), the shell end-to-end tests, isolation, and the docs and migration checks.
   - OpenAPI snapshot: additive only (26 lines).
 
+#### Phase 9: the console pages (2026-12-17)
+
+- **Built:** items 25–28.
+  - Sites and Users move to `productionFeatures`; the previews keep only Tenants.
+  - `src/pages/people-api.ts`: the typed client, `ApiError`, one sentence per refusal (`refusalText`), and `refreshOnForbidden`.
+  - The Sites page and `SiteDialog`.
+  - The Users page with `InviteDialog`, `GrantDialog`, `PersonActions` and `InvitationResult`.
+- **Contract addition** (additive): `Person.membershipId`. The reissue route needs it, and the plan's Person shape lacked it.
+- **Deviations from the plan:**
+  - Item 27's "a `forbidden` answer refreshes `/v1/me`" lives in the pages (`refreshOnForbidden` invalidates the `me` query), not in `apiFetch`.
+  - A site manager's list is each managed site's list, merged by person (`mergePeople`).
+  - An invitation past `invitedUntil` shows as Expired.
+- **Retry:** the invitation ID is kept across a Retry after a 503 and renewed after a refusal.
+- **Tests:**
+  - Component tests for both pages by role in both themes.
+  - Stubbed end-to-end specs `sites.spec.ts` and `users.spec.ts`, with axe in both themes.
+  - The image CSP spec hovers a collapsed-nav tooltip. It counts the label, because the popup has no tooltip role.
+- **Existing specs changed:**
+  - The keyboard, theme, states and first-load specs now use the operator persona: a tenant admin's landing page is now Sites, not Start.
+  - `expectAccessible` waits for running animations, such as a dialog fading in, and names the elements it flags.
+  - The shell tests use `productionFeatures` plus `previewFeatures`.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test`, the console component tests (60), `pnpm test:db` (255), the shell end-to-end tests (35), the image project (9), the bundle budget, isolation, and the docs and migration checks.
+  - The image project must run on a user-defined Docker network, as CI's does; on the default bridge, Nginx's lookup of `api` hangs `api-down.spec.ts`.
+  - OpenAPI snapshot: additive only.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

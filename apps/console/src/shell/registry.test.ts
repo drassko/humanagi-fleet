@@ -2,9 +2,13 @@ import { CAPABILITIES, PLATFORM_CAPABILITIES } from "@humanagi/shared/access";
 import { Building2 } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { previewFeatures } from "../dev/preview-features";
+import { productionFeatures } from "../features";
 import { PERSONAS, personaById } from "@humanagi/shared/access/fixtures";
 import type { FeatureDescriptor } from "./feature";
 import { consoleCan, isChunkLoadError, landingPath, navFor, validateFeatures } from "./registry";
+
+/** The M1 pages: Sites and Users (production since F-31) and the Tenants preview. */
+const m1Features = [...productionFeatures, ...previewFeatures];
 
 function me(id: string) {
   const persona = personaById(id);
@@ -16,7 +20,7 @@ const page = () => Promise.resolve({ default: () => null });
 
 describe("navFor with the dev preview features", () => {
   const nav = (id: string) => {
-    const { items, groups } = navFor(previewFeatures, me(id));
+    const { items, groups } = navFor(m1Features, me(id));
     return { ids: items.map((i) => i.id), groups: groups.map((g) => [g.label, g.itemIds]) };
   };
 
@@ -45,22 +49,22 @@ describe("navFor with the dev preview features", () => {
   it("orders the main group before Admin, by order within each", () => {
     const features: FeatureDescriptor[] = [
       {
-        ...previewFeatures[1]!,
+        ...m1Features[1]!,
         id: "b",
         path: "/b",
-        nav: { ...previewFeatures[1]!.nav, order: 2 },
+        nav: { ...m1Features[1]!.nav, order: 2 },
       },
       {
-        ...previewFeatures[1]!,
+        ...m1Features[1]!,
         id: "a",
         path: "/a",
-        nav: { ...previewFeatures[1]!.nav, order: 1 },
+        nav: { ...m1Features[1]!.nav, order: 1 },
       },
       {
-        ...previewFeatures[0]!,
+        ...m1Features[0]!,
         id: "m",
         path: "/m",
-        nav: { ...previewFeatures[0]!.nav, order: 99 },
+        nav: { ...m1Features[0]!.nav, order: 99 },
       },
     ];
     expect(navFor(features, me("tenant-admin")).items.map((i) => i.id)).toEqual(["m", "a", "b"]);
@@ -69,12 +73,12 @@ describe("navFor with the dev preview features", () => {
 
 describe("landingPath", () => {
   it("is the first usable item's path", () => {
-    expect(landingPath(previewFeatures, me("tenant-admin"))).toBe("/sites");
-    expect(landingPath(previewFeatures, me("super-admin"))).toBe("/tenants");
+    expect(landingPath(m1Features, me("tenant-admin"))).toBe("/sites");
+    expect(landingPath(m1Features, me("super-admin"))).toBe("/tenants");
   });
 
   it("is null when nothing is usable, so / shows Start", () => {
-    expect(landingPath(previewFeatures, me("operator"))).toBeNull();
+    expect(landingPath(m1Features, me("operator"))).toBeNull();
     expect(landingPath([], me("tenant-admin"))).toBeNull();
   });
 });
@@ -123,7 +127,7 @@ describe("validateFeatures", () => {
   };
 
   it("accepts the preview features", () => {
-    expect(() => validateFeatures(previewFeatures)).not.toThrow();
+    expect(() => validateFeatures(m1Features)).not.toThrow();
   });
 
   it("rejects a duplicate id, a duplicate path and an unknown capability", () => {

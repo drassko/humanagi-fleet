@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { previewFeatures } from "../dev/preview-features";
+import { productionFeatures } from "../features";
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { renderApp, unmountApp } from "../test/render-app";
 import { readSettings, SETTINGS_KEY } from "./settings";
 import { SHELL_READY_MARK } from "./Shell";
+
+/** The M1 pages: Sites and Users (production since F-31) and the Tenants preview. */
+const m1Features = [...productionFeatures, ...previewFeatures];
 
 function persona(id: string) {
   const found = personaById(id);
@@ -46,7 +50,7 @@ describe("the shell", () => {
   });
 
   it("remembers the collapsed nav", async () => {
-    renderApp({ path: "/", me: persona("tenant-admin"), features: previewFeatures });
+    renderApp({ path: "/", me: persona("tenant-admin"), features: m1Features });
     await page.getByRole("button", { name: "Collapse menu" }).click();
     await expect.element(page.getByRole("button", { name: "Expand menu" })).toBeVisible();
     expect(readSettings().navCollapsed).toBe(true);
@@ -62,7 +66,7 @@ describe("the shell", () => {
     const { queryClient } = renderApp({
       path: "/",
       me: persona("super-admin"),
-      features: previewFeatures,
+      features: m1Features,
     });
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect.element(nav.getByRole("link", { name: "Tenants" })).toBeVisible();
@@ -74,7 +78,7 @@ describe("the shell", () => {
   it("stacks the nav above the page on a narrow screen, folded", async () => {
     await page.viewport(390, 844);
     try {
-      renderApp({ path: "/", me: persona("tenant-admin"), features: previewFeatures });
+      renderApp({ path: "/", me: persona("tenant-admin"), features: m1Features });
       const nav = page.getByRole("navigation", { name: "Main" });
       const burger = page.getByRole("button", { name: "Expand menu" });
       await expect.element(burger).toHaveAttribute("aria-expanded", "false");
