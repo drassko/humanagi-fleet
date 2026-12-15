@@ -2,19 +2,75 @@
 // route. Each later item that adds a route adds its driver here; a route
 // without one fails the coverage test. Writers outside routes need no driver:
 // the commit check in db.tx covers them.
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance, InjectOptions } from "fastify";
+import type { Seeded } from "../fixtures/synthetic/tenants.js";
 
-// Routes that need a session get one from test/support/sessions.ts
-// (`sessionCookie`), from real Keycloak tokens (F-04, plan item 27).
+// Routes that need a session get one from `headers` (F-31 plan item 8): a
+// session row written directly for a seeded person, so drivers need no Keycloak.
 export interface DriverHarness {
   /** A server built with a real Db, logged in as humanagi_api. */
   app: FastifyInstance;
   /** A seeded tenant. */
   tenantId: string;
+  /** The seeded tenants and persons: p1 is tenant A's tenant admin, p2 an operator. */
+  seed: Seeded;
   /** Sends a request with the given X-Request-Id, which the test then looks up. */
   inject(options: InjectOptions, requestId: string): Promise<{ statusCode: number }>;
+  /** Headers of a fresh tenant-A session for `personId`, with the second factor when `stepUp`. */
+  headers(personId: string, stepUp?: boolean): Promise<Record<string, string>>;
+}
+
+/** Sends one request and fails unless it answered `status`; returns its request ID. */
+async function expectStatus(
+  h: DriverHarness,
+  options: InjectOptions & { method: string; url: string },
+  status: number,
+): Promise<{ requestId: string }> {
+  const requestId = randomUUID();
+  const res = await h.inject(options, requestId);
+  if (res.statusCode !== status) {
+    throw new Error(
+      `${options.method} ${options.url} answered ${res.statusCode}, expected ${status}`,
+    );
+  }
+  return { requestId };
 }
 
 /** Keyed "METHOD url"; each driver makes one successful request and returns its request ID. */
-export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ requestId: string }>> =
-  {};
+export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ requestId: string }>> = {
+  // F-31 sites (plan item 9).
+  "POST /v1/sites": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: "/v1/sites",
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: { name: `Driver site ${randomUUID()}`, timezone: "UTC" },
+      },
+      201,
+    ),
+  "PATCH /v1/sites/:siteId": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "PATCH",
+        url: `/v1/sites/${h.seed.A.siteIds[1]}`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: { address: `Driver road ${randomUUID()}` },
+      },
+      200,
+    ),
+  "DELETE /v1/sites/:siteId": async (h) => {
+    const headers = await h.headers(h.seed.persons.p1, true);
+    const created = await h.app.inject({
+      method: "POST",
+      url: "/v1/sites",
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: { name: `Driver site ${randomUUID()}`, timezone: "UTC" },
+    });
+    const { id } = created.json<{ id: string }>();
+    return expectStatus(h, { method: "DELETE", url: `/v1/sites/${id}`, headers }, 204);
+  },
+};

@@ -10,6 +10,7 @@ import type { AuthConfig } from "../config.js";
 import type { AuditEntry, Query, SessionRow, Settings } from "../db/index.js";
 import type { ServerDb } from "../server.js";
 import { IdpUnavailable, TokenInvalid, type IdClaims, type Oidc } from "../auth/oidc.js";
+import { hashSessionId } from "../auth/session.js";
 
 export const TEST_ORIGIN = "https://console.example.test";
 
@@ -268,4 +269,50 @@ export class FakeOidc implements Oidc {
   logoutUrl() {
     return `${this.issuer}/protocol/openid-connect/logout?client_id=humanagi-console`;
   }
+}
+
+/**
+ * A signed-in tenant member in `db` (F-31 route tests): the tenant, an active
+ * membership with `grants`, and a session. Returns the headers a console
+ * request carries. `stepUpAt` is the second factor's time (admin routes).
+ */
+export function fakeTenantSession(
+  db: FakeDb,
+  options: {
+    tenantId: string;
+    grants: Grant[];
+    stepUpAt?: Date | null;
+    now?: Date;
+    personId?: string;
+  },
+): { personId: string; headers: Record<string, string> } {
+  const now = options.now ?? new Date();
+  const personId = options.personId ?? randomUUID();
+  const cookie = randomUUID();
+  db.member(options.tenantId, personId, "active", options.grants);
+  db.persons.set(`subject-${personId}`, {
+    id: personId,
+    name: "Test Person",
+    email: `${personId}@example.test`,
+    codeExpiresAt: null,
+  });
+  db.sessions.set(hashSessionId(cookie).toString("hex"), {
+    personId,
+    authority: "tenant",
+    tenantId: options.tenantId,
+    orgAlias: "test-org",
+    kcSid: randomUUID(),
+    stepUpAt: options.stepUpAt ?? null,
+    createdAt: now,
+    lastActiveAt: now,
+    expiresAt: new Date(now.getTime() + 3_600_000),
+  });
+  return {
+    personId,
+    headers: {
+      cookie: `__Host-hf_session=${cookie}`,
+      "x-hf-context": `tenant:${options.tenantId}`,
+      "sec-fetch-site": "same-origin",
+    },
+  };
 }

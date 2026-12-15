@@ -25,7 +25,28 @@ const Command = Type.Union([
   Type.Literal("platform:create-super-admin"),
   Type.Literal("tenant:create"),
   Type.Literal("person:reset-credentials"),
+  Type.Literal("tenant:set-email-domains"),
 ]);
+/** Tenant roles, as stored in app.role_grants.role. */
+const Role = Type.Union([
+  Type.Literal("tenant_admin"),
+  Type.Literal("site_manager"),
+  Type.Literal("operator"),
+  Type.Literal("analyst"),
+  Type.Literal("viewer"),
+]);
+const SiteOrAll = Type.Union([Uuid, Type.Null()]);
+/** A hash of a Keycloak subject: an account with no person row is named without its ID. */
+const SubjectHash = Type.String({ pattern: "^[0-9a-f]{16}$" });
+const OUTSIDE = ["requested", "succeeded", "failed"] as const;
+const Invitation = Type.Object(
+  {
+    invitation_id: Uuid,
+    roles: Type.Array(Role, { maxItems: 20 }),
+    site_ids: Type.Array(SiteOrAll, { maxItems: 20 }),
+  },
+  { additionalProperties: false },
+);
 
 export const AUDIT_ACTIONS = {
   // Row 1 of every chain. A tenant chain records the platform row that opened it.
@@ -95,11 +116,99 @@ export const AUDIT_ACTIONS = {
     stages: ["done"],
     details: Type.Object({ tenant_id: Uuid, person_id: Uuid }, { additionalProperties: false }),
   },
+  // F-04 wrote only tenant_admin with tenant_id; F-31 widens it to any role
+  // with an optional site (Technical Plan §9). Additive: old rows still match.
   "users.role_grant.granted": {
     targetKind: "role_grant",
     stages: ["done"],
     details: Type.Object(
-      { tenant_id: Uuid, person_id: Uuid, role: Type.Literal("tenant_admin") },
+      {
+        tenant_id: Type.Optional(Uuid),
+        person_id: Uuid,
+        role: Role,
+        site_id: Type.Optional(SiteOrAll),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  // F-31: users, roles and sites (Technical Plan §9).
+  "sites.site.created": {
+    targetKind: "site",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid }, { additionalProperties: false }),
+  },
+  "sites.site.updated": {
+    targetKind: "site",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid }, { additionalProperties: false }),
+  },
+  "sites.site.deleted": {
+    targetKind: "site",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.invitation.created": { targetKind: "membership", stages: OUTSIDE, details: Invitation },
+  "users.invitation.reissued": { targetKind: "membership", stages: OUTSIDE, details: Invitation },
+  "users.invitation.expired": {
+    targetKind: "membership",
+    stages: ["done"],
+    details: Type.Object({ invitation_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.invitation.code_voided": {
+    targetKind: "membership",
+    stages: OUTSIDE,
+    details: Type.Object({ invitation_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.invitation.discarded": {
+    targetKind: "person",
+    stages: OUTSIDE,
+    details: Type.Object({ subject_hash: SubjectHash }, { additionalProperties: false }),
+  },
+  "users.membership.activated": {
+    targetKind: "membership",
+    stages: ["done"],
+    details: Type.Object({ person_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.membership.suspended": {
+    targetKind: "membership",
+    stages: ["done"],
+    details: Type.Object({ person_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.membership.reactivated": {
+    targetKind: "membership",
+    stages: ["done"],
+    details: Type.Object({ person_id: Uuid }, { additionalProperties: false }),
+  },
+  "users.membership.removed": {
+    targetKind: "membership",
+    stages: OUTSIDE,
+    details: Type.Object(
+      {
+        person_id: Uuid,
+        roles: Type.Array(Role, { maxItems: 50 }),
+        site_ids: Type.Array(SiteOrAll, { maxItems: 50 }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "users.role_grant.revoked": {
+    targetKind: "role_grant",
+    stages: ["done"],
+    details: Type.Object(
+      { person_id: Uuid, role: Role, site_id: SiteOrAll },
+      { additionalProperties: false },
+    ),
+  },
+  "users.org_membership.removed": {
+    targetKind: "person",
+    stages: OUTSIDE,
+    details: Type.Object({ subject_hash: SubjectHash }, { additionalProperties: false }),
+  },
+  "platform.tenant.email_domains_set": {
+    targetKind: "tenant",
+    stages: ["done"],
+    details: Type.Object(
+      { command: Command, domain_count: Type.Integer({ minimum: 0, maximum: 100 }) },
       { additionalProperties: false },
     ),
   },

@@ -12,6 +12,7 @@ import type pg from "pg";
 import { Type } from "typebox";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { actionSpec, withTestActions, type AuditAction } from "../../src/audit/actions.js";
+import { hashSessionId } from "../../src/auth/session.js";
 import { createDb, type Db } from "../../src/db/index.js";
 import { listRoutes, type RegisteredRoute } from "../../src/plugins/route-registry.js";
 import { buildServer } from "../../src/server.js";
@@ -53,6 +54,23 @@ function harness(app: FastifyInstance): DriverHarness {
   return {
     app,
     tenantId: seed.A.tenantId,
+    seed,
+    async headers(personId: string, stepUp = false) {
+      const cookie = randomUUID();
+      const now = new Date();
+      await db.sessionCreate({
+        idHash: hashSessionId(cookie),
+        personId,
+        authority: "tenant",
+        tenantId: seed.A.tenantId,
+        orgAlias: "driver-org",
+        kcSid: randomUUID(),
+        stepUpAt: stepUp ? now : null,
+        now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+      });
+      return { cookie: `__Host-hf_session=${cookie}`, "x-hf-context": `tenant:${seed.A.tenantId}` };
+    },
     // Drivers act as the console: same-origin requests (the CSRF guard, F-04 §4).
     inject: (options: InjectOptions, requestId: string) =>
       app.inject({

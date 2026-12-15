@@ -474,12 +474,20 @@ describe("sessions through the API", () => {
 });
 
 describe("the permission matrix (§14)", () => {
-  type Persona = "none" | "platform" | "tenantAdmin" | "siteManager" | "viewer" | "suspended";
+  type Persona =
+    | "none"
+    | "platform"
+    | "tenantAdmin"
+    | "siteManager"
+    | "otherSiteManager"
+    | "viewer"
+    | "suspended";
   const PERSONAS: Persona[] = [
     "none",
     "platform",
     "tenantAdmin",
     "siteManager",
+    "otherSiteManager",
     "viewer",
     "suspended",
   ];
@@ -499,6 +507,19 @@ describe("the permission matrix (§14)", () => {
     "GET /v1/test/sites": { ...signedIn(200), platform: 403 },
     "GET /v1/test/users": { ...signedIn(403), tenantAdmin: 200 },
     "GET /v1/test/platform": { ...signedIn(403), platform: 200 },
+    // F-31 sites (plan item 10). The matrix site has a site manager's grant, so
+    // deleting it answers site-in-use.
+    "GET /v1/sites": { ...signedIn(200), platform: 403 },
+    "POST /v1/sites": { ...signedIn(403), tenantAdmin: 201 },
+    "PATCH /v1/sites/:siteId": { ...signedIn(403), tenantAdmin: 200, siteManager: 200 },
+    "DELETE /v1/sites/:siteId": { ...signedIn(403), tenantAdmin: 409 },
+  };
+
+  /** Request bodies of the routes that need one, keyed "METHOD url". */
+  const PAYLOADS: Record<string, unknown> = {
+    "PUT /v1/me/settings": { theme: "dark", navCollapsed: false },
+    "POST /v1/sites": { name: "Matrix site", timezone: "UTC" },
+    "PATCH /v1/sites/:siteId": { address: "Matrix road" },
   };
 
   it("answers every route as expected for every kind of session", async () => {
@@ -519,12 +540,24 @@ describe("the permission matrix (§14)", () => {
         cookie: await sessionCookie(deps(), await member(t, "site_manager"), "auto"),
         context: `tenant:${t.tenantId}`,
       },
+      otherSiteManager: { cookie: "", context: `tenant:${t.tenantId}` },
       viewer: {
         cookie: await sessionCookie(deps(), await member(t, "viewer"), "auto"),
         context: `tenant:${t.tenantId}`,
       },
       suspended: { cookie: "", context: `tenant:${t.tenantId}` },
     };
+    // A site manager of a second site, which the matrix's routes never name.
+    const otherSite = await db.tx(
+      { tenantId: t.tenantId, requestId: `test-other-${t.alias}`, actor: { kind: "system" } },
+      (q) => seedSite(q, t.tenantId, "Site 2"),
+      SEED,
+    );
+    cookies.otherSiteManager.cookie = await sessionCookie(
+      deps(),
+      await member({ ...t, siteId: otherSite }, "site_manager"),
+      "auto",
+    );
     // A session whose membership is suspended after it was created.
     const s = await member(t, "viewer");
     cookies.suspended.cookie = await sessionCookie(deps(), s, "auto");
@@ -544,11 +577,12 @@ describe("the permission matrix (§14)", () => {
     for (const route of ordered) {
       for (const persona of PERSONAS) {
         const { cookie, context } = cookies[persona];
+        const payload = PAYLOADS[`${route.method} ${route.url}`];
         const res = await inject(cookie, context, {
           method: route.method,
-          url: route.url,
+          url: route.url.replace(":siteId", t.siteId),
           ...(route.method === "GET" ? {} : { headers: SAME_ORIGIN }),
-          ...(route.method === "PUT" ? { payload: { theme: "dark", navCollapsed: false } } : {}),
+          ...(payload === undefined ? {} : { payload: payload as object }),
         });
         const want = EXPECTED[`${route.method} ${route.url}`]?.[persona];
         if (res.statusCode !== want)

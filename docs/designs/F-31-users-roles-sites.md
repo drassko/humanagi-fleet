@@ -1114,6 +1114,23 @@ Files to modify:
   - Passed: lint, typecheck, `pnpm test`, `pnpm test:db` (210 tests), the shell end-to-end tests, `check:docs`, `check:workspaces`, both migration checks and `check-isolation.sh`.
   - Not run locally: the image end-to-end project, which needs the production console image. Phase 1 changes no console runtime code; CI runs it.
 
+#### Phase 2: sites (2026-12-16)
+
+- **Built:** items 7–10.
+  - `src/routes/sites.ts` and `src/routes/schemas.ts`, the schemas shared by the F-31 routes.
+  - Every F-31 audit action and the `Command` addition (item 7), added in this phase. Details use snake_case keys, like F-04's.
+  - Site drivers in `audit-drivers.ts`.
+  - The permission matrix gains the site routes and an `otherSiteManager` persona. It now substitutes route parameters and sends a body per route.
+- **New in tests:**
+  - `test/users/harness.ts` (beyond the plan) is the integration harness for phases 2–8. It writes session rows directly, as the audit drivers do. Real sign-in stays covered by `sessions.int.test.ts`.
+  - `fakeTenantSession` in `fakes.ts` is the unit-test equivalent.
+- **Request schemas:** a nullable field lists `Null` first. Fastify's validator coerces types and would otherwise turn `null` into `""`, as the integration test caught for `address`. `SiteIdOrAll` follows the same rule.
+- **`GET /v1/sites`:** it declares no capability. Every tenant member lists the sites their grants cover; a member with an all-sites grant lists every site.
+- **Refusals:** an invalid IANA time zone or cursor answers 400 `validation`.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (265 API tests), `pnpm test:db` (214), the shell end-to-end tests, the docs and migration checks, and isolation.
+  - The OpenAPI snapshot was updated by `openapi:update` and is additive only. `oasdiff` is not installed locally; CI runs it.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
