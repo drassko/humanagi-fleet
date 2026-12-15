@@ -1226,6 +1226,30 @@ Files to modify:
 - **Moved:** "remove, then invite, never sets a code on a used account" needs the removal route, so it is tested in phase 8.
 - **Gate:** lint, typecheck and `pnpm test` (324 API tests). No integration, stack or contract surface changed since phase 5's full gate.
 
+#### Phase 7: the repair step (2026-12-17)
+
+- **Built:** item 23.
+  - `src/users/repair.ts` (`createRepair`, `startRepair`) runs §8's steps 1–4, each candidate under its email lock, skipping busy ones.
+  - Step 1's re-read is in the `requested` transaction; it skips an invitation that changed.
+  - The pass runs under `withExclusiveRun("humanagi.users.repair")`.
+  - `index.ts` starts the timer every `USERS_REPAIR_INTERVAL_H` hours and stops it on shutdown.
+  - `ExpiredInvitation` now carries the email, for the lock key.
+  - `FakeDb` gains `repairTenants` and `withExclusiveRun`.
+- **Counted, not repaired:** used accounts without a membership (`usedLeftovers`), and membership rows whose person is not in the organization (`missingFromOrganization`).
+- **Failures:**
+  - A failure on one candidate is counted, logged, and retried on the next pass.
+  - A failure in one tenant is logged; the pass goes on with the next tenant.
+- **Tests:** `test/users/repair.int.test.ts` covers §11's repair list:
+  - void, then retry after a failure, then void again after a reissue expires;
+  - a used account marked once;
+  - a busy email lock skipped;
+  - the 30-day deletion;
+  - an account discarded after the grace period;
+  - an organization leftover removed, and the opposite counted;
+  - one pass at a time;
+  - the lock pool answering 503 beyond its connections while `GET /v1/sites` still works.
+- **Gate:** passed lint, typecheck, `pnpm test` (326 API tests), `pnpm test:db` (249), the shell end-to-end tests, isolation, and the docs and migration checks.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

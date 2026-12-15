@@ -6,6 +6,7 @@ import { createDb } from "./db/index.js";
 import { startAnchorRunner, type AnchorRunner } from "./audit/anchor-runner.js";
 import { startSweeper, type Sweeper } from "./auth/sweeper.js";
 import { createBrokerClient } from "./provision/broker-client.js";
+import { startRepair, type RepairTimer } from "./users/repair.js";
 import { buildServer } from "./server.js";
 
 export const SERVICE_NAME = "api";
@@ -39,7 +40,7 @@ export async function main(): Promise<void> {
   });
 
   // Set once the server listens; read by shutdown.
-  const anchors: { runner?: AnchorRunner; sweeper?: Sweeper } = {};
+  const anchors: { runner?: AnchorRunner; sweeper?: Sweeper; repair?: RepairTimer } = {};
   let stopping = false;
   const shutdown = (signal: string) => {
     if (stopping) return;
@@ -51,7 +52,7 @@ export async function main(): Promise<void> {
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS);
     timer.unref();
-    Promise.all([anchors.runner?.stop(5_000), anchors.sweeper?.stop()])
+    Promise.all([anchors.runner?.stop(5_000), anchors.sweeper?.stop(), anchors.repair?.stop()])
       .then(() => app.close())
       .then(() => db.close())
       .then(() => process.exit(0))
@@ -73,6 +74,13 @@ export async function main(): Promise<void> {
   });
   // Ended sessions are deleted every 10 minutes (F-04, Technical Plan §1).
   anchors.sweeper = startSweeper({ db, logger, idleS: config.auth.sessionIdleS });
+  // Invitation leftovers (F-31, Technical Plan §8), every USERS_REPAIR_INTERVAL_H hours.
+  anchors.repair = startRepair({
+    db,
+    broker,
+    logger,
+    intervalMs: config.users.repairIntervalH * 3_600_000,
+  });
 }
 
 /** True when this file is the process's entry point, not imported by a test. */

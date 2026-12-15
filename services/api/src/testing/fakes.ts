@@ -131,6 +131,20 @@ export class FakeDb implements ServerDb {
   platformGrantForEmail = (email: string) =>
     Promise.resolve(this.platformEmails.has(email.toLowerCase()));
 
+  /** Tenants listed by `repairTenants` (F-31 repair step). */
+  repairList: { tenantId: string; orgId: string }[] = [];
+  repairTenants = () => Promise.resolve(this.repairList);
+
+  withExclusiveRun = async <T>(key: string, fn: () => Promise<T>): Promise<T | null> => {
+    if (this.heldLocks.has(key)) return null;
+    this.heldLocks.add(key);
+    try {
+      return await fn();
+    } finally {
+      this.heldLocks.delete(key);
+    }
+  };
+
   withEmailLock = async <T>(key: string, fn: () => Promise<T>): Promise<T | "busy"> => {
     if (this.heldLocks.has(key)) return "busy";
     this.heldLocks.add(key);

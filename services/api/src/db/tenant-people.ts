@@ -254,6 +254,7 @@ export interface ExpiredInvitation {
   membershipId: string;
   personId: string;
   subject: string;
+  email: string | null;
   invitationId: string;
   invitedUntil: Date;
 }
@@ -267,11 +268,12 @@ export async function expiredInvitations(q: Query, now: Date): Promise<ExpiredIn
     membership_id: string;
     person_id: string;
     subject: string;
+    email: string | null;
     invitation_id: string;
     invited_until: Date;
   }>(
-    `SELECT m.id AS membership_id, m.person_id, p.out_subject AS subject, m.invitation_id,
-            m.invited_until
+    `SELECT m.id AS membership_id, m.person_id, p.out_subject AS subject, p.out_email AS email,
+            m.invitation_id, m.invited_until
      FROM app.memberships m JOIN app.tenant_people() p ON p.out_person_id = m.person_id
      WHERE m.status = 'invited' AND m.account_created AND m.code_voided_at IS NULL
        AND m.invited_until < $1
@@ -282,6 +284,7 @@ export async function expiredInvitations(q: Query, now: Date): Promise<ExpiredIn
     membershipId: r.membership_id,
     personId: r.person_id,
     subject: r.subject,
+    email: r.email,
     invitationId: r.invitation_id,
     invitedUntil: r.invited_until,
   }));
