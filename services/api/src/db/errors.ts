@@ -44,6 +44,22 @@ export class CommitOutcomeUnknown extends Error {
   override name = "CommitOutcomeUnknown";
 }
 
+/**
+ * The email-lock pool had no free connection within its timeout (F-31 §4):
+ * too many invitations, reissues or removals at once. Mapped to 503 with
+ * Retry-After.
+ */
+export class LockPoolBusy extends Error {
+  override name = "LockPoolBusy";
+}
+
+/** P0001 with the hint `humanagi:last-admin`: the change would leave no active tenant admin (F-31 §2). */
+export function isLastAdminError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const { code, hint } = err as { code?: unknown; hint?: unknown };
+  return code === "P0001" && hint === "humanagi:last-admin";
+}
+
 /** Handler code tried to end or control the transaction itself (q.query refuses it). */
 export class TransactionControlRefused extends Error {
   override name = "TransactionControlRefused";

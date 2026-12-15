@@ -110,7 +110,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: MFA by step-up for the sup
 - Keycloak login and MFA pages follow the design-system themes (rule 23).
 - Audit (F-05, `docs/designs/F-05-audit-log.md`): the realm script keeps user and admin events for at least 12 months (rule 16's record of credential changes made inside Keycloak); tokens produce the `person` actor in `db.tx`'s context; a platform transaction helper for `humanagi_platform` writers with the same commit check and `auditExempt` rule as `db.tx`, appending through `app.platform_audit_append`, and a decision on which platform changes are audited (for example a `persons` refresh at login); `pnpm tenant:create` and the bootstrap command call `app.audit_open_tenant_chain`; the audit coverage test's route drivers authenticate with sessions created from real tokens.
 
-### F-31 Users, roles and sites admin — Full — approved
+### F-31 Users, roles and sites admin — Full — building
 Implements: UC-17; Tenancy, identity and roles (roles table); D-13, D-14; ADR-0026.
 Depends on: F-01, F-02, F-03, F-04, F-05. Inputs: none.
 Decided in `docs/designs/RFC-m1-identity-tenancy.md` (ADR-0033, reserved; written in this item): an invitation is a link with no secret (the login page with `login_hint`) plus a one-time code that is a Keycloak temporary password with required actions (set password; authenticator setup for admins); the API enforces expiry from the credential's creation date; no application email in M1. Site managers delegate within their own sites. F-31 owns the invitation building block; F-39 and the bootstrap command reuse it.

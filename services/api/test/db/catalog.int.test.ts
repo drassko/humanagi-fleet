@@ -291,6 +291,39 @@ describe("catalog and roles", () => {
     });
   });
 
+  it("every F-31 function has its designed security, search_path and grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('tenant_people', 'session_delete_for_member', 'tenant_email_domains',
+           'tenant_member_subjects', 'platform_grant_for_email', 'repair_tenants',
+           'guard_last_tenant_admin')
+       ORDER BY p.proname`,
+    );
+    const tenant = { prosecdef: true, search_path: true, grantees: ["humanagi_tenant_rw"] };
+    const api = { prosecdef: true, search_path: true, grantees: ["humanagi_api"] };
+    expect(Object.fromEntries(result.rows.map(({ proname, ...rest }) => [proname, rest]))).toEqual({
+      // The trigger function runs as the invoker; triggers need no EXECUTE grant.
+      guard_last_tenant_admin: { prosecdef: false, search_path: true, grantees: [] },
+      platform_grant_for_email: api,
+      repair_tenants: api,
+      session_delete_for_member: tenant,
+      tenant_email_domains: tenant,
+      tenant_member_subjects: tenant,
+      tenant_people: tenant,
+    });
+  });
+
   it("no function other than session_create names step_up_at (no MFA bypass ships)", async () => {
     const result = await superuser.query<{ proname: string }>(
       `SELECT p.proname FROM pg_proc p

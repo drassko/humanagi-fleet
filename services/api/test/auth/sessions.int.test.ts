@@ -378,6 +378,8 @@ describe("sessions through the API", () => {
   it("refuses a membership suspended during the session on the next request", async () => {
     const t = await tenant();
     const user = await member(t, "tenant_admin");
+    // A second active admin, so the last-admin trigger (F-31) allows the suspension.
+    await member(t, "tenant_admin");
     const ctx = `tenant:${t.tenantId}`;
     const cookie = await sessionCookie(deps(), user, "auto", { stepUpAt: clock });
     expect((await inject(cookie, ctx, { method: "GET", url: "/v1/test/users" })).statusCode).toBe(

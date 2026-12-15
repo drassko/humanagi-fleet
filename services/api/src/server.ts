@@ -60,6 +60,8 @@ export type ServerDb = Pick<
   | "sessionPerson"
   | "settingsGet"
   | "settingsPut"
+  | "platformGrantForEmail"
+  | "withEmailLock"
 >;
 
 export interface ServerOptions {

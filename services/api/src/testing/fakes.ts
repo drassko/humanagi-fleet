@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import type { Grant } from "@humanagi/shared/access";
 import type { AuthConfig } from "../config.js";
-import type { Query, SessionRow, Settings } from "../db/index.js";
+import type { AuditEntry, Query, SessionRow, Settings } from "../db/index.js";
 import type { ServerDb } from "../server.js";
 import { IdpUnavailable, TokenInvalid, type IdClaims, type Oidc } from "../auth/oidc.js";
 
@@ -43,6 +43,17 @@ export class FakeDb implements ServerDb {
   grants = new Map<string, Grant[]>(); // `${tenant}/${person}` → grants
   platformGrants = new Set<string>();
   touches = 0;
+  /** Emails of people holding a platform grant (F-31). */
+  platformEmails = new Set<string>();
+  /** Email-lock keys currently held; `withEmailLock` answers "busy" for these (F-31). */
+  heldLocks = new Set<string>();
+  /**
+   * Consulted first for every query in `tx` (F-31 route tests): return rows to
+   * answer, or undefined to fall through to the built-in answers.
+   */
+  onQuery?: (sql: string, params: unknown[]) => object[] | undefined;
+  /** When set, queued audit entries are recorded here instead of refused. */
+  audits?: AuditEntry[];
 
   ping = () => Promise.resolve();
 
@@ -52,7 +63,9 @@ export class FakeDb implements ServerDb {
   ): Promise<T> {
     const key = `${ctx.tenantId}/${ctx.personId ?? ""}`;
     const q: Query = {
-      query: <R extends object>(sql: string): Promise<R[]> => {
+      query: <R extends object>(sql: string, params: unknown[] = []): Promise<R[]> => {
+        const answered = this.onQuery?.(sql, params);
+        if (answered !== undefined) return Promise.resolve(answered as R[]);
         if (sql.includes("app.memberships")) {
           const status = this.memberships.get(key);
           return Promise.resolve((status === undefined ? [] : [{ status }]) as R[]);
@@ -64,8 +77,15 @@ export class FakeDb implements ServerDb {
         }
         return Promise.reject(new Error(`FakeDb: unexpected query ${sql}`));
       },
-      audit: () => {
-        throw new Error("FakeDb: audit not supported");
+      audit: (entry) => {
+        if (this.audits === undefined) throw new Error("FakeDb: audit not supported");
+        this.audits.push(entry);
+        const seq = BigInt(this.audits.length);
+        return {
+          get seq() {
+            return seq;
+          },
+        };
       },
     };
     return fn(q);
@@ -100,6 +120,19 @@ export class FakeDb implements ServerDb {
   };
 
   platformGrantOf = (personId: string) => Promise.resolve(this.platformGrants.has(personId));
+
+  platformGrantForEmail = (email: string) =>
+    Promise.resolve(this.platformEmails.has(email.toLowerCase()));
+
+  withEmailLock = async <T>(key: string, fn: () => Promise<T>): Promise<T | "busy"> => {
+    if (this.heldLocks.has(key)) return "busy";
+    this.heldLocks.add(key);
+    try {
+      return await fn();
+    } finally {
+      this.heldLocks.delete(key);
+    }
+  };
 
   sessionCreate = (s: {
     idHash: Buffer;

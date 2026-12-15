@@ -3,6 +3,7 @@ import {
   CommitOutcomeUnknown,
   commitError,
   isConnectionError,
+  isLastAdminError,
   isRetryableDbError,
 } from "./errors.js";
 
@@ -47,5 +48,15 @@ describe("commitError", () => {
     const err = pgError("40001");
     expect(commitError(err)).toBe(err);
     expect(isConnectionError(err)).toBe(false);
+  });
+});
+
+describe("isLastAdminError", () => {
+  it("matches P0001 with the last-admin hint only", () => {
+    expect(isLastAdminError({ code: "P0001", hint: "humanagi:last-admin" })).toBe(true);
+    expect(isLastAdminError({ code: "P0001", hint: "humanagi:tenant-context" })).toBe(false);
+    expect(isLastAdminError({ code: "23505", hint: "humanagi:last-admin" })).toBe(false);
+    expect(isLastAdminError(new Error("x"))).toBe(false);
+    expect(isLastAdminError(null)).toBe(false);
   });
 });

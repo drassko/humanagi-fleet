@@ -20,20 +20,42 @@ import { parseMeClient, type Grant } from "./me.js";
 import { SIGN_IN_REFUSALS, isSignInRefusal } from "./sign-in-outcomes.js";
 
 const OTHER_SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5eff";
+/** A site manager's site-level capabilities, sorted as capabilitiesOf returns them. */
+const SITE_CAPS = [
+  "sites.edit",
+  "sites.manage",
+  "users.grant_basic",
+  "users.invite_basic",
+  "users.manage",
+];
 
 describe("role-to-capability map", () => {
-  it("gives the tenant admin both capabilities at both levels", () => {
+  const SITE_LEVEL = [
+    "sites.manage",
+    "users.manage",
+    "sites.edit",
+    "users.invite_basic",
+    "users.grant_basic",
+  ];
+
+  it("gives the tenant admin every tenant-level action and the site-level ones", () => {
     expect(ROLE_CAPABILITIES.tenant_admin).toEqual({
-      tenantLevel: ["sites.manage", "users.manage"],
-      siteLevel: ["sites.manage", "users.manage"],
+      tenantLevel: [
+        "sites.manage",
+        "users.manage",
+        "sites.create",
+        "sites.delete",
+        "users.invite",
+        "users.grant",
+        "users.suspend",
+        "users.remove",
+      ],
+      siteLevel: SITE_LEVEL,
     });
   });
 
-  it("gives the site manager both capabilities at site level only", () => {
-    expect(ROLE_CAPABILITIES.site_manager).toEqual({
-      tenantLevel: [],
-      siteLevel: ["sites.manage", "users.manage"],
-    });
+  it("gives the site manager the site-level actions only", () => {
+    expect(ROLE_CAPABILITIES.site_manager).toEqual({ tenantLevel: [], siteLevel: SITE_LEVEL });
   });
 
   it.each(["operator", "analyst", "viewer"] as const)("gives %s no M1 capability", (role) => {
@@ -56,14 +78,14 @@ describe("capabilitiesOf", () => {
     expect(capabilitiesOf([{ role: "site_manager", siteId: SITE_A }])).toEqual({
       tenantLevel: [],
       allSites: [],
-      bySite: { [SITE_A]: ["sites.manage", "users.manage"] },
+      bySite: { [SITE_A]: SITE_CAPS },
     });
   });
 
   it("puts an all-sites site-manager grant under allSites, never tenantLevel", () => {
     expect(capabilitiesOf([{ role: "site_manager", siteId: null }])).toEqual({
       tenantLevel: [],
-      allSites: ["sites.manage", "users.manage"],
+      allSites: SITE_CAPS,
       bySite: {},
     });
   });
@@ -78,7 +100,7 @@ describe("capabilitiesOf", () => {
     ).toEqual({
       tenantLevel: [],
       allSites: [],
-      bySite: { [SITE_A]: ["sites.manage", "users.manage"] },
+      bySite: { [SITE_A]: SITE_CAPS },
     });
   });
 
@@ -267,10 +289,20 @@ describe("parseMeClient", () => {
 describe("ADMIN_ONLY_CAPABILITIES", () => {
   it("lists what only a tenant admin holds, at each level", () => {
     expect([...ADMIN_ONLY_CAPABILITIES.tenantLevel].sort()).toEqual([
+      "sites.create",
+      "sites.delete",
       "sites.manage",
+      "users.grant",
+      "users.invite",
       "users.manage",
+      "users.remove",
+      "users.suspend",
     ]);
     expect(ADMIN_ONLY_CAPABILITIES.siteLevel).toEqual([]);
+  });
+
+  it("gives an all-sites site manager no tenant-level capability", () => {
+    expect(capabilitiesOf([{ role: "site_manager", siteId: null }]).tenantLevel).toEqual([]);
   });
 });
 

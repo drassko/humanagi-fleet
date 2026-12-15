@@ -566,7 +566,7 @@ All bodies are JSON with `additionalProperties: false`; IDs are UUIDs; times are
 **Shapes used below:**
 - `Site` = `{ id, name, timezone, address: string | null, updatedAt }`.
 - `Grant` = `{ grantId, role, siteId: string | null, readOnly: boolean }`. `readOnly` is true only on site routes, for all-sites grants.
-- `Person` = `{ personId, name, email, status: "active" | "invited" | "suspended", invitedUntil: string | null, invitedBy: { personId, name } | null, joinedWithCode: boolean, grants: Grant[] }`.
+- `Person` = `{ personId, name, email, status: "active" | "invited" | "suspended", invitedUntil: string | null, invitedBy: { personId, name: string | null } | null, joinedWithCode: boolean, grants: Grant[] }`. `invitedBy.name` is null when the inviter is no longer a member.
 - `Invitation` = `{ membershipId, invitedUntil, link, code?: string, codeWithheld?: "used" }`. `code` is present only when a code was set. `codeWithheld` says why none was set.
 
 | Route | Request body | Success | Response |
@@ -1091,6 +1091,28 @@ Files to modify:
 *   **[⏳ ACK]** F-03's generated constraint name is `role_grants_tenant_id_site_id_fkey` (item 3's migration names it, and fails loudly if it differs).
 *   **[⏳ ACK]** The deferred trigger, as `SECURITY INVOKER` in the tenant transaction, sees at commit every committed and own row of the current tenant under row-level security, which is all it counts (item 5).
 *   **[⏳ ACK]** The Admin API can complete a code step (a non-temporary password, then the required actions cleared) so that `humanagi-test`'s password grant succeeds (item 21).
+
+### Build notes
+
+#### Phase 1: policy core (2026-12-16)
+
+- **Built:** items 1–6. The capabilities and delegation module are in `packages/shared`. The migration is `20261215100000_users_sites.sql`. `Db` gains `platformGrantForEmail`, `repairTenants` and `withEmailLock`; `withEmailLock` runs on a lazily created lock pool. Also new: `LockPoolBusy`, `isLastAdminError`, `src/db/tenant-people.ts` and the `FakeDb` extensions.
+- **Migration, forced row-level security:** validating the new foreign keys reads tenant rows as the owner, and forced row-level security refuses that without a tenant. The migration lifts `FORCE` on `memberships`, `role_grants` and `sites` for its structural statements and restores it before the functions, all in its one transaction. The catalog test confirms that `FORCE` is set again.
+- **Migration, the invitation CHECK:** it is `NOT VALID`, so dev rows written before F-31 are not checked; every new row is.
+- **The trigger:**
+  - A membership `UPDATE` counts only when the person holds an all-sites `tenant_admin` grant.
+  - A membership `DELETE` is checked through the grant trigger, since the grants cascade.
+  - Without this, suspending an operator in a tenant that had no admin, as in the F-03 seed, would have been refused.
+- **Problem types:** all of them are added in phase 1, with their mappings: `last-admin` (P0001 with the hint `humanagi:last-admin`), and `LockPoolBusy` to 503 with `Retry-After: 5`. The plan had them arriving with each phase.
+- **Contract change:** `Person.invitedBy.name` may be null when the inviter is no longer a member. The route contracts above are updated.
+- **Deferred:** `FakeBroker` and `FakeKeycloak` (item 6) arrive in phase 4, together with the `BrokerClient` interface they implement.
+- **Existing tests changed:**
+  - The console's `registry.test.ts` expects the new capabilities.
+  - `sessions.int.test.ts` seeds a second admin before suspending one.
+  - The membership fixtures write the invitation columns for `invited` rows.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test`, `pnpm test:db` (210 tests), the shell end-to-end tests, `check:docs`, `check:workspaces`, both migration checks and `check-isolation.sh`.
+  - Not run locally: the image end-to-end project, which needs the production console image. Phase 1 changes no console runtime code; CI runs it.
 
 --------------------------------------------------------------------------------
 

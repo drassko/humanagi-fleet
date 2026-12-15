@@ -10,6 +10,7 @@ import {
   AuditMissing,
   AuditWriteFailed,
   CommitOutcomeUnknown,
+  LockPoolBusy,
   TransactionControlRefused,
 } from "./db/errors.js";
 import {
@@ -379,6 +380,25 @@ describe("audit errors (F-05, Technical Plan §9)", () => {
       type: PROBLEM_TYPES.internal.type,
       detail: COMMIT_UNKNOWN_DETAIL,
     });
+  });
+
+  it("the last-admin trigger's error gives 409 last-admin (F-31)", async () => {
+    const lastAdmin = Object.assign(new Error("no admin left"), {
+      code: "P0001",
+      hint: "humanagi:last-admin",
+    });
+    const { app } = await build({ routes: failingWith(lastAdmin) });
+    const res = await send(app);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["last-admin"].type });
+  });
+
+  it("a full email-lock pool gives a 503 with Retry-After 5 (F-31)", async () => {
+    const { app } = await build({ routes: failingWith(new LockPoolBusy("full")) });
+    const res = await send(app);
+    expect(res.statusCode).toBe(503);
+    expect(res.headers["retry-after"]).toBe("5");
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["service-unavailable"].type });
   });
 
   it("a retryable cause behind AuditWriteFailed, or a retryable database error, gives a 503 with Retry-After", async () => {

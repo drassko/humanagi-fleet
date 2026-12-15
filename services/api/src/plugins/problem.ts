@@ -10,8 +10,10 @@ import {
   AuditMissing,
   AuditWriteFailed,
   CommitOutcomeUnknown,
+  isLastAdminError,
   isRetryableDbError,
   isTenantContextError,
+  LockPoolBusy,
   TransactionControlRefused,
 } from "../db/errors.js";
 
@@ -58,6 +60,54 @@ export const PROBLEM_TYPES = {
     type: "urn:humanagi:problem:session-changed",
     title: "Session changed",
     status: 409,
+  },
+  // Users, roles and sites (F-31, Technical Plan §6).
+  "last-admin": {
+    type: "urn:humanagi:problem:last-admin",
+    title: "The tenant needs an active tenant admin",
+    status: 409,
+  },
+  "site-in-use": { type: "urn:humanagi:problem:site-in-use", title: "Site in use", status: 409 },
+  "name-taken": { type: "urn:humanagi:problem:name-taken", title: "Name taken", status: 409 },
+  "already-member": {
+    type: "urn:humanagi:problem:already-member",
+    title: "Already a member",
+    status: 409,
+  },
+  "member-suspended": {
+    type: "urn:humanagi:problem:member-suspended",
+    title: "Member suspended",
+    status: 409,
+  },
+  "pending-elsewhere": {
+    type: "urn:humanagi:problem:pending-elsewhere",
+    title: "Invitation pending elsewhere",
+    status: 409,
+  },
+  "invitation-limit": {
+    type: "urn:humanagi:problem:invitation-limit",
+    title: "Too many pending invitations",
+    status: 409,
+  },
+  "invitation-in-progress": {
+    type: "urn:humanagi:problem:invitation-in-progress",
+    title: "Invitation in progress",
+    status: 409,
+  },
+  "invite-needs-admin": {
+    type: "urn:humanagi:problem:invite-needs-admin",
+    title: "A tenant admin must invite this person",
+    status: 403,
+  },
+  "email-domain-not-allowed": {
+    type: "urn:humanagi:problem:email-domain-not-allowed",
+    title: "Email domain not allowed",
+    status: 403,
+  },
+  "not-on-self": {
+    type: "urn:humanagi:problem:not-on-self",
+    title: "Not on yourself",
+    status: 403,
   },
 } as const;
 
@@ -121,6 +171,8 @@ export const COMMIT_UNKNOWN_DETAIL =
 export const RETRY_DETAIL = "Try again in a moment.";
 /** Seconds a client should wait before retrying after a 503 from a busy or lost database. */
 export const RETRY_AFTER_S = 2;
+/** Seconds to wait after a 503 from a full email-lock pool (F-31 §4). */
+export const LOCK_RETRY_AFTER_S = 5;
 
 const AUDIT_ERRORS = [AuditWriteFailed, AuditMissing, AuditEntryInvalid, TransactionControlRefused];
 
@@ -138,6 +190,15 @@ function handleError(error: FastifyError, request: FastifyRequest, reply: Fastif
     return sendProblem(reply, problem("internal", request.id, { detail: COMMIT_UNKNOWN_DETAIL }));
   }
   const cause = (error as unknown) instanceof AuditWriteFailed ? error.cause : error;
+  // F-31: the last-admin trigger raises at COMMIT; the change was rolled back.
+  if (isLastAdminError(cause)) {
+    return sendProblem(reply, problem("last-admin", request.id));
+  }
+  // F-31 §4: too many invitations, reissues or removals at once in this process.
+  if ((error as unknown) instanceof LockPoolBusy) {
+    reply.header("Retry-After", String(LOCK_RETRY_AFTER_S));
+    return sendProblem(reply, problem("service-unavailable", request.id, { detail: RETRY_DETAIL }));
+  }
   if (isRetryableDbError(cause)) {
     request.log.warn({ err: error }, "database busy or unreachable; the client may retry");
     reply.header("Retry-After", String(RETRY_AFTER_S));

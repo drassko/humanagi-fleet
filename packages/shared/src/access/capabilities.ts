@@ -22,8 +22,25 @@ export type TenantRole = (typeof TENANT_ROLES)[number];
 export const PLATFORM_ROLES = ["super_admin"] as const;
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
 
-/** Tenant capabilities, named `<area>.<verb>`. */
-export const CAPABILITIES = ["sites.manage", "users.manage"] as const;
+/**
+ * Tenant capabilities, named `<area>.<verb>`. `sites.manage` and `users.manage`
+ * open the Sites and Users pages; F-31 added one capability per action
+ * (F-31 Technical Plan §1). `*_basic` covers only operator, analyst and viewer
+ * grants on one named site.
+ */
+export const CAPABILITIES = [
+  "sites.manage",
+  "users.manage",
+  "sites.create",
+  "sites.edit",
+  "sites.delete",
+  "users.invite",
+  "users.grant",
+  "users.suspend",
+  "users.remove",
+  "users.invite_basic",
+  "users.grant_basic",
+] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 /** Platform capabilities, held only through a platform role. */
@@ -41,6 +58,15 @@ export interface RoleCapabilities {
   readonly siteLevel: readonly Capability[];
 }
 
+/** What a tenant admin and a site manager both hold at site level (F-31 §1). */
+const SITE_LEVEL = [
+  "sites.manage",
+  "users.manage",
+  "sites.edit",
+  "users.invite_basic",
+  "users.grant_basic",
+] as const;
+
 const NONE: RoleCapabilities = Object.freeze({
   tenantLevel: Object.freeze([]),
   siteLevel: Object.freeze([]),
@@ -48,14 +74,22 @@ const NONE: RoleCapabilities = Object.freeze({
 
 export const ROLE_CAPABILITIES: Readonly<Record<TenantRole, RoleCapabilities>> = Object.freeze({
   tenant_admin: Object.freeze({
-    tenantLevel: Object.freeze(["sites.manage", "users.manage"] as const),
-    siteLevel: Object.freeze(["sites.manage", "users.manage"] as const),
+    tenantLevel: Object.freeze([
+      "sites.manage",
+      "users.manage",
+      "sites.create",
+      "sites.delete",
+      "users.invite",
+      "users.grant",
+      "users.suspend",
+      "users.remove",
+    ] as const),
+    siteLevel: Object.freeze(SITE_LEVEL),
   }),
-  // Own sites only (CLAUDE.md §6). F-31 decides which user actions
-  // `users.manage` allows at site level.
+  // Own sites only, basic roles only (CLAUDE.md §6, F-31 decision 9).
   site_manager: Object.freeze({
     tenantLevel: Object.freeze([]),
-    siteLevel: Object.freeze(["sites.manage", "users.manage"] as const),
+    siteLevel: Object.freeze(SITE_LEVEL),
   }),
   operator: NONE,
   analyst: NONE,

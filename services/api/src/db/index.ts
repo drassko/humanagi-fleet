@@ -17,9 +17,9 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import type { DbConfig } from "../config.js";
 import { runAuditedTx, type Query, type TxOptions } from "./audited-tx.js";
-import { TenantContextMissing } from "./errors.js";
+import { LockPoolBusy, TenantContextMissing } from "./errors.js";
 
-export { isTenantContextError, TenantContextMissing } from "./errors.js";
+export { isTenantContextError, LockPoolBusy, TenantContextMissing } from "./errors.js";
 export type { AuditEntry } from "../audit/entry.js";
 export { firstKeyword } from "./audited-tx.js";
 export type { AuditRef, Query, TxOptions } from "./audited-tx.js";
@@ -170,6 +170,17 @@ export interface Db {
   platformAuditRowsAt(seqs: bigint[]): Promise<Map<bigint, Buffer>>;
   recordPlatformAuditStatus(status: StatusUpdate): Promise<void>;
   withExclusiveRun<T>(key: string, fn: () => Promise<T>): Promise<T | null>;
+  // Users, roles and sites (F-31, Technical Plan §2, §4, §8).
+  /** Whether a person with this email holds a platform grant (a super admin is never invited). */
+  platformGrantForEmail(email: string): Promise<boolean>;
+  /** Every active tenant and its Keycloak organization, for the repair step. */
+  repairTenants(): Promise<{ tenantId: string; orgId: string }[]>;
+  /**
+   * Runs `fn` holding the email lock `key`, on a connection from the separate
+   * lock pool. Never waits for the lock: answers "busy" when another session
+   * holds it. Throws LockPoolBusy when the lock pool has no free connection.
+   */
+  withEmailLock<T>(key: string, fn: () => Promise<T>): Promise<T | "busy">;
 }
 
 export interface DbOptions {
@@ -177,6 +188,8 @@ export interface DbOptions {
   onIdleError?: (err: Error) => void;
   /** Pool size. */
   max?: number;
+  /** Size of the separate pool that holds email locks (F-31 §4); default 4. */
+  lockConnections?: number;
 }
 
 /**
@@ -280,20 +293,23 @@ function statusParams(s: StatusUpdate): unknown[] {
 }
 
 export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
-  const pool = new pg.Pool({
+  const poolConfig: pg.PoolConfig = {
     host: cfg.host,
     port: cfg.port,
     database: cfg.database,
     user: cfg.user,
     password: cfg.password,
-    max: options.max ?? 10,
-    application_name: "humanagi-api",
     ssl: {
       ca: readFileSync(cfg.caFile),
       rejectUnauthorized: true,
       servername: cfg.host,
       minVersion: "TLSv1.3",
     },
+  };
+  const pool = new pg.Pool({
+    ...poolConfig,
+    max: options.max ?? 10,
+    application_name: "humanagi-api",
   });
   pool.on("error", (err) => options.onIdleError?.(err));
 
@@ -475,7 +491,7 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
   }
 
   async function close(): Promise<void> {
-    await pool.end();
+    await Promise.all([pool.end(), lockPool?.end()]);
   }
 
   // The anchor runner and the verifier (Technical Plan §7, §8) ---------------
@@ -588,6 +604,69 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     );
   }
 
+  // Users, roles and sites (F-31) --------------------------------------------
+
+  async function platformGrantForEmail(email: string): Promise<boolean> {
+    const result = await pool.query<{ held: boolean }>(
+      "SELECT app.platform_grant_for_email($1) AS held",
+      [email],
+    );
+    return result.rows[0]?.held === true;
+  }
+
+  async function repairTenants(): Promise<{ tenantId: string; orgId: string }[]> {
+    const result = await pool.query<{ tenant_id: string; org_id: string }>(
+      "SELECT out_tenant_id AS tenant_id, out_org_id AS org_id FROM app.repair_tenants()",
+    );
+    return result.rows.map((r) => ({ tenantId: r.tenant_id, orgId: r.org_id }));
+  }
+
+  // The email locks live on their own small pool, so slow broker calls under a
+  // lock never hold the main pool's connections (F-31 §4).
+  let lockPool: pg.Pool | undefined;
+  function lockPoolOf(): pg.Pool {
+    lockPool ??= (() => {
+      const lp = new pg.Pool({
+        ...poolConfig,
+        max: options.lockConnections ?? 4,
+        connectionTimeoutMillis: 1000,
+        application_name: "humanagi-api-locks",
+      });
+      lp.on("error", (err) => options.onIdleError?.(err));
+      return lp;
+    })();
+    return lockPool;
+  }
+
+  async function withEmailLock<T>(key: string, fn: () => Promise<T>): Promise<T | "busy"> {
+    let client: pg.PoolClient;
+    try {
+      client = await lockPoolOf().connect();
+    } catch (err) {
+      throw new LockPoolBusy("No connection free for an email lock", { cause: err });
+    }
+    let discard = false;
+    try {
+      const locked = await client.query<{ locked: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked",
+        [key],
+      );
+      if (!locked.rows[0]?.locked) return "busy";
+      try {
+        return await fn();
+      } finally {
+        try {
+          await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key]);
+        } catch {
+          // A destroyed connection releases its session locks.
+          discard = true;
+        }
+      }
+    } finally {
+      client.release(discard);
+    }
+  }
+
   async function withExclusiveRun<T>(key: string, fn: () => Promise<T>): Promise<T | null> {
     const client = await pool.connect();
     let discard = false;
@@ -639,5 +718,8 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     platformAuditRowsAt,
     recordPlatformAuditStatus,
     withExclusiveRun,
+    platformGrantForEmail,
+    repairTenants,
+    withEmailLock,
   };
 }

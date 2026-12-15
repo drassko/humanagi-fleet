@@ -93,12 +93,20 @@ describe("consoleCan", () => {
     for (const persona of PERSONAS) {
       const tenantCaps = CAPABILITIES.filter((c) => consoleCan(persona.me, c));
       const platformCaps = PLATFORM_CAPABILITIES.filter((c) => consoleCan(persona.me, c));
+      // F-31: a site manager holds the site-level actions; a tenant admin holds every action.
+      const siteLevel = [
+        "sites.manage",
+        "users.manage",
+        "sites.edit",
+        "users.invite_basic",
+        "users.grant_basic",
+      ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],
-        "tenant-admin": [["sites.manage", "users.manage"], []],
-        "site-manager": [["sites.manage", "users.manage"], []],
-        "site-manager-all": [["sites.manage", "users.manage"], []],
-        "two-grants": [["sites.manage", "users.manage"], []],
+        "tenant-admin": [[...CAPABILITIES], []],
+        "site-manager": [siteLevel, []],
+        "site-manager-all": [siteLevel, []],
+        "two-grants": [siteLevel, []],
       };
       expect([tenantCaps, platformCaps], persona.id).toEqual(expected[persona.id] ?? [[], []]);
     }

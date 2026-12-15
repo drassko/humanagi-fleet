@@ -78,11 +78,18 @@ export function seedMembership(
   personId: string,
   status: "invited" | "active" | "suspended" = "active",
 ): Promise<string> {
-  return one(
-    q,
-    "INSERT INTO app.memberships (tenant_id, person_id, status) VALUES ($1, $2, $3) RETURNING id",
-    [tenantId, personId, status],
-  );
+  // An invited membership carries its invitation (F-31's memberships_invitation CHECK).
+  return status === "invited"
+    ? one(
+        q,
+        "INSERT INTO app.memberships (tenant_id, person_id, status, invitation_id, invited_until) VALUES ($1, $2, 'invited', gen_random_uuid(), now() + interval '7 days') RETURNING id",
+        [tenantId, personId],
+      )
+    : one(
+        q,
+        "INSERT INTO app.memberships (tenant_id, person_id, status) VALUES ($1, $2, $3) RETURNING id",
+        [tenantId, personId, status],
+      );
 }
 
 export function seedGrant(
@@ -113,7 +120,7 @@ export const rowBuilders: Record<
     params: [tenantId, `Extra site ${randomUUID()}`],
   }),
   memberships: (seed, tenantId) => ({
-    sql: "INSERT INTO app.memberships (tenant_id, person_id, status) VALUES ($1, $2, 'invited') RETURNING id",
+    sql: "INSERT INTO app.memberships (tenant_id, person_id, status, invitation_id, invited_until) VALUES ($1, $2, 'invited', gen_random_uuid(), now() + interval '7 days') RETURNING id",
     params: [tenantId, seed.persons.spare],
   }),
   role_grants: (seed, tenantId) => ({
