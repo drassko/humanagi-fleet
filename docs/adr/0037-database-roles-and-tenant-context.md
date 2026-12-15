@@ -134,6 +134,15 @@ Four database roles, one entry point for tenant data, and policies that fail clo
 - Connection counts grow past the pool sizing (`max: 10` per process, PostgreSQL's default 100 connections shared with Keycloak).
 - PostgreSQL changes how `SET ROLE` interacts with role membership options.
 
+## Note from F-31 (2026-12-17)
+
+New definer functions, each `SECURITY DEFINER` with a fixed `search_path` and its own grants ([`docs/designs/F-31-users-roles-sites.md`](../designs/F-31-users-roles-sites.md), Technical Plan §2):
+
+- for `humanagi_tenant_rw`, answering for the current tenant only (within T2): `app.tenant_people()`, `app.session_delete_for_member(person)`, `app.tenant_email_domains()`, `app.tenant_member_subjects()`, `app.tenant_org_id()`;
+- for `humanagi_api`, recorded relaxations: `app.platform_grant_for_email(email)` (one boolean about a person outside the tenant, so a super admin is never invited) and `app.repair_tenants()` (every active tenant and its organization, for the repair step only).
+
+`app.upsert_person` is now also called with a subject the provisioning broker returned (an invitee's account), not only one from a verified ID token. The last-tenant-admin rule is a deferred constraint trigger (`SECURITY INVOKER`, READ COMMITTED required) with its own advisory-lock namespace.
+
 ## References
 
 - Architecture Design Document, sections "Tenancy, identity and roles" and "Data model"

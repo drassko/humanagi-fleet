@@ -2,7 +2,7 @@
 
 This folder records the architectural decisions behind the HumanAGI Fleet platform. Each record explains one decision: the context, the options considered, what was chosen, and the consequences.
 
-The **Architecture Design Document** (`docs/architecture/`) is the single source of truth for the current design. Its decision log (D-01 to D-39; D-33 is reserved) lists what was decided. These records add why, and what was rejected.
+The **Architecture Design Document** (`docs/architecture/`) is the single source of truth for the current design. Its decision log (D-01 to D-39) lists what was decided. These records add why, and what was rejected.
 
 ## How to use these records
 
@@ -47,7 +47,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0030](0030-tls-on-internal-hops.md) | D-30 | TLS 1.3 on every internal hop with a per-install internal service CA; amends ADR-0027's key table | 1 | Accepted |
 | [0031](0031-platform-admin-path.md) | D-31 | Platform admin path: the super admin is limited to the platform; its grant in PostgreSQL; amends ADR-0026 | 1 | Accepted |
 | [0032](0032-mfa-step-up-for-admin-roles.md) | D-32 | MFA by API-driven step-up for the super admin and tenant admin; amends ADR-0026 | 1 | Accepted |
-| [0033](0033-invitations-temporary-password-and-code.md) | D-33 | Invitations: a link without a secret plus a Keycloak temporary password as the one-time code | 1 | Reserved (F-31; mechanism written in F-04) |
+| [0033](0033-invitations-temporary-password-and-code.md) | D-33 | Invitations: a link without a secret plus a Keycloak temporary password as the one-time code | 1 | Accepted |
 | [0034](0034-tenant-provisioning-keycloak-postgresql.md) | D-34 | Tenant provisioning across Keycloak and PostgreSQL: one idempotent service, a bootstrap command and the F-39 screen | 1 | Accepted |
 | [0035](0035-audit-hash-chain.md) | D-35 | Audit hash chain: per-tenant and platform chains, external anchoring, Keycloak events scoped out | 1 | Accepted |
 | [0036](0036-keycloak-realm-provisioning-script.md) | D-36 | Keycloak realm configuration applied by an idempotent provisioning script | 1 | Accepted |

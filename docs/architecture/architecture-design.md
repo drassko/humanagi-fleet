@@ -158,6 +158,7 @@ The two highlighted services are the only ones robots talk to. In phase 2, an MQ
 | `postgres` | PostgreSQL 17, TimescaleDB, PostGIS | All structured data, time series, map geometry, job queue (pg-boss), live events (LISTEN/NOTIFY) |
 | `objectstore` | RustFS 1.0 (S3 API), single-node mode | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 instead |
 | `keycloak` | Keycloak | Login, SSO with Entra ID or LDAP, MFA (required for admins), roles, OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
+| `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret; serves invitation verbs to `api` only, over mutual TLS 1.3; no database login, no published port; on its own network with `api` and `keycloak` (F-31, ADR-0034) |
 | `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
 | `exporter` | Python | Pushes exports to customer cloud storage, sends webhooks and application emails; outbound access to its configured targets only (ADR-0028) |
 
@@ -226,6 +227,7 @@ Every connection is opened from the less trusted side towards the platform, and 
 | `exporter` | Customer storage endpoints, webhook URLs, cloud sign-in endpoints; SMTP relay | Outbound HTTPS 443 to configured hosts; SMTP 587 to the configured relay | Blocked |
 | `keycloak` | Tenants' identity providers; SMTP relay | HTTPS 443 and LDAPS 636 to configured hosts; SMTP 587 to the configured relay | Blocked |
 | `api`, `robot-link`, `ingest`, data services, `nginx` | Anything outside the platform | **Nothing**: internal-only Docker networks | — |
+| `provision-broker` | `keycloak` only (its own internal network, shared with `api` and `keycloak`) | HTTPS to Keycloak's admin API; it answers only `api`'s client certificate | Blocked |
 
 *Table 8 - Security controls*
 
@@ -268,7 +270,7 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | --- | --- | --- | --- | --- | --- | --- |
 | Tenants, licenses, sensor catalogue | Yes | – | – | – | – | – |
 | Assign sensor units to tenants | Yes | – | – | – | – | – |
-| Users, sites, integrations | Support access | Yes | Own sites | – | – | – |
+| Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
@@ -711,10 +713,10 @@ About thirty core entities cover both robot roles, maps and customer integration
 
 | Entity | Key fields | Belongs to |
 | --- | --- | --- |
-| Tenant | name, license tier, retention policy, storage tier, data region | Platform |
+| Tenant | name, license tier, retention policy, storage tier, data region, email domains | Platform |
 | Site | name, timezone, address, escalation contacts | Tenant |
 | Person | Keycloak subject, name, email | Platform |
-| Membership | person, status (invited, active, suspended) | Tenant |
+| Membership | person, status (invited, active, suspended); invitation ID, invited until, invited by, account created, code voided (F-31) | Tenant |
 | RoleGrant | person, role, optional site; requires a Membership | Tenant |
 | PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
 | ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
@@ -894,7 +896,7 @@ None of these blocks phase 1 design work; each has a default the design already 
 
 ## Decision log
 
-This design is based on 38 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01, D-35 in F-05, D-31, D-32, D-34, D-36 and D-39 in F-04). D-33 is reserved for a decision taken in the M1 identity and tenancy RFC; it is listed here when its backlog item (F-31) accepts it. For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
+This design is based on 39 decisions (D-25 and D-30 were decided in backlog item F-00, D-37 in F-03, D-38 in F-01, D-35 in F-05, D-31, D-32, D-34, D-36 and D-39 in F-04, D-33 in F-31). For each one there is an accompanying Architecture Decision Record (ADR) file, with its context, why the decision was made and the alternatives considered or rejected.
 
 *Table 24 - Decision log*
 
@@ -932,6 +934,7 @@ This design is based on 38 decisions (D-25 and D-30 were decided in backlog item
 | D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |
 | D-31 | The super admin acts on the platform only (tenants, licences, the sensor catalogue, creating tenants and inviting their admins); tenant data only through support access; the grant lives in PostgreSQL; a platform session needs the stated intent and the grant; one authority per session | 1 |
 | D-32 | MFA by API-driven step-up for the super admin and tenant admin: a second-factor sign-in, or an immediate step-up after a password sign-in; the API keeps the factor's age; admin routes declare the requirement and startup refuses a route without it | 1 |
+| D-33 | Invitations: a link without a secret plus a one-time code (a Keycloak temporary password) shown once; one expiry on the membership; codes only for unused accounts owned by the tenant; email domains per tenant; site managers invite operators, analysts and viewers on their own sites | 1 |
 | D-34 | Tenant provisioning across Keycloak and PostgreSQL by one resumable service in a one-shot container, used by the bootstrap commands and later the F-39 screen; a tenant is usable only once `active` | 1 |
 | D-35 | Audit log: one hash chain per tenant plus a platform chain, written only by database functions in the same transaction as the change, and anchored outside the database by a log line and an anchor file copied off the host; Keycloak's own login and credential events stay in its event store | 1 |
 | D-36 | Keycloak realm configuration applied by an idempotent TypeScript script on every install and upgrade, with its own admin client after the first run; it owns named objects only and overwrites them on every run | 1 |

@@ -32,12 +32,14 @@ The API is the console's OIDC client (backend-for-frontend, [ADR-0039](../../doc
 
 ## Bootstrap
 
-People and tenants are created from the command line until F-31 and F-39 add screens ([ADR-0034](../../docs/adr/0034-tenant-provisioning-keycloak-postgresql.md)). The commands run in the one-shot `provision` container, which alone holds the provisioning secrets:
+Tenants and their first admins are created from the command line until F-39 adds a screen; further people are invited from the console (below) ([ADR-0034](../../docs/adr/0034-tenant-provisioning-keycloak-postgresql.md)). The commands run in the one-shot `provision` container, which alone holds the provisioning secrets:
 
 ```bash
 pnpm platform:create-super-admin --email ana@example.test --first-name Ana --last-name Admin
 pnpm tenant:create --name "Plant A" --alias plant-a \
-  --admin-email tara@plant-a.example.test --admin-first-name Tara --admin-last-name Admin
+  --admin-email tara@plant-a.example.test --admin-first-name Tara --admin-last-name Admin \
+  --email-domains plant-a.example.test
+pnpm tenant:set-email-domains --alias plant-a --email-domains plant-a.example.test,plant-a.example
 pnpm person:reset-credentials --email tara@plant-a.example.test
 ```
 
@@ -45,7 +47,20 @@ pnpm person:reset-credentials --email tara@plant-a.example.test
 - `tenant:create` resumes from its first missing step when run again, and prints a new code; the tenant cannot be signed in to until its last step.
 - `person:reset-credentials` ends every session of the person, replaces the password and the authenticator, clears a lockout, and prints a new code. Use it for a lost authenticator, an expired code, or a person who must lose access now.
 - **Keep at least two super admins.** Only a super admin can create tenants, and a lost authenticator is recovered by running `person:reset-credentials` on the host.
+- `tenant:create` requires the tenant's email domains: new accounts can be invited only within them. List only domains the customer owns (`deploy/humanagi-cli/README.md`). It refuses an existing account, including one whose admin already set a password; reset that person instead.
 - Exit codes: 0 done, 1 refused (the message says what to do), 2 could not run.
+
+## Users, roles and sites (F-31)
+
+Design: [`docs/designs/F-31-users-roles-sites.md`](../../docs/designs/F-31-users-roles-sites.md); ADR-0033 (invitations), ADR-0034's amendment (the broker).
+
+- **Routes:** `/v1/sites`, `/v1/people`, `/v1/sites/:siteId/people`, grants at both levels, `suspend`, `reactivate`, `DELETE /v1/people/:personId` (remove or cancel), `/v1/invitations` and `/v1/sites/:siteId/invitations` with their `reissue`. Tenant-level actions need the second factor; site routes cover operator, analyst and viewer on one named site.
+- **The provisioning broker** (`provision-broker`, `src/provision/broker.ts`) holds the Keycloak provisioning secret; `api` calls it over mutual TLS with `certs/api/client.pem` (`PROVISION_BROKER_URL`). Integration tests use `inProcessBroker` instead.
+- **Invitations** run under an email lock (tried, never waited for, on a separate pool of `INVITATION_LOCK_CONNECTIONS`), call the broker through `runOutsideEffect` with its `refused` and `complete` hooks, and return a code only for an unused account owned by the tenant. The answer is `Cache-Control: no-store`; the code is never logged.
+- **Sign-in** activates an `invited` membership when it creates the session, and refuses `invitation_expired` after `invited_until`.
+- **The last active tenant admin** is a database rule (a deferred trigger); the API maps it to 409 `last-admin`.
+- **The repair step** (`src/users/repair.ts`) runs every `USERS_REPAIR_INTERVAL_H` hours: it voids expired codes, deletes invitations 30 days after expiry, and removes leftover accounts and organization members. Its per-tenant counts in the log are the operator's signal for leftovers it could not remove.
+- **New problem types:** `last-admin`, `site-in-use`, `name-taken`, `already-member`, `member-suspended`, `pending-elsewhere`, `invitation-limit`, `invitation-in-progress` (409); `invite-needs-admin`, `email-domain-not-allowed`, `not-on-self` (403).
 
 ## Audit log
 

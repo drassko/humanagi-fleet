@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0039 (one per decision D-01 … D-39; ADR-0033 is reserved; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0039 (one per decision D-01 … D-39; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -93,6 +93,7 @@ Phase 1 runs as about eleven containers on one Docker Compose host. People and o
 | `postgres` | PostgreSQL 17, TimescaleDB (Community), PostGIS | All structured data, time series, map geometry, pg-boss job queue, LISTEN/NOTIFY live events |
 | `objectstore` | RustFS 1.0, single node, pinned 1.0.x | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 |
 | `keycloak` | Keycloak | OIDC login, SSO (Entra ID, LDAP), MFA (required for admins), OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
+| `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret; serves invitation verbs to `api` only, over mutual TLS 1.3; no database login, no published port; on its own network with `api` and `keycloak` (F-31, ADR-0034) |
 | `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
 
 Phase 2 adds `mqtt` (Mosquitto, EMQX or NATS — to choose), a standby host, and `prometheus` + `grafana` + `loki` (`monitoring` profile).
@@ -211,7 +212,7 @@ Roles are granted per tenant and can be narrowed to sites; one person may hold d
 | Capability | Super admin | Tenant admin | Site manager | Operator | Analyst | Viewer |
 | --- | --- | --- | --- | --- | --- | --- |
 | Tenants, licenses, sensor catalogue; assign sensor units | Yes | – | – | – | – | – |
-| Users, sites, integrations | Support access | Yes | Own sites | – | – | – |
+| Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
@@ -483,10 +484,10 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 
 | Entity | Key fields | Belongs to |
 | --- | --- | --- |
-| Tenant | name, license tier, retention policy, storage tier, data region | Platform |
+| Tenant | name, license tier, retention policy, storage tier, data region, email domains | Platform |
 | Site | name, timezone, address, escalation contacts | Tenant |
 | Person | Keycloak subject, name, email | Platform |
-| Membership | person, status (invited, active, suspended) | Tenant |
+| Membership | person, status (invited, active, suspended); invitation ID, invited until, invited by, account created, code voided (F-31) | Tenant |
 | RoleGrant | person, role, optional site; requires a Membership | Tenant |
 | PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
 | ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
@@ -558,8 +559,6 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 
 ## 17. Decision log (D-01 … D-39)
 
-D-33 is reserved for ADR-0033 and is listed here when its backlog item (F-31) accepts it.
-
 | ID | Decision |
 | --- | --- |
 | D-01 | Docker Compose for every install in phase 1; optional Helm chart in phase 2–3 |
@@ -594,6 +593,7 @@ D-33 is reserved for ADR-0033 and is listed here when its backlog item (F-31) ac
 | D-30 | TLS 1.3 with certificate verification on every internal hop; per-install internal service CA |
 | D-31 | The super admin acts on the platform only; the grant lives in PostgreSQL; a platform session needs the stated intent and the grant; one authority per session |
 | D-32 | MFA by API-driven step-up for the super admin and tenant admin: a second-factor sign-in or an immediate step-up; the API keeps the factor's age; admin routes declare it |
+| D-33 | Invitations: a link without a secret plus a one-time code (a Keycloak temporary password) shown once; one expiry on the membership; codes only for unused accounts owned by the tenant; email domains per tenant; site managers invite operators, analysts and viewers on their own sites |
 | D-34 | Tenant provisioning across Keycloak and PostgreSQL by one resumable service in a one-shot container; bootstrap commands; a tenant is usable only when `active` |
 | D-35 | Audit log: one hash chain per tenant plus a platform chain, written only by database functions in the same transaction as the change, anchored outside the database; Keycloak's own events stay in its event store |
 | D-36 | Keycloak realm configuration applied by an idempotent TypeScript script on every install and upgrade, with its own admin client; it owns named objects only |

@@ -85,6 +85,10 @@ A TypeScript script (`services/api/src/keycloak/realm/`), run by the one-shot co
 - Keycloak's Admin API or level-of-authentication flows change incompatibly.
 - Owned configuration grows so much that a declarative tool with state tracking pays off.
 
+## Note from F-31 (2026-12-17)
+
+The realm script now also makes the user-profile `email` attribute editable by admins only, so people cannot change their own email (F-31 decision 19), and declares `humanagi.code_set_at` (admins only), the creation time of the code the invitee module set, which tells an unused account from a used one ([`docs/designs/F-31-users-roles-sites.md`](../designs/F-31-users-roles-sites.md)).
+
 ## References
 
 - [`docs/designs/F-04-keycloak-login.md`](../designs/F-04-keycloak-login.md), §7 and the phase-2 build notes

@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-04 ([`docs/designs/F-04-keycloak-login.md`](../designs/F-04-keycloak-login.md), Technical Plan §8): the service, the bootstrap commands and the first super admin. The decision was taken in the M0/M1 brainstorm (decisions 6, 9 and 10 in [`docs/designs/RFC-m1-identity-tenancy.md`](../designs/RFC-m1-identity-tenancy.md)). F-31 adds invitations; F-39 adds the screen.
+- **Amended by:** F-31 (the provisioning broker; see the amendment below)
 
 ## Context
 
@@ -86,6 +87,15 @@ One provisioning service (`services/api/src/provision/`), resumable step by step
 
 - Tenants are created often enough that a person at a terminal is a bottleneck (F-39's screen).
 - Keycloak adds alias search or changes organization membership calls.
+
+## Amendment from F-31 (2026-12-17): the provisioning broker
+
+How `api` reaches provisioning, left open here, was decided in F-31 ([`docs/designs/F-31-users-roles-sites.md`](../designs/F-31-users-roles-sites.md), Technical Plan §3):
+
+- **A long-running container `provision-broker`** (the api image) holds `KEYCLOAK_PROVISIONER_CLIENT_SECRET` and no database login; `api` holds neither. It serves six verbs over HTTPS with mutual TLS 1.3, accepting only `api`'s client certificate (SAN `api`, client-authentication usage), on its own network shared with `api` and `keycloak`, with no published port: `invitee.ensure`, `invitee.reissue`, `member.leave`, `invitee.discard`, `tenant.tagged_accounts`, `org.members`.
+- **The ownership rule:** a verb that sets a code or deletes an account acts only on an unused account owned by the calling tenant (tagged `invitation:<tenantId>`, or F-04's bare tenant ID, and in no other organization). The broker trusts `api` for which tenant and organization a call concerns; a compromised `api` can therefore change organization memberships, list members and tagged accounts, and set codes on unused accounts, but never take over an account a person uses.
+- **`tenant:create`** now runs the same invitee module in process for its first admin and requires `--email-domains`; it refuses any existing account, including one it created that is now in use (the operator runs `person:reset-credentials`). A new command, `tenant:set-email-domains`, replaces a tenant's domains. Both write `platform.tenant.email_domains_set` and remind the operator to list only domains the customer owns.
+- **F-39** may extend the broker (creating organizations); how F-39 writes platform rows stays its open question.
 
 ## References
 

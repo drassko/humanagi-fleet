@@ -1301,6 +1301,20 @@ Files to modify:
   - The image project must run on a user-defined Docker network, as CI's does; on the default bridge, Nginx's lookup of `api` hangs `api-down.spec.ts`.
   - OpenAPI snapshot: additive only.
 
+#### Phase 10: the stack journey and the documents (2026-12-17)
+
+- **Built:** items 29–31.
+  - `e2e/auth/onboarding.spec.ts`: Goal 9's journey on the dev stack, through the console and Keycloak's real pages. It records no trace, screenshot or video, so the codes it reads never reach disk.
+  - ADR-0033 written in full and Accepted.
+  - Dated F-31 sections in ADR-0032, ADR-0034 (the amendment), ADR-0036 and ADR-0037; the ADR index updated.
+  - CLAUDE.md and the architecture document updated together: the container table, the firewall table (architecture document), the Membership and Tenant rows, the roles table, and D-33 in the decision log.
+  - The backlog: F-31's lines; F-39, F-40 and F-29 follow-ups.
+  - The operator guide, and the API and console READMEs.
+- **Journey deviation:** the site manager is invited with "All sites", because the invite form's sites field starts at "all". They then invite the operator onto one named site, through the site picker the site manager's form shows.
+- **Manual step for the author:** copy the architecture document's edits (F-04, F-05 and F-31) into its claude.ai original.
+- **Status:** F-31 stays `building` in the backlog until CI is green, as F-04 did.
+- **Gate:** passed lint, typecheck, `pnpm test`, `pnpm test:stack` (22, including the onboarding journey), `check:docs`, `check:workspaces` and both migration checks.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

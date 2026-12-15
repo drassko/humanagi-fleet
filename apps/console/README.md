@@ -46,6 +46,10 @@ A page and its nav item come from one descriptor (`src/shell/feature.ts`):
 
 If the page had a preview in `src/dev/preview-features.ts`, move its descriptor and keep its id, path, capability and nav.
 
+## Sites and Users (F-31)
+
+`src/pages/sites/` and `src/pages/users/` are the first production pages. They call the API through `src/pages/people-api.ts` (on `apiFetch`); a `forbidden` answer refreshes `/v1/me` (`refreshOnForbidden`), so the navigation follows grants that shrank. The invitation code is shown once in a `SecretField` and lives only in the dialog's state; a Retry after a 503 keeps the invitation ID. Page tests stub `fetch` with `src/test/fake-api.ts`; the shell's end-to-end tests stub the routes with `e2e/support/people.ts`; `e2e/auth/onboarding.spec.ts` is the journey on the dev stack and records no trace, because codes pass through it.
+
 ## The two gates
 
 - **Registration:** a feature exists only once its descriptor is in `productionFeatures`. Production registers none in F-02.

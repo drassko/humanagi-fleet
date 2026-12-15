@@ -85,6 +85,10 @@ The API decides who needs the second factor, asks Keycloak for it, and keeps its
 - Keycloak changes how level-of-authentication flows or `acr_values` behave (the end-to-end tests sign in twice with `acr_values=mfa` and expect the OTP both times).
 - Passkeys replace OTP codes.
 
+## Note from F-31 (2026-12-17)
+
+F-31 split the capabilities per action. Tenant-level actions on users and sites (`users.invite`, `users.grant`, `users.suspend`, `users.remove`, `sites.create`, `sites.delete`) are admin-only and their routes declare the second factor. Site-level actions (`sites.edit`, `users.invite_basic`, `users.grant_basic`) need no second factor for anyone: they are limited to operator, analyst and viewer on one named site ([`docs/designs/F-31-users-roles-sites.md`](../designs/F-31-users-roles-sites.md), §1).
+
 ## References
 
 - CLAUDE.md §3 (`keycloak`: MFA required for admins), design document Table 8 (User identity)
