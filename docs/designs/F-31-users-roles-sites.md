@@ -1,7 +1,7 @@
 # F-31 Users, roles and sites admin
 
 - **Author:** Dragan Stankovski
-- **Status:** Approved (2026-12-15)
+- **Status:** Approved (2026-12-15), built (2026-12-17)
 - **Date:** 2026-12-15
 - **Backlog item:** F-31 (Full), [`docs/backlog.md`](../backlog.md)
 - **Implements:** UC-17 (manage users, roles and sites); the [architecture document](../architecture/architecture-design.md)'s "Tenancy, identity and roles" (its Table 9 is the roles table); decisions D-13 (Keycloak) and D-14 (tenancy by row-level security); [ADR-0026](../adr/0026-keycloak-shared-realm-organizations.md).
@@ -1312,7 +1312,7 @@ Files to modify:
   - The operator guide, and the API and console READMEs.
 - **Journey deviation:** the site manager is invited with "All sites", because the invite form's sites field starts at "all". They then invite the operator onto one named site, through the site picker the site manager's form shows.
 - **Manual step for the author:** copy the architecture document's edits (F-04, F-05 and F-31) into its claude.ai original.
-- **Status:** F-31 stays `building` in the backlog until CI is green, as F-04 did.
+- **Status:** F-31 was marked `done` once CI was green.
 - **Gate:** passed lint, typecheck, `pnpm test`, `pnpm test:stack` (22, including the onboarding journey), `check:docs`, `check:workspaces` and both migration checks.
 
 --------------------------------------------------------------------------------
