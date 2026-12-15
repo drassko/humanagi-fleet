@@ -21,6 +21,7 @@ Approved per-feature designs from the EGM workflow, one file per backlog item: `
 | [F-03-tenancy-rls.md](F-03-tenancy-rls.md) | F-03 Tenancy and row-level security (Full) | Done (built in five phases; CI green 2026-12-13) | 2026-12-13 | Dragan Stankovski |
 | [F-04-keycloak-login.md](F-04-keycloak-login.md) | F-04 Keycloak login and roles (Full) | Done (built in seven phases; Keycloak pages reviewed by the author in both themes; CI green 2026-12-15) | 2026-12-14 | Dragan Stankovski |
 | [F-05-audit-log.md](F-05-audit-log.md) | F-05 Audit log (Full) | Done (built in four phases; EGM review stages 5–9 resolved; CI green 2026-12-14) | 2026-12-14 | Dragan Stankovski |
+| [F-31-users-roles-sites.md](F-31-users-roles-sites.md) | F-31 Users, roles and sites admin (Full) | Approved | 2026-12-15 | Dragan Stankovski |
 | [RFC-m1-identity-tenancy.md](RFC-m1-identity-tenancy.md) | M0 + M1 brainstorm brief | RFC | 2026-12-13 | Dragan Stankovski |
 | [RFC-m1-keycloak-spike.md](RFC-m1-keycloak-spike.md) | Keycloak 26.8.2 spike for M1 | RFC | 2026-12-13 | Dragan Stankovski |
 | [RFC-starter-kit-readiness.md](RFC-starter-kit-readiness.md) | Starter kit readiness brief | RFC | 2026-12-12 | Dragan Stankovski |
