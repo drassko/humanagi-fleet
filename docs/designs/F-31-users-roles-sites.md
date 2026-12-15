@@ -1131,6 +1131,27 @@ Files to modify:
   - Passed: lint, typecheck, `pnpm test` (265 API tests), `pnpm test:db` (214), the shell end-to-end tests, the docs and migration checks, and isolation.
   - The OpenAPI snapshot was updated by `openapi:update` and is additive only. `oasdiff` is not installed locally; CI runs it.
 
+#### Phase 3: grants, suspend and the last tenant admin (2026-12-16)
+
+- **Built:** items 11–12.
+  - `src/routes/people.ts`: the tenant level, and the helpers `grantToMember`, `revokeGrant`, `grantById` and `personResponse` shared with the site level.
+  - `src/routes/site-people.ts`.
+  - `src/routes/people.test.ts` covers both levels (the plan named two unit-test files).
+  - `test/users/grants.int.test.ts`.
+  - Audit drivers for the six new state-changing routes.
+  - The permission matrix gains all eight routes, on a target member with all-sites and site grants.
+- **Suspend and reactivate:**
+  - Both answer the person and are idempotent: a member already in the target state answers 200 with no audit row.
+  - For an `invited` membership they answer 400 `bad-request` ("cancel it instead"); the plan named no problem type for this.
+- **Grants:**
+  - An identical grant answers 200 with no audit row.
+  - A grant on a site outside the tenant answers 404.
+  - An all-sites grant revoked through a site route answers 403 `forbidden`.
+- **Two admins demoting each other** (`grants.int.test.ts`): the loser answers either 409 `last-admin`, from the trigger at commit, or 403, when the winner committed before the loser's capability check. Either way, exactly one admin remains.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (274 API tests), `pnpm test:db` (221), the shell end-to-end tests, the docs and migration checks, and isolation.
+  - OpenAPI snapshot: additive only (1,367 lines added, none removed).
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

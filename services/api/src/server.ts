@@ -21,6 +21,8 @@ import type { NoAuditRoute } from "./audit/no-audit-routes.js";
 import { routeRegistryPlugin } from "./plugins/route-registry.js";
 import { healthRoutes } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
+import { peopleRoutes } from "./routes/people.js";
+import { sitePeopleRoutes } from "./routes/site-people.js";
 import { siteRoutes } from "./routes/sites.js";
 
 // Private address ranges: the Docker network Nginx reaches the API from.
@@ -147,6 +149,8 @@ export async function buildServer({
   await app.register(authRoutes({ db, oidc: oidcClient, config: auth, now }));
   await app.register(meRoutes({ db, now }));
   await app.register(siteRoutes());
+  await app.register(peopleRoutes());
+  await app.register(sitePeopleRoutes());
   // An async wrapper, so an error thrown while registering routes (such as a
   // missing config.audit) rejects buildServer instead of escaping the loader.
   if (routes) await app.register(async (child) => routes(child));

@@ -62,6 +62,75 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       },
       200,
     ),
+  // F-31 people and grants (plan item 11). p2 is tenant A's operator on site 1.
+  "POST /v1/people/:personId/grants": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/people/${h.seed.persons.p2}/grants`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: { role: "viewer", siteId: h.seed.A.siteIds[1] },
+      },
+      201,
+    ),
+  "DELETE /v1/grants/:grantId": async (h) => {
+    const headers = await h.headers(h.seed.persons.p1, true);
+    const created = await h.app.inject({
+      method: "POST",
+      url: `/v1/people/${h.seed.persons.p2}/grants`,
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: { role: "analyst", siteId: null },
+    });
+    const { grantId } = created.json<{ grantId: string }>();
+    return expectStatus(h, { method: "DELETE", url: `/v1/grants/${grantId}`, headers }, 204);
+  },
+  "POST /v1/people/:personId/suspend": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/people/${h.seed.persons.p2}/suspend`,
+        headers: await h.headers(h.seed.persons.p1, true),
+      },
+      200,
+    ),
+  "POST /v1/people/:personId/reactivate": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/people/${h.seed.persons.p2}/reactivate`,
+        headers: await h.headers(h.seed.persons.p1, true),
+      },
+      200,
+    ),
+  "POST /v1/sites/:siteId/people/:personId/grants": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/people/${h.seed.persons.p2}/grants`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: { role: "analyst" },
+      },
+      201,
+    ),
+  "DELETE /v1/sites/:siteId/grants/:grantId": async (h) => {
+    const headers = await h.headers(h.seed.persons.p1, true);
+    const created = await h.app.inject({
+      method: "POST",
+      url: `/v1/sites/${h.seed.A.siteIds[0]}/people/${h.seed.persons.p2}/grants`,
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: { role: "viewer" },
+    });
+    const { grantId } = created.json<{ grantId: string }>();
+    return expectStatus(
+      h,
+      { method: "DELETE", url: `/v1/sites/${h.seed.A.siteIds[0]}/grants/${grantId}`, headers },
+      204,
+    );
+  },
   "DELETE /v1/sites/:siteId": async (h) => {
     const headers = await h.headers(h.seed.persons.p1, true);
     const created = await h.app.inject({

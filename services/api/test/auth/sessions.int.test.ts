@@ -513,6 +513,26 @@ describe("the permission matrix (§14)", () => {
     "POST /v1/sites": { ...signedIn(403), tenantAdmin: 201 },
     "PATCH /v1/sites/:siteId": { ...signedIn(403), tenantAdmin: 200, siteManager: 200 },
     "DELETE /v1/sites/:siteId": { ...signedIn(403), tenantAdmin: 409 },
+    // F-31 people and grants (plan item 12), on a target member with an
+    // all-sites viewer and analyst grant and an operator grant on the matrix site.
+    "GET /v1/people": { ...signedIn(403), tenantAdmin: 200 },
+    "POST /v1/people/:personId/grants": { ...signedIn(403), tenantAdmin: 201 },
+    "DELETE /v1/grants/:grantId": { ...signedIn(403), tenantAdmin: 204 },
+    "POST /v1/people/:personId/suspend": { ...signedIn(403), tenantAdmin: 200 },
+    "POST /v1/people/:personId/reactivate": { ...signedIn(403), tenantAdmin: 200 },
+    "GET /v1/sites/:siteId/people": { ...signedIn(403), tenantAdmin: 200, siteManager: 200 },
+    // The tenant admin adds the grant; the site manager then finds it identical.
+    "POST /v1/sites/:siteId/people/:personId/grants": {
+      ...signedIn(403),
+      tenantAdmin: 201,
+      siteManager: 200,
+    },
+    // The tenant admin revokes it; the site manager then finds it gone.
+    "DELETE /v1/sites/:siteId/grants/:grantId": {
+      ...signedIn(403),
+      tenantAdmin: 204,
+      siteManager: 404,
+    },
   };
 
   /** Request bodies of the routes that need one, keyed "METHOD url". */
@@ -520,6 +540,8 @@ describe("the permission matrix (§14)", () => {
     "PUT /v1/me/settings": { theme: "dark", navCollapsed: false },
     "POST /v1/sites": { name: "Matrix site", timezone: "UTC" },
     "PATCH /v1/sites/:siteId": { address: "Matrix road" },
+    "POST /v1/people/:personId/grants": { role: "operator", siteId: null },
+    "POST /v1/sites/:siteId/people/:personId/grants": { role: "analyst" },
   };
 
   it("answers every route as expected for every kind of session", async () => {
@@ -553,6 +575,34 @@ describe("the permission matrix (§14)", () => {
       (q) => seedSite(q, t.tenantId, "Site 2"),
       SEED,
     );
+    // The people routes' target: all-sites viewer and analyst, operator on the matrix site.
+    const target = await member(t, "viewer");
+    await db.tx(
+      { tenantId: t.tenantId, requestId: `test-target-${t.alias}`, actor: { kind: "system" } },
+      async (q) => {
+        await seedGrant(q, t.tenantId, target.personId, "analyst", null);
+        await seedGrant(q, t.tenantId, target.personId, "operator", t.siteId);
+      },
+      SEED,
+    );
+    const grantIds = (
+      await superuser.query<{ id: string; role: string }>(
+        "SELECT id, role FROM app.role_grants WHERE person_id = $1",
+        [target.personId],
+      )
+    ).rows;
+    const grantOf = (role: string) => grantIds.find((g) => g.role === role)?.id ?? "";
+    /** The URL a route is called with: its parameters filled in per route. */
+    const urlOf = (method: string, url: string) =>
+      url
+        .replace(":siteId", t.siteId)
+        .replace(":personId", target.personId)
+        .replace(
+          ":grantId",
+          method === "DELETE" && url.startsWith("/v1/sites/")
+            ? grantOf("operator")
+            : grantOf("analyst"),
+        );
     cookies.otherSiteManager.cookie = await sessionCookie(
       deps(),
       await member({ ...t, siteId: otherSite }, "site_manager"),
@@ -580,7 +630,7 @@ describe("the permission matrix (§14)", () => {
         const payload = PAYLOADS[`${route.method} ${route.url}`];
         const res = await inject(cookie, context, {
           method: route.method,
-          url: route.url.replace(":siteId", t.siteId),
+          url: urlOf(route.method, route.url),
           ...(route.method === "GET" ? {} : { headers: SAME_ORIGIN }),
           ...(payload === undefined ? {} : { payload: payload as object }),
         });
