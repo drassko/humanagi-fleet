@@ -1184,6 +1184,35 @@ Files to modify:
   - Passed: lint, typecheck, `pnpm test` (301 API tests), `pnpm test:db` (228), the shell end-to-end tests, `pnpm test:stack` (21), `check-isolation.sh` with the broker probes, and the docs and migration checks.
   - The OpenAPI snapshot is unchanged; this phase adds no route.
 
+#### Phase 5: invitations for new people and activation (2026-12-17)
+
+- **Built:** items 18–21, plus the route code of item 22.
+  - `src/routes/invitations.ts` holds all four invitation and reissue routes; one flow serves invite, invite again, retry and reissue.
+  - The existing-account path.
+  - `src/users/invitation-limit.ts`.
+  - The broker client wired into the server: the `users` server option, `NO_BROKER` (which answers 503) for servers built without a broker, and `createBrokerClient` in `index.ts`.
+  - Phase 6 therefore holds the tests of item 22 only.
+- **New migration** (beyond the plan): `20261217100000_tenant_org.sql` adds `app.tenant_org_id()`, a tenant-scoped definer function. The broker needs the tenant's Keycloak organization, and a tenant transaction could not read it.
+- **`runOutsideEffect` hooks:** `refused` and `complete`, as planned. With `complete`, an unrecorded outcome throws `OutcomeUnrecorded`.
+- **New error mappings:**
+  - `BrokerUnavailable` and `OutcomeUnrecorded` answer 503 with `Retry-After`.
+  - `InviteeRefused` answers 400.
+  - `RateLimitedError` sets `Retry-After` itself when no plugin has set it.
+  - A super admin's email answers 403 `forbidden`.
+- **Sign-in:**
+  - It reads grants from `role_grants`.
+  - An invited membership signs in until `invited_until`; after that it is refused with `invitation_expired`.
+  - Activation happens in `createSession`, through the pending session's `activateInvitation`, in an audited tenant transaction.
+  - The console has the new refusal sentence.
+- **A lock counts as a change:** `FOR UPDATE` inside a transaction without an audit entry is refused by the audited-transaction check. Lookup transactions therefore read without a lock (`membershipById`), and the lock is taken in the outcome transaction, which writes the audit row.
+- **Tests:**
+  - The expiry tests move `invited_until` into the past in the database, because moving the clock would also expire the ID token.
+  - The integration harness prints server errors to stderr.
+  - The audit-coverage server uses `FakeBroker`, and seeded tenant A gets the email domain `example.test`.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (323 API tests), `pnpm test:db` (241), the shell end-to-end tests, `pnpm test:stack` (21), isolation, and the docs and migration checks.
+  - OpenAPI snapshot: additive only (626 lines added).
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

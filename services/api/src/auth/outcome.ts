@@ -42,6 +42,8 @@ export interface OutcomeFacts {
   tenantStatus?: string | null;
   /** The person's membership status in that tenant: null when there is none. */
   membership?: string | null;
+  /** An `invited` membership is past its `invited_until` (F-31 §7). */
+  invitationExpired?: boolean;
   grants?: readonly Grant[];
   /** This sign-in has already made its one step-up. */
   steppedUp?: boolean;
@@ -106,7 +108,13 @@ export function decideOutcome(f: OutcomeFacts): Outcome {
     return refuse("organization_mismatch");
   }
   if (need(f.tenantStatus, "tenantStatus") !== "active") return refuse("tenant_unavailable");
-  if (need(f.membership, "membership") !== "active") return refuse("no_membership");
+  // F-31 §7: an invited membership signs in (and is activated at session
+  // creation) until its invitation expires.
+  const membership = need(f.membership, "membership");
+  if (membership === "invited" && need(f.invitationExpired, "invitationExpired")) {
+    return refuse("invitation_expired");
+  }
+  if (membership !== "active" && membership !== "invited") return refuse("no_membership");
 
   const isAdmin = need(f.grants, "grants").some((g) => g.role === "tenant_admin");
   if (isAdmin && !level2) {

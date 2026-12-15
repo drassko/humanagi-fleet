@@ -21,7 +21,10 @@ import type { NoAuditRoute } from "./audit/no-audit-routes.js";
 import { routeRegistryPlugin } from "./plugins/route-registry.js";
 import { healthRoutes } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
+import { invitationRoutes, NO_BROKER } from "./routes/invitations.js";
 import { peopleRoutes } from "./routes/people.js";
+import type { BrokerClient } from "./provision/broker-client.js";
+import { createInvitationLimit } from "./users/invitation-limit.js";
 import { sitePeopleRoutes } from "./routes/site-people.js";
 import { siteRoutes } from "./routes/sites.js";
 
@@ -79,6 +82,8 @@ export interface ServerOptions {
   routes?: (app: FastifyInstance) => void | Promise<void>;
   /** The reviewed "none" list; defaults to NO_AUDIT_ROUTES (tests pass their own). */
   noAuditRoutes?: readonly NoAuditRoute[];
+  /** Users, roles and sites (F-31): the broker and the invitation limits. */
+  users?: { broker?: BrokerClient; ratePerPersonHour?: number; maxOutstanding?: number };
 }
 
 export interface Lifecycle {
@@ -99,6 +104,7 @@ export async function buildServer({
   noAuditRoutes,
   now = () => new Date(),
   oidc,
+  users = {},
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -151,6 +157,17 @@ export async function buildServer({
   await app.register(siteRoutes());
   await app.register(peopleRoutes());
   await app.register(sitePeopleRoutes());
+  await app.register(
+    invitationRoutes({
+      db,
+      broker: users.broker ?? NO_BROKER,
+      limit: createInvitationLimit(users.ratePerPersonHour ?? 30, now),
+      maxOutstanding: users.maxOutstanding ?? 500,
+      publicOrigin: auth.publicOrigin,
+      now,
+      logger,
+    }),
+  );
   // An async wrapper, so an error thrown while registering routes (such as a
   // missing config.audit) rejects buildServer instead of escaping the loader.
   if (routes) await app.register(async (child) => routes(child));

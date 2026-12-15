@@ -307,7 +307,7 @@ describe("catalog and roles", () => {
        WHERE p.pronamespace = 'app'::regnamespace
          AND p.proname IN ('tenant_people', 'session_delete_for_member', 'tenant_email_domains',
            'tenant_member_subjects', 'platform_grant_for_email', 'repair_tenants',
-           'guard_last_tenant_admin')
+           'guard_last_tenant_admin', 'tenant_org_id')
        ORDER BY p.proname`,
     );
     const tenant = { prosecdef: true, search_path: true, grantees: ["humanagi_tenant_rw"] };
@@ -320,6 +320,7 @@ describe("catalog and roles", () => {
       session_delete_for_member: tenant,
       tenant_email_domains: tenant,
       tenant_member_subjects: tenant,
+      tenant_org_id: tenant,
       tenant_people: tenant,
     });
   });

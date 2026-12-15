@@ -70,6 +70,26 @@ describe("the outcome table, row by row (§2)", () => {
     ["tenant still provisioning", { tenantStatus: "provisioning" }, refused("tenant_unavailable")],
     ["no membership", { membership: null }, refused("no_membership")],
     ["a suspended membership", { membership: "suspended" }, refused("no_membership")],
+    // F-31 §7: an invitation signs in until it expires.
+    [
+      "an invitation still pending",
+      { membership: "invited", invitationExpired: false },
+      { kind: "tenant", org: ORG },
+    ],
+    [
+      "an expired invitation",
+      { membership: "invited", invitationExpired: true },
+      refused("invitation_expired"),
+    ],
+    [
+      "an invited tenant admin is stepped up",
+      {
+        membership: "invited",
+        invitationExpired: false,
+        grants: [{ role: "tenant_admin", siteId: null }],
+      },
+      { kind: "step-up" },
+    ],
     ["active member without grants", { grants: [] }, { kind: "tenant", org: ORG }],
     ["active member with grants", {}, { kind: "tenant", org: ORG }],
     [

@@ -5,6 +5,7 @@ import { loadConfig } from "./config.js";
 import { createDb } from "./db/index.js";
 import { startAnchorRunner, type AnchorRunner } from "./audit/anchor-runner.js";
 import { startSweeper, type Sweeper } from "./auth/sweeper.js";
+import { createBrokerClient } from "./provision/broker-client.js";
 import { buildServer } from "./server.js";
 
 export const SERVICE_NAME = "api";
@@ -21,7 +22,21 @@ export async function main(): Promise<void> {
     onIdleError: (err) => logger.warn({ err }, "idle database connection failed"),
     lockConnections: config.users.lockConnections,
   });
-  const app = await buildServer({ config, db, logger });
+  const broker = createBrokerClient({
+    url: config.users.brokerUrl,
+    ...config.users.brokerTls,
+    timeoutMs: config.users.brokerTimeoutMs,
+  });
+  const app = await buildServer({
+    config,
+    db,
+    logger,
+    users: {
+      broker,
+      ratePerPersonHour: config.users.ratePerPersonHour,
+      maxOutstanding: config.users.maxOutstanding,
+    },
+  });
 
   // Set once the server listens; read by shutdown.
   const anchors: { runner?: AnchorRunner; sweeper?: Sweeper } = {};

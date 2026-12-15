@@ -40,8 +40,8 @@ export interface UsersHarness {
   platform: pg.Client;
   db: Db;
   app: FastifyInstance;
-  /** A tenant with two sites. */
-  tenant(): Promise<TestTenant>;
+  /** A tenant with two sites; `orgId` and `emailDomains` for one backed by a real organization. */
+  tenant(options?: { orgId?: string; emailDomains?: string[] }): Promise<TestTenant>;
   /** A person with an email under example.test. */
   person(name?: string): Promise<{ personId: string; email: string }>;
   /** A member with one grant (site roles on `siteId`, default the first site). */
@@ -60,10 +60,21 @@ export interface UsersHarness {
   close(): Promise<void>;
 }
 
-const quiet = () => createLogger("api", new Writable({ write: (_c, _e, cb) => cb() }));
+/** Quiet, except that server errors (level 50 and above) go to stderr, so a 500 explains itself. */
+const quiet = () =>
+  createLogger(
+    "api",
+    new Writable({
+      write(chunk: Buffer, _e, cb) {
+        const line = chunk.toString();
+        if (/"level":(5|6)\d/.test(line)) process.stderr.write(line);
+        cb();
+      },
+    }),
+  );
 
 export async function usersHarness(
-  extra: Partial<Pick<ServerOptions, "now" | "routes">> = {},
+  extra: Partial<Pick<ServerOptions, "now" | "routes" | "users">> = {},
 ): Promise<UsersHarness> {
   const superuser = await connect("postgres");
   const platform = await connect("humanagi_platform");
@@ -95,9 +106,15 @@ export async function usersHarness(
     platform,
     db,
     app,
-    async tenant() {
-      const orgId = `org-${randomUUID()}`;
+    async tenant(options = {}) {
+      const orgId = options.orgId ?? `org-${randomUUID()}`;
       const tenantId = await seedTenant(platform, `Tenant ${orgId} (synthetic)`, orgId);
+      if (options.emailDomains !== undefined) {
+        await platform.query("UPDATE app.tenants SET email_domains = $2 WHERE id = $1", [
+          tenantId,
+          options.emailDomains,
+        ]);
+      }
       const siteIds = await inTenant<[string, string]>(tenantId, async (q) => [
         await seedSite(q, tenantId, "Plant 1"),
         await seedSite(q, tenantId, "Plant 2"),

@@ -5,6 +5,9 @@
  */
 import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
+import { OutcomeUnrecorded } from "../audit/outside-effect.js";
+import { BrokerUnavailable } from "../provision/broker-client.js";
+import { InviteeRefused } from "../provision/invitee.js";
 import {
   AuditEntryInvalid,
   AuditMissing,
@@ -194,6 +197,22 @@ function handleError(error: FastifyError, request: FastifyRequest, reply: Fastif
   if (isLastAdminError(cause)) {
     return sendProblem(reply, problem("last-admin", request.id));
   }
+  // F-31 §3–§4: the broker or Keycloak is unavailable, or the outcome with its
+  // writes could not be recorded; the console offers Retry.
+  if (
+    (error as unknown) instanceof BrokerUnavailable ||
+    (error as unknown) instanceof OutcomeUnrecorded
+  ) {
+    request.log.warn({ err: error }, "provisioning unavailable; the client may retry");
+    reply.header("Retry-After", String(LOCK_RETRY_AFTER_S));
+    return sendProblem(reply, problem("service-unavailable", request.id, { detail: RETRY_DETAIL }));
+  }
+  if ((error as unknown) instanceof InviteeRefused) {
+    return sendProblem(
+      reply,
+      problem("validation", request.id, { detail: "The email address was refused." }),
+    );
+  }
   // F-31 §4: too many invitations, reissues or removals at once in this process.
   if ((error as unknown) instanceof LockPoolBusy) {
     reply.header("Retry-After", String(LOCK_RETRY_AFTER_S));
@@ -210,7 +229,10 @@ function handleError(error: FastifyError, request: FastifyRequest, reply: Fastif
     return sendProblem(reply, problem("internal", request.id, { detail: INTERNAL_DETAIL }));
   }
   if (error instanceof RateLimitedError) {
-    // @fastify/rate-limit has already set Retry-After on the reply.
+    // @fastify/rate-limit sets Retry-After itself; F-31's invitation limit does not.
+    if (!reply.hasHeader("retry-after")) {
+      reply.header("Retry-After", String(error.retryAfterSeconds));
+    }
     return sendProblem(
       reply,
       problem("rate-limited", request.id, {

@@ -131,6 +131,94 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       204,
     );
   },
+  // F-31 invitations (plan items 19 and 22), with the coverage server's scripted broker.
+  "POST /v1/invitations": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: "/v1/invitations",
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: {
+          invitationId: randomUUID(),
+          email: `driver-${randomUUID().slice(0, 8)}@example.test`,
+          firstName: "Driver",
+          lastName: "Invitee",
+          grants: [{ role: "viewer", siteId: null }],
+        },
+      },
+      201,
+    ),
+  "POST /v1/sites/:siteId/invitations": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/invitations`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: {
+          invitationId: randomUUID(),
+          email: `driver-${randomUUID().slice(0, 8)}@example.test`,
+          firstName: "Driver",
+          lastName: "Invitee",
+          roles: ["viewer"],
+        },
+      },
+      201,
+    ),
+  "POST /v1/invitations/:membershipId/reissue": async (h) => {
+    const headers = await h.headers(h.seed.persons.p1, true);
+    const invited = await h.app.inject({
+      method: "POST",
+      url: "/v1/invitations",
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: {
+        invitationId: randomUUID(),
+        email: `driver-${randomUUID().slice(0, 8)}@example.test`,
+        firstName: "Driver",
+        lastName: "Invitee",
+        grants: [{ role: "viewer", siteId: null }],
+      },
+    });
+    const { membershipId } = invited.json<{ membershipId: string }>();
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/invitations/${membershipId}/reissue`,
+        headers,
+        payload: { invitationId: randomUUID() },
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/invitations/:membershipId/reissue": async (h) => {
+    const headers = await h.headers(h.seed.persons.p1, true);
+    const site = h.seed.A.siteIds[0];
+    const invited = await h.app.inject({
+      method: "POST",
+      url: `/v1/sites/${site}/invitations`,
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: {
+        invitationId: randomUUID(),
+        email: `driver-${randomUUID().slice(0, 8)}@example.test`,
+        firstName: "Driver",
+        lastName: "Invitee",
+        roles: ["viewer"],
+      },
+    });
+    const { membershipId } = invited.json<{ membershipId: string }>();
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${site}/invitations/${membershipId}/reissue`,
+        headers,
+        payload: { invitationId: randomUUID() },
+      },
+      200,
+    );
+  },
   "DELETE /v1/sites/:siteId": async (h) => {
     const headers = await h.headers(h.seed.persons.p1, true);
     const created = await h.app.inject({

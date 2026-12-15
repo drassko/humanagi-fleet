@@ -533,10 +533,44 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 204,
       siteManager: 404,
     },
+    // F-31 invitations (plan item 19). The matrix server has no broker, so an
+    // invitation that reaches it answers 503; the site route names the target,
+    // an active member, so it grants at once; reissue finds no invitation.
+    "POST /v1/invitations": { ...signedIn(403), tenantAdmin: 503 },
+    "POST /v1/sites/:siteId/invitations": { ...signedIn(403), tenantAdmin: 200, siteManager: 200 },
+    "POST /v1/invitations/:membershipId/reissue": { ...signedIn(403), tenantAdmin: 404 },
+    "POST /v1/sites/:siteId/invitations/:membershipId/reissue": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
   };
 
   /** Request bodies of the routes that need one, keyed "METHOD url". */
+  let targetEmail = "";
   const PAYLOADS: Record<string, unknown> = {
+    "POST /v1/invitations": {
+      invitationId: "6f0b9a0c-0000-4000-8000-000000000001",
+      email: "matrix-new@sessions.example.test",
+      firstName: "Matrix",
+      lastName: "New",
+      grants: [{ role: "viewer", siteId: null }],
+    },
+    get "POST /v1/sites/:siteId/invitations"() {
+      return {
+        invitationId: "6f0b9a0c-0000-4000-8000-000000000002",
+        email: targetEmail,
+        firstName: "Matrix",
+        lastName: "Target",
+        roles: ["viewer"],
+      };
+    },
+    "POST /v1/invitations/:membershipId/reissue": {
+      invitationId: "6f0b9a0c-0000-4000-8000-000000000003",
+    },
+    "POST /v1/sites/:siteId/invitations/:membershipId/reissue": {
+      invitationId: "6f0b9a0c-0000-4000-8000-000000000004",
+    },
     "PUT /v1/me/settings": { theme: "dark", navCollapsed: false },
     "POST /v1/sites": { name: "Matrix site", timezone: "UTC" },
     "PATCH /v1/sites/:siteId": { address: "Matrix road" },
@@ -577,6 +611,14 @@ describe("the permission matrix (§14)", () => {
     );
     // The people routes' target: all-sites viewer and analyst, operator on the matrix site.
     const target = await member(t, "viewer");
+    targetEmail = target.email;
+    const membershipId =
+      (
+        await superuser.query<{ id: string }>(
+          "SELECT id FROM app.memberships WHERE person_id = $1 AND tenant_id = $2",
+          [target.personId, t.tenantId],
+        )
+      ).rows[0]?.id ?? "";
     await db.tx(
       { tenantId: t.tenantId, requestId: `test-target-${t.alias}`, actor: { kind: "system" } },
       async (q) => {
@@ -597,6 +639,7 @@ describe("the permission matrix (§14)", () => {
       url
         .replace(":siteId", t.siteId)
         .replace(":personId", target.personId)
+        .replace(":membershipId", membershipId)
         .replace(
           ":grantId",
           method === "DELETE" && url.startsWith("/v1/sites/")

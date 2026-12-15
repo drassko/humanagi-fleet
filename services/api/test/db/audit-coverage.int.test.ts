@@ -16,6 +16,7 @@ import { hashSessionId } from "../../src/auth/session.js";
 import { createDb, type Db } from "../../src/db/index.js";
 import { listRoutes, type RegisteredRoute } from "../../src/plugins/route-registry.js";
 import { buildServer } from "../../src/server.js";
+import { FakeBroker } from "../../src/testing/fakes.js";
 import { loadAuth } from "../../src/config.js";
 import { resetTenantTables, seedTwoTenants, type Seeded } from "./fixtures/synthetic/tenants.js";
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
@@ -32,6 +33,10 @@ beforeAll(async () => {
   db = createDb(dbConfig("humanagi_api"));
   await resetTenantTables(superuser);
   seed = await seedTwoTenants(platform, db);
+  // New invitees of tenant A use example.test (F-31 decision 19).
+  await platform.query("UPDATE app.tenants SET email_domains = '{example.test}' WHERE id = $1", [
+    seed.A.tenantId,
+  ]);
 });
 
 afterAll(async () => {
@@ -103,6 +108,8 @@ describe("route coverage", () => {
       config: { nodeEnv: "test", auth: loadAuth(process.env) },
       db,
       logger: quiet(),
+      // F-31's invitation routes call the broker; a scripted one needs no Keycloak.
+      users: { broker: new FakeBroker() },
     });
     try {
       await app.ready();

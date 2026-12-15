@@ -221,7 +221,19 @@ export async function memberById(q: Query, personId: string): Promise<MemberRow 
   return row === undefined ? null : toMember(row);
 }
 
-/** The membership with this ID, locked for the rest of the transaction. */
+/** The membership with this ID, without a lock (a read-only transaction may use it). */
+export async function membershipById(q: Query, membershipId: string): Promise<MemberRow | null> {
+  const rows = await q.query<MemberDbRow>(`${MEMBER_SELECT} WHERE m.id = $1 ${MEMBER_GROUP}`, [
+    membershipId,
+  ]);
+  const row = rows[0];
+  return row === undefined ? null : toMember(row);
+}
+
+/**
+ * The membership with this ID, locked for the rest of the transaction. A lock
+ * counts as a change, so the transaction must also queue an audit entry.
+ */
 export async function membershipForUpdate(
   q: Query,
   membershipId: string,

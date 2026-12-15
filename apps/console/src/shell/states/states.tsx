@@ -303,6 +303,8 @@ export const REFUSAL_TEXT: Record<SignInRefusal, string> = {
   tenant_unavailable: "This organization is not available on HumanAGI Fleet.",
   no_membership:
     "You don't have access to this organization yet. Ask your administrator to add you.",
+  invitation_expired:
+    "Your invitation has expired. Ask the person who invited you to send a new one.",
 };
 
 /** `/no-access?reason=<code>`: a refused sign-in (F-04 §2, §10). */

@@ -72,6 +72,11 @@ export class FakeDb implements ServerDb {
           const status = this.memberships.get(key);
           return Promise.resolve((status === undefined ? [] : [{ status }]) as R[]);
         }
+        if (sql.includes("FROM app.role_grants WHERE person_id")) {
+          // Sign-in reads grants directly (F-31 §7), whatever the membership's status.
+          const rows = this.grants.get(key) ?? [];
+          return Promise.resolve(rows.map((g) => ({ role: g.role, site_id: g.siteId })) as R[]);
+        }
         if (sql.includes("app.current_grants()")) {
           const active = this.memberships.get(key) === "active";
           const rows = active ? (this.grants.get(key) ?? []) : [];

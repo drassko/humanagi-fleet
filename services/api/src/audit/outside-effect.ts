@@ -12,6 +12,14 @@
  * 5. If it still fails, `audit.outcome.unrecorded` is logged with the
  *    request's sequence number, and the call's own result is returned: the
  *    outside change has happened, so the client must not be told otherwise.
+ *
+ * F-31 adds two optional hooks (Technical Plan §4, plan item 18):
+ * - `refused(result)`: a call that answered but refused (for example a broker
+ *   refusal) is recorded as `failed` and its result returned, not thrown.
+ * - `complete(q, result)`: database writes that belong with a successful call,
+ *   made in transaction 2 before the `succeeded` row, so they commit together.
+ *   With `complete`, an outcome that cannot be recorded throws
+ *   `OutcomeUnrecorded`: the writes did not happen, so the caller must retry.
  */
 import type { Logger } from "@humanagi/shared";
 import type { AuditRef, Query } from "../db/index.js";
@@ -24,6 +32,16 @@ export interface OutsideEffect {
 }
 
 export const OUTCOME_ATTEMPTS = 3;
+
+/** The outcome transaction, with its `complete` writes, failed every attempt (F-31). */
+export class OutcomeUnrecorded extends Error {
+  override name = "OutcomeUnrecorded";
+}
+
+export interface OutsideEffectHooks<R> {
+  refused?: (result: R) => boolean;
+  complete?: (q: Query, result: R) => Promise<void>;
+}
 const RETRY_DELAY_MS = 100;
 
 function isRecordedAlready(err: unknown): boolean {
@@ -50,6 +68,7 @@ export async function runOutsideEffect<R>(
   change: (q: Query) => Promise<void>,
   call: () => Promise<R>,
   logger: Pick<Logger, "error">,
+  hooks: OutsideEffectHooks<R> = {},
 ): Promise<R> {
   const entry = {
     action: effect.action,
@@ -79,14 +98,16 @@ export async function runOutsideEffect<R>(
   }
 
   // 3–4. The outcome, attempted up to OUTCOME_ATTEMPTS times.
-  const stage = succeeded ? "succeeded" : "failed";
+  const refused = succeeded && hooks.refused !== undefined && hooks.refused(result as R);
+  const stage = succeeded && !refused ? "succeeded" : "failed";
+  const complete = stage === "succeeded" ? hooks.complete : undefined;
   let lastError: unknown;
   let recorded = false;
   for (let attempt = 1; attempt <= OUTCOME_ATTEMPTS && !recorded; attempt += 1) {
     try {
-      await run((q) => {
+      await run(async (q) => {
+        if (complete !== undefined) await complete(q, result as R);
         q.audit({ ...entry, stage, correlatesSeq: requestedSeq });
-        return Promise.resolve();
       });
       recorded = true;
     } catch (err) {
@@ -113,5 +134,10 @@ export async function runOutsideEffect<R>(
     );
   }
   if (!succeeded) throw callError;
+  if (!recorded && complete !== undefined) {
+    throw new OutcomeUnrecorded("The outcome and its writes were not recorded", {
+      cause: lastError,
+    });
+  }
   return result as R;
 }

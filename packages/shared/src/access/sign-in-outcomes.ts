@@ -17,6 +17,8 @@ export const SIGN_IN_REFUSALS = [
   "organization_mismatch",
   "tenant_unavailable",
   "no_membership",
+  // F-31 (Technical Plan §7): an invitation past its expiry.
+  "invitation_expired",
 ] as const;
 export type SignInRefusal = (typeof SIGN_IN_REFUSALS)[number];
 

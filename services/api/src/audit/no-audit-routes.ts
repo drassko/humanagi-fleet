@@ -14,7 +14,8 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
   {
     method: "POST",
     url: "/v1/auth/callback",
-    reason: "creates a session and refreshes the person; Keycloak records the sign-in (F-04 §2)",
+    reason:
+      "creates a session and refreshes the person; Keycloak records the sign-in (F-04 §2); an accepted invitation writes users.membership.activated in its own transaction (F-31 §7)",
   },
   {
     method: "POST",

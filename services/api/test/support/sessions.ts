@@ -92,6 +92,27 @@ export async function createUser(admin: KeycloakAdmin, orgId?: string): Promise<
   return { email, password, userId };
 }
 
+/**
+ * Completes an invitee's code step as Keycloak would after the person chose a
+ * password (F-31 plan item 21): a non-temporary password, then no required
+ * actions, so the password grant can sign them in. The account counts as used
+ * afterwards.
+ */
+export async function completeCodeStep(
+  admin: KeycloakAdmin,
+  user: { email: string; userId: string },
+): Promise<TestUser> {
+  const password = randomBytes(18).toString("base64url");
+  await admin.put(`${R}/users/${user.userId}/reset-password`, {
+    type: "password",
+    value: password,
+    temporary: false,
+  });
+  const rep = (await admin.get<Record<string, unknown>>(`${R}/users/${user.userId}`)).body;
+  await admin.put(`${R}/users/${user.userId}`, { ...rep, requiredActions: [] });
+  return { email: user.email, password, userId: user.userId };
+}
+
 /** An ID token from `humanagi-test` with the password grant. */
 export async function passwordIdToken(user: TestUser, scope: string): Promise<string> {
   const res = await defaultFetch(

@@ -66,6 +66,8 @@ export interface PendingSession {
   orgAlias: string | null;
   kcSid: string;
   stepUpAt: Date | null;
+  /** The membership is `invited`: creating the session activates it (F-31 §7). */
+  activateInvitation?: boolean;
 }
 
 export type FromTokens =
@@ -87,18 +89,52 @@ export const hashSessionId = (cookie: string): Buffer =>
 export const logHash = (value: string | Buffer): string =>
   createHash("sha256").update(value).digest("hex").slice(0, 16);
 
-/** Creates the session row with the API's clock; returns the cookie value. */
+/**
+ * Creates the session row with the API's clock; returns the cookie value. An
+ * invited membership is activated first, in its own audited tenant
+ * transaction (F-31 §7): the sign-in that creates the session accepts the
+ * invitation, after the second factor where one is needed.
+ */
 export async function createSession(
-  db: Pick<Db, "sessionCreate">,
+  db: Pick<Db, "sessionCreate" | "tx">,
   pending: PendingSession,
   now: Date,
   lifetimes: Lifetimes,
+  requestId: string = `signin-${randomToken()}`,
 ): Promise<{ cookie: string; idHash: Buffer }> {
+  const { activateInvitation, ...session } = pending;
+  if (activateInvitation === true && session.tenantId !== null) {
+    await db.tx(
+      {
+        tenantId: session.tenantId,
+        requestId,
+        personId: session.personId,
+        actor: { kind: "person" },
+      },
+      async (q) => {
+        const rows = await q.query<{ id: string }>(
+          `UPDATE app.memberships
+           SET status = 'active', invitation_id = NULL, invited_until = NULL, code_voided_at = NULL
+           WHERE person_id = $1 AND status = 'invited'
+           RETURNING id`,
+          [session.personId],
+        );
+        const id = rows[0]?.id;
+        if (id !== undefined) {
+          q.audit({
+            action: "users.membership.activated",
+            target: { kind: "membership", id },
+            details: { person_id: session.personId },
+          });
+        }
+      },
+    );
+  }
   const cookie = randomToken();
   const idHash = hashSessionId(cookie);
   await db.sessionCreate({
     idHash,
-    ...pending,
+    ...session,
     now,
     expiresAt: new Date(now.getTime() + lifetimes.sessionMaxS * 1000),
   });
@@ -110,25 +146,38 @@ function refusedOrThrow(out: Outcome): FromTokens {
   return out;
 }
 
+/**
+ * The membership and grants for the outcome table. Grants are read from
+ * `role_grants` directly, not `app.current_grants()` (active memberships
+ * only), so the step-up decision sees an invitee's pending tenant_admin grant
+ * (F-31 §7).
+ */
 async function tenantFacts(
   deps: SessionDeps,
   tenantId: string,
   personId: string,
-): Promise<{ membership: string | null; grants: Grant[] }> {
+  now: Date,
+): Promise<{ membership: string | null; invitationExpired: boolean; grants: Grant[] }> {
   return deps.db.tx(
     { tenantId, requestId: deps.requestId, personId, actor: { kind: "person" } },
     async (q) => {
-      const m = await q.query<{ status: string }>(
-        "SELECT status FROM app.memberships WHERE person_id = $1",
+      const m = await q.query<{ status: string; invited_until?: Date | null }>(
+        "SELECT status, invited_until FROM app.memberships WHERE person_id = $1",
         [personId],
       );
       const g = await q.query<{ role: string; site_id: string | null }>(
-        "SELECT role, site_id FROM app.current_grants()",
+        "SELECT role, site_id FROM app.role_grants WHERE person_id = $1",
+        [personId],
       );
       const grants = g.flatMap((r) =>
         isTenantRole(r.role) ? [{ role: r.role, siteId: r.site_id }] : [],
       );
-      return { membership: m[0]?.status ?? null, grants };
+      const until = m[0]?.invited_until ?? null;
+      return {
+        membership: m[0]?.status ?? null,
+        invitationExpired: until !== null && until.getTime() <= now.getTime(),
+        grants,
+      };
     },
   );
 }
@@ -202,7 +251,7 @@ export async function sessionFromTokens(
     out = decideSoFar(facts);
     if (out !== null) return refusedOrThrow(out);
     tenantId = (resolved as { tenantId: string }).tenantId;
-    Object.assign(facts, await tenantFacts(deps, tenantId, personId));
+    Object.assign(facts, await tenantFacts(deps, tenantId, personId, now));
   }
 
   out = decideOutcome(facts);
@@ -214,6 +263,9 @@ export async function sessionFromTokens(
     orgAlias: out.kind === "platform" ? null : orgAlias,
     kcSid: claims.sid,
     stepUpAt: level2 ? now : null,
+    ...(out.kind !== "platform" && facts.membership === "invited"
+      ? { activateInvitation: true }
+      : {}),
   };
   if (out.kind === "step-up") {
     return {
@@ -224,7 +276,7 @@ export async function sessionFromTokens(
       pending,
     };
   }
-  const created = await createSession(deps.db, pending, now, deps.lifetimes);
+  const created = await createSession(deps.db, pending, now, deps.lifetimes, deps.requestId);
   return { kind: "session", ...created, session: pending };
 }
 

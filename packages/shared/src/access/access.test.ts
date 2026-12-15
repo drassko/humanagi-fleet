@@ -322,7 +322,7 @@ describe("personas", () => {
 
 describe("sign-in refusals", () => {
   it("are thirteen unique codes", () => {
-    expect(new Set(SIGN_IN_REFUSALS).size).toBe(13);
+    expect(new Set(SIGN_IN_REFUSALS).size).toBe(14);
     expect(isSignInRefusal("login_expired")).toBe(true);
     expect(isSignInRefusal("signed_in")).toBe(false);
   });
