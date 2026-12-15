@@ -87,31 +87,42 @@ export const MultipleOpen: Story = {
   },
 };
 
+/**
+ * Types `text`, waits until the list has filtered down to that one option, then
+ * chooses it. Without the wait, a slow runner presses Enter on the previous
+ * list's first option.
+ */
+async function choose(text: string) {
+  await userEvent.keyboard(text);
+  await waitFor(async () => {
+    const options = screen.getAllByRole("option");
+    await expect(options).toHaveLength(1);
+    await expect(options[0]?.textContent?.trim().startsWith(text)).toBe(true);
+  });
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+}
+
 export const MultipleWithAll: Story = {
   render: () => <Multiple />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const input = canvas.getByRole("combobox", { name: "Sites" });
     await userEvent.click(input);
-    await userEvent.keyboard("Plant A");
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await choose("Plant A");
     await waitFor(() => expect(canvas.getByLabelText("Chosen")).toHaveTextContent('["plant-a"]'));
     await userEvent.clear(input);
-    await userEvent.keyboard("Plant B");
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await choose("Plant B");
     await waitFor(() =>
       expect(canvas.getByLabelText("Chosen")).toHaveTextContent('["plant-a","plant-b"]'),
     );
     await userEvent.clear(input);
     await userEvent.keyboard("{Backspace}");
     await waitFor(() => expect(canvas.getByLabelText("Chosen")).toHaveTextContent('["plant-a"]'));
-    await userEvent.keyboard("All sites");
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await choose("All sites");
     await waitFor(() => expect(canvas.getByLabelText("Chosen")).toHaveTextContent('"all"'));
     await expect(canvas.queryByText("Plant A")).toBeNull();
     await userEvent.clear(input);
-    await userEvent.keyboard("Plant B");
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await choose("Plant B");
     await waitFor(() => expect(canvas.getByLabelText("Chosen")).toHaveTextContent('["plant-b"]'));
   },
 };
