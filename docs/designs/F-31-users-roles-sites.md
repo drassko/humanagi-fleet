@@ -1250,6 +1250,31 @@ Files to modify:
   - the lock pool answering 503 beyond its connections while `GET /v1/sites` still works.
 - **Gate:** passed lint, typecheck, `pnpm test` (326 API tests), `pnpm test:db` (249), the shell end-to-end tests, isolation, and the docs and migration checks.
 
+#### Phase 8: remove and cancel (2026-12-17)
+
+- **Built:** item 24.
+  - `DELETE /v1/people/:personId` in `people.ts`.
+  - `peopleRoutes` now takes `db`, `broker` and `logger`.
+- **Order of a removal:**
+  1. Read the member (the email for its lock).
+  2. Take the email lock.
+  3. In the `requested` transaction: delete the membership (its grants cascade) and call `session_delete_for_member`.
+  4. Broker `leaveOrganization`, plus `discardInvitee` for an invitation whose account the tenant created.
+  5. Write the outcome.
+- **Keycloak failures:** a failure in step 4 is caught and recorded as `failed` through the `refused` hook, and the route answers 204. The repair step's step 4 then finishes the organization part, as the integration test shows.
+- **No last-admin test through this route:** only a tenant admin may remove, and nobody removes themselves, so a removal through it can never leave the tenant without an active admin. The trigger's own tests (phase 1) cover the database rule.
+- **Tests:**
+  - The permission matrix runs the removal of its target after every other route but logout.
+  - The audit driver removes a fresh invitee, so later drivers keep their people.
+  - `remove.int.test.ts` covers:
+    - removal ending sessions, leaving the person's other tenant and their used account untouched;
+    - Keycloak down;
+    - cancelling an invitation deleting the unused account;
+    - remove, then invite again, setting no code on the used account (moved from phase 6).
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (330 API tests), `pnpm test:db` (255), the shell end-to-end tests, isolation, and the docs and migration checks.
+  - OpenAPI snapshot: additive only (26 lines).
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

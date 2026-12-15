@@ -858,6 +858,32 @@
         }
       }
     },
+    "/v1/people/{personId}": {
+      "delete": {
+        "summary": "Remove a member, or cancel an invitation",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "personId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          }
+        }
+      }
+    },
     "/v1/people": {
       "get": {
         "summary": "The tenant's people with their status and grants",

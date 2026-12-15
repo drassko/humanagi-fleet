@@ -219,6 +219,29 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-31 remove (plan item 24): a fresh invitee, so later drivers keep their people.
+  "DELETE /v1/people/:personId": async (h) => {
+    const headers = await h.headers(h.seed.persons.p1, true);
+    const address = `driver-${randomUUID().slice(0, 8)}@example.test`;
+    await h.app.inject({
+      method: "POST",
+      url: "/v1/invitations",
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: {
+        invitationId: randomUUID(),
+        email: address,
+        firstName: "Driver",
+        lastName: "Removed",
+        grants: [{ role: "viewer", siteId: null }],
+      },
+    });
+    const people = await h.app.inject({ method: "GET", url: "/v1/people?limit=1000", headers });
+    const personId =
+      people
+        .json<{ items: { personId: string; email: string | null }[] }>()
+        .items.find((p) => p.email === address)?.personId ?? "";
+    return expectStatus(h, { method: "DELETE", url: `/v1/people/${personId}`, headers }, 204);
+  },
   "DELETE /v1/sites/:siteId": async (h) => {
     const headers = await h.headers(h.seed.persons.p1, true);
     const created = await h.app.inject({

@@ -155,7 +155,7 @@ export async function buildServer({
   await app.register(authRoutes({ db, oidc: oidcClient, config: auth, now }));
   await app.register(meRoutes({ db, now }));
   await app.register(siteRoutes());
-  await app.register(peopleRoutes());
+  await app.register(peopleRoutes({ db, broker: users.broker ?? NO_BROKER, logger }));
   await app.register(sitePeopleRoutes());
   await app.register(
     invitationRoutes({

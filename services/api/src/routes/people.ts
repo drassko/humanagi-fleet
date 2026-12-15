@@ -8,7 +8,10 @@
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { FastifyInstance } from "fastify";
 import { Type } from "typebox";
-import type { Query } from "../db/index.js";
+import type { Logger } from "@humanagi/shared";
+import { runOutsideEffect } from "../audit/outside-effect.js";
+import type { Db, Query } from "../db/index.js";
+import type { BrokerClient } from "../provision/broker-client.js";
 import {
   decodeCursor,
   insertGrant,
@@ -136,9 +139,107 @@ const GrantBody = Type.Object(
 const admin = (name: "users.manage" | "users.grant" | "users.suspend") =>
   ({ authority: "tenant", capability: { name, level: "tenant" }, mfa: true }) as const;
 
-export function peopleRoutes() {
+export interface PeopleDeps {
+  db: Pick<Db, "tx" | "withEmailLock">;
+  broker: BrokerClient;
+  logger: Pick<Logger, "error" | "warn">;
+}
+
+export function peopleRoutes(deps: PeopleDeps) {
   return (app: FastifyInstance) => {
     const r = app.withTypeProvider<TypeBoxTypeProvider>();
+
+    // Cancel and remove (§4): in reverse order. The membership, its grants and
+    // the person's sessions in this tenant go first, in the transaction that
+    // records the request; then the broker. A broker failure is recorded as
+    // `failed` and the removal still answers 204: access is already gone, and
+    // the repair step finishes the Keycloak part.
+    r.delete(
+      "/v1/people/:personId",
+      {
+        config: {
+          auth: {
+            authority: "tenant",
+            capability: { name: "users.remove", level: "tenant" },
+            mfa: true,
+          },
+          audit: { action: "users.membership.removed" },
+        },
+        schema: {
+          summary: "Remove a member, or cancel an invitation",
+          security: [{ consoleSession: [] }],
+          params: PersonParams,
+          response: { 204: NoContent },
+        },
+      },
+      async (request, reply) => {
+        const { personId } = request.params;
+        const p = request.principal;
+        if (p === null || p.tenantId === null) throw new Error("no tenant session");
+        if (personId === p.personId) throw new ProblemError("not-on-self");
+        const tenantId = p.tenantId;
+        const found = await request.tenantTx(async (q) => {
+          const member = await memberById(q, personId);
+          if (member === null) throw new ProblemError("not-found");
+          const org = await q.query<{ org: string | null }>("SELECT app.tenant_org_id() AS org");
+          return { member, orgId: org[0]?.org ?? "" };
+        });
+        const { member, orgId } = found;
+        const result = await deps.db.withEmailLock(
+          `humanagi.invite:${tenantId}:${(member.email ?? "").toLowerCase()}`,
+          async () => {
+            await runOutsideEffect(
+              (fn) =>
+                deps.db.tx(
+                  {
+                    tenantId,
+                    requestId: request.id,
+                    personId: p.personId,
+                    actor: { kind: "person" },
+                  },
+                  fn,
+                ),
+              {
+                action: "users.membership.removed",
+                target: { kind: "membership", id: member.membershipId },
+                details: {
+                  person_id: personId,
+                  roles: member.grants.map((g) => g.role),
+                  site_ids: member.grants.map((g) => g.siteId),
+                },
+              },
+              async (q) => {
+                const gone = await q.query<{ id: string }>(
+                  "DELETE FROM app.memberships WHERE id = $1 RETURNING id",
+                  [member.membershipId],
+                );
+                if (gone.length === 0) throw new ProblemError("not-found");
+                await q.query("SELECT app.session_delete_for_member($1)", [personId]);
+              },
+              async () => {
+                try {
+                  await deps.broker.leaveOrganization({ tenantId, orgId, subject: member.subject });
+                  if (member.status === "invited" && member.accountCreated) {
+                    await deps.broker.discardInvitee({ tenantId, orgId, subject: member.subject });
+                  }
+                  return { done: true };
+                } catch (err) {
+                  deps.logger.warn(
+                    { event: "users.remove.keycloak_failed", err },
+                    "removal done; the repair step finishes Keycloak",
+                  );
+                  return { done: false };
+                }
+              },
+              deps.logger,
+              { refused: (r2) => !r2.done },
+            );
+          },
+        );
+        if (result === "busy") throw new ProblemError("invitation-in-progress");
+        return reply.code(204).send(null);
+      },
+    );
 
     r.get(
       "/v1/people",

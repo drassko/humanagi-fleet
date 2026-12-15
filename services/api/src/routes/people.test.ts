@@ -13,7 +13,8 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { buildServer } from "../server.js";
-import { FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
+import { BrokerUnavailable } from "../provision/broker-client.js";
+import { FakeBroker, FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
 
 const SITE_A = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01";
 const SITE_B = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e02";
@@ -23,6 +24,7 @@ const MEMBERSHIP = "8c2f0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e08";
 
 let app: FastifyInstance;
 let db: FakeDb;
+let broker: FakeBroker;
 let tenantId: string;
 let sql: string[];
 /** The target person: undefined means not a member. */
@@ -31,6 +33,8 @@ let target:
   | undefined;
 /** Whether the next grant insert finds an identical grant. */
 let identical: boolean;
+/** Whether the target's account was created for this tenant's invitation. */
+let memberAccountCreated = false;
 
 const memberRow = () =>
   target === undefined
@@ -45,7 +49,7 @@ const memberRow = () =>
           status: target.status,
           invitation_id: null,
           invited_until: null,
-          account_created: false,
+          account_created: memberAccountCreated,
           grants: target.grants,
         },
       ];
@@ -72,10 +76,14 @@ beforeEach(async () => {
   sql = [];
   target = { status: "active", grants: [] };
   identical = false;
+  memberAccountCreated = false;
   db.onQuery = (text, params) => {
     if (text.includes("app.current_grants()")) return undefined;
     sql.push(text);
     if (text.includes("AS membership_id")) return memberRow();
+    if (text.startsWith("DELETE FROM app.memberships"))
+      return target === undefined ? [] : [{ id: MEMBERSHIP }];
+    if (text.includes("app.tenant_org_id()")) return [{ org: "org-1" }];
     if (text.includes("invited_by_name")) {
       if (text.includes("LIMIT $4")) return personRow();
       return personRow();
@@ -93,9 +101,11 @@ beforeEach(async () => {
     return [];
   };
   tenantId = db.addTenant("Tenant (synthetic)").tenantId;
+  broker = new FakeBroker();
   app = await buildServer({
     config: { nodeEnv: "production", auth: TEST_AUTH },
     db,
+    users: { broker },
     logger: createLogger("api", new Writable({ write: (_c, _e, cb) => cb() })),
     now: () => NOW,
   });
@@ -294,5 +304,52 @@ describe("site level", () => {
       [SITE_A, false],
       [null, true],
     ]);
+  });
+});
+
+describe("DELETE /v1/people/:personId", () => {
+  const remove = (headers: Record<string, string>, personId = TARGET) =>
+    app.inject({ method: "DELETE", url: `/v1/people/${personId}`, headers });
+
+  it("removes the membership and its sessions first, then leaves the organization", async () => {
+    const res = await remove(admin().headers);
+    expect(res.statusCode).toBe(204);
+    const del = sql.findIndex((x) => x.startsWith("DELETE FROM app.memberships"));
+    const sessions = sql.findIndex((x) => x.includes("app.session_delete_for_member"));
+    expect(del).toBeGreaterThanOrEqual(0);
+    expect(sessions).toBeGreaterThan(del);
+    expect(broker.calls.map((c) => c.verb)).toEqual(["leaveOrganization"]);
+    expect(db.audits?.map((a) => [a.action, a.stage])).toEqual([
+      ["users.membership.removed", "requested"],
+      ["users.membership.removed", "succeeded"],
+    ]);
+  });
+
+  it("cancels an invitation, deleting the account the tenant created", async () => {
+    target = { status: "invited", grants: [] };
+    memberAccountCreated = true;
+    expect((await remove(admin().headers)).statusCode).toBe(204);
+    expect(broker.calls.map((c) => c.verb)).toEqual(["leaveOrganization", "discardInvitee"]);
+  });
+
+  it("still answers 204 when Keycloak is down, recording the failure", async () => {
+    broker.answers.leaveOrganization = () => {
+      throw new BrokerUnavailable("down");
+    };
+    expect((await remove(admin().headers)).statusCode).toBe(204);
+    expect(db.audits?.at(-1)).toMatchObject({
+      action: "users.membership.removed",
+      stage: "failed",
+    });
+  });
+
+  it("refuses oneself, a site manager and an unknown person", async () => {
+    const me = admin();
+    expect((await remove(me.headers, me.personId)).json()).toMatchObject({
+      type: PROBLEM_TYPES["not-on-self"].type,
+    });
+    expect((await remove(managerOfA().headers)).statusCode).toBe(403);
+    target = undefined;
+    expect((await remove(admin().headers)).statusCode).toBe(404);
   });
 });

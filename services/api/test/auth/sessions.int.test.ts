@@ -544,6 +544,10 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    // F-31 remove (plan item 24): runs after every other route but logout, since
+    // it removes the target. Without a broker the Keycloak part fails; the
+    // removal still answers 204.
+    "DELETE /v1/people/:personId": { ...signedIn(403), tenantAdmin: 204 },
   };
 
   /** Request bodies of the routes that need one, keyed "METHOD url". */
@@ -663,9 +667,14 @@ describe("the permission matrix (§14)", () => {
     expect(keys).toEqual(Object.keys(EXPECTED).sort());
 
     // Logout ends the session, so it runs last.
-    const ordered = [...routes].sort(
-      (x, y) => Number(x.url === "/v1/auth/logout") - Number(y.url === "/v1/auth/logout"),
-    );
+    // Removing the target runs after the routes that use it; logout ends the session, so it runs last.
+    const rank = (r: { method: string; url: string }) =>
+      r.url === "/v1/auth/logout"
+        ? 2
+        : r.method === "DELETE" && r.url === "/v1/people/:personId"
+          ? 1
+          : 0;
+    const ordered = [...routes].sort((x, y) => rank(x) - rank(y));
     const failures: string[] = [];
     for (const route of ordered) {
       for (const persona of PERSONAS) {
