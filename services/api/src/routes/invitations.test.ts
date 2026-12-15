@@ -188,6 +188,44 @@ describe("POST /v1/invitations", () => {
   });
 });
 
+describe("the invitation limit (F-31 decision 17)", () => {
+  it("is shared by the invitation and reissue routes for one person", async () => {
+    const me = admin();
+    expect((await invite(me.headers, body())).statusCode).toBe(201);
+    existing = {
+      membership_id: MEMBERSHIP,
+      person_id: randomUUID(),
+      subject: "subject-ana",
+      email: "ana@example.test",
+      status: "invited",
+      invitation_id: randomUUID(),
+      account_created: true,
+      grants: [{ grantId: randomUUID(), role: "viewer", siteId: SITE_A }],
+    };
+    const reissue = () =>
+      app.inject({
+        method: "POST",
+        url: `/v1/invitations/${MEMBERSHIP}/reissue`,
+        headers: me.headers,
+        payload: { invitationId: randomUUID() },
+      });
+    expect((await reissue()).statusCode).toBe(200);
+    existing = undefined;
+    expect(
+      (
+        await siteInvite(me.headers, {
+          ...body(),
+          grants: undefined,
+          roles: ["viewer"],
+        })
+      ).statusCode,
+    ).toBe(201);
+    // The fourth action in the hour, on any of the routes, is refused.
+    const limited = await reissue();
+    expect(limited.statusCode).toBe(429);
+  });
+});
+
 describe("POST /v1/sites/:siteId/invitations", () => {
   it("invites with basic roles on the site, never existing accounts", async () => {
     const ok = await siteInvite(managerOfA().headers, {

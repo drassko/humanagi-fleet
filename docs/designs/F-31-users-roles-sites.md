@@ -1213,6 +1213,19 @@ Files to modify:
   - Passed: lint, typecheck, `pnpm test` (323 API tests), `pnpm test:db` (241), the shell end-to-end tests, `pnpm test:stack` (21), isolation, and the docs and migration checks.
   - OpenAPI snapshot: additive only (626 lines added).
 
+#### Phase 6: existing accounts, inviting again, reissue and the rate limit (2026-12-17)
+
+- **What phase 5 already covered:** the routes of item 22 were built in phase 5, and its integration tests already cover:
+  - the integrator from another tenant;
+  - a site manager refused an existing account;
+  - reissue invalidating an unused account's code;
+  - CUJ 4b;
+  - the three-step takeover;
+  - the cap.
+- **Added:** a unit test that the per-person limit is shared by the invitation and reissue routes.
+- **Moved:** "remove, then invite, never sets a code on a used account" needs the removal route, so it is tested in phase 8.
+- **Gate:** lint, typecheck and `pnpm test` (324 API tests). No integration, stack or contract surface changed since phase 5's full gate.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
