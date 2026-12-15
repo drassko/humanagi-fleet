@@ -13,6 +13,9 @@
 # The API (F-03) is probed like the other services: no route out, TLS 1.3 only,
 # verified through nginx, /v1/ready hidden from the published port.
 #
+# The provisioning broker (F-31) accepts only api's client certificate and reaches
+# keycloak only (its own network).
+#
 # console-dev (F-02, the Vite dev server) likewise: no route out, TLS 1.3 only,
 # no plain HTTP, verified through nginx. Production headers are checked by CI's
 # console-image job, not here (this runs the dev override).
@@ -93,13 +96,14 @@ kc=$(id_of keycloak)
 nginx=$(id_of nginx)
 api=$(id_of api)
 consoledev=$(id_of console-dev)
+broker=$(id_of provision-broker)
 
 desktop=false
 docker info --format '{{.OperatingSystem}}' | grep -qi 'docker desktop' && desktop=true
 
 echo "== Outbound access (ADR-0028), probing $outside"
-for svc in postgres objectstore nginx api console-dev; do
-  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; esac
+for svc in postgres objectstore nginx api console-dev provision-broker; do
+  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; provision-broker) id=$broker ;; esac
   probe "$id" "$outside"
   if [ "$CODE" = 000 ]; then
     pass "$svc has no route out"
@@ -184,6 +188,43 @@ verified https://console-dev:5443/
 [ "$CODE" = 200 ] && pass "console-dev answers over verified TLS 1.3" \
   || fail "console-dev over verified TLS 1.3 returned $CODE"
 
+# The provisioning broker (F-31 §3): only api's client certificate is accepted,
+# over TLS 1.3, and the broker reaches keycloak but nothing else inside.
+# broker_call <cert> <key>: a POST from inside api with that certificate; prints
+# the HTTP status, or 000 when the TLS handshake was refused.
+broker_call() {
+  docker exec "$api" node -e "
+    const https = require('node:https'), fs = require('node:fs');
+    const d = '/etc/humanagi/tls/';
+    const opts = { method: 'POST', host: 'provision-broker', port: 8445, path: '/v1/org.members',
+      ca: fs.readFileSync(d + 'ca.pem'), minVersion: 'TLSv1.3', timeout: 8000,
+      headers: { 'content-type': 'application/json' } };
+    if ('$1' !== '') { opts.cert = fs.readFileSync(d + '$1'); opts.key = fs.readFileSync(d + '$2'); }
+    const req = https.request(opts, (res) => { res.resume(); console.log(res.statusCode); });
+    req.on('error', () => console.log('000'));
+    req.on('timeout', () => req.destroy());
+    req.end('{}');
+  " 2>/dev/null || echo 000
+}
+code=$(broker_call "" "")
+[ "$code" = 000 ] && pass "provision-broker refuses a client without a certificate" \
+  || fail "provision-broker answered $code without a client certificate"
+code=$(broker_call tls.pem tls.key)
+[ "$code" = 000 ] || [ "$code" = 403 ] && pass "provision-broker refuses a server-only certificate" \
+  || fail "provision-broker answered $code to a server-only certificate"
+code=$(broker_call client.pem client.key)
+# 400: the body ({}) is refused by the verb's schema, so the certificate was accepted.
+[ "$code" = 400 ] && pass "provision-broker accepts api's client certificate" \
+  || fail "provision-broker answered $code to api's client certificate; expected 400"
+probe "$broker" -k --tlsv1.3 https://keycloak:8443/auth/realms/humanagi
+[ "$CODE" = 200 ] && pass "provision-broker reaches keycloak over TLS 1.3" \
+  || fail "provision-broker cannot reach keycloak ($CODE)"
+for target in postgres:5432 objectstore:9000 nginx:443; do
+  probe "$broker" -k "https://${target}/"
+  [ "$CODE" = 000 ] && pass "provision-broker cannot reach ${target%%:*}" \
+    || fail "provision-broker reached ${target%%:*} ($CODE)"
+done
+
 # PostgreSQL is probed with psql inside its own container, over TCP to its
 # service name; both attempts must fail before any password is asked for.
 pg_try() {
@@ -224,10 +265,10 @@ for path in /auth/admin/ /auth/realms/master/ /auth/realms/humanagi/account; do
 done
 # The one-shot tools publish no port (they are not running, so read their definition).
 if "${compose[@]}" config --format json 2>/dev/null \
-  | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; sys.exit(any(s.get(n,{}).get("ports") for n in ("realm-provision","provision")))'; then
-  pass "realm-provision and provision publish no port"
+  | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; sys.exit(any(s.get(n,{}).get("ports") for n in ("realm-provision","provision","provision-broker")))'; then
+  pass "realm-provision, provision and provision-broker publish no port"
 else
-  fail "realm-provision or provision publishes a port"
+  fail "realm-provision, provision or provision-broker publishes a port"
 fi
 
 for path in /v1/ready /v1/does-not-exist; do

@@ -24,6 +24,11 @@ services:
       - ../../services/api/src:/app/src:ro
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
 
+  provision-broker:
+    volumes:
+      - ../../services/api/src:/app/src:ro
+      - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+
   api:
     environment:
       NODE_ENV: development

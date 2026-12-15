@@ -28,6 +28,8 @@ const logger = createLogger("api-test");
 const unique = () => randomUUID().slice(0, 8);
 let plantName = "";
 const email = () => `synthetic-${unique()}@provision.example.test`;
+/** The tenants' email domains (F-31): the synthetic admins' addresses are in it. */
+const DOMAINS = ["provision.example.test"];
 const person = () => ({ email: email(), firstName: "Synthetic", lastName: "Admin" });
 
 /** A Keycloak client for provisioning; `fail` decides which calls throw (failure injection). */
@@ -102,7 +104,7 @@ describe("tenant:create", () => {
   it("creates the organization, the tenant, its chain and the first admin, then activates it", async () => {
     const alias = `ptest-${unique()}`;
     const admin1 = person();
-    const issued = await service().createTenant(plantName, alias, admin1);
+    const issued = await service().createTenant(plantName, alias, admin1, DOMAINS);
     expect(issued.link).toBe(
       `${cfg.publicOrigin}/v1/auth/login?intent=tenant&org=${alias}&login_hint=${encodeURIComponent(admin1.email)}&step_up=1`,
     );
@@ -126,6 +128,8 @@ describe("tenant:create", () => {
       "platform.tenant.requested:succeeded",
       "audit.tenant_chain.opened:done",
       "platform.tenant.registered:done",
+      // F-31: the tenant's email domains, recorded with the tenant row.
+      "platform.tenant.email_domains_set:done",
       "platform.tenant_admin.invited:requested",
       "platform.tenant_admin.invited:succeeded",
       "platform.person.provisioned:done",
@@ -156,12 +160,12 @@ describe("tenant:create", () => {
       const alias = `ptest-${unique()}`;
       const admin1 = person();
       await expect(
-        service(provisioner(fail)).createTenant(plantName, alias, admin1),
+        service(provisioner(fail)).createTenant(plantName, alias, admin1, DOMAINS),
       ).rejects.toThrow("failed with status 0");
       const before = await one<{ status: string }>("SELECT status FROM app.tenants");
       expect(before === undefined || before.status === "provisioning").toBe(true);
 
-      const issued = await service().createTenant(plantName, alias, admin1);
+      const issued = await service().createTenant(plantName, alias, admin1, DOMAINS);
       expect(
         await one<{ n: string }>(
           "SELECT count(*)::text AS n FROM app.tenants WHERE status = 'active'",
@@ -174,7 +178,7 @@ describe("tenant:create", () => {
       const members = (await admin.get<unknown[]>(`${R}/organizations/${orgs[0]?.id}/members`))
         .body;
       expect(members).toHaveLength(1);
-      const again = await service().createTenant(plantName, alias, admin1);
+      const again = await service().createTenant(plantName, alias, admin1, DOMAINS);
       expect(again.code).not.toBe(issued.code);
       expect(again.personId).toBe(issued.personId);
     },
@@ -190,17 +194,59 @@ describe("tenant:create", () => {
       enabled: true,
     });
     await expect(
-      service().createTenant(plantName, `ptest-${unique()}`, taken),
+      service().createTenant(plantName, `ptest-${unique()}`, taken, DOMAINS),
     ).rejects.toBeInstanceOf(ProvisionRefused);
     expect(await one("SELECT 1 FROM app.tenants WHERE status = 'active'")).toBeUndefined();
   });
 
   it("refuses an alias that belongs to another tenant name", async () => {
     const alias = `ptest-${unique()}`;
-    await service().createTenant(plantName, alias, person());
-    await expect(service().createTenant("Another Plant", alias, person())).rejects.toBeInstanceOf(
+    await service().createTenant(plantName, alias, person(), DOMAINS);
+    await expect(
+      service().createTenant("Another Plant", alias, person(), DOMAINS),
+    ).rejects.toBeInstanceOf(ProvisionRefused);
+  });
+});
+
+describe("tenant:create's email domains (F-31)", () => {
+  it("refuses a first admin outside the domains, and tenant:set-email-domains replaces them", async () => {
+    await expect(
+      service().createTenant(plantName, `ptest-${unique()}`, person(), ["other.example.test"]),
+    ).rejects.toBeInstanceOf(ProvisionRefused);
+    const alias = `ptest-${unique()}`;
+    const issued = await service().createTenant(plantName, alias, person(), DOMAINS);
+    const set = await service().setEmailDomains(alias, ["provision.example.test", "acme.example"]);
+    expect(set.tenantId).toBe(issued.tenantId);
+    expect(
+      await one<{ d: string[] }>("SELECT email_domains AS d FROM app.tenants WHERE id = $1", [
+        issued.tenantId,
+      ]),
+    ).toEqual({ d: ["provision.example.test", "acme.example"] });
+    await expect(service().setEmailDomains("ptest-nobody", DOMAINS)).rejects.toBeInstanceOf(
       ProvisionRefused,
     );
+  });
+
+  it("refuses an existing account someone uses, even one this command once created", async () => {
+    const alias = `ptest-${unique()}`;
+    const p = person();
+    const first = await service().createTenant(plantName, alias, p, DOMAINS);
+    // The admin sets their own password: the account is used from now on.
+    const users = (
+      await admin.get<{ id: string }[]>(
+        `${R}/users?email=${encodeURIComponent(p.email)}&exact=true`,
+      )
+    ).body;
+    const id = users[0]?.id ?? "";
+    await admin.put(`${R}/users/${id}/reset-password`, {
+      type: "password",
+      value: `Own-${randomUUID()}`,
+      temporary: false,
+    });
+    await expect(service().createTenant(plantName, alias, p, DOMAINS)).rejects.toBeInstanceOf(
+      ProvisionRefused,
+    );
+    expect(first.tenantId).toBeDefined();
   });
 });
 

@@ -1152,6 +1152,38 @@ Files to modify:
   - Passed: lint, typecheck, `pnpm test` (274 API tests), `pnpm test:db` (221), the shell end-to-end tests, the docs and migration checks, and isolation.
   - OpenAPI snapshot: additive only (1,367 lines added, none removed).
 
+#### Phase 4: the provisioning broker (2026-12-17)
+
+- **Built:** items 13–17.
+  - The invitee module: six verbs, the ownership rule and `setInviteeCode`.
+  - The realm profile: `email` and `humanagi.code_set_at` editable by admins only.
+  - `broker.ts`: Fastify, mutual TLS 1.3, verbs at `POST /v1/<verb>`, and a health endpoint on 127.0.0.1:8446.
+  - `broker-client.ts`: the `BrokerClient` interface, the mTLS client and `inProcessBroker`.
+  - `tenant:create` moved onto `ensureInvitee` with `--email-domains`, plus `tenant:set-email-domains`.
+  - The `provision-broker` container on its own `provision` network, the certificates, `.env.example`, and the isolation probes.
+  - `FakeKeycloak` and `FakeBroker` (item 6, deferred from phase 1).
+  - `src/users/domains.ts`: the matching rule, shared with phase 5.
+- **Keycloak 26.8.2, checked on the stack** (the plan's acknowledged assumptions):
+  - A reissued code replaces the old one.
+  - The email lookup is exact.
+  - An admin's password write gives the credential a new creation time.
+  - The right temporary code gives the password grant "Account is not fully set up"; a wrong one gives "Invalid user credentials".
+  - A non-temporary password set by an admin clears `UPDATE_PASSWORD`.
+  - Two failed password grants within a second trip the brute-force check, after which even the right password reads as invalid. Tests make at most one failed attempt.
+- **`tenant:create` behaviour:**
+  - It refuses any existing account, including one it created whose admin has since set a password: the operator runs `person:reset-credentials`, so a used account never gets a printed code.
+  - The first admin's email must be in `--email-domains`.
+  - Setting or changing the domains writes `platform.tenant.email_domains_set`, and both commands print a reminder to list only domains the customer owns.
+- **Stack details:**
+  - `provision-broker` declares the api image's build section, so Compose never tries to pull `humanagi/api`.
+  - The isolation probes test client certificates with `node` inside `api`, which holds them, instead of the curl container.
+  - The stack end-to-end setup adds a synthetic "keeper" admin before suspending the second tenant's only admin, because the last-admin trigger refuses that.
+  - Run the stack end-to-end tests locally with `STACK_TRUST_ANY_CERT=1`.
+- **Wiring:** the API now loads the broker settings and sizes the lock pool. The broker client is wired into routes in phase 5.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (301 API tests), `pnpm test:db` (228), the shell end-to-end tests, `pnpm test:stack` (21), `check-isolation.sh` with the broker probes, and the docs and migration checks.
+  - The OpenAPI snapshot is unchanged; this phase adds no route.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

@@ -27,15 +27,21 @@ export function generateCode(): string {
 
 export const REQUIRED_ACTIONS = ["UPDATE_PASSWORD", "CONFIGURE_TOTP"] as const;
 
-/** Sets a new temporary password and the required actions on a Keycloak user. */
+/**
+ * Sets a new temporary password and the required actions on a Keycloak user.
+ * `totp: false` (F-31: invitees without a tenant_admin grant) leaves out
+ * CONFIGURE_TOTP, so the person sets up no authenticator at first sign-in.
+ */
 export async function setOneTimeCode(
   kc: KeycloakAdmin,
   userId: string,
   code: string = generateCode(),
+  options: { totp?: boolean } = {},
 ): Promise<string> {
   const path = `/${REALM}/users/${userId}`;
   const user = (await kc.get<Record<string, unknown>>(path)).body;
-  await kc.put(path, { ...user, requiredActions: [...REQUIRED_ACTIONS] });
+  const actions = options.totp === false ? ["UPDATE_PASSWORD"] : [...REQUIRED_ACTIONS];
+  await kc.put(path, { ...user, requiredActions: actions });
   await kc.put(`${path}/reset-password`, { type: "password", value: code, temporary: true });
   return code;
 }

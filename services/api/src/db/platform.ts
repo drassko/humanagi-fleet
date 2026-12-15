@@ -135,6 +135,21 @@ export async function insertTenant(q: Query, name: string, orgId: string): Promi
   return id;
 }
 
+/** Sets the tenant's email domains (F-31 decision 19); answers whether they changed. */
+export async function setTenantEmailDomains(
+  q: Query,
+  tenantId: string,
+  domains: readonly string[],
+): Promise<boolean> {
+  const rows = await q.query<{ id: string }>(
+    `UPDATE app.tenants SET email_domains = $2
+     WHERE id = $1 AND email_domains IS DISTINCT FROM $2::text[]
+     RETURNING id`,
+    [tenantId, domains],
+  );
+  return rows.length > 0;
+}
+
 export async function setTenantActive(q: Query, tenantId: string): Promise<void> {
   await q.query("UPDATE app.tenants SET status = 'active' WHERE id = $1", [tenantId]);
 }

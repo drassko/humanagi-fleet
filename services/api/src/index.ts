@@ -19,6 +19,7 @@ export async function main(): Promise<void> {
   logger.level = config.logLevel;
   const db = createDb(config.db, {
     onIdleError: (err) => logger.warn({ err }, "idle database connection failed"),
+    lockConnections: config.users.lockConnections,
   });
   const app = await buildServer({ config, db, logger });
 

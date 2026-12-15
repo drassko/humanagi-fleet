@@ -47,6 +47,8 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     "Stack",
     "--admin-last-name",
     "Admin",
+    "--email-domains",
+    "stack.example.test",
   ]);
   // A third person: the admin of a second tenant, whose membership is
   // suspended after the first sign-in, so the next one ends in no_membership.
@@ -61,6 +63,8 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     "Stack",
     "--admin-last-name",
     "Suspended",
+    "--email-domains",
+    "stack.example.test",
   ]);
 
   const browser = await chromium.launch();
@@ -83,8 +87,20 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     const superAdmin = await signInFirst(sa, statePath("superAdmin"));
     const tenantAdmin = await signInFirst(ta, statePath("tenantAdmin"));
     const suspended = await signInFirst(other);
+    // The last-admin trigger (F-31) keeps a tenant from losing its only active
+    // admin, so a synthetic keeper admin is added in the same transaction first.
+    const who = `(SELECT id FROM app.persons WHERE email = '${suspended.email}')`;
     sql(
-      `UPDATE app.memberships SET status = 'suspended' WHERE person_id = (SELECT id FROM app.persons WHERE email = '${suspended.email}')`,
+      [
+        `WITH t AS (SELECT tenant_id AS id FROM app.memberships WHERE person_id = ${who}),`,
+        "p AS (INSERT INTO app.persons (keycloak_subject, display_name)",
+        "  VALUES ('stack-keeper-' || gen_random_uuid(), 'Stack keeper (synthetic)') RETURNING id),",
+        "m AS (INSERT INTO app.memberships (tenant_id, person_id) SELECT t.id, p.id FROM t, p",
+        "  RETURNING tenant_id, person_id)",
+        "INSERT INTO app.role_grants (tenant_id, person_id, role)",
+        "  SELECT tenant_id, person_id, 'tenant_admin' FROM m;",
+        `UPDATE app.memberships SET status = 'suspended' WHERE person_id = ${who};`,
+      ].join(" "),
     );
     writePeople({ superAdmin, tenantAdmin, suspended, alias });
   } finally {

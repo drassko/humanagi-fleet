@@ -4,6 +4,7 @@ import {
   applyUserProfile,
   consoleClient,
   LOA_MAX_AGE,
+  CODE_SET_AT,
   PROVISIONED_FOR,
   provisionerClient,
   realmSettings,
@@ -95,5 +96,18 @@ describe("realm spec (F-04, Technical Plan §7)", () => {
     // Applying twice leaves one declaration.
     const twice = applyUserProfile(out)["attributes"] as Record<string, unknown>[];
     expect(twice.filter((a) => a["name"] === PROVISIONED_FOR)).toHaveLength(1);
+  });
+
+  it("makes email admin-editable and declares the code attribute for admins only (F-31)", () => {
+    const attrs = applyUserProfile({
+      attributes: [{ name: "firstName" }, { name: "lastName" }, { name: "email" }],
+    })["attributes"] as Record<string, unknown>[];
+    expect(attrs.find((a) => a["name"] === "email")?.["permissions"]).toEqual({
+      view: ["admin", "user"],
+      edit: ["admin"],
+    });
+    expect(attrs.find((a) => a["name"] === CODE_SET_AT)).toMatchObject({
+      permissions: { view: ["admin"], edit: ["admin"] },
+    });
   });
 });

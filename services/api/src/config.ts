@@ -27,6 +27,29 @@ export interface Config {
   audit: { anchorIntervalS: number; anchorDir: string };
   /** Sign-in and sessions (F-04, Technical Plan §1 and §12). */
   auth: AuthConfig;
+  /** Users, roles and sites (F-31, Technical Plan §3, §4, §8). */
+  users: UsersConfig;
+}
+
+export interface UsersConfig {
+  /** The provisioning broker, e.g. https://provision-broker:8445 (no trailing slash). */
+  brokerUrl: string;
+  /** api's client certificate for the broker, and the CA it verifies the broker with. */
+  brokerTls: { cert: Buffer; key: Buffer; ca: Buffer };
+  brokerTimeoutMs: number;
+  ratePerPersonHour: number;
+  maxOutstanding: number;
+  lockConnections: number;
+  repairIntervalH: number;
+}
+
+/** The provisioning broker's own configuration (F-31 §3): Keycloak, never the database. */
+export interface BrokerConfig {
+  keycloakUrl: string;
+  provisionerSecret: string;
+  port: number;
+  healthPort: number;
+  tls: TlsConfig;
 }
 
 /** Session lifetimes, shared by the API and the realm script (F-04, Technical Plan §1). */
@@ -232,5 +255,37 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
           : "/var/lib/humanagi/audit-anchors",
     },
     auth: loadAuth(env),
+    users: {
+      brokerUrl: httpsUrl(env, "PROVISION_BROKER_URL"),
+      brokerTls: {
+        cert: readFile(join(tlsDir, "client.pem")),
+        key: readFile(join(tlsDir, "client.key")),
+        ca: readFile(caFile),
+      },
+      brokerTimeoutMs: 10_000,
+      ratePerPersonHour: intSetting(env, "INVITATION_RATE_PER_PERSON_HOUR", 30, 1),
+      maxOutstanding: intSetting(env, "INVITATION_MAX_OUTSTANDING", 500, 1),
+      lockConnections: intSetting(env, "INVITATION_LOCK_CONNECTIONS", 4, 1),
+      repairIntervalH: intSetting(env, "USERS_REPAIR_INTERVAL_H", 6, 1),
+    },
+  };
+}
+
+/** The provisioning broker's configuration (F-31 §3). */
+export function loadBrokerConfig(
+  env: Env,
+  readFile: ReadFile = (path) => readFileSync(path),
+): BrokerConfig {
+  const tlsDir = required(env, "TLS_DIR");
+  return {
+    keycloakUrl: httpsUrl(env, "OIDC_INTERNAL_URL"),
+    provisionerSecret: required(env, "KEYCLOAK_PROVISIONER_CLIENT_SECRET"),
+    port: port(env, "BROKER_PORT", 8445),
+    healthPort: port(env, "BROKER_HEALTH_PORT", 8446),
+    tls: {
+      cert: readFile(join(tlsDir, "tls.pem")),
+      key: readFile(join(tlsDir, "tls.key")),
+      ca: readFile(join(tlsDir, "ca.pem")),
+    },
   };
 }

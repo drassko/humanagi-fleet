@@ -35,6 +35,8 @@ describe("the provision command line", () => {
         "A",
         "--admin-last-name",
         "B",
+        "--email-domains",
+        "b.test",
         "--json",
       ]),
     ).toEqual({
@@ -45,9 +47,29 @@ describe("the provision command line", () => {
         "admin-email": "a@b.test",
         "admin-first-name": "A",
         "admin-last-name": "B",
+        "email-domains": "b.test",
       },
       json: true,
     });
+  });
+
+  it("parses tenant:set-email-domains (F-31)", () => {
+    expect(
+      parseArgs([
+        "tenant:set-email-domains",
+        "--alias",
+        "plant",
+        "--email-domains",
+        "a.test,b.test",
+      ]),
+    ).toEqual({
+      command: "tenant:set-email-domains",
+      values: { alias: "plant", "email-domains": "a.test,b.test" },
+      json: false,
+    });
+    expect(parseArgs(["tenant:set-email-domains", "--alias", "plant"])).toBe(
+      "tenant:set-email-domains needs --email-domains",
+    );
   });
 
   it("names missing and unknown flags", () => {

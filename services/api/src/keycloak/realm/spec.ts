@@ -14,6 +14,12 @@ export const TEST_CLIENT = "humanagi-test";
 export const REALM_ADMIN_CLIENT = "humanagi-realm-admin";
 /** The attribute provisioning sets on users it creates (§8). */
 export const PROVISIONED_FOR = "humanagi.provisioned_for";
+/**
+ * The creation time (ms) of the temporary password the invitee module set
+ * (F-31 Terms, "Used"): an account is unused only while its password still
+ * has this creation time and UPDATE_PASSWORD is pending.
+ */
+export const CODE_SET_AT = "humanagi.code_set_at";
 /** Keycloak's own client for the account console, disabled (§7). */
 export const ACCOUNT_CONSOLE_CLIENT = "account-console";
 
@@ -179,7 +185,8 @@ export const REMOVED_DEFAULT_ROLES = ["manage-account", "view-profile"] as const
 
 /**
  * The user profile (§7): Keycloak 26 drops attributes it does not declare.
- * `humanagi.provisioned_for` is visible to and editable by admins only; other
+ * `humanagi.provisioned_for` and `humanagi.code_set_at` are visible to and
+ * editable by admins only, and `email` is editable by admins only (F-31); other
  * unmanaged attributes are disabled; first and last name are required, so the
  * provisioning commands, which supply them, never trigger the update-profile page.
  */
@@ -190,15 +197,24 @@ export function applyUserProfile(profile: Record<string, unknown>): Record<strin
     const a = named(name);
     if (a) a["required"] = { roles: ["admin", "user"] };
   }
-  const provisioned = {
-    name: PROVISIONED_FOR,
-    displayName: "Provisioned for",
-    permissions: { view: ["admin"], edit: ["admin"] },
-    multivalued: false,
-  };
-  const existing = attributes.findIndex((a) => a["name"] === PROVISIONED_FOR);
-  if (existing === -1) attributes.push(provisioned);
-  else attributes[existing] = provisioned;
+  // F-31 decision 19: people never change their own email, so an account cannot
+  // move into another tenant's email domain.
+  const email = named("email");
+  if (email) email["permissions"] = { view: ["admin", "user"], edit: ["admin"] };
+  for (const [name, displayName] of [
+    [PROVISIONED_FOR, "Provisioned for"],
+    [CODE_SET_AT, "Code set at"],
+  ] as const) {
+    const attribute = {
+      name,
+      displayName,
+      permissions: { view: ["admin"], edit: ["admin"] },
+      multivalued: false,
+    };
+    const existing = attributes.findIndex((a) => a["name"] === name);
+    if (existing === -1) attributes.push(attribute);
+    else attributes[existing] = attribute;
+  }
   const out: Record<string, unknown> = { ...profile, attributes };
   delete out["unmanagedAttributePolicy"];
   return out;

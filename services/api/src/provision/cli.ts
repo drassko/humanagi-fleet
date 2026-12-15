@@ -3,8 +3,9 @@
  * `provision` container:
  *
  *   platform:create-super-admin --email <e> --first-name <f> --last-name <l> [--json]
- *   tenant:create --name <n> --alias <a> --admin-email <e> --admin-first-name <f> --admin-last-name <l> [--json]
+ *   tenant:create --name <n> --alias <a> --admin-email <e> --admin-first-name <f> --admin-last-name <l> --email-domains <d,…> [--json]
  *   person:reset-credentials --email <e> [--json]
+ *   tenant:set-email-domains --alias <a> --email-domains <d,…> [--json]   (F-31)
  *
  * Each prints the sign-in link and the one-time code once, on standard output
  * (or as one JSON object with --json, for tests), never to the structured log.
@@ -15,19 +16,33 @@ import { loadProvisionConfig } from "../config.js";
 import { createPlatformDb } from "../db/platform.js";
 import { clientCredentialsToken, KeycloakAdmin, KeycloakError } from "../keycloak/admin-client.js";
 import { PROVISIONER_CLIENT, REALM } from "../keycloak/realm/spec.js";
+import { parseDomainList } from "../users/domains.js";
 import { createProvisioning, ProvisionRefused, type Command, type Issued } from "./service.js";
 
 export const COMMANDS: readonly Command[] = [
   "platform:create-super-admin",
   "tenant:create",
   "person:reset-credentials",
+  "tenant:set-email-domains",
 ];
 
 const FLAGS: Record<Command, readonly string[]> = {
   "platform:create-super-admin": ["email", "first-name", "last-name"],
-  "tenant:create": ["name", "alias", "admin-email", "admin-first-name", "admin-last-name"],
+  "tenant:create": [
+    "name",
+    "alias",
+    "admin-email",
+    "admin-first-name",
+    "admin-last-name",
+    "email-domains",
+  ],
   "person:reset-credentials": ["email"],
+  "tenant:set-email-domains": ["alias", "email-domains"],
 };
+
+/** Printed with every command that sets email domains (F-31 decision 19). */
+export const DOMAIN_REMINDER =
+  "List only email domains the customer owns: anyone with an address there can be invited as a new account.";
 
 export interface ParsedArgs {
   command: Command;
@@ -116,7 +131,27 @@ async function main(argv: readonly string[]): Promise<number> {
     logger: createLogger("provision"),
   });
   const v = parsed.values;
+  let emailDomains: string[] = [];
+  if (v["email-domains"] !== undefined) {
+    const list = parseDomainList(v["email-domains"]);
+    if ("invalid" in list) {
+      console.error(`${parsed.command}: ${list.invalid} is not a valid domain name`);
+      await platformDb.close();
+      return 1;
+    }
+    emailDomains = list.domains;
+    console.error(DOMAIN_REMINDER);
+  }
   try {
+    if (parsed.command === "tenant:set-email-domains") {
+      const set = await service.setEmailDomains(v["alias"] ?? "", emailDomains);
+      console.log(
+        parsed.json
+          ? JSON.stringify(set)
+          : `Email domains of tenant ${set.tenantId}: ${set.emailDomains.join(", ")}`,
+      );
+      return 0;
+    }
     const issued =
       parsed.command === "platform:create-super-admin"
         ? await service.createSuperAdmin({
@@ -125,11 +160,16 @@ async function main(argv: readonly string[]): Promise<number> {
             lastName: v["last-name"] ?? "",
           })
         : parsed.command === "tenant:create"
-          ? await service.createTenant(v["name"] ?? "", v["alias"] ?? "", {
-              email: v["admin-email"] ?? "",
-              firstName: v["admin-first-name"] ?? "",
-              lastName: v["admin-last-name"] ?? "",
-            })
+          ? await service.createTenant(
+              v["name"] ?? "",
+              v["alias"] ?? "",
+              {
+                email: v["admin-email"] ?? "",
+                firstName: v["admin-first-name"] ?? "",
+                lastName: v["admin-last-name"] ?? "",
+              },
+              emailDomains,
+            )
           : await service.resetCredentials(v["email"] ?? "");
     print(issued, parsed.json);
     return 0;

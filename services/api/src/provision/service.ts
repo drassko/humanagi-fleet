@@ -23,14 +23,21 @@ import {
   sessionDeleteByPerson,
   setCodeExpiry,
   setTenantActive,
+  setTenantEmailDomains,
   type PlatformDb,
 } from "../db/platform.js";
 import type { Query } from "../db/index.js";
 import { createdId, type KeycloakAdmin } from "../keycloak/admin-client.js";
-import { PROVISIONED_FOR, REALM } from "../keycloak/realm/spec.js";
+import { CODE_SET_AT, PROVISIONED_FOR, REALM } from "../keycloak/realm/spec.js";
+import { domainAllowed } from "../users/domains.js";
 import { generateCode, setOneTimeCode } from "./credential.js";
+import { createInvitees } from "./invitee.js";
 
-export type Command = "platform:create-super-admin" | "tenant:create" | "person:reset-credentials";
+export type Command =
+  | "platform:create-super-admin"
+  | "tenant:create"
+  | "person:reset-credentials"
+  | "tenant:set-email-domains";
 
 /** A refusal the operator can act on (exit 1), as opposed to a failure (exit 2). */
 export class ProvisionRefused extends Error {
@@ -86,6 +93,7 @@ export function createProvisioning(deps: ProvisionDeps) {
   const now = deps.now ?? (() => new Date());
   const code = deps.code ?? generateCode;
   const kc = deps.keycloak;
+  const invitees = createInvitees(kc, { code });
 
   const context = (command: Command) => ({
     requestId: `cli:${command}:${randomUUID()}`,
@@ -204,7 +212,31 @@ export function createProvisioning(deps: ProvisionDeps) {
     return createdId(res);
   }
 
-  async function createTenant(tenantName: string, alias: string, admin: Person): Promise<Issued> {
+  /**
+   * Records the tenant's email domains when they differ (F-31 decision 19),
+   * audited on the platform chain. The domains are already in normal form.
+   */
+  async function recordEmailDomains(
+    q: Query,
+    command: Command,
+    tenantId: string,
+    emailDomains: readonly string[],
+  ): Promise<void> {
+    if (await setTenantEmailDomains(q, tenantId, emailDomains)) {
+      q.audit({
+        action: "platform.tenant.email_domains_set",
+        target: { kind: "tenant", id: tenantId },
+        details: { command, domain_count: emailDomains.length },
+      });
+    }
+  }
+
+  async function createTenant(
+    tenantName: string,
+    alias: string,
+    admin: Person,
+    emailDomains: readonly string[],
+  ): Promise<Issued> {
     if (tenantName.trim() === "" || tenantName.length > 200) {
       throw new ProvisionRefused("The tenant name must be 1 to 200 characters");
     }
@@ -212,6 +244,14 @@ export function createProvisioning(deps: ProvisionDeps) {
       throw new ProvisionRefused("The alias must be lower-case letters, digits and hyphens");
     }
     checkPerson(admin);
+    if (emailDomains.length === 0) {
+      throw new ProvisionRefused("At least one email domain is required (--email-domains)");
+    }
+    if (!domainAllowed(admin.email, emailDomains)) {
+      throw new ProvisionRefused(
+        "The first admin's email must be in one of the tenant's email domains",
+      );
+    }
     const command: Command = "tenant:create";
     const ctx = context(command);
 
@@ -251,6 +291,7 @@ export function createProvisioning(deps: ProvisionDeps) {
           details: { command, tenant_id: tenant.id, org_id: orgId },
         });
       }
+      await recordEmailDomains(q, command, tenant.id, emailDomains);
       return tenant.id;
     });
 
@@ -264,11 +305,26 @@ export function createProvisioning(deps: ProvisionDeps) {
       },
       () => Promise.resolve(),
       async () => {
-        const userId = await ensureUser(admin, tenantId);
-        const oneTime = await setOneTimeCode(kc, userId, code());
-        // The body is the user ID as a JSON string (M0/M1 spike, Q6); 409: already a member.
-        await kc.post(`${R}/organizations/${orgId}/members`, userId, [201, 204, 409]);
-        return { userId, code: oneTime };
+        // The shared invitee module (F-31 §3): a new account tagged for this
+        // tenant, or an unused one it already tagged (a resumed run), gets a
+        // fresh code and joins the organization. An account someone already
+        // uses never gets a code.
+        const result = await invitees.ensureInvitee({
+          tenantId,
+          orgId,
+          email: admin.email,
+          firstName: admin.firstName,
+          lastName: admin.lastName,
+          admin: true,
+          allowNew: true,
+          allowExisting: false,
+        });
+        if (result.kind === "new") return { userId: result.subject, code: result.code };
+        throw new ProvisionRefused(
+          result.kind === "pending-elsewhere"
+            ? "The email has a pending invitation from another tenant"
+            : "The email already has an account that this command did not create or that is in use; invite it from the console once the tenant exists, or reset it with person:reset-credentials",
+        );
       },
       deps.logger,
     );
@@ -341,6 +397,14 @@ export function createProvisioning(deps: ProvisionDeps) {
       async () => {
         const userPath = `${R}/users/${person.subject}`;
         const oneTimeCode = await setOneTimeCode(kc, person.subject, code());
+        // A reset password is not an invitation code: the account counts as
+        // used from now on (F-31 Terms, "Used"), so no tenant can set a code on it.
+        const user = (await kc.get<{ attributes?: Record<string, string[]> }>(userPath)).body;
+        if (user.attributes?.[CODE_SET_AT] !== undefined) {
+          const attributes = { ...user.attributes };
+          delete attributes[CODE_SET_AT];
+          await kc.put(userPath, { ...user, attributes });
+        }
         const credentials = (
           await kc.get<{ id: string; type: string }[]>(`${userPath}/credentials`)
         ).body;
@@ -370,5 +434,22 @@ export function createProvisioning(deps: ProvisionDeps) {
     };
   }
 
-  return { createSuperAdmin, createTenant, resetCredentials };
+  /** `tenant:set-email-domains` (F-31 decision 19): replaces a tenant's email domains. */
+  async function setEmailDomains(alias: string, emailDomains: readonly string[]) {
+    if (emailDomains.length === 0) {
+      throw new ProvisionRefused("At least one email domain is required (--email-domains)");
+    }
+    const command: Command = "tenant:set-email-domains";
+    const ctx = context(command);
+    const org = await orgByAlias(alias);
+    if (org === null) throw new ProvisionRefused(`No tenant has the alias ${alias}`);
+    return deps.platformDb.platformTx(ctx, async (q) => {
+      const tenant = await findTenantByOrg(q, org.id);
+      if (tenant === null) throw new ProvisionRefused(`No tenant has the alias ${alias}`);
+      await recordEmailDomains(q, command, tenant.id, emailDomains);
+      return { tenantId: tenant.id, emailDomains: [...emailDomains] };
+    });
+  }
+
+  return { createSuperAdmin, createTenant, resetCredentials, setEmailDomains };
 }

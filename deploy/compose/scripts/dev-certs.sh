@@ -20,16 +20,16 @@ if [ ! -f "$ca/ca.pem" ]; then
   echo "dev-certs: created dev internal CA."
 fi
 
-# issue <service> <SANs> [<cert file name> <key file name>]
+# issue <service> <SANs> [<cert file name> <key file name> [<extended key usage>]]
 issue() {
-  local svc=$1 sans=$2 crt=${3:-tls.pem} key=${4:-tls.key} dir=$certs/$1
+  local svc=$1 sans=$2 crt=${3:-tls.pem} key=${4:-tls.key} usage=${5:-serverAuth} dir=$certs/$1
   mkdir -p "$dir"
   cp "$ca/ca.pem" "$dir/ca.pem"
   [ -f "$dir/$crt" ] && return 0
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$svc" \
     -keyout "$dir/$key" -out "$dir/server.csr" 2>/dev/null
   openssl x509 -req -in "$dir/server.csr" -CA "$ca/ca.pem" -CAkey "$ca/ca.key" -CAcreateserial \
-    -days "$days" -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$sans") \
+    -days "$days" -extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=%s\n' "$sans" "$usage") \
     -out "$dir/$crt" 2>/dev/null
   rm -f "$dir/server.csr"
   # Containers run as other users than the developer; the key is readable inside
@@ -43,6 +43,9 @@ issue postgres "DNS:postgres,DNS:localhost"
 issue keycloak "DNS:keycloak,DNS:localhost"
 issue objectstore "DNS:objectstore,DNS:localhost" rustfs_cert.pem rustfs_key.pem
 issue api "DNS:api"
+# api's client certificate for the provisioning broker (F-31 §3), in api's own folder.
+issue api "DNS:api" client.pem client.key clientAuth
+issue provision-broker "DNS:provision-broker"
 issue console-dev "DNS:console-dev"
 # Clients only: trust the CA, no certificate of their own.
 for client in migrate db-provision api-test realm-provision provision; do

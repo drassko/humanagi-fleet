@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ConfigError,
+  loadBrokerConfig,
   loadConfig,
   loadLifetimes,
   loadProvisionConfig,
@@ -21,6 +22,7 @@ const ENV = {
   OIDC_INTERNAL_URL: "https://keycloak:8443/auth",
   KEYCLOAK_CONSOLE_CLIENT_SECRET: "console-secret-value",
   AUTH_COOKIE_KEY: Buffer.alloc(32, 7).toString("base64url"),
+  PROVISION_BROKER_URL: "https://provision-broker:8445",
 };
 const readFile = (path: string) => Buffer.from(`contents of ${path}`);
 
@@ -159,5 +161,47 @@ describe("loadRealmConfig and loadProvisionConfig (F-04)", () => {
     });
     expect(config.db.user).toBe("humanagi_platform");
     expect(config.codeTtlS).toBe(259200);
+  });
+});
+
+describe("F-31 settings", () => {
+  it("reads the broker URL, api's client certificate and the defaults", () => {
+    const { users } = loadConfig(ENV, readFile);
+    expect(users.brokerUrl).toBe("https://provision-broker:8445");
+    expect(users.brokerTls.cert.toString()).toBe("contents of /etc/humanagi/tls/client.pem");
+    expect(users.brokerTls.key.toString()).toBe("contents of /etc/humanagi/tls/client.key");
+    expect(users).toMatchObject({
+      ratePerPersonHour: 30,
+      maxOutstanding: 500,
+      lockConnections: 4,
+      repairIntervalH: 6,
+    });
+  });
+
+  it("refuses a missing broker URL and a bad setting", () => {
+    expect(() => loadConfig({ ...ENV, PROVISION_BROKER_URL: undefined }, readFile)).toThrow(
+      "PROVISION_BROKER_URL",
+    );
+    expect(() => loadConfig({ ...ENV, INVITATION_LOCK_CONNECTIONS: "0" }, readFile)).toThrow(
+      "INVITATION_LOCK_CONNECTIONS",
+    );
+  });
+
+  it("reads the broker's own configuration, never a database", () => {
+    const cfg = loadBrokerConfig(
+      {
+        TLS_DIR: "/etc/humanagi/tls",
+        OIDC_INTERNAL_URL: "https://keycloak:8443/auth",
+        KEYCLOAK_PROVISIONER_CLIENT_SECRET: "provisioner-secret",
+      },
+      readFile,
+    );
+    expect(cfg).toMatchObject({
+      keycloakUrl: "https://keycloak:8443/auth",
+      port: 8445,
+      healthPort: 8446,
+    });
+    expect(cfg.tls.cert.toString()).toBe("contents of /etc/humanagi/tls/tls.pem");
+    expect(Object.keys(cfg)).not.toContain("db");
   });
 });

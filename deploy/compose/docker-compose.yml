@@ -119,7 +119,8 @@ services:
       timeout: 8s
       retries: 40
       start_period: 30s
-    networks: [internal, egress]
+    # `provision`: reached by the provisioning broker (F-31 §3).
+    networks: [internal, egress, provision]
 
   # TLS for browsers; serves the console's files and proxies /auth/ and /v1/
   # (F-02). The image carries the console and its configuration; only the
@@ -183,6 +184,13 @@ services:
       AUTH_SESSION_MAX_S: ${AUTH_SESSION_MAX_S:-}
       AUTH_MFA_MAX_AGE_S: ${AUTH_MFA_MAX_AGE_S:-}
       AUTH_RATE_LIMIT_PER_MIN: ${AUTH_RATE_LIMIT_PER_MIN:-}
+      # Users, roles and sites (F-31, Technical Plan §3–§8). The client
+      # certificate for the broker is certs/api/client.pem and client.key.
+      PROVISION_BROKER_URL: https://provision-broker:8445
+      INVITATION_RATE_PER_PERSON_HOUR: ${INVITATION_RATE_PER_PERSON_HOUR:-}
+      INVITATION_MAX_OUTSTANDING: ${INVITATION_MAX_OUTSTANDING:-}
+      INVITATION_LOCK_CONNECTIONS: ${INVITATION_LOCK_CONNECTIONS:-}
+      USERS_REPAIR_INTERVAL_H: ${USERS_REPAIR_INTERVAL_H:-}
     volumes:
       - ./certs/api:/etc/humanagi/tls:ro
       # Audit anchors (F-05): copy them off the host at least daily.
@@ -193,7 +201,44 @@ services:
       timeout: 4s
       retries: 20
     stop_grace_period: 15s
-    networks: [internal]
+    networks: [internal, provision]
+
+  # The provisioning broker (F-31 Technical Plan §3, ADR-0034 amendment): holds
+  # the provisioning secret and serves the six invitee verbs to api only, over
+  # mutual TLS 1.3. No database login, no published port; on the `provision`
+  # network only, where it reaches keycloak and is reached by api.
+  provision-broker:
+    # The api image (built by the api service; declared here so Compose never pulls it).
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+      target: runtime
+    image: humanagi/api:dev
+    restart: unless-stopped
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    entrypoint: ["node", "--import", "tsx", "src/provision/broker.ts"]
+    environment:
+      NODE_ENV: production
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+      TLS_DIR: /etc/humanagi/tls
+      OIDC_INTERNAL_URL: https://keycloak:8443/auth
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET is required}
+    volumes:
+      - ./certs/provision-broker:/etc/humanagi/tls:ro
+    healthcheck:
+      # The health endpoint listens on loopback only, in plain HTTP: the TLS
+      # port needs api's client certificate.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8446/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks: [provision]
 
   # The realm script (F-04, Technical Plan §7): applies what the platform owns in
   # Keycloak's realm. An explicit step, like migrate: `pnpm dev` in dev, later
@@ -344,6 +389,10 @@ networks:
   # by host firewall rules written in F-29 (ADR-0028).
   egress:
     driver: bridge
+  # The provisioning broker's own network (F-31): api, provision-broker and
+  # keycloak only, so the broker reaches nothing else.
+  provision:
+    internal: true
 
 volumes:
   postgres-data:

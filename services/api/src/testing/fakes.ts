@@ -11,6 +11,7 @@ import type { AuditEntry, Query, SessionRow, Settings } from "../db/index.js";
 import type { ServerDb } from "../server.js";
 import { IdpUnavailable, TokenInvalid, type IdClaims, type Oidc } from "../auth/oidc.js";
 import { hashSessionId } from "../auth/session.js";
+import type { BrokerClient } from "../provision/broker-client.js";
 
 export const TEST_ORIGIN = "https://console.example.test";
 
@@ -315,4 +316,49 @@ export function fakeTenantSession(
       "sec-fetch-site": "same-origin",
     },
   };
+}
+
+/**
+ * A broker client with scripted answers (F-31 route tests): records every
+ * call; `answers` per verb, defaulting to a new account with a fixed code.
+ */
+export class FakeBroker implements BrokerClient {
+  calls: { verb: string; args: unknown }[] = [];
+  answers: Partial<{ [K in keyof BrokerClient]: (args: unknown) => unknown }> = {};
+
+  #call<T>(verb: keyof BrokerClient, args: unknown, fallback: () => T): Promise<T> {
+    this.calls.push({ verb, args });
+    const scripted = this.answers[verb];
+    if (scripted === undefined) return Promise.resolve(fallback());
+    // A scripted answer may throw; the Promise executor turns that into a rejection.
+    return new Promise<T>((resolve) => resolve(scripted(args) as T));
+  }
+
+  ensureInvitee(a: Parameters<BrokerClient["ensureInvitee"]>[0]) {
+    return this.#call("ensureInvitee", a, () => ({
+      kind: "new" as const,
+      subject: `subject-${a.email}`,
+      code: "FAKECODEABCDEFGHJKLM",
+      name: `${a.firstName} ${a.lastName}`,
+      email: a.email.toLowerCase(),
+    }));
+  }
+  reissueCode(a: Parameters<BrokerClient["reissueCode"]>[0]) {
+    return this.#call("reissueCode", a, () => ({
+      kind: "code" as const,
+      code: a.discard ? null : "FAKECODE2ABCDEFGHJKL",
+    }));
+  }
+  leaveOrganization(a: Parameters<BrokerClient["leaveOrganization"]>[0]) {
+    return this.#call("leaveOrganization", a, () => undefined);
+  }
+  discardInvitee(a: Parameters<BrokerClient["discardInvitee"]>[0]) {
+    return this.#call("discardInvitee", a, () => ({ kind: "discarded" as const }));
+  }
+  taggedAccounts(a: Parameters<BrokerClient["taggedAccounts"]>[0]) {
+    return this.#call("taggedAccounts", a, () => []);
+  }
+  orgMembers(a: Parameters<BrokerClient["orgMembers"]>[0]) {
+    return this.#call("orgMembers", a, () => []);
+  }
 }
