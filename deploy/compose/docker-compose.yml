@@ -331,6 +331,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
     volumes:
       - ./postgres/provision-roles.sql:/provision/provision-roles.sql:ro
       - ./certs/db-provision:/etc/humanagi/tls:ro
@@ -371,6 +372,7 @@ services:
       TEST_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
     volumes:
       - ./certs/api-test:/etc/humanagi/tls:ro
     networks: [internal]

@@ -123,7 +123,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md` and written up in ADR-0033 
 - No reference screen exists: the design uses design-system components and the F-01 composition stories, and is reviewed by a person in both themes.
 - Moves the Sites and Users preview descriptors into `productionFeatures` (F-02) with real pages and updates the pinned-list test; adds hovering a nav tooltip to the image CSP test; uses the console's API helper (F-04's `apiFetch`, which already handles `session-changed` and `step-up-required`) and decides whether a `forbidden` refreshes `me`.
 
-### F-39 Super admin: create tenant and first tenant admin — Full — approved
+### F-39 Super admin: create tenant and first tenant admin — Full — building
 Implements: UC-19 (create part); Tenancy, identity and roles; ADR-0026; ADR-0031, ADR-0034.
 Depends on: F-31. Inputs: none.
 Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on the same provisioning service as F-04's bootstrap command; tenants carry no licence fields until F-28.

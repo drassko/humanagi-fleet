@@ -212,6 +212,21 @@ export const AUDIT_ACTIONS = {
       { additionalProperties: false },
     ),
   },
+  // F-39: written inside app.prov_invite_tenant_admin as actor system;
+  // platform_seq is the platform `requested` row that names the super admin.
+  "users.tenant_admin.platform_invited": {
+    targetKind: "membership",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        invitation_id: Uuid,
+        person_id: Uuid,
+        platform_seq: Digits,
+        outcome: Type.Union([Type.Literal("invited"), Type.Literal("renewed")]),
+      },
+      { additionalProperties: false },
+    ),
+  },
 } as const satisfies Record<string, ActionSpec>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

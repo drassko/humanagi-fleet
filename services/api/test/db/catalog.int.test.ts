@@ -11,7 +11,8 @@ interface Gap {
   gap: string;
 }
 
-const RUNTIME_ROLES = "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform')";
+const RUNTIME_ROLES =
+  "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner')";
 
 const TENANT_TABLES = `
   SELECT c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity
@@ -116,7 +117,7 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        FROM (${TENANT_TABLES}) t
        JOIN pg_class c ON c.oid = t.oid
        CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
-       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform')`,
+       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform', 'humanagi_provisioner')`,
       [],
     ],
     // SECURITY DEFINER functions: fixed search_path; owner neither superuser nor BYPASSRLS.
@@ -130,11 +131,11 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        WHERE p.pronamespace = 'app'::regnamespace AND p.prosecdef AND (r.rolsuper OR r.rolbypassrls)`,
       [],
     ],
-    // The four roles.
+    // The five roles.
     [
       `WITH expected(rolname, may_login) AS (
          VALUES ('humanagi_owner', false), ('humanagi_tenant_rw', false),
-                ('humanagi_api', true), ('humanagi_platform', true))
+                ('humanagi_api', true), ('humanagi_platform', true), ('humanagi_provisioner', true))
        SELECT 'role ' || e.rolname AS object, 'missing' AS gap
        FROM expected e LEFT JOIN pg_roles r USING (rolname) WHERE r.oid IS NULL
        UNION ALL
@@ -286,9 +287,74 @@ describe("catalog and roles", () => {
       upsert_person: {
         prosecdef: true,
         search_path: true,
-        grantees: ["humanagi_api", "humanagi_platform"],
+        grantees: ["humanagi_api", "humanagi_platform", "humanagi_provisioner"],
       },
     });
+  });
+
+  // F-39 (plan item 8): the provisioning functions, and the provisioner's
+  // exact rights: these functions and upsert_person, no table privileges.
+  it("every F-39 function is a definer with a fixed search_path and its designed grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace AND p.proname LIKE 'prov\\_%'
+       ORDER BY p.proname`,
+    );
+    const both = {
+      prosecdef: true,
+      search_path: true,
+      grantees: ["humanagi_platform", "humanagi_provisioner"],
+    };
+    expect(Object.fromEntries(result.rows.map(({ proname, ...rest }) => [proname, rest]))).toEqual({
+      prov_insert_tenant: both,
+      prov_invite_check: both,
+      prov_invite_tenant_admin: both,
+      prov_open_tenant_chain: both,
+      prov_platform_audit_append: both,
+      prov_set_email_domains: both,
+      prov_set_tenant_active: both,
+      prov_tenant: both,
+      prov_tenant_by_org: both,
+      prov_tenants: both,
+    });
+  });
+
+  it("humanagi_provisioner may execute exactly the provisioning functions and has no table privileges", async () => {
+    const functions = await superuser.query<{ proname: string }>(
+      `SELECT p.proname FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND has_function_privilege('humanagi_provisioner', p.oid, 'EXECUTE')
+       ORDER BY 1`,
+    );
+    expect(functions.rows.map((r) => r.proname)).toEqual([
+      "prov_insert_tenant",
+      "prov_invite_check",
+      "prov_invite_tenant_admin",
+      "prov_open_tenant_chain",
+      "prov_platform_audit_append",
+      "prov_set_email_domains",
+      "prov_set_tenant_active",
+      "prov_tenant",
+      "prov_tenant_by_org",
+      "prov_tenants",
+      "upsert_person",
+    ]);
+    const tables = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+       WHERE c.relnamespace = 'app'::regnamespace AND a.grantee = 'humanagi_provisioner'::regrole`,
+    );
+    expect(tables.rows).toEqual([]);
   });
 
   it("every F-31 function has its designed security, search_path and grants", async () => {
@@ -398,15 +464,22 @@ describe("catalog and roles", () => {
     });
   });
 
-  it("humanagi_platform has the same statement and idle limits as humanagi_api", async () => {
-    const result = await superuser.query<{ setting: string }>(
-      `SELECT unnest(s.setconfig) AS setting FROM pg_db_role_setting s
-       WHERE s.setrole = 'humanagi_platform'::regrole AND s.setdatabase = 0 ORDER BY 1`,
-    );
-    expect(result.rows.map((r) => r.setting)).toEqual(
-      expect.arrayContaining(["idle_in_transaction_session_timeout=60s", "statement_timeout=30s"]),
-    );
-  });
+  it.each(["humanagi_platform", "humanagi_provisioner"])(
+    "%s has the same statement and idle limits as humanagi_api",
+    async (role) => {
+      const result = await superuser.query<{ setting: string }>(
+        `SELECT unnest(s.setconfig) AS setting FROM pg_db_role_setting s
+         WHERE s.setrole = $1::regrole AND s.setdatabase = 0 ORDER BY 1`,
+        [role],
+      );
+      expect(result.rows.map((r) => r.setting)).toEqual(
+        expect.arrayContaining([
+          "idle_in_transaction_session_timeout=60s",
+          "statement_timeout=30s",
+        ]),
+      );
+    },
+  );
 
   it("connects as humanagi_api over TLS 1.3", async () => {
     const db = createDb(dbConfig("humanagi_api"), { max: 1 });

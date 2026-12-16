@@ -329,4 +329,63 @@ describe("platformDb.platformTx", () => {
       platformDb.platformTx({ requestId: "", actor: { kind: "system" } }, () => Promise.resolve()),
     ).rejects.toThrow("Request ID missing");
   });
+
+  // F-39 (plan item 9): the person actor and the provisioning append.
+  it("appends a person actor with its ID", async () => {
+    const pctx = {
+      requestId: `api:test:${randomUUID()}`,
+      actor: { kind: "person", id: seed.persons.spare } as const,
+    };
+    await platformDb.platformTx(pctx, async (q) => {
+      await insertPlatformGrant(q, seed.persons.spare);
+      q.audit({
+        action: "platform.super_admin.granted",
+        target: { kind: "person", id: seed.persons.spare },
+        details: { command: "platform:create-super-admin", person_id: seed.persons.spare },
+      });
+    });
+    const row = await superuser.query<{ actor_kind: string; actor_id: string | null }>(
+      "SELECT actor_kind, actor_id FROM app.platform_audit_events WHERE action = 'platform.super_admin.granted'",
+    );
+    expect(row.rows).toEqual([{ actor_kind: "person", actor_id: seed.persons.spare }]);
+  });
+
+  it("refuses a person actor whose ID is not a UUID before it begins", async () => {
+    let ran = false;
+    await expect(
+      platformDb.platformTx(
+        { requestId: `api:test:${randomUUID()}`, actor: { kind: "person", id: "not-a-uuid" } },
+        () => {
+          ran = true;
+          return Promise.resolve();
+        },
+      ),
+    ).rejects.toThrow("Platform actor invalid");
+    expect(ran).toBe(false);
+  });
+
+  it("fails the commit when the provisioning append is given an action outside its list", async () => {
+    const provisioning = createPlatformDb(dbConfig("humanagi_provisioner"), {
+      append: "provisioning",
+    });
+    try {
+      await expect(
+        provisioning.platformTx(PCTX(), (q) => {
+          q.audit({
+            action: "platform.super_admin.granted",
+            target: { kind: "person", id: seed.persons.spare },
+            details: { command: "platform:create-super-admin", person_id: seed.persons.spare },
+          });
+          return Promise.resolve();
+        }),
+      ).rejects.toThrow();
+      expect(
+        await count(
+          "SELECT * FROM app.platform_audit_events WHERE action = 'platform.super_admin.granted'",
+        ),
+      ).toBe(0);
+    } finally {
+      await provisioning.close();
+    }
+  });
 });

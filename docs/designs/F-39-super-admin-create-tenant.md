@@ -1189,3 +1189,28 @@ The broker's refusal codes map to these problem types as in Technical Plan §3.
 - **End to end:**
   - the shell and image projects, with axe on the new page and dialogs in both themes;
   - `pnpm test:stack`, with `STACK_TRUST_ANY_CERT=1` locally (item 40).
+
+### Build notes
+
+#### Phase 1: database and its wiring (2026-12-16)
+
+- **Built:** items 1–9.
+  - The migration is `20261218100000_console_provisioning.sql`.
+  - `db-provision`, `api-test` and `.env.example` carry `PROVISIONER_DB_PASSWORD`.
+  - `PlatformActor`, the `createPlatformDb` options and `withLock` are in `db/platform.ts`.
+  - The shared lock helper is `db/locks.ts`, and `withEmailLock` now calls it.
+- **Moved forward from Phase 2:** `users.tenant_admin.platform_invited` is added to `audit/actions.ts` now (item 19's entry), because the migration writes it and the phase gate puts an action in the same change as the code that writes it.
+- **`ProvisionRefused`:** it moved to `provision/refused.ts`, so `db/platform.ts` can raise it for `humanagi:domain-taken` without importing the service. `service.ts` re-exports it. For now it carries only a message; Phase 2 adds the refusal codes.
+- **Helpers:**
+  - `setTenantActive` and `openTenantChain` now answer whether they changed anything. `chainOpened` is removed, because `prov_open_tenant_chain` checks for itself.
+  - `TenantRow` gains `orgId`, `emailDomains` and `createdAt`.
+  - `service.ts` is adapted to the new return values; its behaviour is unchanged.
+- **Function details the plan left open:**
+  - `prov_tenants` is not `STABLE`, because it sets `app.tenant_id` per row.
+  - `prov_platform_audit_append` also refuses a `system` actor that has an ID.
+  - `prov_invite_tenant_admin` requires the invitation ID, expiry, platform sequence and request ID.
+  - Its `users.role_grant.granted` row uses F-31's detail form (`person_id`, `role`, `site_id`), with no `tenant_id`.
+- **Tests:** in `provisioner.int.test.ts`, every created tenant also has its chain opened, because the verifier that runs after each case reports a tenant without one.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (330 tests), `pnpm test:db` (the full run, plus a re-run of the three changed files after one test fix), the shell end-to-end tests, `check:docs`, both migration checks, `check-isolation.sh`, and `docker compose config` with `.env.example`.
+  - Not passed locally: the image end-to-end project. Run against the dev stack's Nginx (`humanagi/nginx-dev`), 5 of its 9 tests fail on the dev image's CSP and because the API is running. Phase 1 changes no console or Nginx code; CI's console-image job runs it against the production image.

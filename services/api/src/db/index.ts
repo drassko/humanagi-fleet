@@ -17,7 +17,8 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import type { DbConfig } from "../config.js";
 import { runAuditedTx, type Query, type TxOptions } from "./audited-tx.js";
-import { LockPoolBusy, TenantContextMissing } from "./errors.js";
+import { TenantContextMissing } from "./errors.js";
+import { tryAdvisoryLock } from "./locks.js";
 
 export { isTenantContextError, LockPoolBusy, TenantContextMissing } from "./errors.js";
 export type { AuditEntry } from "../audit/entry.js";
@@ -638,33 +639,8 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     return lockPool;
   }
 
-  async function withEmailLock<T>(key: string, fn: () => Promise<T>): Promise<T | "busy"> {
-    let client: pg.PoolClient;
-    try {
-      client = await lockPoolOf().connect();
-    } catch (err) {
-      throw new LockPoolBusy("No connection free for an email lock", { cause: err });
-    }
-    let discard = false;
-    try {
-      const locked = await client.query<{ locked: boolean }>(
-        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked",
-        [key],
-      );
-      if (!locked.rows[0]?.locked) return "busy";
-      try {
-        return await fn();
-      } finally {
-        try {
-          await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key]);
-        } catch {
-          // A destroyed connection releases its session locks.
-          discard = true;
-        }
-      }
-    } finally {
-      client.release(discard);
-    }
+  function withEmailLock<T>(key: string, fn: () => Promise<T>): Promise<T | "busy"> {
+    return tryAdvisoryLock(lockPoolOf(), key, fn);
   }
 
   async function withExclusiveRun<T>(key: string, fn: () => Promise<T>): Promise<T | null> {

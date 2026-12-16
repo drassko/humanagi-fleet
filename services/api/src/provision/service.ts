@@ -11,7 +11,6 @@ import { randomUUID } from "node:crypto";
 import type { Logger } from "@humanagi/shared";
 import { runOutsideEffect } from "../audit/outside-effect.js";
 import {
-  chainOpened,
   findPersonsByEmail,
   findTenantByOrg,
   holdsSuperAdmin,
@@ -32,6 +31,7 @@ import { CODE_SET_AT, PROVISIONED_FOR, REALM } from "../keycloak/realm/spec.js";
 import { domainAllowed } from "../users/domains.js";
 import { generateCode, setOneTimeCode } from "./credential.js";
 import { createInvitees } from "./invitee.js";
+import { ProvisionRefused } from "./refused.js";
 
 export type Command =
   | "platform:create-super-admin"
@@ -39,10 +39,7 @@ export type Command =
   | "person:reset-credentials"
   | "tenant:set-email-domains";
 
-/** A refusal the operator can act on (exit 1), as opposed to a failure (exit 2). */
-export class ProvisionRefused extends Error {
-  override name = "ProvisionRefused";
-}
+export { ProvisionRefused } from "./refused.js";
 
 export interface ProvisionDeps {
   platformDb: PlatformDb;
@@ -270,29 +267,24 @@ export function createProvisioning(deps: ProvisionDeps) {
 
     // 2–3. The tenant row (provisioning) and its audit chain.
     const tenantId = await deps.platformDb.platformTx(ctx, async (q) => {
-      let tenant = await findTenantByOrg(q, orgId);
+      let id = (await findTenantByOrg(q, orgId))?.id ?? null;
       let wrote = false;
-      if (tenant === null) {
-        tenant = {
-          id: await insertTenant(q, tenantName, orgId),
-          name: tenantName,
-          status: "provisioning",
-        };
+      if (id === null) {
+        id = await insertTenant(q, tenantName, orgId);
         wrote = true;
       }
-      if (!(await chainOpened(q, tenant.id))) {
-        await openTenantChain(q, tenant.id, ctx.requestId);
+      if (await openTenantChain(q, id, ctx.requestId)) {
         wrote = true;
       }
       if (wrote) {
         q.audit({
           action: "platform.tenant.registered",
-          target: { kind: "tenant", id: tenant.id },
-          details: { command, tenant_id: tenant.id, org_id: orgId },
+          target: { kind: "tenant", id },
+          details: { command, tenant_id: id, org_id: orgId },
         });
       }
-      await recordEmailDomains(q, command, tenant.id, emailDomains);
-      return tenant.id;
+      await recordEmailDomains(q, command, id, emailDomains);
+      return id;
     });
 
     // 4. The first admin in Keycloak: user, one-time code, membership.
@@ -345,9 +337,7 @@ export function createProvisioning(deps: ProvisionDeps) {
 
     // 6. Active: from now on, sign-in to the tenant is possible.
     await deps.platformDb.platformTx(ctx, async (q) => {
-      const tenant = await findTenantByOrg(q, orgId);
-      if (tenant?.status !== "active") {
-        await setTenantActive(q, tenantId);
+      if (await setTenantActive(q, tenantId)) {
         q.audit({
           action: "platform.tenant.created",
           target: { kind: "tenant", id: tenantId },
