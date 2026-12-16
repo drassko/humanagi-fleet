@@ -323,6 +323,7 @@ async function main(): Promise<void> {
     lockMax: BROKER_LOCK_CONNECTIONS,
     applicationName: "humanagi-broker",
     append: "provisioning",
+    onAfterCommitError: (err) => logger.error({ err }, "after-commit work failed"),
   });
   const provisioning = createProvisioning({
     platformDb,

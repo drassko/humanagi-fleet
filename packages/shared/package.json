@@ -8,7 +8,10 @@
     ".": "./src/index.ts",
     "./access": "./src/access/index.ts",
     "./access/fixtures": "./src/access/fixtures/synthetic/me.ts",
-    "./access-schema": "./src/access-schema/index.ts"
+    "./access-schema": "./src/access-schema/index.ts",
+    "./live": "./src/live/index.ts",
+    "./live/schema": "./src/live/schema.ts",
+    "./live/contract": "./src/live/contract.ts"
   },
   "files": [
     "src",

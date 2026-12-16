@@ -71,6 +71,36 @@ Design: [`docs/designs/F-31-users-roles-sites.md`](../../docs/designs/F-31-users
 - **The repair step** (`src/users/repair.ts`) runs every `USERS_REPAIR_INTERVAL_H` hours: it voids expired codes, deletes invitations 30 days after expiry, and removes leftover accounts and organization members. Its per-tenant counts in the log are the operator's signal for leftovers it could not remove.
 - **New problem types:** `last-admin`, `site-in-use`, `name-taken`, `already-member`, `member-suspended`, `pending-elsewhere`, `invitation-limit`, `invitation-in-progress` (409); `invite-needs-admin`, `email-domain-not-allowed`, `not-on-self` (403).
 
+## Live events (F-09)
+
+Live events tell the console that something changed; the console then fetches the data over REST. They carry IDs only (ADR-0011) and are best-effort: the console reloads a site's data whenever its subscription is (re)established, so nothing depends on an event arriving.
+
+**Publishing.** Every service publishes and subscribes through the `LiveBus` interface (`@humanagi/shared/live`); `tools/check_live_events.py` (CI, `pnpm check:live`) keeps `NOTIFY` and `LISTEN` out of every file but `src/db/live-pg.ts`.
+
+- Publish inside the data change's own transaction (`bus.publish(event, q)`): the event is sent only if the transaction commits, and only if its `tenantId` is the transaction's tenant (`LiveTenantMismatch` otherwise).
+- Identical events in one transaction may arrive once; order holds only within one transaction or one publisher.
+- The payload's JSON Schema and channels, for publishers in other languages, are in `packages/shared/src/live/schema/live-event.schema.json`.
+- A phase 2 broker replacing LISTEN/NOTIFY must keep commit-gated delivery with an outbox table, and keep the tenant check at publish. `liveBusContract` is the suite it must pass.
+
+**`GET /v1/live`** (WebSocket, through Nginx's `location = /v1/live`):
+
+1. **Before the upgrade:** `Origin` must be the console's origin, and `Sec-Fetch-Site`, when sent, `same-origin`; otherwise 403 `cross-site`.
+2. **After the upgrade:** the session cookie, a tenant session, the query value `context=tenant:<id>` (the tab's `X-HF-Context`), and at most 8 sockets per session. Then the server sends `{"type":"ready"}`.
+3. **Client messages:** `{"op":"subscribe","site":"<uuid>"}` and `{"op":"unsubscribe","site":"<uuid>"}`, at most 4 KiB each. A subscribe needs `fleet.view` at that site and a site of the tenant; the answer is `subscribed`, or `refused` with reason `forbidden`, `limit` (50 sites per socket) or `cancelled` (an `unsubscribe` arrived while that site's check ran; nothing to report). One subscribe check runs at a time; more than 10 waiting messages close the socket.
+4. **Server messages:** the events themselves, and `resync` (events may have been lost: reload every watched site) and `revoked` (a grant was withdrawn).
+5. **Re-check every 30 s:** the session checks of step 2 and the grants. Logout, a sign-in that replaces the session, and a member's suspension or removal close the sockets at once.
+
+| Close code | Meaning | The console |
+| --- | --- | --- |
+| 1001 | Server shutting down | Reconnects |
+| 1011 | Server error: an upgrade, subscribe check or re-check failed | Reconnects and reloads |
+| 4008 | Over 1 MiB of unsent output | Reconnects and reloads |
+| 4400 | Malformed message, or too many waiting | Stops |
+| 4401 | No session, or it ended | Asks `/v1/me`: signed out, or reloads |
+| 4403 | Not a tenant session | Stops |
+| 4409 | `context` does not match the session | Reloads the page |
+| 4429 | Too many sockets for the session | Retries every 30 s |
+
 ## Audit log
 
 Every command, configuration change, credential change made through the platform, and support access goes to the append-only, hash-chained audit log (CLAUDE.md rule 16, [ADR-0035](../../docs/adr/0035-audit-hash-chain.md)). The design is [`docs/designs/F-05-audit-log.md`](../../docs/designs/F-05-audit-log.md).

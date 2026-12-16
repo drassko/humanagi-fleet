@@ -162,7 +162,7 @@ Depends on: F-06, F-07. Inputs: 1, 2.
 - Retired robot by robot, each when it has made no legacy connection for 30 days; on the Go2-W it stays until the robot is retired.
 - If this item makes the first connection of a v1 agent or the shim to a non-dev install, set the tag `robot-proto-v1-frozen` and create its GitHub tag ruleset (ADR-0041).
 
-### F-09 Live events and WebSocket — Lite — designing
+### F-09 Live events and WebSocket — Lite — building
 Implements: System architecture (live events); D-11.
 Depends on: F-03, F-04. Inputs: none.
 - LISTEN/NOTIFY behind one internal publisher interface; WebSocket subscriptions filtered by tenant and site; the console reloads state on reconnect.

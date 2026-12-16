@@ -285,8 +285,12 @@ export function authRoutes({ db, oidc, config, now }: AuthRoutesOptions) {
 
       // A sign-in that creates a session replaces the current one (§2).
       const previous = request.cookies[SESSION_COOKIE];
-      if (previous !== undefined && previous !== "")
-        await db.sessionDelete(hashSessionId(previous));
+      if (previous !== undefined && previous !== "") {
+        const previousHash = hashSessionId(previous);
+        await db.sessionDelete(previousHash);
+        // Its live sockets close; the console then asks /v1/me and reloads (F-09).
+        request.server.live.closeSession(previousHash);
+      }
       reply.setCookie(SESSION_COOKIE, result.cookie, sessionCookieOptions());
       log.info(
         {
@@ -319,6 +323,7 @@ export function authRoutes({ db, oidc, config, now }: AuthRoutesOptions) {
           const idHash = hashSessionId(value);
           sessionHash = logHash(idHash);
           await db.sessionDelete(idHash);
+          request.server.live.closeSession(idHash);
         }
         reply.clearCookie(SESSION_COOKIE, sessionCookieOptions());
         authLog(request.log).info(

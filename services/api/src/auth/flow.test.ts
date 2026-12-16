@@ -10,11 +10,14 @@ import { MeResponseSchema } from "@humanagi/shared/access-schema";
 import type { FastifyInstance } from "fastify";
 import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LIVE_CLOSE } from "@humanagi/shared/live";
 import { NO_AUDIT_ROUTES } from "../audit/no-audit-routes.js";
+import type { LiveSocket } from "../live/hub.js";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { buildServer } from "../server.js";
 import { claims, FakeDb, FakeOidc, TEST_AUTH, TEST_ORIGIN } from "../testing/fakes.js";
 import { IdpUnavailable } from "./oidc.js";
+import { hashSessionId } from "./session.js";
 import { startSweeper } from "./sweeper.js";
 
 const T0 = new Date("2026-12-14T10:00:00Z");
@@ -415,11 +418,30 @@ describe("POST /v1/auth/callback", () => {
     noAccess(await callback(login, { state, error: "x" }, first), "login_error");
     expect(db.sessions.size).toBe(1);
 
+    // F-09: the replaced session's live sockets close at once.
+    const closed: number[] = [];
+    const socket = {
+      ws: {
+        OPEN: 1,
+        readyState: 1,
+        bufferedAmount: 0,
+        send: () => undefined,
+        close: (code: number) => closed.push(code),
+      },
+      idHash: hashSessionId(first),
+      tenantId: t.tenantId,
+      personId: "p",
+      sites: new Set<string>(),
+    } as unknown as LiveSocket;
+    app.live.add(socket);
+
     const again = await startLogin();
     oidc.next.push(claims({ authTime: T0.getTime() / 1000, orgs: [t.org] }));
     const res = await callback(again.login, { state: again.state, code: "c" }, first);
     expect(cookieOf(res, "__Host-hf_session")?.value).not.toBe(first);
     expect(db.sessions.size).toBe(1);
+    expect(closed).toEqual([LIVE_CLOSE.unauthenticated]);
+    app.live.remove(socket);
   });
 
   it("accepts only a form body up to 16 KB", async () => {

@@ -216,6 +216,8 @@ export function peopleRoutes(deps: PeopleDeps) {
               );
               if (gone.length === 0) throw new ProblemError("not-found");
               await q.query("SELECT app.session_delete_for_member($1)", [personId]);
+              // Live sockets of those sessions close once this commits (F-09).
+              q.afterCommit(() => request.server.live.closePerson(tenantId, personId));
             },
             async () => {
               try {
@@ -341,6 +343,10 @@ export function peopleRoutes(deps: PeopleDeps) {
               ]);
               if (to === "suspended") {
                 await q.query("SELECT app.session_delete_for_member($1)", [personId]);
+                // Live sockets of those sessions close once this commits (F-09).
+                const tenantId = request.principal?.tenantId;
+                if (tenantId)
+                  q.afterCommit(() => request.server.live.closePerson(tenantId, personId));
               }
               q.audit({
                 action,

@@ -104,6 +104,7 @@ describe("consoleCan", () => {
         "sites.edit",
         "users.invite_basic",
         "users.grant_basic",
+        "fleet.view",
       ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],
@@ -111,6 +112,10 @@ describe("consoleCan", () => {
         "site-manager": [siteLevel, []],
         "site-manager-all": [siteLevel, []],
         "two-grants": [siteLevel, []],
+        // F-09: every tenant role views its sites.
+        operator: [["fleet.view"], []],
+        analyst: [["fleet.view"], []],
+        viewer: [["fleet.view"], []],
       };
       expect([tenantCaps, platformCaps], persona.id).toEqual(expected[persona.id] ?? [[], []]);
     }

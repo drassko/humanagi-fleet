@@ -507,6 +507,9 @@ describe("the permission matrix (§14)", () => {
     "POST /v1/auth/callback": all(303),
     "POST /v1/auth/logout": all(200),
     "GET /v1/me": signedIn(200),
+    // F-09: a plain GET without Origin is refused before any session check;
+    // the WebSocket itself is tested in src/live/route.test.ts.
+    "GET /v1/live": all(403),
     "PUT /v1/me/settings": signedIn(204),
     "GET /v1/test/sites": { ...signedIn(200), platform: 403 },
     "GET /v1/test/users": { ...signedIn(403), tenantAdmin: 200 },

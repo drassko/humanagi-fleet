@@ -187,6 +187,8 @@ export interface Db {
 export interface DbOptions {
   /** Called when an idle pooled connection fails; pg discards it and opens a new one later. */
   onIdleError?: (err: Error) => void;
+  /** Called when a tenant transaction's afterCommit callback throws (F-09); the change stays committed. */
+  onAfterCommitError?: (err: unknown) => void;
   /** Pool size. */
   max?: number;
   /** Size of the separate pool that holds email locks (F-31 §4); default 4. */
@@ -334,6 +336,7 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
       pool,
       {
         begin: TX_PRELUDE,
+        ...(options.onAfterCommitError ? { onAfterCommitError: options.onAfterCommitError } : {}),
         async setup(client) {
           await client.query(TX_CONTEXT, [
             ctx.tenantId,

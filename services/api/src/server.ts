@@ -7,6 +7,9 @@
 import type { Server } from "node:http";
 import { BlockList, isIPv4 } from "node:net";
 import Fastify, { type FastifyHttpOptions, type FastifyInstance } from "fastify";
+import fastifyWebsocket from "@fastify/websocket";
+import { MemoryLiveBus, type LiveBus } from "@humanagi/shared/live";
+import { encodeLiveEvent } from "@humanagi/shared/live/schema";
 import type { Logger } from "@humanagi/shared";
 import { authenticatePlugin } from "./auth/authenticate.js";
 import { createOidc, type Oidc } from "./auth/oidc.js";
@@ -28,6 +31,8 @@ import type { BrokerClient } from "./provision/broker-client.js";
 import { createInvitationLimit } from "./users/invitation-limit.js";
 import { sitePeopleRoutes } from "./routes/site-people.js";
 import { siteRoutes } from "./routes/sites.js";
+import { LiveHub } from "./live/hub.js";
+import { liveRoutes, MAX_MESSAGE_BYTES, type LiveTimings } from "./live/route.js";
 
 // Private address ranges: the Docker network Nginx reaches the API from.
 const PRIVATE = new BlockList();
@@ -85,6 +90,8 @@ export interface ServerOptions {
   noAuditRoutes?: readonly NoAuditRoute[];
   /** Users, roles and sites (F-31): the broker and the invitation limits. */
   users?: { broker?: BrokerClient; ratePerPersonHour?: number; maxOutstanding?: number };
+  /** Live events (F-09): the bus (default: in memory, for tests) and the socket timings. */
+  live?: { bus?: LiveBus; timings?: Partial<LiveTimings> };
 }
 
 export interface Lifecycle {
@@ -94,6 +101,8 @@ export interface Lifecycle {
 declare module "fastify" {
   interface FastifyInstance {
     lifecycle: Lifecycle;
+    /** The live-event hub (F-09): closes a session's sockets when `api` ends the session. */
+    live: LiveHub;
   }
 }
 
@@ -106,6 +115,7 @@ export async function buildServer({
   now = () => new Date(),
   oidc,
   users = {},
+  live = {},
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -130,6 +140,14 @@ export async function buildServer({
   const app = Fastify(options as FastifyHttpOptions<Server>) as unknown as FastifyInstance;
 
   app.decorate("lifecycle", { shuttingDown: false });
+  const hub = new LiveHub(live.bus ?? new MemoryLiveBus(encodeLiveEvent), logger);
+  hub.start();
+  app.decorate("live", hub);
+  // Sockets close before the server stops; the bus belongs to the caller.
+  app.addHook("preClose", (done) => {
+    hub.closeAll();
+    done();
+  });
 
   await app.register(requestIdPlugin);
   await app.register(problemPlugin);
@@ -142,6 +160,7 @@ export async function buildServer({
     sessionMaxS: auth.sessionMaxS,
     mfaMaxAgeS: auth.mfaMaxAgeS,
   };
+  await app.register(fastifyWebsocket, { options: { maxPayload: MAX_MESSAGE_BYTES } });
   await app.register(authenticatePlugin, { db, publicOrigin: auth.publicOrigin, lifetimes, now });
   await app.register(
     healthRoutes({ ping: () => db.ping(), isShuttingDown: () => app.lifecycle.shuttingDown }),
@@ -155,6 +174,16 @@ export async function buildServer({
     });
   await app.register(authRoutes({ db, oidc: oidcClient, config: auth, now }));
   await app.register(meRoutes({ db, now }));
+  await app.register(
+    liveRoutes({
+      db,
+      hub,
+      publicOrigin: auth.publicOrigin,
+      lifetimes,
+      now,
+      ...(live.timings ? { timings: live.timings } : {}),
+    }),
+  );
   await app.register(siteRoutes());
   await app.register(peopleRoutes({ db, broker: users.broker ?? NO_BROKER, logger }));
   await app.register(sitePeopleRoutes());

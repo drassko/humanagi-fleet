@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "humanagi live event v1 (F-09)",
+  "description": "Generated from packages/shared/src/live/schema.ts; do not edit. A live event carries IDs only and at most 1024 bytes of JSON. Publish it on the channel of its family (the part of type before the first dot).",
+  "maxBytes": 1024,
+  "channels": {
+    "robot": "hf_live_robot",
+    "mission": "hf_live_mission",
+    "guide": "hf_live_guide",
+    "alarm": "hf_live_alarm",
+    "test": "hf_live_test"
+  },
+  "type": "object",
+  "required": ["v", "type", "tenantId", "siteId", "at"],
+  "properties": {
+    "v": {
+      "type": "number",
+      "const": 1
+    },
+    "type": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "test.ping"
+        }
+      ]
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "siteId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "robotId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "missionRunId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "alarmId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false,
+  "$id": "https://humanagi.io/schemas/live/v1/live-event.schema.json"
+}

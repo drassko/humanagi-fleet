@@ -26,7 +26,8 @@
     "tenant:set-email-domains": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm provision tenant:set-email-domains",
     "person:reset-credentials": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm provision person:reset-credentials",
     "audit:verify": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml exec -T api node --import tsx src/audit/verify-cli.ts",
-    "test:stack": "pnpm --filter @humanagi/console test:stack"
+    "test:stack": "pnpm --filter @humanagi/console test:stack",
+    "check:live": "python3 tools/check_live_events.py"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

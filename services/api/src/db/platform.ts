@@ -60,6 +60,8 @@ export interface PlatformDbOptions {
    * may call.
    */
   append?: "raw" | "provisioning";
+  /** Called when a transaction's afterCommit callback throws (F-09); the change stays committed. */
+  onAfterCommitError?: (err: unknown) => void;
 }
 
 const RAW_APPEND =
@@ -118,6 +120,7 @@ export function createPlatformDb(cfg: DbConfig, options: PlatformDbOptions = {})
       pool,
       {
         begin: "BEGIN",
+        ...(options.onAfterCommitError ? { onAfterCommitError: options.onAfterCommitError } : {}),
         async setup() {
           // The platform role has no tenant context; actor and request ID go
           // with each append instead.

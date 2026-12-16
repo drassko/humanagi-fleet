@@ -24,6 +24,7 @@ Approved per-feature designs from the EGM workflow, one file per backlog item: `
 | [F-31-users-roles-sites.md](F-31-users-roles-sites.md) | F-31 Users, roles and sites admin (Full) | Approved, built | 2026-12-15 | Dragan Stankovski |
 | [F-39-super-admin-create-tenant.md](F-39-super-admin-create-tenant.md) | F-39 Super admin: create tenant and first tenant admin (Full) | Done (built in six phases; CI green 2026-12-16; drift report 2026-12-16 resolved) | 2026-12-15 | Dragan Stankovski |
 | [F-06-protobuf-contract.md](F-06-protobuf-contract.md) | F-06 Protobuf contract and simulated robot (Full) | Done (built in three phases; CI green 2026-12-16) | 2026-12-16 | Dragan Stankovski |
+| [F-09-live-events.md](F-09-live-events.md) | F-09 Live events and WebSocket (Lite) | Building (checklist approved after three spec reviews) | 2026-12-16 | Dragan Stankovski |
 | [RFC-F-06-robot-protocol.md](RFC-F-06-robot-protocol.md) | F-06 brainstorm brief: robot protocol v1, the robot-side shim for today's agent | RFC | 2026-12-16 | Dragan Stankovski |
 | [RFC-m1-identity-tenancy.md](RFC-m1-identity-tenancy.md) | M0 + M1 brainstorm brief | RFC | 2026-12-13 | Dragan Stankovski |
 | [RFC-m1-keycloak-spike.md](RFC-m1-keycloak-spike.md) | Keycloak 26.8.2 spike for M1 | RFC | 2026-12-13 | Dragan Stankovski |

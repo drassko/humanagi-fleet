@@ -12,6 +12,8 @@ import type { Grant } from "@humanagi/shared/access";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
+import { LIVE_CLOSE } from "@humanagi/shared/live";
+import type { LiveSocket } from "../live/hub.js";
 import { buildServer } from "../server.js";
 import { BrokerUnavailable } from "../provision/broker-client.js";
 import { FakeBroker, FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
@@ -199,6 +201,8 @@ describe("tenant level", () => {
   });
 
   it("suspends a member, ending their sessions, and reactivates them", async () => {
+    // F-09: the member's live sockets close once the suspension commits.
+    const { socket, closed } = liveSocketOf(TARGET);
     const res = await app.inject({
       method: "POST",
       url: `/v1/people/${TARGET}/suspend`,
@@ -207,6 +211,8 @@ describe("tenant level", () => {
     expect(res.statusCode).toBe(200);
     expect(sql.some((s) => s.includes("app.session_delete_for_member"))).toBe(true);
     expect(db.audits?.[0]).toMatchObject({ action: "users.membership.suspended" });
+    expect(closed).toEqual([LIVE_CLOSE.unauthenticated]);
+    app.live.remove(socket);
 
     target = { status: "suspended", grants: [] };
     const back = await app.inject({
@@ -309,13 +315,37 @@ describe("site level", () => {
   });
 });
 
+/** A live socket of `personId` registered with the hub (F-09), recording its close codes. */
+function liveSocketOf(personId: string): { socket: LiveSocket; closed: number[] } {
+  const closed: number[] = [];
+  const socket = {
+    ws: {
+      OPEN: 1,
+      readyState: 1,
+      bufferedAmount: 0,
+      send: () => undefined,
+      close: (code: number) => closed.push(code),
+    },
+    idHash: Buffer.from(personId),
+    tenantId,
+    personId,
+    sites: new Set<string>(),
+  } as unknown as LiveSocket;
+  app.live.add(socket);
+  return { socket, closed };
+}
+
 describe("DELETE /v1/people/:personId", () => {
   const remove = (headers: Record<string, string>, personId = TARGET) =>
     app.inject({ method: "DELETE", url: `/v1/people/${personId}`, headers });
 
   it("removes the membership and its sessions first, then leaves the organization", async () => {
+    // F-09: the member's live sockets close once the removal commits.
+    const { socket, closed } = liveSocketOf(TARGET);
     const res = await remove(admin().headers);
     expect(res.statusCode).toBe(204);
+    expect(closed).toEqual([LIVE_CLOSE.unauthenticated]);
+    app.live.remove(socket);
     const del = sql.findIndex((x) => x.startsWith("DELETE FROM app.memberships"));
     const sessions = sql.findIndex((x) => x.includes("app.session_delete_for_member"));
     expect(del).toBeGreaterThanOrEqual(0);

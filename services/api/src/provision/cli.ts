@@ -174,7 +174,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   const cfg = loadProvisionConfig(process.env);
   // One lock connection: tenant:create takes the alias lock (F-39).
-  const platformDb = createPlatformDb(cfg.db, { lockMax: 1 });
+  const logger = createLogger("provision");
+  const platformDb = createPlatformDb(cfg.db, {
+    lockMax: 1,
+    onAfterCommitError: (err) => logger.error({ err }, "after-commit work failed"),
+  });
   const keycloak = new KeycloakAdmin(
     cfg.keycloakUrl,
     clientCredentialsToken(cfg.keycloakUrl, REALM, PROVISIONER_CLIENT, cfg.provisionerSecret),
@@ -184,7 +188,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     keycloak,
     publicOrigin: cfg.publicOrigin,
     codeTtlS: cfg.codeTtlS,
-    logger: createLogger("provision"),
+    logger,
   });
   const v = parsed.values;
   const ctx: PlatformContext = {

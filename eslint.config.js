@@ -126,7 +126,11 @@ export default tseslint.config(
   // console's Content Security Policy reports). A file-scoped rule replaces the
   // global one, so the pg paths are repeated.
   {
-    files: ["packages/shared/src/access/**/*.ts"],
+    files: [
+      "packages/shared/src/access/**/*.ts",
+      // The browser-safe live-event module (F-09).
+      "packages/shared/src/live/{events,bus,memory,index}.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -150,9 +154,15 @@ export default tseslint.config(
           paths: PG_PATHS,
           patterns: [
             {
-              group: ["typebox", "typebox/*", "@humanagi/shared/access-schema"],
+              group: [
+                "typebox",
+                "typebox/*",
+                "@humanagi/shared/access-schema",
+                "@humanagi/shared/live/schema",
+                "@humanagi/shared/live/contract",
+              ],
               message:
-                "The console checks /v1/me with parseMeClient; TypeBox is server-only (F-02).",
+                "The console uses the lenient parsers (parseMeClient, parseLiveEventClient); TypeBox and the live-event schema and contract are server-only (F-02, F-09).",
             },
           ],
         },

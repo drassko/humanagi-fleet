@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createLogger } from "@humanagi/shared";
 import { loadConfig } from "./config.js";
+import { PgLiveBus } from "./db/live-pg.js";
 import { createDb } from "./db/index.js";
 import { startAnchorRunner, type AnchorRunner } from "./audit/anchor-runner.js";
 import { startSweeper, type Sweeper } from "./auth/sweeper.js";
@@ -21,6 +22,7 @@ export async function main(): Promise<void> {
   logger.level = config.logLevel;
   const db = createDb(config.db, {
     onIdleError: (err) => logger.warn({ err }, "idle database connection failed"),
+    onAfterCommitError: (err) => logger.error({ err }, "after-commit work failed"),
     lockConnections: config.users.lockConnections,
   });
   const broker = createBrokerClient({
@@ -28,10 +30,16 @@ export async function main(): Promise<void> {
     ...config.users.brokerTls,
     timeoutMs: config.users.brokerTimeoutMs,
   });
+  // Live events (F-09): LISTEN/NOTIFY on dedicated connections as humanagi_api.
+  const liveBus = new PgLiveBus(config.db, {
+    onWarning: (message, err) => logger.warn({ err, event: "live.bus" }, message),
+  });
+  await liveBus.start();
   const app = await buildServer({
     config,
     db,
     logger,
+    live: { bus: liveBus },
     users: {
       broker,
       ratePerPersonHour: config.users.ratePerPersonHour,
@@ -54,6 +62,7 @@ export async function main(): Promise<void> {
     timer.unref();
     Promise.all([anchors.runner?.stop(5_000), anchors.sweeper?.stop(), anchors.repair?.stop()])
       .then(() => app.close())
+      .then(() => liveBus.close())
       .then(() => db.close())
       .then(() => process.exit(0))
       .catch((err: unknown) => {

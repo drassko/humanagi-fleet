@@ -40,6 +40,8 @@ export const CAPABILITIES = [
   "users.remove",
   "users.invite_basic",
   "users.grant_basic",
+  // Live events and, from F-10, the fleet views (F-09; CLAUDE.md §6: every role views).
+  "fleet.view",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -65,11 +67,13 @@ const SITE_LEVEL = [
   "sites.edit",
   "users.invite_basic",
   "users.grant_basic",
+  "fleet.view",
 ] as const;
 
-const NONE: RoleCapabilities = Object.freeze({
+/** Operators, analysts and viewers: view only, so far (F-09). */
+const VIEW_ONLY: RoleCapabilities = Object.freeze({
   tenantLevel: Object.freeze([]),
-  siteLevel: Object.freeze([]),
+  siteLevel: Object.freeze(["fleet.view"] as const),
 });
 
 export const ROLE_CAPABILITIES: Readonly<Record<TenantRole, RoleCapabilities>> = Object.freeze({
@@ -91,9 +95,9 @@ export const ROLE_CAPABILITIES: Readonly<Record<TenantRole, RoleCapabilities>> =
     tenantLevel: Object.freeze([]),
     siteLevel: Object.freeze(SITE_LEVEL),
   }),
-  operator: NONE,
-  analyst: NONE,
-  viewer: NONE,
+  operator: VIEW_ONLY,
+  analyst: VIEW_ONLY,
+  viewer: VIEW_ONLY,
 });
 
 export const PLATFORM_ROLE_CAPABILITIES: Readonly<

@@ -273,3 +273,56 @@ describe("the statement guard", () => {
     expect(isRetryableDbError(err)).toBe(true);
   });
 });
+
+describe("afterCommit (F-09)", () => {
+  it("runs callbacks after the commit, in order", async () => {
+    const calls: string[] = [];
+    await db.tx(ctxA(), async (q) => {
+      q.afterCommit(() => calls.push("first"));
+      q.afterCommit(() => calls.push("second"));
+      await q.query("SELECT 1");
+      expect(calls).toEqual([]);
+    });
+    expect(calls).toEqual(["first", "second"]);
+  });
+
+  it("drops callbacks when the transaction rolls back", async () => {
+    const calls: string[] = [];
+    await expect(
+      db.tx(ctxA(), async (q) => {
+        q.afterCommit(() => calls.push("never"));
+        await q.query("SELECT 1");
+        throw new Error("roll back (test)");
+      }),
+    ).rejects.toThrow("roll back (test)");
+    expect(calls).toEqual([]);
+  });
+
+  it("reports a throwing callback without failing the committed change or its connection", async () => {
+    const reported: unknown[] = [];
+    const one = createDb(dbConfig("humanagi_api"), {
+      max: 1,
+      onAfterCommitError: (e) => reported.push(e),
+    });
+    try {
+      const before = await siteCountA();
+      const value = await one.tx(ctxA(), async (q) => {
+        await addSite(q);
+        q.audit(OPENED);
+        q.afterCommit(() => {
+          throw new Error("callback failed (test)");
+        });
+        return "committed";
+      });
+      expect(value).toBe("committed");
+      expect(await siteCountA()).toBe((before ?? 0) + 1);
+      expect(reported).toHaveLength(1);
+      // The pool's only connection is still usable.
+      await expect(one.tx(ctxA(), (q) => q.query("SELECT 1 AS one"))).resolves.toEqual([
+        { one: 1 },
+      ]);
+    } finally {
+      await one.close();
+    }
+  });
+});

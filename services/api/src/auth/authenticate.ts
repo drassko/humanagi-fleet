@@ -11,7 +11,7 @@ import { canAtSite, canTenantWide, isTenantRole, type Grant } from "@humanagi/sh
 import type { FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import type { Lifetimes } from "../config.js";
-import type { Db, Query, TxOptions } from "../db/index.js";
+import type { Db, Query, SessionRow, TxOptions } from "../db/index.js";
 import {
   problem,
   ProblemError,
@@ -59,6 +59,35 @@ export interface AuthenticateOptions {
   publicOrigin: string;
   lifetimes: Lifetimes;
   now: () => Date;
+}
+
+/**
+ * The session part of the check (F-04 §4), shared with the live WebSocket's
+ * upgrade and its re-check (F-09): the session exists, has not ended, and its
+ * tenant is still active (or its platform grant still exists).
+ * `ended` with `idHash` means the caller deletes the session.
+ */
+export type SessionCheck =
+  | { kind: "ok"; row: SessionRow; tenantName: string | null }
+  | { kind: "ended"; deleteIdHash?: Buffer };
+
+export async function checkSession(
+  db: Pick<AuthDb, "sessionGet" | "tenantSummary" | "platformGrantOf">,
+  idHash: Buffer,
+  at: Date,
+  lifetimes: Lifetimes,
+): Promise<SessionCheck> {
+  const row = await db.sessionGet(idHash);
+  if (row === null) return { kind: "ended" };
+  if (sessionEnded(row, at, lifetimes)) return { kind: "ended", deleteIdHash: idHash };
+  if (row.authority === "tenant") {
+    const tenant = row.tenantId === null ? null : await db.tenantSummary(row.tenantId);
+    if (tenant === null || tenant.status !== "active")
+      return { kind: "ended", deleteIdHash: idHash };
+    return { kind: "ok", row, tenantName: tenant.name };
+  }
+  if (!(await db.platformGrantOf(row.personId))) return { kind: "ended", deleteIdHash: idHash };
+  return { kind: "ok", row, tenantName: null };
 }
 
 export const CONTEXT_HEADER = "x-hf-context";
@@ -117,7 +146,10 @@ export const authenticatePlugin = fp<AuthenticateOptions>(
       sendProblem(reply, problem(slug, request.id));
 
     const endSession = async (reply: FastifyReply, request: FastifyRequest, idHash?: Buffer) => {
-      if (idHash !== undefined) await db.sessionDelete(idHash);
+      if (idHash !== undefined) {
+        await db.sessionDelete(idHash);
+        request.server.live.closeSession(idHash);
+      }
       reply.clearCookie(SESSION_COOKIE, sessionCookieOptions());
       return refuse(reply, request, "unauthenticated");
     };
@@ -143,20 +175,10 @@ export const authenticatePlugin = fp<AuthenticateOptions>(
       const value = request.cookies[SESSION_COOKIE];
       if (value === undefined || value === "") return endSession(reply, request);
       const idHash = hashSessionId(value);
-      const row = await db.sessionGet(idHash);
       const at = now();
-      if (row === null) return endSession(reply, request);
-      if (sessionEnded(row, at, lifetimes)) return endSession(reply, request, idHash);
-
-      let tenantName: string | null = null;
-      if (row.authority === "tenant") {
-        const tenant = row.tenantId === null ? null : await db.tenantSummary(row.tenantId);
-        if (tenant === null || tenant.status !== "active")
-          return endSession(reply, request, idHash);
-        tenantName = tenant.name;
-      } else if (!(await db.platformGrantOf(row.personId))) {
-        return endSession(reply, request, idHash);
-      }
+      const checked = await checkSession(db, idHash, at, lifetimes);
+      if (checked.kind === "ended") return endSession(reply, request, checked.deleteIdHash);
+      const { row, tenantName } = checked;
 
       const background = request.headers[BACKGROUND_HEADER] === "1";
       if (!background && at.getTime() - row.lastActiveAt.getTime() >= TOUCH_EVERY_S * 1000) {

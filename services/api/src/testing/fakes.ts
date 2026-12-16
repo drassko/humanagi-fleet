@@ -71,6 +71,7 @@ export class FakeDb implements ServerDb {
     fn: (q: Query) => Promise<T>,
   ): Promise<T> {
     const key = `${ctx.tenantId}/${ctx.personId ?? ""}`;
+    const afterCommit: (() => void)[] = [];
     const q: Query = {
       query: <R extends object>(sql: string, params: unknown[] = []): Promise<R[]> => {
         const answered = this.onQuery?.(sql, params);
@@ -101,8 +102,14 @@ export class FakeDb implements ServerDb {
           },
         };
       },
+      afterCommit: (fn) => {
+        afterCommit.push(fn);
+      },
     };
-    return fn(q);
+    // As runAuditedTx: callbacks run once fn resolves (the commit), never if it throws.
+    const value = await fn(q);
+    for (const callback of afterCommit) callback();
+    return value;
   }
 
   resolveTenant = (orgId: string) => {

@@ -18,10 +18,20 @@ export interface AuditRef {
   readonly seq: bigint;
 }
 
-/** What a transaction callback may do: parameterised queries, returning rows, and audit entries. */
+/**
+ * What a transaction callback may do: parameterised queries, returning rows,
+ * audit entries, and work to run after the commit. A `Query` is also a `LiveTx`
+ * (`@humanagi/shared/live`, F-09).
+ */
 export interface Query {
   query<R extends object = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<R[]>;
   audit(entry: AuditEntry): AuditRef;
+  /**
+   * Runs `fn` after the transaction commits, in the order registered; never if
+   * it rolls back. The change is already committed when `fn` runs, so an error
+   * from `fn` is reported to `onAfterCommitError` and never thrown (F-09).
+   */
+  afterCommit(fn: () => void): void;
 }
 
 export interface TxOptions {
@@ -89,6 +99,8 @@ export interface AuditedTxSpec {
   setup(client: pg.PoolClient): Promise<void>;
   /** Appends one checked entry and returns its sequence number. */
   append(client: pg.PoolClient, entry: CheckedEntry): Promise<bigint>;
+  /** Receives an error thrown by an afterCommit callback (logged by the caller). */
+  onAfterCommitError?: (err: unknown) => void;
 }
 
 export async function runAuditedTx<T>(
@@ -107,6 +119,7 @@ export async function runAuditedTx<T>(
   client.on("error", onClientError);
   let open = true;
   const queued: { entry: CheckedEntry; ref: Ref }[] = [];
+  const afterCommit: (() => void)[] = [];
   const q: Query = {
     async query<R extends object>(sql: string, params?: unknown[]): Promise<R[]> {
       if (!open) throw new Error("Query used after its transaction ended");
@@ -126,6 +139,10 @@ export async function runAuditedTx<T>(
       const ref = new Ref();
       queued.push({ entry: checkEntry(entry), ref });
       return ref;
+    },
+    afterCommit(fn: () => void): void {
+      if (!open) throw new Error("Query used after its transaction ended");
+      afterCommit.push(fn);
     },
   };
 
@@ -162,6 +179,19 @@ export async function runAuditedTx<T>(
       throw commitError(err);
     }
     queued.forEach(({ ref }, i) => ref.commit(seqs[i] ?? 0n));
+    // Committed: a failing callback must not turn this into an error, nor
+    // touch the connection (F-09).
+    for (const callback of afterCommit) {
+      try {
+        callback();
+      } catch (err) {
+        try {
+          spec.onAfterCommitError?.(err);
+        } catch {
+          // Reporting must not fail the committed transaction either.
+        }
+      }
+    }
     return value;
   } catch (err) {
     open = false;

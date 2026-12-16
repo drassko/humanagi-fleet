@@ -35,6 +35,7 @@ function fakePlatformDb(answers: DbAnswers): PlatformDb {
     audit(): AuditRef {
       return { seq: 1n };
     },
+    afterCommit: () => undefined,
   };
   return {
     platformTx: (_ctx, fn) => fn(query),

@@ -23,6 +23,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
+    "@types/ws": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
@@ -31,6 +32,7 @@
     "@fastify/rate-limit": "catalog:",
     "@fastify/swagger": "catalog:",
     "@fastify/type-provider-typebox": "catalog:",
+    "@fastify/websocket": "catalog:",
     "@humanagi/shared": "workspace:*",
     "fastify": "catalog:",
     "fastify-plugin": "catalog:",
