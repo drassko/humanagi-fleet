@@ -187,21 +187,41 @@ describe("F-31 settings", () => {
     );
   });
 
-  it("reads the broker's own configuration, never a database", () => {
-    const cfg = loadBrokerConfig(
-      {
-        TLS_DIR: "/etc/humanagi/tls",
-        OIDC_INTERNAL_URL: "https://keycloak:8443/auth",
-        KEYCLOAK_PROVISIONER_CLIENT_SECRET: "provisioner-secret",
-      },
-      readFile,
-    );
+  // F-39 (plan item 20): the broker gains the provisioner login and the public origin.
+  const brokerEnv = {
+    TLS_DIR: "/etc/humanagi/tls",
+    OIDC_INTERNAL_URL: "https://keycloak:8443/auth",
+    KEYCLOAK_PROVISIONER_CLIENT_SECRET: "provisioner-secret",
+    PUBLIC_ORIGIN: "https://localhost:8443",
+    DB_HOST: "postgres",
+    DB_NAME: "humanagi",
+    PROVISIONER_DB_PASSWORD: SECRET,
+  };
+
+  it("reads the broker's configuration, with the provisioner's database login", () => {
+    const cfg = loadBrokerConfig(brokerEnv, readFile);
     expect(cfg).toMatchObject({
       keycloakUrl: "https://keycloak:8443/auth",
+      publicOrigin: "https://localhost:8443",
       port: 8445,
       healthPort: 8446,
+      db: {
+        host: "postgres",
+        port: 5432,
+        database: "humanagi",
+        user: "humanagi_provisioner",
+        password: SECRET,
+        caFile: "/etc/humanagi/tls/ca.pem",
+      },
     });
     expect(cfg.tls.cert.toString()).toBe("contents of /etc/humanagi/tls/tls.pem");
-    expect(Object.keys(cfg)).not.toContain("db");
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+  ])("refuses a %s provisioner password, naming the variable only", (_label, value) => {
+    const env = { ...brokerEnv, PROVISIONER_DB_PASSWORD: value };
+    expect(() => loadBrokerConfig(env, readFile)).toThrow("PROVISIONER_DB_PASSWORD");
   });
 });

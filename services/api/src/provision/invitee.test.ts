@@ -146,6 +146,50 @@ describe("ensureInvitee", () => {
   });
 });
 
+// F-39 item 25a: the code step failed after the account was created.
+describe("an account whose code step failed", () => {
+  /** An account as ensureInvitee leaves it when setting the code fails: no password. */
+  const passwordless = (email: string, options: Parameters<FakeKeycloak["addUser"]>[1] = {}) =>
+    kc.addUser(email, { passwordCreatedAt: null, ...options });
+
+  it("is unused when this platform tagged it: a retry gives it a code", async () => {
+    const u = passwordless("halfway@example.test", {
+      attributes: { [PROVISIONED_FOR]: [invitationTag(tenantA)] },
+    });
+    const r = await ensure("halfway@example.test", { allowExisting: true });
+    expect(r).toMatchObject({ kind: "new", subject: u.id });
+    expect(kc.users.get(u.id)?.attributes[CODE_SET_AT]).toBeDefined();
+  });
+
+  it("is used without a tag (single sign-on): it joins without a code", async () => {
+    const u = passwordless("sso@example.test");
+    expect(await ensure("sso@example.test", { allowExisting: true })).toMatchObject({
+      kind: "existing",
+      subject: u.id,
+    });
+  });
+
+  it("is used when linked to an identity provider, even with a tag", async () => {
+    const u = passwordless("linked@example.test", {
+      attributes: { [PROVISIONED_FOR]: [invitationTag(tenantA)] },
+      federatedIdentities: [{ identityProvider: "entra" }],
+    });
+    expect(await ensure("linked@example.test", { allowExisting: true })).toMatchObject({
+      kind: "existing",
+      subject: u.id,
+    });
+  });
+
+  it("is still another tenant's: pending-elsewhere", async () => {
+    passwordless("theirs@example.test", {
+      attributes: { [PROVISIONED_FOR]: [invitationTag(tenantB)] },
+    });
+    expect(await ensure("theirs@example.test", { allowExisting: true })).toEqual({
+      kind: "pending-elsewhere",
+    });
+  });
+});
+
 describe("reissueCode and discardInvitee", () => {
   it("sets a code only on an unused owned account; discard returns none", async () => {
     const r = await ensure("ana@example.test");

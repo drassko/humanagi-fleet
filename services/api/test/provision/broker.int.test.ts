@@ -7,8 +7,21 @@
  * kind of password write gives the credential a new creation time.
  */
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { loadRealmConfig } from "../../src/config.js";
+import { Writable } from "node:stream";
+import { createLogger } from "@humanagi/shared";
+import type pg from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  BROKER_DB_CONNECTIONS,
+  BROKER_LOCK_CONNECTIONS,
+  loadRealmConfig,
+} from "../../src/config.js";
+import { createPlatformDb, type PlatformDb } from "../../src/db/platform.js";
+import { buildBroker } from "../../src/provision/broker.js";
+import { createInvitees } from "../../src/provision/invitee.js";
+import { createProvisioning } from "../../src/provision/service.js";
+import { resetTenantTables } from "../db/fixtures/synthetic/tenants.js";
+import { connect, dbConfig } from "../db/support/connections.js";
 import {
   clientCredentialsToken,
   createdId,
@@ -22,7 +35,11 @@ import {
   REALM_ADMIN_CLIENT,
   TEST_CLIENT,
 } from "../../src/keycloak/realm/spec.js";
-import { inProcessBroker, type BrokerClient } from "../../src/provision/broker-client.js";
+import {
+  inProcessBroker,
+  PLATFORM_VERBS,
+  type BrokerClient,
+} from "../../src/provision/broker-client.js";
 
 const cfg = loadRealmConfig(process.env);
 const R = `/${REALM}`;
@@ -215,5 +232,130 @@ describe("the invitee verbs against Keycloak", () => {
       profile.attributes.find((a) => a.name === name)?.permissions?.edit;
     expect(edit("email")).toEqual(["admin"]);
     expect(edit(CODE_SET_AT)).toEqual(["admin"]);
+  });
+});
+
+// F-39 (plan item 23): the platform verbs, served by the real broker over the
+// provisioner's database login, with the dev stack's Keycloak.
+describe("the platform verbs over humanagi_provisioner", () => {
+  let superuser: pg.Client;
+  let platformDb: PlatformDb;
+  let app: Awaited<ReturnType<typeof buildBroker>>;
+  let lines: string[];
+  let superAdmin = "";
+
+  beforeAll(async () => {
+    superuser = await connect("postgres");
+    platformDb = createPlatformDb(dbConfig("humanagi_provisioner"), {
+      max: BROKER_DB_CONNECTIONS,
+      lockMax: BROKER_LOCK_CONNECTIONS,
+      applicationName: "humanagi-broker-test",
+      append: "provisioning",
+    });
+  });
+
+  afterAll(async () => {
+    await platformDb.close();
+    await superuser.end();
+  });
+
+  beforeEach(async () => {
+    await resetTenantTables(superuser);
+    const row = await superuser.query<{ id: string }>(
+      "INSERT INTO app.persons (keycloak_subject, display_name) VALUES ($1, 'Super Admin (synthetic)') RETURNING id",
+      [`subject-${randomUUID()}`],
+    );
+    superAdmin = row.rows[0]?.id ?? "";
+    await superuser.query(
+      "INSERT INTO app.platform_grants (person_id, role) VALUES ($1, 'super_admin')",
+      [superAdmin],
+    );
+    lines = [];
+    const kc = new KeycloakAdmin(
+      cfg.keycloakUrl,
+      clientCredentialsToken(cfg.keycloakUrl, REALM, PROVISIONER_CLIENT, cfg.provisionerSecret),
+    );
+    const logger = createLogger(
+      "provision-broker",
+      new Writable({
+        write(chunk: Buffer, _e, cb) {
+          lines.push(chunk.toString());
+          cb();
+        },
+      }),
+    );
+    app = await buildBroker({
+      invitees: createInvitees(kc),
+      provisioning: createProvisioning({
+        platformDb,
+        keycloak: kc,
+        publicOrigin: cfg.publicOrigin,
+        logger,
+      }),
+      logger,
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const call = (path: string, payload: object, requestId: string) =>
+    app.inject({ method: "POST", url: path, payload, headers: { "x-request-id": requestId } });
+
+  it("creates a tenant under api's request ID, never logs the code, and refuses a repeat", async () => {
+    const alias = `${PREFIX}${unique()}`;
+    const body = {
+      actorId: superAdmin,
+      name: `Synthetic ${alias}`,
+      alias,
+      emailDomains: [DOMAIN],
+      admin: { email: `first-${unique()}@${DOMAIN}`, firstName: "First", lastName: "Admin" },
+    };
+    const requestId = randomUUID();
+    const res = await call(PLATFORM_VERBS.createTenant, body, requestId);
+    expect(res.statusCode).toBe(200);
+    const created = res.json<{ tenantId: string; code: string }>();
+    expect(created.code).toHaveLength(20);
+    expect(lines.join("")).not.toContain(created.code);
+
+    const rows = await superuser.query<{ actor_kind: string; actor_id: string | null }>(
+      "SELECT DISTINCT actor_kind, actor_id FROM app.platform_audit_events WHERE request_id = $1 AND action LIKE 'platform.%'",
+      [requestId],
+    );
+    expect(rows.rows).toEqual([{ actor_kind: "person", actor_id: superAdmin }]);
+
+    const list = await call(PLATFORM_VERBS.listTenants, {}, randomUUID());
+    expect(list.json()).toEqual([
+      expect.objectContaining({ tenantId: created.tenantId, alias, awaitingFirstAdmin: true }),
+    ]);
+
+    const again = await call(PLATFORM_VERBS.createTenant, body, randomUUID());
+    expect([again.statusCode, again.json()]).toEqual([
+      409,
+      { error: "refused", code: "tenant-exists" },
+    ]);
+  });
+
+  it("refuses a create by a person without the platform grant: nothing is written", async () => {
+    await superuser.query("DELETE FROM app.platform_grants WHERE person_id = $1", [superAdmin]);
+    const requestId = randomUUID();
+    const res = await call(
+      PLATFORM_VERBS.createTenant,
+      {
+        actorId: superAdmin,
+        name: "Synthetic refused",
+        alias: `${PREFIX}${unique()}`,
+        emailDomains: [DOMAIN],
+        admin: { email: `x-${unique()}@${DOMAIN}`, firstName: "X", lastName: "Y" },
+      },
+      requestId,
+    );
+    expect(res.statusCode).toBe(502);
+    const rows = await superuser.query(
+      "SELECT 1 FROM app.platform_audit_events WHERE request_id = $1",
+      [requestId],
+    );
+    expect(rows.rows).toEqual([]);
   });
 });

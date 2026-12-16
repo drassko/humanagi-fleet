@@ -10,6 +10,7 @@
  * in the broker, which holds the database login `api` does not have.
  */
 import { Agent, fetch as undiciFetch } from "undici";
+import { PLATFORM_VERB_TIMEOUT_MS } from "../config.js";
 import type { KeycloakAdmin } from "../keycloak/admin-client.js";
 import { isRefusalCode, ProvisionRefused, type RefusalCode } from "./refused.js";
 import type { Provisioning } from "./service.js";
@@ -123,6 +124,16 @@ export class ProvisionRefusedError extends Error {
 
 export { isRefusalCode };
 
+/** An abort by AbortSignal.timeout: undici reports a TimeoutError DOMException. */
+function isTimeout(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    ((err as { name?: unknown }).name === "TimeoutError" ||
+      (err as { cause?: { name?: unknown } }).cause?.name === "TimeoutError")
+  );
+}
+
 /** The broker's verb paths (JSON POST each). */
 export const VERBS = {
   ensureInvitee: "/v1/invitee.ensure",
@@ -131,6 +142,13 @@ export const VERBS = {
   discardInvitee: "/v1/invitee.discard",
   taggedAccounts: "/v1/tenant.tagged_accounts",
   orgMembers: "/v1/org.members",
+} as const;
+
+/** The broker's platform verb paths (F-39 §3; JSON POST each, with X-Request-Id). */
+export const PLATFORM_VERBS = {
+  listTenants: "/v1/tenant.list",
+  createTenant: "/v1/tenant.create",
+  inviteTenantAdmin: "/v1/tenant.invite_admin",
 } as const;
 
 /** A service refusal as the broker client reports it. */
@@ -205,7 +223,10 @@ export interface BrokerClientConfig {
   cert: Buffer;
   key: Buffer;
   ca: Buffer;
+  /** F-31's invitee verbs. */
   timeoutMs: number;
+  /** The platform verbs (F-39); PLATFORM_VERB_TIMEOUT_MS unless a test sets it. */
+  platformTimeoutMs?: number;
 }
 
 export function createBrokerClient(cfg: BrokerClientConfig): BrokerClient {
@@ -236,6 +257,57 @@ export function createBrokerClient(cfg: BrokerClientConfig): BrokerClient {
     return (text === "" ? undefined : JSON.parse(text)) as T;
   }
 
+  /**
+   * A platform verb (F-39 §3): `api`'s request ID in X-Request-Id, a 30 s
+   * timeout, and its own error mapping: a refusal carries its code, 503
+   * carries Retry-After, and a timeout is BrokerTimeout (the broker may still
+   * finish).
+   */
+  async function platformCall<T>(path: string, requestId: string, body: unknown): Promise<T> {
+    let res: Awaited<ReturnType<typeof undiciFetch>>;
+    try {
+      res = await undiciFetch(`${cfg.url}${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          "x-request-id": requestId,
+        },
+        body: JSON.stringify(body),
+        dispatcher: agent,
+        signal: AbortSignal.timeout(cfg.platformTimeoutMs ?? PLATFORM_VERB_TIMEOUT_MS),
+      });
+    } catch (err) {
+      if (isTimeout(err)) {
+        throw new BrokerTimeout(`provision broker ${path} timed out`, { cause: err });
+      }
+      throw new BrokerUnavailable(`provision broker ${path} unreachable`, { cause: err });
+    }
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (err) {
+      if (isTimeout(err)) {
+        throw new BrokerTimeout(`provision broker ${path} timed out`, { cause: err });
+      }
+      throw new BrokerUnavailable(`provision broker ${path} failed`, { cause: err });
+    }
+    if (res.status === 200) return JSON.parse(text) as T;
+    let parsed: { error?: unknown; code?: unknown } = {};
+    try {
+      parsed = JSON.parse(text) as typeof parsed;
+    } catch {
+      // Not JSON: an error page or an empty body.
+    }
+    if (parsed.error === "refused" && isRefusalCode(parsed.code)) {
+      throw new ProvisionRefusedError(parsed.code);
+    }
+    const retry = Number(res.headers.get("retry-after"));
+    throw new BrokerUnavailable(`provision broker ${path} answered ${res.status}`, {
+      ...(res.status === 503 && Number.isFinite(retry) && retry > 0 ? { retryAfter: retry } : {}),
+    });
+  }
+
   return {
     ensureInvitee: (a) => call(VERBS.ensureInvitee, a),
     reissueCode: (a) => call(VERBS.reissueCode, a),
@@ -251,10 +323,9 @@ export function createBrokerClient(cfg: BrokerClientConfig): BrokerClient {
         )
       ).map((t) => ({ ...t, createdAt: t.createdAt === null ? null : new Date(t.createdAt) })),
     orgMembers: (a) => call(VERBS.orgMembers, a),
-    // The HTTP calls for the platform verbs arrive with the broker's verbs (F-39 Phase 3).
-    listTenants: () => Promise.reject(new BrokerUnavailable("tenant.list is not served yet")),
-    createTenant: () => Promise.reject(new BrokerUnavailable("tenant.create is not served yet")),
-    inviteTenantAdmin: () =>
-      Promise.reject(new BrokerUnavailable("tenant.invite_admin is not served yet")),
+    listTenants: (requestId) => platformCall(PLATFORM_VERBS.listTenants, requestId, {}),
+    createTenant: (requestId, body) => platformCall(PLATFORM_VERBS.createTenant, requestId, body),
+    inviteTenantAdmin: (requestId, body) =>
+      platformCall(PLATFORM_VERBS.inviteTenantAdmin, requestId, body),
   };
 }

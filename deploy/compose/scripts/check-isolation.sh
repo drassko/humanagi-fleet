@@ -219,11 +219,20 @@ code=$(broker_call client.pem client.key)
 probe "$broker" -k --tlsv1.3 https://keycloak:8443/auth/realms/humanagi
 [ "$CODE" = 200 ] && pass "provision-broker reaches keycloak over TLS 1.3" \
   || fail "provision-broker cannot reach keycloak ($CODE)"
-for target in postgres:5432 objectstore:9000 nginx:443; do
+# F-39 (ADR-0040): the broker reaches postgres for its provisioner login.
+docker exec "$broker" node -e 'require("net").connect(5432,"postgres").on("connect",()=>process.exit(0)).on("error",()=>process.exit(1))' \
+  && pass "provision-broker reaches postgres" || fail "provision-broker cannot reach postgres"
+for target in objectstore:9000 nginx:443; do
   probe "$broker" -k "https://${target}/"
   [ "$CODE" = 000 ] && pass "provision-broker cannot reach ${target%%:*}" \
     || fail "provision-broker reached ${target%%:*} ($CODE)"
 done
+# Its login executes the provisioning functions only: no table privileges.
+# Over the local socket (trust, pg_hba.conf), so no password is needed here.
+out=$(docker exec "$pg" sh -c 'psql -U humanagi_provisioner -d "$POSTGRES_DB" -c "select 1 from app.platform_grants"' 2>&1 || true)
+grep -qi 'permission denied' <<<"$out" \
+  && pass "humanagi_provisioner cannot read app.platform_grants" \
+  || fail "humanagi_provisioner read app.platform_grants: $out"
 
 # PostgreSQL is probed with psql inside its own container, over TCP to its
 # service name; both attempts must fail before any password is asked for.

@@ -610,7 +610,7 @@ The backlog asks for "an additional tenant admin to an existing tenant" without 
 The phases:
 1. **Database and its wiring:** the migration, the provisioner login and its password in Compose and the tests, the `prov_*` helpers, the platform actor in `platformTx`, the audit wrapper, and the shared lock helper.
 2. **Service:** explicit context, refusal codes, `createTenant` on the invited model with D5, `inviteTenantAdmin` for the first admin, `listTenants`, the broker client's interface and the fakes, and the CLI.
-3. **Broker:** its database login, pools, verbs, request IDs, network, and the HTTP client.
+3. **Broker:** its database login, pools, verbs, request IDs, network, and the HTTP client; and the "unused" rule for an account whose code step failed (item 25a).
 4. **API routes:** problem types, the routes, wiring, OpenAPI.
 5. **Console:** the Tenants page and its tests.
 6. **Stack journey and documents:** the end-to-end test, ADR-0040, ADR notes, CLAUDE.md, the architecture document, the backlog and the guides.
@@ -972,6 +972,25 @@ The broker's refusal codes map to these problem types as in Technical Plan §3.
   - Keep the probes that it cannot reach objectstore or nginx.
   - Add a grant probe: `docker exec "$pg" psql -U humanagi_provisioner -d <db> -c 'select 1 from app.platform_grants'` over the local socket (`trust`, `pg_hba.conf:5`). It must fail with "permission denied".
 
+##### 25a. `services/api/src/provision/invitee.ts`, `services/api/src/testing/fake-keycloak.ts`, `services/api/src/provision/invitee.test.ts`, `services/api/test/provision/provision.int.test.ts` (Modify)
+
+Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
+
+- **Type / Scope:** F-31's "unused" rule, for an account whose code step failed.
+- **The gap:** `ensureInvitee` creates the account, then sets the code. If setting the code fails, the account has no password and no `humanagi.code_set_at`, so the rule counts it as used. A resumed create, or a re-invite, then joins it without a code, and the admin can never sign in.
+- **Proposed changes:**
+  - `isUnused` also counts as unused an account that:
+    - has no password credential;
+    - carries a `humanagi.provisioned_for` tag, so this platform created it;
+    - has no identity-provider link (`GET /users/{id}/federated-identity` is empty).
+
+    Nobody can have signed in to such an account. An account that signs in through single sign-on has no tag; one that was later linked to an identity provider has a link.
+  - Ownership is unchanged: `owned` still requires the calling tenant's tag, and no other organization.
+  - The fake Keycloak answers `GET /users/{id}/federated-identity`.
+  - **Tests:**
+    - unit tests: a tagged account with no password gets a code; an untagged one, and a tagged one with a link, count as used;
+    - the integration test's resume cases include a failure at the code step.
+
 #### Phase 4: the API routes
 
 ##### 26. `services/api/src/routes/schemas.ts`, `services/api/src/routes/invitations.ts`, `services/api/src/provision/broker.ts` (Modify)
@@ -1241,3 +1260,23 @@ The broker's refusal codes map to these problem types as in Technical Plan §3.
 - **Gate:**
   - Passed: lint, typecheck, `pnpm test` (351 tests), `pnpm test:db` (315 tests, the full run), the shell end-to-end tests (35), `pnpm test:stack` (22 tests), `check:docs`, `check:workspaces`, both migration checks, `check-isolation.sh`, and a run of two command-line refusals through the `provision` container.
   - Not run locally: the image end-to-end project, as in Phase 1.
+
+#### Phase 3: the broker (2026-12-16)
+
+- **Built:** items 20–25 and 25a.
+  - The broker serves `tenant.list`, `tenant.create` and `tenant.invite_admin` over the `humanagi_provisioner` login.
+  - `api`'s HTTP client calls them with `X-Request-Id`, a 30 s timeout and the §3 error mapping.
+  - `postgres` joins the `provision` network, and the isolation check probes the new route and the login's lack of table rights.
+- **CI after Phase 2:** green, including console-stack.
+- **Broker details the plan left open:**
+  - Without a provisioning service, the platform verbs answer 503. Only the unit tests build a broker without one.
+  - The three command-line-only refusal codes answer 422 if they ever reach the broker.
+  - `tenant.list` runs as `system`, because its body names no actor.
+  - A person without the platform grant is refused by `prov_platform_audit_append` when the first audit row is written. That surfaces as a 502, with nothing written; the integration test checks it.
+- **Client:** `BrokerClientConfig.platformTimeoutMs` is optional and defaults to `PLATFORM_VERB_TIMEOUT_MS`. It exists so the client test can check the `BrokerTimeout` mapping without waiting 30 s. A new `broker-client.test.ts` runs against a local plain-HTTP server.
+- **Item 25a:** `isUnused` also counts as unused an account that carries the platform's tag, has no password, and has no identity-provider link. This costs one more Keycloak read for an account with no password. Accounts listed by F-31's repair step follow the same rule, so the repair can now discard such an account once its invitation expires.
+- **Operations note:** moving `postgres` onto the `provision` network recreates the container. Keycloak answered 500 to the broker's sign-in until it reconnected to the database, about 20 seconds later. `humanagi upgrade` restarts the stack, so only a hand-run `docker compose up -d postgres` shows this.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (386 tests), `pnpm test:db` (319 tests, the full run), the shell end-to-end tests (35), `pnpm test:stack` (22), `check:docs`, `check:workspaces`, both migration checks, `docker compose config` with `.env.example`, and `check-isolation.sh` against the recreated stack.
+  - Also checked: a live `tenant.list` from `api` over mutual TLS.
+  - Not run locally: the image end-to-end project, as before.

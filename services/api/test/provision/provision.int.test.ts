@@ -305,6 +305,11 @@ describe.each(MODES)("as %s", (_label, role, append) => {
         (url: string, method: string) => method === "POST" && /\/organizations$/.test(url),
       ],
       ["the account", (url: string, method: string) => method === "POST" && /\/users$/.test(url)],
+      // F-39 item 25a: the account exists with no password; the retry still gives a code.
+      [
+        "the code",
+        (url: string, method: string) => method === "PUT" && url.endsWith("/reset-password"),
+      ],
       [
         "the membership",
         (url: string, method: string) => method === "POST" && url.endsWith("/members"),

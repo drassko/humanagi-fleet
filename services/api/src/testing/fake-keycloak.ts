@@ -21,6 +21,8 @@ export interface FakeUser {
   attributes: Record<string, string[]>;
   /** The password credential's creation time, or null without a password. */
   passwordCreatedAt: number | null;
+  /** Identity-provider links (F-39: an SSO-linked account is used). */
+  federatedIdentities?: { identityProvider: string }[];
 }
 
 export class FakeKeycloak {
@@ -97,6 +99,7 @@ export class FakeKeycloak {
     const view = (u: FakeUser): Omit<FakeUser, "passwordCreatedAt"> => {
       const rest: Partial<FakeUser> = { ...u };
       delete rest.passwordCreatedAt;
+      delete rest.federatedIdentities;
       return rest as Omit<FakeUser, "passwordCreatedAt">;
     };
     let m: RegExpMatchArray | null;
@@ -154,6 +157,11 @@ export class FakeKeycloak {
       if (!user) return answer(404);
       user.passwordCreatedAt = this.#clock += 1;
       return answer(204);
+    }
+    if ((m = path.match(/^\/users\/([^/]+)\/federated-identity$/)) && method === "GET") {
+      const user = this.users.get(m[1] ?? "");
+      if (!user) return answer(404);
+      return answer(200, user.federatedIdentities ?? []);
     }
     if ((m = path.match(/^\/users\/([^/]+)\/credentials$/)) && method === "GET") {
       const user = this.users.get(m[1] ?? "");

@@ -51,7 +51,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
-    networks: [internal]
+    # provision: the broker's database login (F-39, ADR-0040).
+    networks: [internal, provision]
 
   objectstore:
     image: rustfs/rustfs:1.0.7
@@ -205,8 +206,10 @@ services:
 
   # The provisioning broker (F-31 Technical Plan §3, ADR-0034 amendment): holds
   # the provisioning secret and serves the six invitee verbs to api only, over
-  # mutual TLS 1.3. No database login, no published port; on the `provision`
-  # network only, where it reaches keycloak and is reached by api.
+  # mutual TLS 1.3. No published port; on the `provision` network only, where
+  # it reaches keycloak and postgres and is reached by api. From F-39
+  # (ADR-0040) it serves three platform verbs, with the database login
+  # humanagi_provisioner, which may only execute the provisioning functions.
   provision-broker:
     # The api image (built by the api service; declared here so Compose never pulls it).
     build:
@@ -218,6 +221,8 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     entrypoint: ["node", "--import", "tsx", "src/provision/broker.ts"]
     environment:
       NODE_ENV: production
@@ -225,6 +230,11 @@ services:
       TLS_DIR: /etc/humanagi/tls
       OIDC_INTERNAL_URL: https://keycloak:8443/auth
       KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET is required}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
     volumes:
       - ./certs/provision-broker:/etc/humanagi/tls:ro
     healthcheck:
@@ -391,8 +401,9 @@ networks:
   # by host firewall rules written in F-29 (ADR-0028).
   egress:
     driver: bridge
-  # The provisioning broker's own network (F-31): api, provision-broker and
-  # keycloak only, so the broker reaches nothing else.
+  # The provisioning broker's own network (F-31): api, provision-broker,
+  # keycloak and postgres only (postgres from F-39), so the broker reaches
+  # nothing else.
   provision:
     internal: true
 

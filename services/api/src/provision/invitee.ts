@@ -8,7 +8,8 @@
  * account: the account is owned by the calling tenant (tagged for it, and in
  * no other organization) and unused (Terms: UPDATE_PASSWORD pending and the
  * password still the one this module set, by its creation time in
- * `humanagi.code_set_at`). Codes are never logged.
+ * `humanagi.code_set_at`; or, from F-39, a tagged account with no password
+ * and no identity-provider link). Codes are never logged.
  */
 import { createHash } from "node:crypto";
 import { createdId, KeycloakError, type KeycloakAdmin } from "../keycloak/admin-client.js";
@@ -118,11 +119,28 @@ export function createInvitees(kc: KeycloakAdmin, options: { code?: () => string
     return tag === invitationTag(tenantId) || tag === tenantId;
   };
 
+  async function hasIdentityProviderLink(subject: string): Promise<boolean> {
+    const links = (await kc.get<unknown[]>(`${R}/users/${subject}/federated-identity`)).body;
+    return links.length > 0;
+  }
+
+  /**
+   * Unused: nobody can have signed in. Either the password is still the code
+   * this module set (UPDATE_PASSWORD pending, `humanagi.code_set_at` matching),
+   * or (F-39 item 25a) the code step failed after the account was created: an
+   * account this platform tagged, with no password and no identity-provider
+   * link. An account that signs in through single sign-on has no tag.
+   */
   async function isUnused(u: KcUser): Promise<boolean> {
+    const created = await passwordCreatedAt(u.id);
+    if (created === null) {
+      if (u.attributes?.[PROVISIONED_FOR]?.[0] === undefined) return false;
+      return !(await hasIdentityProviderLink(u.id));
+    }
     if (!(u.requiredActions ?? []).includes("UPDATE_PASSWORD")) return false;
     const recorded = u.attributes?.[CODE_SET_AT]?.[0];
     if (recorded === undefined) return false;
-    return String(await passwordCreatedAt(u.id)) === recorded;
+    return String(created) === recorded;
   }
 
   async function owned(u: KcUser, tenantId: string, orgId: string): Promise<boolean> {

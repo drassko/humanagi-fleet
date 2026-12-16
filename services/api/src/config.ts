@@ -43,8 +43,14 @@ export interface UsersConfig {
   repairIntervalH: number;
 }
 
-/** The provisioning broker's own configuration (F-31 §3): Keycloak, never the database. */
+/**
+ * The provisioning broker's own configuration (F-31 §3): Keycloak, and from
+ * F-39 the `humanagi_provisioner` login, which may only call the provisioning
+ * functions (ADR-0040).
+ */
 export interface BrokerConfig {
+  db: DbConfig;
+  publicOrigin: string;
   keycloakUrl: string;
   provisionerSecret: string;
   port: number;
@@ -209,17 +215,31 @@ export function loadRealmConfig(env: Env): RealmConfig {
   };
 }
 
-export function loadProvisionConfig(env: Env): ProvisionConfig {
-  const tlsDir = required(env, "TLS_DIR");
+/** A platform database login from the environment: host, port and name, and one role's password. */
+function dbFromEnv(env: Env, user: string, passwordVariable: string): DbConfig {
   return {
-    db: {
-      host: required(env, "DB_HOST"),
-      port: port(env, "DB_PORT", 5432),
-      database: required(env, "DB_NAME"),
-      user: "humanagi_platform",
-      password: required(env, "PLATFORM_DB_PASSWORD"),
-      caFile: join(tlsDir, "ca.pem"),
-    },
+    host: required(env, "DB_HOST"),
+    port: port(env, "DB_PORT", 5432),
+    database: required(env, "DB_NAME"),
+    user,
+    password: required(env, passwordVariable),
+    caFile: join(required(env, "TLS_DIR"), "ca.pem"),
+  };
+}
+
+// F-39 (Technical Plan §3): named constants, not settings.
+/** How long `api` waits for a platform verb; F-31's verbs keep 10 s. */
+export const PLATFORM_VERB_TIMEOUT_MS = 30_000;
+/** Tenant creations and re-invites per super admin per hour (D1). */
+export const PLATFORM_ACTIONS_PER_HOUR = 20;
+/** The broker's transaction pool. */
+export const BROKER_DB_CONNECTIONS = 4;
+/** The broker's lock pool, separate so a held lock never starves the transactions. */
+export const BROKER_LOCK_CONNECTIONS = 2;
+
+export function loadProvisionConfig(env: Env): ProvisionConfig {
+  return {
+    db: dbFromEnv(env, "humanagi_platform", "PLATFORM_DB_PASSWORD"),
     keycloakUrl: httpsUrl(env, "OIDC_INTERNAL_URL"),
     provisionerSecret: required(env, "KEYCLOAK_PROVISIONER_CLIENT_SECRET"),
     publicOrigin: origin(env, "PUBLIC_ORIGIN"),
@@ -278,6 +298,8 @@ export function loadBrokerConfig(
 ): BrokerConfig {
   const tlsDir = required(env, "TLS_DIR");
   return {
+    db: dbFromEnv(env, "humanagi_provisioner", "PROVISIONER_DB_PASSWORD"),
+    publicOrigin: origin(env, "PUBLIC_ORIGIN"),
     keycloakUrl: httpsUrl(env, "OIDC_INTERNAL_URL"),
     provisionerSecret: required(env, "KEYCLOAK_PROVISIONER_CLIENT_SECRET"),
     port: port(env, "BROKER_PORT", 8445),
