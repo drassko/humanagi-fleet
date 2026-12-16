@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-31 ([`docs/designs/F-31-users-roles-sites.md`](../designs/F-31-users-roles-sites.md)); the decision was taken in the M0/M1 brainstorm (decisions 3, 8 and 13 in [`docs/designs/RFC-m1-identity-tenancy.md`](../designs/RFC-m1-identity-tenancy.md)); the mechanism part below was written in F-04. F-39 reuses the invitation mechanism for a new tenant's first admin.
+- **Amended by:** ADR-0040 (the platform's first-admin invitations; see the note below)
 
 ## Context
 
@@ -71,6 +72,15 @@ M1 has no application email. A tenant admin must be able to add people from the 
 
 - Application email arrives (a phase 2 SMTP relay): invitations by email could replace the handed-over code.
 - A customer needs invitations without email domains (for example contractors on many domains).
+
+## Amended by ADR-0040 (2026-12-16)
+
+F-39 ([`docs/designs/F-39-super-admin-create-tenant.md`](../designs/F-39-super-admin-create-tenant.md), decisions D2 and D4) extends this record to the super admin's platform action:
+
+- **The first admin is invited.** A new tenant's first admin, created from the command line or the console, gets an `invited` membership with the same 7-day expiry. Their first sign-in activates it.
+- **Existing accounts.** The super admin's create and first-admin re-invite accept an existing account without a code, as a tenant admin's invitation does. A new account must still be inside the tenant's email domains.
+- **The re-invite is limited.** The super admin may invite a tenant admin only while the tenant has no active tenant admin; after that, the tenant's own admins invite.
+- **The "unused" rule, widened.** An account that carries the platform's tag, has no password and has no identity-provider link also counts as unused. This covers an account whose code step failed. It gets a code on a resumed run or a re-invite, and the repair step may discard it once its invitation expires.
 
 ## References
 

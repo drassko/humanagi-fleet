@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below)
 
 ## Context
 
@@ -142,6 +143,16 @@ New definer functions, each `SECURITY DEFINER` with a fixed `search_path` and it
 - for `humanagi_api`, recorded relaxations: `app.platform_grant_for_email(email)` (one boolean about a person outside the tenant, so a super admin is never invited) and `app.repair_tenants()` (every active tenant and its organization, for the repair step only).
 
 `app.upsert_person` is now also called with a subject the provisioning broker returned (an invitee's account), not only one from a verified ID token. The last-tenant-admin rule is a deferred constraint trigger (`SECURITY INVOKER`, READ COMMITTED required) with its own advisory-lock namespace.
+
+## Amended by ADR-0040 (2026-12-16)
+
+F-39 ([`docs/designs/F-39-super-admin-create-tenant.md`](../designs/F-39-super-admin-create-tenant.md), Technical Plan §1) adds a row to the role table:
+
+| Role | Purpose | Logs in |
+| --- | --- | --- |
+| `humanagi_provisioner` | The provisioning broker's login. `USAGE` on schema `app`, no table privileges; `EXECUTE` only on the `app.prov_*` functions, `app.prov_platform_audit_append` and `app.upsert_person` | Yes |
+
+A catalog test pins its grants. The definer functions it calls are owned by `humanagi_owner` and set the tenant context themselves, so the tenant tables stay reachable only through owner-defined entry points.
 
 ## References
 

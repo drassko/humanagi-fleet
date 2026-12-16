@@ -53,6 +53,20 @@ def test_missing_decision_fails(copy: Path) -> None:
     assert any(e.startswith("decision IDs") for e in drift.run(copy))
 
 
+def test_accepted_adr_without_decision_id_is_skipped(copy: Path) -> None:
+    text = (copy / drift.ADR_INDEX).read_text(encoding="utf-8")
+    row = next(l for l in text.splitlines() if l.startswith("| [0040]"))
+    assert "| — |" in row
+    assert not any(e.startswith("decision IDs") for e in drift.run(copy))
+
+
+def test_accepted_adr_with_unknown_decision_id_fails(copy: Path) -> None:
+    text = (copy / drift.ADR_INDEX).read_text(encoding="utf-8")
+    row = next(l for l in text.splitlines() if l.startswith("| [0040]"))
+    edit(copy, drift.ADR_INDEX, row, row.replace("| — |", "| D-40 |", 1))
+    assert any("only in accepted ADRs ['D-40']" in e for e in drift.run(copy))
+
+
 def test_changed_token_fails(copy: Path) -> None:
     edit(copy, drift.TOKENS_CSS, "--accent:#6B9BFF;", "--accent:#6B9BFE;")
     errors = drift.run(copy)

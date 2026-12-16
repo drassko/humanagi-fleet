@@ -84,11 +84,20 @@ def first_code_name(cell: str) -> str:
 
 # ---------- the checks ----------
 
+DECISION_ID = re.compile(r"D-\d+")
+
+
 def check_decisions(claude: str, design: str, adr_index: str) -> list[str]:
     c = {r[0] for r in first_table(section(claude, "## 17."))[1]}
     d = {r[0] for r in first_table(after(design, "*Table 24 "))[1]}
     _, rows = first_table(after(adr_index, "## Index"))
-    a = {r[1] for r in rows if len(r) > 4 and r[4].startswith("Accepted")}
+    # Only rows that carry a decision ID: an ADR that refines existing
+    # decisions without one of its own (ADR-0040) has "—" in that column.
+    a = {
+        r[1]
+        for r in rows
+        if len(r) > 4 and r[4].startswith("Accepted") and DECISION_ID.fullmatch(r[1])
+    }
     errors = []
     for name, ids in (("design document Table 24", d), ("accepted ADRs", a)):
         if c != ids:

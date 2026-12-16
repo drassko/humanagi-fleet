@@ -158,7 +158,7 @@ The two highlighted services are the only ones robots talk to. In phase 2, an MQ
 | `postgres` | PostgreSQL 17, TimescaleDB, PostGIS | All structured data, time series, map geometry, job queue (pg-boss), live events (LISTEN/NOTIFY) |
 | `objectstore` | RustFS 1.0 (S3 API), single-node mode | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 instead |
 | `keycloak` | Keycloak | Login, SSO with Entra ID or LDAP, MFA (required for admins), roles, OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
-| `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret; serves invitation verbs to `api` only, over mutual TLS 1.3; no database login, no published port; on its own network with `api` and `keycloak` (F-31, ADR-0034) |
+| `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret and the provisioning database login (`humanagi_provisioner`, limited to the provisioning functions); serves invitation and tenant verbs to `api` only, over mutual TLS 1.3; no published port; on its own network with `api`, `keycloak` and `postgres` (F-31, F-39, ADR-0034, ADR-0040) |
 | `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
 | `exporter` | Python | Pushes exports to customer cloud storage, sends webhooks and application emails; outbound access to its configured targets only (ADR-0028) |
 
@@ -227,7 +227,7 @@ Every connection is opened from the less trusted side towards the platform, and 
 | `exporter` | Customer storage endpoints, webhook URLs, cloud sign-in endpoints; SMTP relay | Outbound HTTPS 443 to configured hosts; SMTP 587 to the configured relay | Blocked |
 | `keycloak` | Tenants' identity providers; SMTP relay | HTTPS 443 and LDAPS 636 to configured hosts; SMTP 587 to the configured relay | Blocked |
 | `api`, `robot-link`, `ingest`, data services, `nginx` | Anything outside the platform | **Nothing**: internal-only Docker networks | — |
-| `provision-broker` | `keycloak` only (its own internal network, shared with `api` and `keycloak`) | HTTPS to Keycloak's admin API; it answers only `api`'s client certificate | Blocked |
+| `provision-broker` | `keycloak` and `postgres` only (its own internal network, shared with `api`, `keycloak` and `postgres`) | HTTPS to Keycloak's admin API; PostgreSQL as `humanagi_provisioner`; it answers only `api`'s client certificate (F-39, ADR-0040) | Blocked |
 
 *Table 8 - Security controls*
 

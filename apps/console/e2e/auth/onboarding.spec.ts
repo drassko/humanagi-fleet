@@ -8,6 +8,9 @@
  * - each first sign-in works with its code;
  * - a revoke, a suspend and a removal take effect on the next request.
  *
+ * A second journey (F-39 plan item 40): the super admin creates a tenant on
+ * the Tenants page, and its first admin signs in with the code.
+ *
  * The codes pass through this test, so it records no trace, screenshot or
  * video: they are never written to disk (rule 15).
  */
@@ -28,13 +31,13 @@ const run = Date.now().toString(36);
 async function newContext(
   browser: Browser,
   info: TestInfo,
-  admin = false,
+  state?: "tenantAdmin" | "superAdmin",
 ): Promise<BrowserContext> {
   const options: Parameters<Browser["newContext"]>[0] = {
     ignoreHTTPSErrors: info.project.use.ignoreHTTPSErrors ?? false,
   };
   if (info.project.use.baseURL !== undefined) options.baseURL = info.project.use.baseURL;
-  if (admin) options.storageState = statePath("tenantAdmin");
+  if (state !== undefined) options.storageState = statePath(state);
   return browser.newContext(options);
 }
 
@@ -120,7 +123,7 @@ test("one onboarding: sites, invitations, first sign-ins, then revoke, suspend a
   const south = `South ${run}`;
 
   // The tenant admin creates two sites.
-  const adminContext = await newContext(browser, info, true);
+  const adminContext = await newContext(browser, info, "tenantAdmin");
   const admin = await adminContext.newPage();
   await admin.goto("/sites");
   await addSite(admin, north);
@@ -179,4 +182,59 @@ test("one onboarding: sites, invitations, first sign-ins, then revoke, suspend a
   expect((await me(secondContext)).status).toBe(401);
 
   for (const c of [adminContext, secondContext, managerContext, operatorContext]) await c.close();
+});
+
+test("the super admin creates a tenant on the Tenants page, and its first admin signs in", async ({
+  browser,
+}, info) => {
+  test.setTimeout(180_000);
+  // Its own domain: a domain belongs to one tenant (F-39 D6).
+  const domain = `${run}-c.${readPeople().domain}`;
+  const alias = `onb-${run}`;
+  const name = `Onboard Plant ${run}`;
+
+  const superContext = await newContext(browser, info, "superAdmin");
+  const page = await superContext.newPage();
+  await page.goto("/tenants");
+  // The platform routes need a recent second factor; past it, the console sends
+  // the super admin to Keycloak for a step-up first.
+  if (new URL(page.url()).pathname.startsWith("/auth/")) {
+    await completeKeycloakSignIn(page, readPeople().superAdmin);
+  }
+  await expect(page.getByRole("heading", { name: "Tenants" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Create tenant" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a tenant" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  await dialog.getByRole("textbox", { name: "Alias" }).fill(alias);
+  await dialog.getByRole("textbox", { name: "Email domains" }).fill(domain);
+  const first = person("first-admin");
+  first.email = `first-admin-${run}@${domain}`;
+  await dialog.getByRole("textbox", { name: "First admin's email" }).fill(first.email);
+  await dialog.getByRole("textbox", { name: "First name" }).fill("Fia");
+  await dialog.getByRole("textbox", { name: "Last name" }).fill(`First ${run}`);
+  await dialog.getByRole("button", { name: "Create tenant" }).click();
+
+  const result = page.getByRole("dialog", { name: `${name} created` });
+  const link = await result.getByRole("textbox", { name: "Invitation link" }).inputValue();
+  const code = await result.getByRole("textbox", { name: "One-time code" }).inputValue();
+  expect(link).toContain(`org=${alias}`);
+  expect(link).toContain("step_up=1");
+  await result.getByRole("button", { name: "Done" }).click();
+  const row = page.getByRole("row", { name: new RegExp(name) });
+  await expect(row.getByRole("button", { name: "Re-invite first admin" })).toBeVisible();
+
+  // The first admin signs in with the code, sets a password and an authenticator,
+  // and lands as the active tenant admin.
+  const firstContext = await firstSignIn(browser, info, first, { link, code });
+  expect((await me(firstContext)).body).toMatchObject({
+    tenant: { alias, grants: [{ role: "tenant_admin", siteId: null }] },
+  });
+
+  // The tenant has its admin: the row no longer offers the re-invite.
+  await page.reload();
+  await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Re-invite first admin" })).toHaveCount(0);
+
+  for (const c of [superContext, firstContext]) await c.close();
 });

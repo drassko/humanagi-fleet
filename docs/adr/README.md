@@ -54,6 +54,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0037](0037-database-roles-and-tenant-context.md) | D-37 | Database roles and tenant context: owner and tenant role never log in; tenant tables only through one entry point; policies fail closed; amends ADR-0026 | 1 | Accepted |
 | [0038](0038-console-components-shadcn-tailwind.md) | D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role `hf-` token names; reserved colours only in `tones.ts`; Storybook with axe in both themes; refines ADR-0007 | 1 | Accepted |
 | [0039](0039-console-session-backend-for-frontend.md) | D-39 | Console session: a backend-for-frontend keeping verified claims only; amends ADR-0026, refines ADR-0037 | 1 | Accepted |
+| [0040](0040-console-tenant-provisioning.md) | — | Console tenant provisioning: the broker runs the provisioning service with the narrow `humanagi_provisioner` login; first-admin re-invite only; one tenant per domain; supersedes part of ADR-0034's F-31 amendment, amends ADR-0031, ADR-0033 and ADR-0037 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

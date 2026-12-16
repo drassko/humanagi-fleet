@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0039 (one per decision D-01 … D-39; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0040 (one per decision D-01 … D-39; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -93,7 +93,7 @@ Phase 1 runs as about eleven containers on one Docker Compose host. People and o
 | `postgres` | PostgreSQL 17, TimescaleDB (Community), PostGIS | All structured data, time series, map geometry, pg-boss job queue, LISTEN/NOTIFY live events |
 | `objectstore` | RustFS 1.0, single node, pinned 1.0.x | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 |
 | `keycloak` | Keycloak | OIDC login, SSO (Entra ID, LDAP), MFA (required for admins), OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
-| `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret; serves invitation verbs to `api` only, over mutual TLS 1.3; no database login, no published port; on its own network with `api` and `keycloak` (F-31, ADR-0034) |
+| `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret and the provisioning database login (`humanagi_provisioner`, limited to the provisioning functions); serves invitation and tenant verbs to `api` only, over mutual TLS 1.3; no published port; on its own network with `api`, `keycloak` and `postgres` (F-31, F-39, ADR-0034, ADR-0040) |
 | `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
 
 Phase 2 adds `mqtt` (Mosquitto, EMQX or NATS — to choose), a standby host, and `prometheus` + `grafana` + `loki` (`monitoring` profile).

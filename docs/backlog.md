@@ -129,7 +129,7 @@ Depends on: F-31. Inputs: none.
 Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on the same provisioning service as F-04's bootstrap command; tenants carry no licence fields until F-28.
 - The super admin creates a tenant: its Keycloak Organization and the first tenant admin's invitation (F-31's building block). F-39 may extend F-31's provisioning broker (creating organizations); how the screen writes platform rows stays this item's question (ADR-0034 amendment). Creation is idempotent across Keycloak and PostgreSQL, fails closed (no access in any half-finished state), and can be retried.
 - The platform path never reads tenant data: built in F-04 (`app.provision_tenant_admin` and its test); F-39 decides how the screen, which runs in `api`, reaches the provisioning service without holding its secrets (ADR-0034).
-- The super admin can invite an additional tenant admin to an existing tenant.
+- The super admin can re-invite a tenant's first admin until someone has signed in (design D2); an active tenant's admins invite others (F-31); a locked-out admin is reset on the host with `person:reset-credentials`.
 - Tenant creation is written to the platform audit chain and to the new tenant's own chain (`app.audit_open_tenant_chain`); Keycloak calls use `runOutsideEffect` (F-05 design, Technical Plan §6).
 - Moves the Tenants preview descriptor into `productionFeatures` (F-02) with a real page and updates the pinned-list test.
 

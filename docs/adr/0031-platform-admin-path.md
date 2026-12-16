@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-04 ([`docs/designs/F-04-keycloak-login.md`](../designs/F-04-keycloak-login.md), Technical Plan §2 and §6); the decision was taken in the M0/M1 brainstorm (decision 7 in [`docs/designs/RFC-m1-identity-tenancy.md`](../designs/RFC-m1-identity-tenancy.md)). F-39 adds the tenant screen.
 - **Amends:** ADR-0026 (super admin and support access); CLAUDE.md §6 and design document Table 9 (the super admin row)
+- **Amended by:** ADR-0040 (the provisioning login; see the note below)
 
 ## Context
 
@@ -73,6 +74,14 @@ The super admin acts on the platform only: tenants, licences, the sensor catalog
 
 - F-40 designs support access: it decides how a super admin reaches tenant data.
 - Platform staff need roles narrower than super admin.
+
+## Amended by ADR-0040 (2026-12-16)
+
+F-39 ([`docs/designs/F-39-super-admin-create-tenant.md`](../designs/F-39-super-admin-create-tenant.md), Technical Plan §1) changes the Decision bullet on `humanagi_platform`:
+
+- A second, narrower login, `humanagi_provisioner`, now writes platform rows for tenant creation. It belongs to `provision-broker`, which runs the provisioning service for the console. It cannot read `app.platform_grants`, make super admins or end sessions.
+- Both platform logins reach tenant tables only through the `app.prov_*` functions. `app.provision_tenant_admin` stays, with its grant to `humanagi_platform`, but nothing calls it since F-39.
+- Making a super admin stays a host command with `humanagi_platform`. Revoking one, assigned to F-39 here, is deferred (ADR-0040).
 
 ## References
 

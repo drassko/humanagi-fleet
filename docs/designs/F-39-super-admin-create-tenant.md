@@ -1324,3 +1324,22 @@ Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
 - **Gate:**
   - Passed: lint, typecheck, `pnpm test` (49 console tests), `pnpm test:e2e` (stories 182, design-system components 1, console components 76 including the 16 new ones, Playwright 41 including the 6 new ones), `check:budget`, `pnpm test:db` (324), `pnpm test:stack` (22), `check:docs`, `check:workspaces`, both migration checks, and `check-isolation.sh`.
   - Not run locally: the image end-to-end project, as before.
+
+#### Phase 6: the stack journey and documents (2026-12-16)
+
+- **Built:** items 40–45; item 46 is these notes.
+  - **Item 40:** `onboarding.spec.ts` has a second journey. The super admin opens the Tenants page and creates a tenant with its own domain, `${run}-c.<run domain>`. A step-up runs first if the console asks for one. The super admin copies the link and the code. The new admin signs in with the code, sets a password and an authenticator, and `/v1/me` shows them as the tenant's admin. After a reload, the row no longer offers "Re-invite first admin". The setup parts of item 40 came in Phase 2.
+  - **Item 41:** ADR-0040.
+  - **Item 42:** dated "Amended by ADR-0040" notes on ADR-0031, ADR-0033, ADR-0034 and ADR-0037, and ADR-0040 in the ADR index.
+  - **Item 43:** CLAUDE.md and the architecture document: the `provision-broker` row and the ADR list. The architecture document's egress table also gains the broker's `postgres` reach.
+  - **Item 44:** the backlog's invite line is reworded.
+  - **Item 45:** the CLI and API guides.
+- **ADR-0040 has no decision ID.** It refines D-31, D-33, D-34 and D-37, so the ADR index shows "—" in its decision column. The drift check (`tools/check_doc_drift.py`) assumed one decision ID per accepted ADR, and failed on "—". It now compares only cells that are `D-nn`. Two new tool tests cover the skip, and an unknown ID still failing. CLAUDE.md §17 and the design document's Table 24 are unchanged.
+- **ADR-0033's note** also records item 25a's widened "unused" rule.
+- **Not done here:**
+  - F-39 stays `building` until this push's CI is green and the EGM drift report on `docs/designs/` is clean (definition of done). Then it becomes `done`.
+  - The author copies the architecture document's edits into the claude.ai original. That covers this phase's two rows and the earlier ones.
+- **CI after Phase 5:** the story fix held; the `node` job passed.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test`, `pnpm test:stack` (23 tests, including the new journey), `check:docs`, the tool tests (21), `check:workspaces`, and both migration checks.
+  - Not re-run: `pnpm test:db`, `pnpm test:e2e` and `check-isolation.sh`. They passed at the Phase 5 gate, and this phase changes no code they cover.

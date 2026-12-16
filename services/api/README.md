@@ -32,7 +32,7 @@ The API is the console's OIDC client (backend-for-frontend, [ADR-0039](../../doc
 
 ## Bootstrap
 
-Tenants and their first admins are created from the command line until F-39 adds a screen; further people are invited from the console (below) ([ADR-0034](../../docs/adr/0034-tenant-provisioning-keycloak-postgresql.md)). The commands run in the one-shot `provision` container, which alone holds the provisioning secrets:
+Tenants and their first admins are created from the command line or, by a super admin, from the console's Tenants page (F-39, below); further people are invited from the console (below) ([ADR-0034](../../docs/adr/0034-tenant-provisioning-keycloak-postgresql.md)). The commands run in the one-shot `provision` container, which alone holds the provisioning secrets:
 
 ```bash
 pnpm platform:create-super-admin --email ana@example.test --first-name Ana --last-name Admin
@@ -44,11 +44,20 @@ pnpm person:reset-credentials --email tara@plant-a.example.test
 ```
 
 - Each prints a sign-in link and a one-time code once, on the terminal only (`--json` for scripts). Send the code separately from the link. The code works for `AUTH_CODE_TTL_S` (72 hours by default); the first sign-in sets a password and an authenticator.
-- `tenant:create` resumes from its first missing step when run again, and prints a new code; the tenant cannot be signed in to until its last step.
+- `tenant:create` resumes from its first missing step when run again, and prints a new code; the tenant cannot be signed in to until its last step. The first admin is invited for 7 days, like any tenant admin; their first sign-in activates the membership.
 - `person:reset-credentials` ends every session of the person, replaces the password and the authenticator, clears a lockout, and prints a new code. Use it for a lost authenticator, an expired code, or a person who must lose access now.
 - **Keep at least two super admins.** Only a super admin can create tenants, and a lost authenticator is recovered by running `person:reset-credentials` on the host.
-- `tenant:create` requires the tenant's email domains: new accounts can be invited only within them. List only domains the customer owns (`deploy/humanagi-cli/README.md`). It refuses an existing account, including one whose admin already set a password; reset that person instead.
+- `tenant:create` requires the tenant's email domains: new accounts can be invited only within them. List only domains the customer owns (`deploy/humanagi-cli/README.md`). An admin who already has an account is invited without a code. It refuses `tenant-exists`, `domains-differ` and `domain-taken` (a domain belongs to one tenant).
 - Exit codes: 0 done, 1 refused (the message says what to do), 2 could not run.
+
+## Tenants from the console (F-39)
+
+Design: [`docs/designs/F-39-super-admin-create-tenant.md`](../../docs/designs/F-39-super-admin-create-tenant.md); [ADR-0040](../../docs/adr/0040-console-tenant-provisioning.md).
+
+- **Routes** (`src/routes/platform-tenants.ts`), platform sessions with a fresh second factor: `GET /v1/platform/tenants`, `POST /v1/platform/tenants`, and `POST /v1/platform/tenants/:tenantId/admins` (the first admin's re-invite, only while nobody has signed in). The two POST routes share a limit of 20 an hour per super admin, and declare `audit: "none"`: the broker writes the audit rows.
+- **The broker's database login.** `provision-broker` runs the provisioning service as `humanagi_provisioner` (`PROVISIONER_DB_PASSWORD`). That login reaches only the `app.prov_*` functions, the audit wrapper and `app.upsert_person`. Its verbs are `tenant.list`, `tenant.create` and `tenant.invite_admin`. Each takes `api`'s request ID as `X-Request-Id`, which becomes the audit request ID.
+- **Errors.** Refusals carry a stable code, which `api` maps to a problem type. The broker unreachable, or its lock pool full, answers 503 `provisioning-unavailable`. `api` gives up after 30 s with 504 `provisioning-timeout`; the broker may still finish, so the console refreshes the list and offers the re-invite.
+- **New problem types:** `alias-taken`, `tenant-exists`, `domains-differ`, `domain-taken`, `tenant-has-admins`, `tenant-not-active`, `provisioning-in-progress` (409); `provisioning-unavailable` (503); `provisioning-timeout` (504).
 
 ## Users, roles and sites (F-31)
 
