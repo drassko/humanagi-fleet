@@ -1,0 +1,7 @@
+# Dev/test only — NOT installed on the robot (install.sh uses requirements.txt).
+#   python3.10 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+#   PYTHON=.venv/bin/python bash generate_proto.sh
+#   env -u PYTHONPATH .venv/bin/python -m pytest   (unset PYTHONPATH so a sourced ROS env does not inject its pytest plugins)
+# grpcio-tools 1.59.3 imports pkg_resources, so the venv also needs setuptools<70.
+pytest==8.3.3
+setuptools<70

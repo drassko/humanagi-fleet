@@ -1,0 +1,47 @@
+// Mission Sync gRPC API
+// Version: 1.0.0
+//
+// Edge-agent-local service that lets the platform discover mission and
+// pose-graph files authored on the robot. These are filesystem reads on the
+// robot — they are NOT delegated to the nav stack (unlike RobotNavigator).
+//
+// Pull-only: the robot is the source of truth. The API Gateway calls
+// SyncMissions, persists the returned files, and serves them to the
+// Operator Console over REST.
+
+syntax = "proto3";
+
+package mission.sync.v1;
+
+option go_package = "github.com/go2w/missionsync/proto/v1;missionsyncv1";
+
+// ============================================================================
+// Service Definition
+// ============================================================================
+
+service MissionSync {
+  // Stream every mission + pose-graph file currently on the robot.
+  // Each file is sent as one SyncedFile message.
+  rpc SyncMissions(SyncMissionsRequest) returns (stream SyncedFile);
+}
+
+// ============================================================================
+// Messages
+// ============================================================================
+
+message SyncMissionsRequest {}
+
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  MISSION = 1;
+  POSE_GRAPH = 2;
+}
+
+message SyncedFile {
+  // What the file is — determines where the gateway stores it.
+  FileKind kind = 1;
+  // Basename only, e.g. "factory-inspection.json". No path separators.
+  string name = 2;
+  // Raw file bytes.
+  bytes content = 3;
+}

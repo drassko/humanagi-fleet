@@ -1,0 +1,760 @@
+// Robot Navigator gRPC API
+// Version: 1.0.0
+//
+// This API provides mission-only navigation control for the Go2-W robot.
+// All navigation is performed through missions - no manual single-node navigation.
+//
+// Design principles:
+// - Robot is either IDLE or in a MISSION
+// - CRITICAL_ERROR requires manual intervention (no auto-recovery)
+// - All state changes are reported via status streaming
+
+syntax = "proto3";
+
+package robot.navigator.v1;
+
+option go_package = "github.com/go2w/navigator/proto/v1;navigatorv1";
+option java_package = "com.go2w.navigator.proto.v1";
+option java_multiple_files = true;
+
+// ============================================================================
+// Service Definition
+// ============================================================================
+
+// RobotNavigator provides mission-based navigation control.
+//
+// Typical usage flow:
+// 1. Connect and subscribe to StatusStream
+// 2. Wait for IDLE state
+// 3. Call StartMission with mission file
+// 4. Monitor progress via StatusStream
+// 5. Mission completes (DONE/CANCELLED/FAILED) and returns to IDLE
+//
+// Emergency flow:
+// 1. Call EmergencyStop at any time
+// 2. Robot enters CRITICAL_ERROR state
+// 3. Manual intervention required
+// 4. Call ClearError to recover (returns to IDLE)
+service RobotNavigator {
+  // Start a mission from a mission file.
+  // Allowed in: IDLE
+  // Transitions to: MISSION (PREPARE phase)
+  rpc StartMission(StartMissionRequest) returns (StartMissionResponse);
+
+  // Cancel the active mission: wrap up and come home.
+  // The remaining waypoints are abandoned, the robot navigates back to the
+  // mission's home node under its own localisation, parks if the mission
+  // declared a park_to_charge and the drive arrived, then sits down and
+  // transitions to IDLE with MISSION_RESULT_CANCELLED.
+  //
+  // NOT an immediate stop. The step in flight runs to its next cancellation
+  // checkpoint first — up to navigation_timeout_sec (30s) for a hop, which
+  // completes or times out so the robot ends at a known graph node. Use
+  // EmergencyStop for "stop now"; that is the hard primitive, and it is
+  // the only thing that interrupts the drive home. A second CancelMission
+  // during the drive is accepted and ignored.
+  //
+  // The result is CANCELLED however the drive ends, including when a
+  // precondition skips it (cancelled before relocation completed, position
+  // unknown, or the mission was already finishing) and including when the
+  // drive fails critically — in that one case the robot lands in
+  // CRITICAL_ERROR while still reporting CANCELLED. Detail is in
+  // error_message.
+  // Allowed in: MISSION (any phase)
+  // Transitions to: MISSION_NAVIGATING → MISSION_FINISH → IDLE
+  rpc CancelMission(CancelMissionRequest) returns (CancelMissionResponse);
+
+  // Trigger emergency stop.
+  // Immediately halts all movement and enters CRITICAL_ERROR.
+  // Allowed in: ANY state
+  // Transitions to: CRITICAL_ERROR
+  rpc EmergencyStop(EmergencyStopRequest) returns (EmergencyStopResponse);
+
+  // Clear error state after manual recovery.
+  // Allowed in: CRITICAL_ERROR
+  // Transitions to: IDLE
+  rpc ClearError(ClearErrorRequest) returns (ClearErrorResponse);
+
+  // Pause the robot on its current hop: 1201 (pause navigation) on PC2. The
+  // robot stops where it is and keeps its localisation; the hop timeout stops
+  // counting. A pause between hops holds the next hop before it starts. After
+  // 5 minutes paused the hop is stopped and the robot enters CRITICAL_ERROR.
+  // CancelMission while paused resumes the hop, which finishes its edge, and
+  // the robot then drives home. RobotStatus.navigation_paused reports it.
+  //
+  // WEB APP ONLY. The robot's own web app calls this; the platform does not.
+  // It is deliberately absent from allowed_actions, which the platform console
+  // renders its buttons from.
+  // Allowed in: MISSION, phase NAVIGATING (refused once a cancel or emergency
+  // stop is in hand)
+  // Transitions to: none (the robot stays MISSION / NAVIGATING)
+  rpc PauseNavigation(PauseNavigationRequest) returns (PauseNavigationResponse);
+
+  // Resume a paused hop: 1202 (resume navigation) on PC2. The hop timeout
+  // carries on from where it stopped.
+  // WEB APP ONLY, like PauseNavigation.
+  // Allowed in: while RobotStatus.navigation_paused is true
+  rpc ResumeNavigation(ResumeNavigationRequest) returns (ResumeNavigationResponse);
+
+  // Take or renew the maintenance lock: the robot's web app holds it while a
+  // mapping or pose tool (slam_tile_mapper, slam_pose) drives PC2's SLAM. While
+  // it is held, StartMission is refused and "start_mission" leaves
+  // allowed_actions. It is a lease: the web app calls this again every 10 s, and
+  // a lease that is not renewed expires after 30 s, so a crashed web app frees
+  // the robot by itself. RobotStatus.maintenance_active reports it.
+  //
+  // WEB APP ONLY. The platform does not call it (NAV_CONTRACT_ANSWERS.md §C8).
+  // Allowed in: IDLE with no mission starting; a renewal by the same holder at
+  // any time the lease is live
+  // Transitions to: none (the robot stays IDLE)
+  rpc AcquireMaintenance(AcquireMaintenanceRequest) returns (AcquireMaintenanceResponse);
+
+  // Give the maintenance lock up. A holder that does not hold it, or no lock at
+  // all, is a no-op that still succeeds.
+  // WEB APP ONLY, like AcquireMaintenance.
+  rpc ReleaseMaintenance(ReleaseMaintenanceRequest) returns (ReleaseMaintenanceResponse);
+
+  // Start a manual run: an inspection of a site with no map. The operator
+  // drives the robot with the handheld remote and the web app sends one capture
+  // at a time (ManualCapture). The run is a real mission run to every consumer:
+  // a run_id, live status, sidecars in the upload queue, a terminal
+  // mission_result. The navigator sends no SLAM call and no stand-up or sit, at
+  // start or at end; the only body command is a body_tilt a capture asks for.
+  // RobotStatus.manual_run is true for the whole run.
+  //
+  // CancelMission ends a manual run with MISSION_RESULT_CANCELLED once the
+  // capture in flight finishes: no drive home, no 1901 (stop mapping,
+  // relocation and navigation). EmergencyStop is unchanged.
+  //
+  // WEB APP ONLY. Kept out of allowed_actions, like PauseNavigation.
+  // Allowed in: IDLE with no mission starting, and refused while the
+  // maintenance lock is held (the same rule as StartMission)
+  // Transitions to: MISSION (PREPARE, then MANUAL)
+  rpc StartManualRun(StartManualRunRequest) returns (StartManualRunResponse);
+
+  // Run one capture in a manual run: a single measure step, exactly as a
+  // mission file writes it. Returns when the capture has ended, with its
+  // failures; a capture that contains body_tilt tilts, measures and returns the
+  // robot to default walk before it returns. A body_tilt is refused unless the
+  // robot reports default walk (mode 3) or posture (mode 18).
+  // WEB APP ONLY, like StartManualRun.
+  // Allowed in: MISSION, manual run, phase MANUAL (one capture at a time)
+  // Transitions to: MEASURING, then back to MANUAL
+  rpc ManualCapture(ManualCaptureRequest) returns (ManualCaptureResponse);
+
+  // End a manual run with MISSION_RESULT_DONE. The robot is left standing for
+  // the operator. A Luxonis recording still open is stopped.
+  // WEB APP ONLY, like StartManualRun.
+  // Allowed in: MISSION, manual run, no capture running
+  // Transitions to: MISSION_FINISH → IDLE
+  rpc EndManualRun(EndManualRunRequest) returns (EndManualRunResponse);
+
+  // Get current robot status (unary).
+  // Returns a single status snapshot.
+  rpc GetStatus(GetStatusRequest) returns (RobotStatus);
+
+  // Subscribe to robot status updates (server streaming).
+  // Streams status updates whenever state changes or at regular intervals.
+  // Recommended for monitoring mission progress.
+  rpc StatusStream(StatusStreamRequest) returns (stream RobotStatus);
+
+  // === DEBUG/TESTING ONLY ===
+  // Execute a debug/test command.
+  // WARNING: Not for production use. May change without notice.
+  // Allowed in: ANY state (use with caution)
+  rpc ExecuteDebugCommand(DebugCommandRequest) returns (DebugCommandResponse);
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+// Top-level robot state.
+// Only 3 states for simplicity.
+enum TopState {
+  TOP_STATE_UNSPECIFIED = 0;
+
+  // No mission active. Robot sitting. SLAM off.
+  // Allowed commands: StartMission, EmergencyStop
+  TOP_STATE_IDLE = 1;
+
+  // Mission executing. Check mission_phase for details.
+  // Allowed commands: CancelMission, EmergencyStop
+  TOP_STATE_MISSION = 2;
+
+  // Manual recovery required. Robot may not be at safe position.
+  // Allowed commands: ClearError, EmergencyStop
+  // (StartMission is NOT allowed here: state_machine.cpp isCommandAllowed
+  // omits it and navigator_service.cpp StartMission rejects it. This comment
+  // listed it for months and was the outlier of the three; corrected in
+  // Phase 3. See DRIFT.md, "allowed_actions vs actual enforcement".)
+  TOP_STATE_CRITICAL_ERROR = 3;
+}
+
+// Mission execution phase.
+// Only valid when top_state == TOP_STATE_MISSION.
+enum MissionPhase {
+  MISSION_PHASE_UNSPECIFIED = 0;
+
+  // Loading mission, standing up robot.
+  MISSION_PHASE_PREPARE = 1;
+
+  // Relocalizing in map with stability check.
+  MISSION_PHASE_RELOCATE = 2;
+
+  // Navigating to mission waypoint or home/charge node.
+  MISSION_PHASE_NAVIGATING = 3;
+
+  // Executing sensor measurements at current waypoint.
+  MISSION_PHASE_MEASURING = 4;
+
+  // Shutting down SLAM, sitting, cleanup.
+  MISSION_PHASE_FINISH = 5;
+
+  // Manual run, between captures: the operator drives the robot with the
+  // remote and the navigator waits for the next ManualCapture. A capture
+  // publishes MEASURING. Only ever set while RobotStatus.manual_run is true.
+  MISSION_PHASE_MANUAL = 6;
+}
+
+// Mission completion result.
+enum MissionResult {
+  MISSION_RESULT_UNSPECIFIED = 0;
+
+  // All nodes visited, returned home successfully.
+  MISSION_RESULT_DONE = 1;
+
+  // All nodes visited, charging on dock verified.
+  MISSION_RESULT_DONE_CHARGING = 2;
+
+  // All nodes visited, at dock but charging not detected.
+  MISSION_RESULT_DONE_CHARGE_FAILED = 3;
+
+  // User cancelled. Remaining waypoints abandoned; the robot returned to the
+  // mission's home node where it could. Reported however the drive home ended,
+  // including when it was skipped or failed — the run ended cancelled wherever
+  // the robot stopped, and error_message carries the detail.
+  MISSION_RESULT_CANCELLED = 4;
+
+  // Could not stand up or load mission.
+  MISSION_RESULT_FAILED_PREPARE = 5;
+
+  // Relocation failed after max attempts.
+  MISSION_RESULT_FAILED_RELOCATE = 6;
+
+  // Navigation failed and backtracking failed.
+  MISSION_RESULT_FAILED_NAVIGATION = 7;
+
+  // Sit/shutdown failed in FINISH phase.
+  MISSION_RESULT_FAILED_FINISH = 8;
+}
+
+// Reason for entering CRITICAL_ERROR state.
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+
+  // User triggered emergency stop.
+  ERROR_REASON_EMERGENCY_STOP = 1;
+
+  // Position tracking lost during mission.
+  ERROR_REASON_POSE_STALE = 2;
+
+  // Navigation failure recovery failed (position may be unknown).
+  ERROR_REASON_RECOVERY_FAILED = 3;
+
+  // SLAM adapter communication failure.
+  ERROR_REASON_ADAPTER_FAILURE = 4;
+
+  // Internal consistency check failed.
+  ERROR_REASON_INVARIANT_VIOLATION = 5;
+}
+
+// ============================================================================
+// Request Messages
+// ============================================================================
+
+// Request to start a mission.
+message StartMissionRequest {
+  // Path to mission JSON file on the robot.
+  // Required.
+  string mission_file = 1;
+}
+
+// Request to cancel the active mission.
+message CancelMissionRequest {
+  // No parameters needed.
+  // The robot abandons the remaining waypoints, returns to the mission's home
+  // node, sits down, and transitions to IDLE with MISSION_RESULT_CANCELLED.
+  // See the CancelMission RPC comment for the latency and the cases where the
+  // drive home is skipped.
+}
+
+// Request to trigger emergency stop.
+message EmergencyStopRequest {
+  // Tag 1 was `string reason`, deleted in Phase 3. It was declared for
+  // logging/audit but nothing ever read it: the handler discarded the whole
+  // request (navigator_service.cpp EmergencyStop takes an unnamed request
+  // parameter) and the log line it was supposed to annotate is a fixed
+  // string ("EmergencyStop called").
+  reserved 1;
+  reserved "reason";
+
+  // No parameters. Emergency stop is allowed in every state and takes no
+  // arguments.
+}
+
+// Request to clear error state.
+message ClearErrorRequest {
+  // Tag 1 was `bool safety_acknowledged`, deleted in Phase 1. It was declared
+  // required but nothing ever read it: the handler discarded the whole request
+  // (navigator_service.cpp ClearError takes an unnamed request parameter), and
+  // the console never set it -- so enforcing it would have rejected every
+  // ClearError the operator can actually send. The real interlock is the
+  // CRITICAL_ERROR state gate, which is enforced server-side and always was.
+  reserved 1;
+  reserved "safety_acknowledged";
+}
+
+// Request to pause navigation (web app only).
+message PauseNavigationRequest {
+  // No parameters needed.
+}
+
+// Request to resume a paused navigation (web app only).
+message ResumeNavigationRequest {
+  // No parameters needed.
+}
+
+// Request to take or renew the maintenance lock (web app only).
+message AcquireMaintenanceRequest {
+  // Who holds the lock. A renewal must use the same string. Required.
+  string holder = 1;
+
+  // Why, reported as RobotStatus.maintenance_reason, e.g. "mapping session".
+  string reason = 2;
+}
+
+// Request to give the maintenance lock up (web app only).
+message ReleaseMaintenanceRequest {
+  // The holder that took the lock.
+  string holder = 1;
+}
+
+// Request to start a manual run (web app only).
+message StartManualRunRequest {
+  // Mission identity, a lowercase UUID (the web app derives it from the name,
+  // so the same name gives the same platform mission). Required.
+  string mission_id = 1;
+
+  // Operator-facing name, reported as mission_name. Optional.
+  string mission_name = 2;
+
+  // Thermal range enum to switch to for this run, as a mission's
+  // thermal_range. Empty keeps the range that is loaded.
+  string thermal_range = 3;
+}
+
+// Request to run one capture in a manual run (web app only).
+message ManualCaptureRequest {
+  // One measure step as a mission file writes it:
+  // {"action": "measure", "sensors": [...]}. Any other action is refused.
+  string step_json = 1;
+
+  // Capture point number, 1..N. Reported as current_node_id and written as
+  // node_id in every sidecar of the capture.
+  int32 point_id = 2;
+
+  // Operator's label for the point, written as node_name. Optional.
+  string point_label = 3;
+}
+
+// Request to end a manual run (web app only).
+message EndManualRunRequest {
+  // No parameters needed.
+}
+
+// Request for single status snapshot.
+message GetStatusRequest {
+  // No parameters needed.
+}
+
+// Request to subscribe to status stream.
+message StatusStreamRequest {
+  // Tags 1-3 were `min_interval_ms`, `include_pose` and `include_battery`,
+  // deleted in Phase 3. None of them was ever read: the handler discarded the
+  // whole request and the publish loop ran at its own fixed 1 Hz, always
+  // populating pose and battery. Honouring them would have meant per-subscriber
+  // rates and optional response fields the console does not expect.
+  // Cleared by the platform in NAV_CONTRACT_ANSWERS.md sections H1 and H2:
+  // "delete the field and the flags" / "remove them, provided the response
+  // fields stay populated".
+  //
+  // That proviso is binding on the response side: current_pose, pose_valid,
+  // battery_soc, is_charging and battery_current_ma are populated
+  // unconditionally on every RobotStatus and must stay that way.
+  reserved 1, 2, 3;
+  reserved "min_interval_ms", "include_pose", "include_battery";
+
+  // No parameters needed. The stream is 1 Hz plus an immediate frame on every
+  // state change, the same for every subscriber.
+}
+
+// === DEBUG/TESTING ONLY ===
+// Request to execute a debug/test command.
+message DebugCommandRequest {
+  // Command name (e.g., "turn45", "stand", "sit")
+  string command = 1;
+
+  // Number of iterations (default: 1)
+  int32 iterations = 2;
+}
+
+// ============================================================================
+// Response Messages
+// ============================================================================
+
+// Response to StartMission request.
+message StartMissionResponse {
+  // Whether the mission was started successfully.
+  bool success = 1;
+
+  // Error message if success is false.
+  string error_message = 2;
+
+  // Unique identifier for this mission run.
+  // Use this to correlate status updates with the mission.
+  string run_id = 3;
+}
+
+// Response to CancelMission request.
+message CancelMissionResponse {
+  // Whether the cancel was accepted.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "No active mission to cancel"
+  string error_message = 2;
+}
+
+// Response to EmergencyStop request.
+message EmergencyStopResponse {
+  // The request was accepted and the CRITICAL_ERROR transition was made.
+  //
+  // It does NOT report that the SLAM process restarted, that the robot's body
+  // stopped moving, or that the robot is in a safe pose -- the restart is
+  // issued synchronously but its outcome is not folded into this field, and
+  // the body is deliberately never commanded (see robot_agent.hpp, "Emergency
+  // stop"). Treat a true here as "we heard you and the state machine is now in
+  // CRITICAL_ERROR", nothing more. In practice it is always true: the only
+  // false-able path is an uninitialised agent, which cannot be reached over
+  // gRPC because main.cpp opens the port only after initialisation succeeds.
+  bool success = 1;
+
+  // Top-level state immediately before the stop: IDLE, MISSION or
+  // CRITICAL_ERROR. Read before the transition, so it never reports
+  // CRITICAL_ERROR unless the robot was already in it. Populated since Phase 4;
+  // it was declared from the start and left unset, so any client older than
+  // that saw UNSPECIFIED.
+  TopState previous_state = 2;
+}
+
+// Response to ClearError request.
+message ClearErrorResponse {
+  // Whether the error was cleared.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "Robot not in CRITICAL_ERROR state"
+  string error_message = 2;
+}
+
+// Response to PauseNavigation request.
+message PauseNavigationResponse {
+  // Whether the pause was accepted. The robot stops within about a second:
+  // PC2 is sent the pause once the hop has run at least 1 s.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "Pause is allowed only while navigating (phase: MEASURING)"
+  string error_message = 2;
+}
+
+// Response to ResumeNavigation request.
+message ResumeNavigationResponse {
+  // Whether the resume was accepted.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "Navigation is not paused"
+  string error_message = 2;
+}
+
+// Response to AcquireMaintenance request.
+message AcquireMaintenanceResponse {
+  // Whether the lock is now held by the requesting holder.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "Maintenance needs an idle robot (current: MISSION)"
+  string error_message = 2;
+
+  // Seconds the lease lives without a renewal (30).
+  uint32 lease_sec = 3;
+}
+
+// Response to ReleaseMaintenance request.
+message ReleaseMaintenanceResponse {
+  // Always true once the request reached the navigator.
+  bool success = 1;
+
+  // Error message if success is false.
+  string error_message = 2;
+}
+
+// Response to StartManualRun request.
+message StartManualRunResponse {
+  // Whether the run was started.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "Can only start mission from IDLE state (current: MISSION)"
+  string error_message = 2;
+
+  // Unique identifier for this run, as StartMissionResponse.run_id.
+  string run_id = 3;
+}
+
+// Response to ManualCapture request. Sent when the capture has ended.
+message ManualCaptureResponse {
+  // True when the capture ran and the run carries on. A capture whose sensors
+  // failed is still a success here; its failures are listed below. False when
+  // it was refused (error_message says why, nothing ran) or when it ended the
+  // run (cancel, emergency stop, robot not back in default walk).
+  bool success = 1;
+
+  // Why the capture was refused or ended the run.
+  string error_message = 2;
+
+  // One line per measurement that produced no data, e.g.
+  // "thermal_camera (sensor not ready)". Empty when everything worked.
+  repeated string failures = 3;
+
+  // Sidecars the navigator wrote for this capture. Luxonis files are written
+  // by the vision stack and are not counted.
+  int32 files_written = 4;
+}
+
+// Response to EndManualRun request.
+message EndManualRunResponse {
+  // Whether the end was accepted. The run then finishes and goes IDLE.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "A capture is in progress"
+  string error_message = 2;
+}
+
+// Response from debug command execution.
+message DebugCommandResponse {
+  // Whether command executed successfully
+  bool success = 1;
+
+  // Result message or error description
+  string message = 2;
+
+  // Number of iterations completed
+  int32 completed_iterations = 3;
+}
+
+// ============================================================================
+// Status Message
+// ============================================================================
+
+// Complete robot status.
+// Streamed via StatusStream or returned by GetStatus.
+message RobotStatus {
+  // === State ===
+
+  // Current top-level state.
+  TopState top_state = 1;
+
+  // Current mission phase (only valid when top_state == MISSION).
+  MissionPhase mission_phase = 2;
+
+  // Unique identifier for current/last mission run.
+  string run_id = 3;
+
+  // Mission ID from mission file.
+  string mission_id = 4;
+
+  // Operator-facing mission name - the mission JSON's `mission_name`, verbatim.
+  // Optional; empty means "no opinion" (the consumer keeps whatever name it already
+  // has for this mission_id). Never populated with a placeholder.
+  string mission_name = 8;
+
+  // graph_id of the pose graph this run is navigating, verbatim from the graph
+  // file header. Pairs with current_node_id: node numbering restarts at 0 in every
+  // graph file, so a bare node id names different physical places across graphs.
+  // Optional; empty means "no opinion" (consumers keep what they hold). Never
+  // populated with a placeholder.
+  string graph_id = 9;
+
+  // Result of last completed mission.
+  // Set when mission finishes, cleared on next mission start.
+  MissionResult mission_result = 5;
+
+  // === Error Info ===
+
+  // Reason for CRITICAL_ERROR (only valid when top_state == CRITICAL_ERROR).
+  ErrorReason error_reason = 6;
+
+  // Human-readable error description.
+  string error_message = 7;
+
+  // === Navigation Progress ===
+
+  // Current node ID (-1 if unknown).
+  int32 current_node_id = 10;
+
+  // Target node ID for current navigation segment (-1 if not navigating).
+  int32 target_node_id = 11;
+
+  // Tags 12 and 13 were `home_node_id` and `charge_node_id`, deleted in
+  // commits 2942f5b and 563a45f without being reserved -- leaving them free
+  // for accidental reuse by a future field, which would silently decode as
+  // the old node ids on any peer still built against the old descriptor.
+  // Reserved in Phase 3.
+  reserved 12, 13;
+  reserved "home_node_id", "charge_node_id";
+
+  // === Path Progress (current navigation segment) ===
+
+  // Number of nodes completed in current path.
+  // Example: 3 means "at node 3" in path [A,B,C,D,E].
+  int32 nav_path_completed_nodes = 20;
+
+  // Total nodes in current path.
+  int32 nav_path_total_nodes = 21;
+
+  // === Mission Progress (overall mission) ===
+
+  // Number of mission STEPS executed. Counts every step in the mission file --
+  // stand_up, relocate, measure and stand_down alongside the navigates -- so
+  // for anthrakas.json this walks to 60, not 29. The field name is historical;
+  // renaming it would break the wire for no gain. For waypoints, read
+  // mission_reached_waypoints / mission_total_waypoints below.
+  // Cleared to 0 when the robot returns to IDLE: this is a live progress
+  // readout, not a post-run verdict. mission_result is the only field that
+  // survives the transition.
+  int32 mission_completed_nodes = 22;
+
+  // Total mission STEPS declared in the mission file (60 for anthrakas, not
+  // 29). Cleared to 0 when the robot returns to IDLE.
+  int32 mission_total_nodes = 23;
+
+  // === Waypoint Progress (navigate steps only) ===
+
+  // Mission waypoints REACHED. Counts navigate steps the robot actually arrived
+  // at; a skipped waypoint never increments this. A run that skipped 8 of 29
+  // reports 21 here while mission_completed_nodes still walks to the end.
+  // Cleared to 0 when the robot returns to IDLE: this is a live progress
+  // readout, not a post-run verdict. mission_result is the only field that
+  // survives the transition.
+  int32 mission_reached_waypoints = 24;
+
+  // Total navigate steps declared in the mission file. Fixed for the run.
+  // Cleared to 0 when the robot returns to IDLE, like every other progress
+  // counter; mission_result is the only field exempt from that wipe.
+  int32 mission_total_waypoints = 25;
+
+  // True from a PauseNavigation until the robot moves again (ResumeNavigation,
+  // a cancel, an emergency stop, the 5-minute pause cap, or the end of the
+  // navigate step). The robot stays MISSION / NAVIGATING throughout.
+  // Web app only, like PauseNavigation.
+  bool navigation_paused = 26;
+
+  // True while the robot's web app holds the maintenance lock: a mapping or
+  // pose session is driving PC2's SLAM. StartMission is refused and
+  // "start_mission" is absent from allowed_actions while it is set
+  // (NAV_CONTRACT_ANSWERS.md §C8). Web app only, like AcquireMaintenance.
+  bool maintenance_active = 27;
+
+  // Why the lock is held, e.g. "mapping session". Empty when not held.
+  string maintenance_reason = 28;
+
+  // True for the whole of a manual run (StartManualRun to its end, or to the
+  // CRITICAL_ERROR it ended in, until ClearError). Such a run has no pose and
+  // no graph: pose_valid is false and graph_id empty throughout, and
+  // current_node_id is the capture point. Web app only, like StartManualRun.
+  bool manual_run = 29;
+
+  // === Pose Info ===
+
+  // Whether pose is currently valid.
+  bool pose_valid = 30;
+
+  // Tag 31 was `int64 pose_age_ms`, deleted in Phase 3. It was only ever set
+  // on the branch where the pose was already valid, and forced to 0 on the
+  // branch where it was not -- so the one value a consumer would act on
+  // (a large age, meaning tracking is being lost) could never appear on the
+  // wire. Cleared by NAV_CONTRACT_ANSWERS.md section H3: "delete it... a field
+  // whose encoding destroys its own meaning is worse than no field."
+  // pose_valid above carries the same 7000 ms predicate, without the trap.
+  reserved 31;
+  reserved "pose_age_ms";
+
+  // Current pose. Populated whenever pose_valid is true.
+  Pose current_pose = 32;
+
+  // === Battery Info ===
+
+  // Battery state of charge (0-100%).
+  int32 battery_soc = 40;
+
+  // Whether robot is currently charging.
+  bool is_charging = 41;
+
+  // Battery current in mA (positive = charging, negative = discharging).
+  int32 battery_current_ma = 42;
+
+  // === Allowed Actions ===
+
+  // List of commands currently allowed.
+  // Frontend should use this to enable/disable UI controls.
+  // Values: "start_mission", "cancel_mission", "emergency_stop", "clear_error"
+  // "start_mission" is left out while maintenance_active is true.
+  repeated string allowed_actions = 50;
+
+  // === Metadata ===
+
+  // Timestamp when this status was generated (Unix milliseconds).
+  int64 timestamp_ms = 60;
+
+  // Protocol version for compatibility checking.
+  string protocol_version = 61;
+}
+
+// ============================================================================
+// Common Types
+// ============================================================================
+
+// 3D position with quaternion orientation.
+message Pose {
+  // Position in meters.
+  float x = 1;
+  float y = 2;
+  float z = 3;
+
+  // Orientation as quaternion.
+  float q_x = 4;
+  float q_y = 5;
+  float q_z = 6;
+  float q_w = 7;
+}
+
+// Node information for debugging/display.
+message NodeInfo {
+  int32 id = 1;
+  string name = 2;
+  Pose pose = 3;
+}

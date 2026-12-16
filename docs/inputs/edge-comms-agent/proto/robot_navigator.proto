@@ -1,0 +1,416 @@
+// Robot Navigator gRPC API
+// Version: 1.0.0
+//
+// This API provides mission-only navigation control for the Go2-W robot.
+// All navigation is performed through missions - no manual single-node navigation.
+//
+// Design principles:
+// - Robot is either IDLE or in a MISSION
+// - CRITICAL_ERROR requires manual intervention (no auto-recovery)
+// - All state changes are reported via status streaming
+
+syntax = "proto3";
+
+package robot.navigator.v1;
+
+option go_package = "github.com/go2w/navigator/proto/v1;navigatorv1";
+option java_package = "com.go2w.navigator.proto.v1";
+option java_multiple_files = true;
+
+// ============================================================================
+// Service Definition
+// ============================================================================
+
+// RobotNavigator provides mission-based navigation control.
+//
+// Typical usage flow:
+// 1. Connect and subscribe to StatusStream
+// 2. Wait for IDLE state
+// 3. Call StartMission with mission file
+// 4. Monitor progress via StatusStream
+// 5. Mission completes (DONE/CANCELLED/FAILED) and returns to IDLE
+//
+// Emergency flow:
+// 1. Call EmergencyStop at any time
+// 2. Robot enters CRITICAL_ERROR state
+// 3. Manual intervention required
+// 4. Call ClearError to recover (returns to IDLE)
+service RobotNavigator {
+  // Start a mission from a mission file.
+  // Allowed in: IDLE
+  // Transitions to: MISSION (PREPARE phase)
+  rpc StartMission(StartMissionRequest) returns (StartMissionResponse);
+
+  // Cancel the active mission.
+  // Robot stops at current position, shuts down SLAM, sits down, and transitions to IDLE.
+  // Position is preserved - no navigation home occurs.
+  // Allowed in: MISSION (any phase)
+  // Transitions to: MISSION_FINISH → IDLE
+  rpc CancelMission(CancelMissionRequest) returns (CancelMissionResponse);
+
+  // Trigger emergency stop.
+  // Immediately halts all movement and enters CRITICAL_ERROR.
+  // Allowed in: ANY state
+  // Transitions to: CRITICAL_ERROR
+  rpc EmergencyStop(EmergencyStopRequest) returns (EmergencyStopResponse);
+
+  // Clear error state after manual recovery.
+  // Allowed in: CRITICAL_ERROR
+  // Transitions to: IDLE
+  rpc ClearError(ClearErrorRequest) returns (ClearErrorResponse);
+
+  // Get current robot status (unary).
+  // Returns a single status snapshot.
+  rpc GetStatus(GetStatusRequest) returns (RobotStatus);
+
+  // Subscribe to robot status updates (server streaming).
+  // Streams status updates whenever state changes or at regular intervals.
+  // Recommended for monitoring mission progress.
+  rpc StatusStream(StatusStreamRequest) returns (stream RobotStatus);
+
+  // === DEBUG/TESTING ONLY ===
+  // Execute a debug/test command.
+  // WARNING: Not for production use. May change without notice.
+  // Allowed in: ANY state (use with caution)
+  rpc ExecuteDebugCommand(DebugCommandRequest) returns (DebugCommandResponse);
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+// Top-level robot state.
+// Only 3 states for simplicity.
+enum TopState {
+  TOP_STATE_UNSPECIFIED = 0;
+
+  // No mission active. Robot sitting. SLAM off.
+  // Allowed commands: StartMission, EmergencyStop
+  TOP_STATE_IDLE = 1;
+
+  // Mission executing. Check mission_phase for details.
+  // Allowed commands: CancelMission, EmergencyStop
+  TOP_STATE_MISSION = 2;
+
+  // Manual recovery required. Robot may not be at safe position.
+  // Allowed commands: ClearError, StartMission, EmergencyStop
+  TOP_STATE_CRITICAL_ERROR = 3;
+}
+
+// Mission execution phase.
+// Only valid when top_state == TOP_STATE_MISSION.
+enum MissionPhase {
+  MISSION_PHASE_UNSPECIFIED = 0;
+
+  // Loading mission, standing up robot.
+  MISSION_PHASE_PREPARE = 1;
+
+  // Relocalizing in map with stability check.
+  MISSION_PHASE_RELOCATE = 2;
+
+  // Navigating to mission waypoint or home/charge node.
+  MISSION_PHASE_NAVIGATING = 3;
+
+  // Executing sensor measurements at current waypoint.
+  MISSION_PHASE_MEASURING = 4;
+
+  // Shutting down SLAM, sitting, cleanup.
+  MISSION_PHASE_FINISH = 5;
+}
+
+// Mission completion result.
+enum MissionResult {
+  MISSION_RESULT_UNSPECIFIED = 0;
+
+  // All nodes visited, returned home successfully.
+  MISSION_RESULT_DONE = 1;
+
+  // All nodes visited, charging on dock verified.
+  MISSION_RESULT_DONE_CHARGING = 2;
+
+  // All nodes visited, at dock but charging not detected.
+  MISSION_RESULT_DONE_CHARGE_FAILED = 3;
+
+  // User cancelled, robot stopped at current position.
+  MISSION_RESULT_CANCELLED = 4;
+
+  // Could not stand up or load mission.
+  MISSION_RESULT_FAILED_PREPARE = 5;
+
+  // Relocation failed after max attempts.
+  MISSION_RESULT_FAILED_RELOCATE = 6;
+
+  // Navigation failed and backtracking failed.
+  MISSION_RESULT_FAILED_NAVIGATION = 7;
+
+  // Sit/shutdown failed in FINISH phase.
+  MISSION_RESULT_FAILED_FINISH = 8;
+}
+
+// Reason for entering CRITICAL_ERROR state.
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+
+  // User triggered emergency stop.
+  ERROR_REASON_EMERGENCY_STOP = 1;
+
+  // Position tracking lost during mission.
+  ERROR_REASON_POSE_STALE = 2;
+
+  // Configured recovery strategy (retry, repath, backtrack, etc.) failed to restore safe state.
+  ERROR_REASON_RECOVERY_FAILED = 3;
+
+  // SLAM adapter communication failure.
+  ERROR_REASON_ADAPTER_FAILURE = 4;
+
+  // Internal consistency check failed.
+  ERROR_REASON_INVARIANT_VIOLATION = 5;
+}
+
+// ============================================================================
+// Request Messages
+// ============================================================================
+
+// Request to start a mission.
+message StartMissionRequest {
+  // Path to mission JSON file on the robot.
+  // Required.
+  string mission_file = 1;
+}
+
+// Request to cancel the active mission.
+message CancelMissionRequest {
+  // No parameters needed.
+  // Robot stops at current position, sits down, and transitions to IDLE.
+}
+
+// Request to trigger emergency stop.
+message EmergencyStopRequest {
+  // Optional reason for logging/audit.
+  string reason = 1;
+}
+
+// Request to clear error state.
+message ClearErrorRequest {
+  // Acknowledgment that human has verified robot is in safe position.
+  // Must be true for the request to be accepted.
+  bool safety_acknowledged = 1;
+}
+
+// Request for single status snapshot.
+message GetStatusRequest {
+  // No parameters needed.
+}
+
+// Request to subscribe to status stream.
+message StatusStreamRequest {
+  // Minimum interval between status updates in milliseconds.
+  // Status will be sent immediately on state changes regardless of this value.
+  // Default: 1000 (1 second)
+  uint32 min_interval_ms = 1;
+
+  // Include pose data in status updates.
+  // Default: true
+  bool include_pose = 2;
+
+  // Include battery data in status updates.
+  // Default: true
+  bool include_battery = 3;
+}
+
+// === DEBUG/TESTING ONLY ===
+// Request to execute a debug/test command.
+message DebugCommandRequest {
+  // Command name (e.g., "turn45", "stand", "sit")
+  string command = 1;
+
+  // Number of iterations (default: 1)
+  int32 iterations = 2;
+}
+
+// ============================================================================
+// Response Messages
+// ============================================================================
+
+// Response to StartMission request.
+message StartMissionResponse {
+  // Whether the mission was started successfully.
+  bool success = 1;
+
+  // Error message if success is false.
+  string error_message = 2;
+
+  // Unique identifier for this mission run.
+  // Use this to correlate status updates with the mission.
+  string run_id = 3;
+}
+
+// Response to CancelMission request.
+message CancelMissionResponse {
+  // Whether the cancel was accepted.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "No active mission to cancel"
+  string error_message = 2;
+}
+
+// Response to EmergencyStop request.
+message EmergencyStopResponse {
+  // Always true - emergency stop is always accepted.
+  bool success = 1;
+
+  // Previous state before emergency stop.
+  TopState previous_state = 2;
+}
+
+// Response to ClearError request.
+message ClearErrorResponse {
+  // Whether the error was cleared.
+  bool success = 1;
+
+  // Error message if success is false.
+  // e.g., "Robot not in CRITICAL_ERROR state"
+  string error_message = 2;
+}
+
+// Response from debug command execution.
+message DebugCommandResponse {
+  // Whether command executed successfully
+  bool success = 1;
+
+  // Result message or error description
+  string message = 2;
+
+  // Number of iterations completed
+  int32 completed_iterations = 3;
+}
+
+// ============================================================================
+// Status Message
+// ============================================================================
+
+// Complete robot status.
+// Streamed via StatusStream or returned by GetStatus.
+message RobotStatus {
+  // === State ===
+
+  // Current top-level state.
+  TopState top_state = 1;
+
+  // Current mission phase (only valid when top_state == MISSION).
+  MissionPhase mission_phase = 2;
+
+  // Unique identifier for current/last mission run.
+  string run_id = 3;
+
+  // Mission ID from mission file.
+  string mission_id = 4;
+
+  // Result of last completed mission.
+  // Set when mission finishes, cleared on next mission start.
+  MissionResult mission_result = 5;
+
+  // === Error Info ===
+
+  // Reason for CRITICAL_ERROR (only valid when top_state == CRITICAL_ERROR).
+  ErrorReason error_reason = 6;
+
+  // Human-readable error description.
+  string error_message = 7;
+
+  // Operator-facing mission name — see EDGE_CHANGES.md §2.1. Optional.
+  string mission_name = 8;
+
+  // graph_id of the pose graph this run is navigating, verbatim from the graph
+  // file header — see EDGE_CHANGES_GRAPH.md §2.3. Optional.
+  string graph_id = 9;
+
+  // === Navigation Progress ===
+
+  // Current node ID (-1 if unknown).
+  int32 current_node_id = 10;
+
+  // Target node ID for current navigation segment (-1 if not navigating).
+  int32 target_node_id = 11;
+
+  // === Path Progress (current navigation segment) ===
+
+  // Number of nodes completed in current path.
+  // Example: 3 means "at node 3" in path [A,B,C,D,E].
+  int32 nav_path_completed_nodes = 20;
+
+  // Total nodes in current path.
+  int32 nav_path_total_nodes = 21;
+
+  // === Mission Progress (overall mission) ===
+
+  // Number of mission waypoints completed.
+  int32 mission_completed_nodes = 22;
+
+  // Total mission waypoints.
+  int32 mission_total_nodes = 23;
+
+  // === Pose Info ===
+
+  // Whether pose is currently valid.
+  bool pose_valid = 30;
+
+  // Age of last pose update in milliseconds.
+  // High values indicate potential tracking loss.
+  int64 pose_age_ms = 31;
+
+  // Current pose (if pose_valid and requested).
+  Pose current_pose = 32;
+
+  // === Battery Info ===
+
+  // Battery state of charge (0-100%).
+  int32 battery_soc = 40;
+
+  // Whether robot is currently charging.
+  bool is_charging = 41;
+
+  // Battery current in mA (positive = charging, negative = discharging).
+  int32 battery_current_ma = 42;
+
+  // === Allowed Actions ===
+
+  // List of commands currently allowed.
+  // Frontend should use this to enable/disable UI controls.
+  // Values: "start_mission", "cancel_mission", "emergency_stop", "clear_error"
+  repeated string allowed_actions = 50;
+
+  // === Metadata ===
+
+  // Timestamp when this status was generated (Unix milliseconds).
+  int64 timestamp_ms = 60;
+
+  // Protocol version for compatibility checking.
+  string protocol_version = 61;
+}
+
+// ============================================================================
+// Common Types
+// ============================================================================
+
+// 3D position with quaternion orientation.
+message Pose {
+  // Position in meters.
+  float x = 1;
+  float y = 2;
+  float z = 3;
+
+  // Orientation as quaternion.
+  float q_x = 4;
+  float q_y = 5;
+  float q_z = 6;
+  float q_w = 7;
+}
+
+// Node information for debugging/display.
+message NodeInfo {
+  int32 id = 1;
+  string name = 2;
+  Pose pose = 3;
+}

@@ -6,9 +6,9 @@ All folders below are relative to `docs/inputs/`.
 
 | # | Input | Folder | Needed by | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Existing **Edge Comms Agent** source code (the robot-side gRPC service the edge agent builds on), and whether robots in the field already run it (decides whether `robot-link` needs a compatibility adapter, ADR-0029) | `edge-comms-agent/` | F-06, F-08, F-18, F-19 | [ ] missing |
-| 2 | Its **`.proto` files** and any message documentation | `edge-comms-agent/proto/` | F-06 | [ ] missing |
-| 3 | **Unitree SDK2** version used, robot firmware versions, ROS 2 distribution on the Jetson | `robots/versions.md` | F-06, F-19 | [ ] missing |
+| 1 | Existing **Edge Comms Agent** source code (the robot-side gRPC service the edge agent builds on), and whether robots in the field already run it (decides whether `robot-link` needs a compatibility adapter, ADR-0029) | `edge-comms-agent/` | F-06, F-08, F-18, F-19 | [x] present (`Human-AGI/humanagi-platform` at `9ab8e6f`; see `edge-comms-agent/SOURCE.md`). In the field: yes, on the Go2-W and the A2-W against the pilot platform |
+| 2 | Its **`.proto` files** and any message documentation | `edge-comms-agent/proto/` | F-06 | [x] present: the agent's `navigation_service`, `ingest` and `mission_sync` protos, plus `docs/PROTO_API_REFERENCE.md`; the nav stack's current `robot_navigator.proto` is in `edge-navigation/proto/` |
+| 3 | **Unitree SDK2** version used, robot firmware versions, ROS 2 distribution on the Jetson | `robots/versions.md` | F-06, F-19 | [ ] mostly present for the A2-W (SDK2 2.0.0, `unitree_sdk2py` 1.0.1, PC2 `slam_nav` 1.0.0.68, JetPack 6, no ROS 2 on the robot); the motion-controller firmware version, the SDK2 upstream commit and the G1 are still to confirm |
 | 4 | **Robot model specs** for A2 and G1 (footprint, max speed, step height, battery capacity and typical consumption) | `robots/models.md` | F-07, F-16 | [ ] missing |
 | 5 | A **real map from a robot**: 2D occupancy grid (`map.png` + `map.yaml`), point cloud (PCD or LAS), frame metadata | `maps/<site>/` | F-13, F-14, F-15, F-16 | [ ] missing |
 | 6 | **Sample captures per sensor** with their file formats: thermal frames (radiometric), ultrasonic audio, acoustic camera output, visual images | `sensors/<sensor>/samples/` | F-11, F-12, F-20 | [ ] missing |
@@ -19,6 +19,8 @@ All folders below are relative to `docs/inputs/`.
 | 11 | **Robot product images** (A2, G1) with permission from Unitree for use in the product | `brand/robots/` | F-01, F-10 (not blocking: RobotCard shows the neutral silhouette until then) | [ ] permission pending |
 | 12 | **GPU sample model** for the optional GPU worker (for example PPE detection), with its licence | `models/<model>/` | F-20 | [ ] missing |
 | 13 | **Test hardware access** for hardware-in-the-loop tests: at least one A2 (and one G1 before Meet & Greet on-robot work), or a Jetson with the robot software stack; how CI or a person runs tests on it | `robots/test-hardware.md` | F-35–F-38 | [ ] missing |
+
+`edge-navigation/` holds the robot's navigation stack contract and its boundary documents (see its `SOURCE.md`); it is reference for inputs 1–3 and for F-12, not a replacement for input 1.
 
 Inputs 10 and 11 do not block F-01 or F-10: the working name and the neutral silhouette are used until they arrive. Input 4 does not block F-07 (RobotModel rows may be marked "to confirm" until it arrives) and input 6 does not block F-12 (upload tests use synthetic payloads); both are needed before F-16 and F-20 respectively. Synthetic test data follows the fixture policy in CLAUDE.md §5.2.
 

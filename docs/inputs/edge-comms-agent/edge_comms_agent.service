@@ -1,0 +1,21 @@
+[Unit]
+Description=Edge Comms Agent — control channel + sensor data uploader
+After=network-online.target edge_navigator.service
+Wants=network-online.target
+# edge_navigator is optional — agent starts regardless,
+# but the control channel needs it on 127.0.0.1:50052.
+
+[Service]
+Type=simple
+User=unitree
+EnvironmentFile=/home/unitree/edge/edge_comms_agent/agent.env
+WorkingDirectory=/home/unitree/edge/edge_comms_agent
+ExecStart=/home/unitree/edge/edge_comms_agent/venv/bin/python3 /home/unitree/edge/edge_comms_agent/main.py
+Restart=on-failure
+RestartSec=5s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=edge_comms_agent
+
+[Install]
+WantedBy=multi-user.target
