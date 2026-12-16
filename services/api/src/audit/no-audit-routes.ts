@@ -27,4 +27,16 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
     url: "/v1/me/settings",
     reason: "a display preference (theme, nav), not a configuration change under rule 16 (F-04 §9)",
   },
+  {
+    method: "POST",
+    url: "/v1/platform/tenants",
+    reason:
+      "The provisioning broker writes the platform and tenant rows in its own transactions (F-39).",
+  },
+  {
+    method: "POST",
+    url: "/v1/platform/tenants/:tenantId/admins",
+    reason:
+      "The provisioning broker writes the platform and tenant rows in its own transactions (F-39).",
+  },
 ];

@@ -54,6 +54,11 @@ const MESSAGES: Record<RefusalCode, string> = {
   "person-ambiguous": "Several people have that email address; reset by Keycloak is needed",
 };
 
+/** The plain message of a refusal code (the console shows it as the problem's detail). */
+export function refusalMessage(code: RefusalCode): string {
+  return MESSAGES[code];
+}
+
 export class ProvisionRefused extends Error {
   override name = "ProvisionRefused";
   readonly code: RefusalCode;

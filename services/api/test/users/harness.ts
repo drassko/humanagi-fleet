@@ -52,6 +52,14 @@ export interface UsersHarness {
   ): Promise<{ personId: string; email: string }>;
   /** Headers of a fresh session in `t` for `personId`; `stepUp` gives the second factor. */
   headers(t: TestTenant, personId: string, stepUp?: boolean): Promise<Record<string, string>>;
+  /**
+   * Headers of a fresh platform session for `personId` (F-39), who must hold the
+   * platform grant; `mfaAt` is the second factor's time (null: none).
+   */
+  platformSession(
+    personId: string,
+    options?: { mfaAt?: Date | null },
+  ): Promise<Record<string, string>>;
   /** A console request: same-origin, with the given headers. */
   inject(options: InjectOptions): Promise<LightMyRequestResponse>;
   /** The tenant's audit rows of one action, newest last. */
@@ -153,6 +161,22 @@ export async function usersHarness(
         expiresAt: new Date(now.getTime() + 3_600_000),
       });
       return { cookie: `__Host-hf_session=${cookie}`, "x-hf-context": `tenant:${t.tenantId}` };
+    },
+    async platformSession(personId, options = {}) {
+      const cookie = randomUUID();
+      const now = new Date();
+      await db.sessionCreate({
+        idHash: hashSessionId(cookie),
+        personId,
+        authority: "platform",
+        tenantId: null,
+        orgAlias: null,
+        kcSid: randomUUID(),
+        stepUpAt: options.mfaAt === undefined ? now : options.mfaAt,
+        now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+      });
+      return { cookie: `__Host-hf_session=${cookie}`, "x-hf-context": "platform" };
     },
     inject(options) {
       return app.inject({

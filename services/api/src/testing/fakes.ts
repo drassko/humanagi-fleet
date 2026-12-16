@@ -345,6 +345,39 @@ export function fakeTenantSession(
 }
 
 /**
+ * A signed-in super admin in `db` (F-39 route tests): the platform grant and a
+ * platform session. `stepUpAt` is the second factor's time.
+ */
+export function fakePlatformSession(
+  db: FakeDb,
+  options: { stepUpAt?: Date | null; now?: Date; personId?: string } = {},
+): { personId: string; headers: Record<string, string> } {
+  const now = options.now ?? new Date();
+  const personId = options.personId ?? randomUUID();
+  const cookie = randomUUID();
+  db.platformGrants.add(personId);
+  db.sessions.set(hashSessionId(cookie).toString("hex"), {
+    personId,
+    authority: "platform",
+    tenantId: null,
+    orgAlias: null,
+    kcSid: randomUUID(),
+    stepUpAt: options.stepUpAt ?? null,
+    createdAt: now,
+    lastActiveAt: now,
+    expiresAt: new Date(now.getTime() + 3_600_000),
+  });
+  return {
+    personId,
+    headers: {
+      cookie: `__Host-hf_session=${cookie}`,
+      "x-hf-context": "platform",
+      "sec-fetch-site": "same-origin",
+    },
+  };
+}
+
+/**
  * A broker client with scripted answers (F-31 route tests): records every
  * call; `answers` per verb, defaulting to a new account with a fixed code.
  */

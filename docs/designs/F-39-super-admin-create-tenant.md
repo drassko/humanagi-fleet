@@ -1280,3 +1280,27 @@ Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
   - Passed: lint, typecheck, `pnpm test` (386 tests), `pnpm test:db` (319 tests, the full run), the shell end-to-end tests (35), `pnpm test:stack` (22), `check:docs`, `check:workspaces`, both migration checks, `docker compose config` with `.env.example`, and `check-isolation.sh` against the recreated stack.
   - Also checked: a live `tenant.list` from `api` over mutual TLS.
   - Not run locally: the image end-to-end project, as before.
+
+#### Phase 4: the API routes (2026-12-16)
+
+- **Built:** items 26–33. `routes/platform-tenants.ts` holds the three routes, which are registered in `server.ts` with their own rate limit of `PLATFORM_ACTIONS_PER_HOUR`. The changes:
+  - nine new problem types;
+  - the handler maps `BrokerTimeout` to 504, and `BrokerUnavailable` on `/v1/platform/` to 503 `provisioning-unavailable`;
+  - two entries in the reviewed no-audit list;
+  - a regenerated OpenAPI snapshot (316 lines, additions only);
+  - the shared `Email` and `PersonName` schemas in `routes/schemas.ts`.
+- **Details the plan left open:**
+  - **Problem details:** each refusal answers with the plain message of its code. `refused.ts` now exports `refusalMessage`.
+  - **Codes that should never arrive:** a refusal the routes should never see answers 500. That covers the command-line-only codes, and any refusal on the list.
+  - **Domains:** they are normalized after the schema check, and a failure names the index, for example "emailDomains/1 is a duplicate."
+  - **`TenantSummary.alias`:** it is `string | null` in the response schema, because the broker answers null when the tenant's organization cannot be read. The route contract left the type unstated.
+  - **Empty reason:** Fastify's type coercion reads `reason: ""` as `null`, like F-31's null-first unions. The unit test pins this.
+  - **Timeout logging:** `api` logs a timeout as `platform.tenant.timeout`, with the request ID and the route.
+- **Tests:**
+  - `fakePlatformSession` was added to `testing/fakes.ts`, and `platformSession` to the users harness.
+  - The session permission matrix lists the three routes: tenant sessions get 403 and no session gets 401. The super admin gets 503, because the matrix server has no broker.
+  - The integration test activates the first admin the way the sign-in does, by clearing the invitation fields, to cover `tenant-has-admins`.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (404 API tests), `pnpm test:db` (324 tests, the full run), the shell end-to-end tests (35), `pnpm test:stack` (22), `check:docs`, `check:workspaces`, both migration checks, and `check-isolation.sh`.
+  - Also checked: the running dev `api` answers 401 on `GET /v1/platform/tenants` through Nginx.
+  - Not run locally: `oasdiff breaking`, which is not installed here (CI runs it), and the image end-to-end project, as before.

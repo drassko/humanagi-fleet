@@ -1,5 +1,5 @@
 /**
- * JSON Schemas of the F-31 routes (design: "Route contracts"). OpenAPI is
+ * JSON Schemas of the F-31 and F-39 routes (design: "Route contracts"). OpenAPI is
  * generated from them, so a change here is a contract change (rule 18).
  */
 import { Type } from "typebox";
@@ -11,6 +11,11 @@ export const Uuid = Type.String({ format: "uuid" });
  */
 export const SiteIdOrAll = Type.Union([Type.Null(), Uuid]);
 export const Timestamp = Type.String({ format: "date-time" });
+
+/** An email address as a person types it; routes lower-case it (F-31, F-39). */
+export const Email = Type.String({ minLength: 3, maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+$" });
+/** A first or last name (F-31, F-39). */
+export const PersonName = Type.String({ minLength: 1, maxLength: 100 });
 
 export const TenantRoleSchema = Type.Union([
   Type.Literal("tenant_admin"),

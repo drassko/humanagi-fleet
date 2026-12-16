@@ -6,7 +6,7 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import { OutcomeUnrecorded } from "../audit/outside-effect.js";
-import { BrokerUnavailable } from "../provision/broker-client.js";
+import { BrokerTimeout, BrokerUnavailable } from "../provision/broker-client.js";
 import { InviteeRefused } from "../provision/invitee.js";
 import {
   AuditEntryInvalid,
@@ -112,6 +112,48 @@ export const PROBLEM_TYPES = {
     title: "Not on yourself",
     status: 403,
   },
+  // Console tenant provisioning (F-39, Technical Plan §3–§4).
+  "alias-taken": { type: "urn:humanagi:problem:alias-taken", title: "Alias taken", status: 409 },
+  "tenant-exists": {
+    type: "urn:humanagi:problem:tenant-exists",
+    title: "Tenant already exists",
+    status: 409,
+  },
+  "domains-differ": {
+    type: "urn:humanagi:problem:domains-differ",
+    title: "Email domains differ",
+    status: 409,
+  },
+  "domain-taken": {
+    type: "urn:humanagi:problem:domain-taken",
+    title: "Email domain taken",
+    status: 409,
+  },
+  "tenant-has-admins": {
+    type: "urn:humanagi:problem:tenant-has-admins",
+    title: "Tenant already has an admin",
+    status: 409,
+  },
+  "tenant-not-active": {
+    type: "urn:humanagi:problem:tenant-not-active",
+    title: "Tenant not active",
+    status: 409,
+  },
+  "provisioning-in-progress": {
+    type: "urn:humanagi:problem:provisioning-in-progress",
+    title: "Tenant setup in progress",
+    status: 409,
+  },
+  "provisioning-unavailable": {
+    type: "urn:humanagi:problem:provisioning-unavailable",
+    title: "Tenant setup unavailable",
+    status: 503,
+  },
+  "provisioning-timeout": {
+    type: "urn:humanagi:problem:provisioning-timeout",
+    title: "Tenant setup timed out",
+    status: 504,
+  },
 } as const;
 
 export type ProblemSlug = keyof typeof PROBLEM_TYPES;
@@ -176,6 +218,10 @@ export const RETRY_DETAIL = "Try again in a moment.";
 export const RETRY_AFTER_S = 2;
 /** Seconds to wait after a 503 from a full email-lock pool (F-31 §4). */
 export const LOCK_RETRY_AFTER_S = 5;
+/** F-39: the console's tenant routes, whose broker errors have their own problem types. */
+const PLATFORM_PREFIX = "/v1/platform/";
+export const PROVISIONING_TIMEOUT_DETAIL =
+  "The setup may still be running. Refresh the list before trying again.";
 
 const AUDIT_ERRORS = [AuditWriteFailed, AuditMissing, AuditEntryInvalid, TransactionControlRefused];
 
@@ -196,6 +242,29 @@ function handleError(error: FastifyError, request: FastifyRequest, reply: Fastif
   // F-31: the last-admin trigger raises at COMMIT; the change was rolled back.
   if (isLastAdminError(cause)) {
     return sendProblem(reply, problem("last-admin", request.id));
+  }
+  // F-39 §4: a platform verb timed out in api; the broker may still finish it.
+  // Before BrokerUnavailable, its parent class.
+  if ((error as unknown) instanceof BrokerTimeout) {
+    request.log.warn({ err: error }, "provisioning timed out");
+    return sendProblem(
+      reply,
+      problem("provisioning-timeout", request.id, { detail: PROVISIONING_TIMEOUT_DETAIL }),
+    );
+  }
+  // F-39 §4: the broker is unreachable or its lock pool is full, on a platform
+  // route; Retry-After only when the broker gave one.
+  if (
+    (error as unknown) instanceof BrokerUnavailable &&
+    (request.routeOptions.url ?? "").startsWith(PLATFORM_PREFIX)
+  ) {
+    request.log.warn({ err: error }, "provisioning unavailable; the client may retry");
+    const { retryAfter } = error as unknown as BrokerUnavailable;
+    if (retryAfter !== undefined) reply.header("Retry-After", String(retryAfter));
+    return sendProblem(
+      reply,
+      problem("provisioning-unavailable", request.id, { detail: RETRY_DETAIL }),
+    );
   }
   // F-31 §3–§4: the broker or Keycloak is unavailable, or the outcome with its
   // writes could not be recorded; the console offers Retry.

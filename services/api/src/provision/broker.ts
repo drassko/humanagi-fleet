@@ -32,6 +32,7 @@ import { createPlatformDb } from "../db/platform.js";
 import { clientCredentialsToken, KeycloakAdmin, KeycloakError } from "../keycloak/admin-client.js";
 import { PROVISIONER_CLIENT, REALM } from "../keycloak/realm/spec.js";
 import { PLATFORM_VERBS, VERBS } from "./broker-client.js";
+import { Email, PersonName } from "../routes/schemas.js";
 import { createInvitees, InviteeRefused, subjectHash, type Invitees } from "./invitee.js";
 import { ProvisionRefused, type RefusalCode } from "./refused.js";
 import { createProvisioning, type Provisioning } from "./service.js";
@@ -39,8 +40,6 @@ import { createProvisioning, type Provisioning } from "./service.js";
 const CLIENT_AUTH_OID = "1.3.6.1.5.5.7.3.2";
 
 const Id = Type.String({ minLength: 1, maxLength: 128 });
-const Email = Type.String({ minLength: 3, maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+$" });
-const Name = Type.String({ minLength: 1, maxLength: 100 });
 const obj = (props: Record<string, TSchema>) => Type.Object(props, { additionalProperties: false });
 
 const BODIES = {
@@ -48,8 +47,8 @@ const BODIES = {
     tenantId: Id,
     orgId: Id,
     email: Email,
-    firstName: Name,
-    lastName: Name,
+    firstName: PersonName,
+    lastName: PersonName,
     admin: Type.Boolean(),
     allowNew: Type.Boolean(),
     allowExisting: Type.Boolean(),
@@ -71,7 +70,7 @@ const BODIES = {
 const Uuid = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
 });
-const Admin = obj({ email: Email, firstName: Name, lastName: Name });
+const Admin = obj({ email: Email, firstName: PersonName, lastName: PersonName });
 const PLATFORM_BODIES = {
   listTenants: obj({}),
   createTenant: obj({

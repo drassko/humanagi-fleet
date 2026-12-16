@@ -11,7 +11,7 @@ import type { Logger } from "@humanagi/shared";
 import { authenticatePlugin } from "./auth/authenticate.js";
 import { createOidc, type Oidc } from "./auth/oidc.js";
 import { authRoutes } from "./auth/routes.js";
-import type { AuthConfig, TlsConfig } from "./config.js";
+import { PLATFORM_ACTIONS_PER_HOUR, type AuthConfig, type TlsConfig } from "./config.js";
 import type { Db } from "./db/index.js";
 import { openapiPlugin } from "./plugins/openapi.js";
 import { problemPlugin } from "./plugins/problem.js";
@@ -23,6 +23,7 @@ import { healthRoutes } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 import { invitationRoutes, NO_BROKER } from "./routes/invitations.js";
 import { peopleRoutes } from "./routes/people.js";
+import { platformTenantRoutes } from "./routes/platform-tenants.js";
 import type { BrokerClient } from "./provision/broker-client.js";
 import { createInvitationLimit } from "./users/invitation-limit.js";
 import { sitePeopleRoutes } from "./routes/site-people.js";
@@ -165,6 +166,16 @@ export async function buildServer({
       maxOutstanding: users.maxOutstanding ?? 500,
       publicOrigin: auth.publicOrigin,
       now,
+      logger,
+    }),
+  );
+  // F-39: the super admin's tenant routes, through the broker. With NO_BROKER
+  // every call answers 503.
+  await app.register(
+    platformTenantRoutes({
+      db,
+      broker: users.broker ?? NO_BROKER,
+      limit: createInvitationLimit(PLATFORM_ACTIONS_PER_HOUR, now),
       logger,
     }),
   );

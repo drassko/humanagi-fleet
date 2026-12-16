@@ -36,7 +36,9 @@ import { domainAllowed } from "../users/domains.js";
 import type { InvitationLimit } from "../users/invitation-limit.js";
 import {
   BasicRoleSchema,
+  Email,
   GrantSchema,
+  PersonName,
   SiteIdOrAll,
   SiteParams,
   TenantRoleSchema,
@@ -62,9 +64,6 @@ export const NO_BROKER: BrokerClient = new Proxy({} as BrokerClient, {
   get: () => () => Promise.reject(new BrokerUnavailable("no provisioning broker configured")),
 });
 
-const Email = Type.String({ minLength: 3, maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+$" });
-const Name = Type.String({ minLength: 1, maxLength: 100 });
-
 const GrantInput = Type.Object(
   { role: TenantRoleSchema, siteId: SiteIdOrAll },
   { additionalProperties: false },
@@ -73,8 +72,8 @@ const TenantInviteBody = Type.Object(
   {
     invitationId: Uuid,
     email: Email,
-    firstName: Name,
-    lastName: Name,
+    firstName: PersonName,
+    lastName: PersonName,
     grants: Type.Array(GrantInput, { minItems: 1, maxItems: 20 }),
   },
   { additionalProperties: false },
@@ -83,8 +82,8 @@ const SiteInviteBody = Type.Object(
   {
     invitationId: Uuid,
     email: Email,
-    firstName: Name,
-    lastName: Name,
+    firstName: PersonName,
+    lastName: PersonName,
     roles: Type.Array(BasicRoleSchema, { minItems: 1, maxItems: 3, uniqueItems: true }),
   },
   { additionalProperties: false },

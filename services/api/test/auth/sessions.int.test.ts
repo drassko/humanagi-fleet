@@ -552,6 +552,11 @@ describe("the permission matrix (§14)", () => {
     // it removes the target. Without a broker the Keycloak part fails; the
     // removal still answers 204.
     "DELETE /v1/people/:personId": { ...signedIn(403), tenantAdmin: 204 },
+    // F-39 tenant routes (plan item 33): platform sessions only. The matrix
+    // server has no broker, so the super admin's calls answer 503.
+    "GET /v1/platform/tenants": { ...signedIn(403), platform: 503 },
+    "POST /v1/platform/tenants": { ...signedIn(403), platform: 503 },
+    "POST /v1/platform/tenants/:tenantId/admins": { ...signedIn(403), platform: 503 },
   };
 
   /** Request bodies of the routes that need one, keyed "METHOD url". */
@@ -584,6 +589,16 @@ describe("the permission matrix (§14)", () => {
     "PATCH /v1/sites/:siteId": { address: "Matrix road" },
     "POST /v1/people/:personId/grants": { role: "operator", siteId: null },
     "POST /v1/sites/:siteId/people/:personId/grants": { role: "analyst" },
+    "POST /v1/platform/tenants": {
+      name: "Matrix tenant",
+      alias: "matrix-tenant",
+      emailDomains: ["matrix.example.test"],
+      admin: { email: "admin@matrix.example.test", firstName: "Matrix", lastName: "Admin" },
+    },
+    "POST /v1/platform/tenants/:tenantId/admins": {
+      admin: { email: "admin@matrix.example.test", firstName: "Matrix", lastName: "Admin" },
+      reason: null,
+    },
   };
 
   it("answers every route as expected for every kind of session", async () => {
@@ -646,6 +661,7 @@ describe("the permission matrix (§14)", () => {
     const urlOf = (method: string, url: string) =>
       url
         .replace(":siteId", t.siteId)
+        .replace(":tenantId", t.tenantId)
         .replace(":personId", target.personId)
         .replace(":membershipId", membershipId)
         .replace(
