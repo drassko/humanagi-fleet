@@ -1,0 +1,90 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "event replay after a restart (R9)",
+  "description": "The robot restarts during a run. After the reconnect it replays the events written just before the restart, marked from_previous_boot with age_ms 0, and the run carries on.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "dispatch",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "$sha256(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    },
+    {
+      "id": "restart",
+      "at_ms": 1250,
+      "action": "restart"
+    }
+  ],
+  "expect": [
+    {
+      "id": "started",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_STARTED",
+        "event.runId": "11111111-1111-4111-8111-111111111111",
+        "event.fromPreviousBoot": false
+      }
+    },
+    {
+      "id": "restarted",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "hello",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 2
+      }
+    },
+    {
+      "id": "inventory",
+      "kind": "message",
+      "body": "inventory",
+      "match": {
+        "_stream": 2
+      }
+    },
+    {
+      "id": "replayed",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "_stream": 2,
+        "event.type": "EVENT_TYPE_MISSION_STARTED",
+        "event.runId": "11111111-1111-4111-8111-111111111111",
+        "event.fromPreviousBoot": true,
+        "event.ageMs": 0
+      }
+    },
+    {
+      "id": "finished",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_FINISHED",
+        "event.runId": "11111111-1111-4111-8111-111111111111"
+      }
+    }
+  ]
+}

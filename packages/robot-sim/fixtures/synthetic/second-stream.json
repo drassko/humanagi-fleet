@@ -1,0 +1,56 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "a second stream (R10)",
+  "description": "The robot opens a second stream with the same certificate; the newest wins and the platform closes the first.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "second",
+      "at_ms": 1000,
+      "action": "open_second_stream"
+    }
+  ],
+  "expect": [
+    {
+      "id": "hello-1",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "first-closed",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "hello-2",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 2,
+        "seq": "1"
+      }
+    },
+    {
+      "id": "second-stays",
+      "kind": "absent",
+      "body": "stream_end",
+      "match": {
+        "_stream": 2
+      },
+      "within_ms": 2000
+    }
+  ]
+}

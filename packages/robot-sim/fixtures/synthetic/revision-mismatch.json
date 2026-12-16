@@ -1,0 +1,85 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "mission file changed on the robot (CUJ 2)",
+  "description": "The mission file changes on the robot after the platform learned its hash. A dispatch naming the old hash is rejected as REVISION_MISMATCH; one naming the new hash from the latest inventory is accepted.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "edit",
+      "at_ms": 800,
+      "action": "edit_mission",
+      "name": "example-mission.json",
+      "content": "{\"mission_id\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\", \"mission_name\": \"Synthetic example route, edited\", \"home_node\": 0, \"steps\": [{\"action\": \"navigate\", \"node\": 1}, {\"action\": \"measure\", \"sensors\": [\"thermal\"]}]}"
+    },
+    {
+      "id": "stale",
+      "at_ms": 1500,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "$sha256_first(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    },
+    {
+      "id": "fresh",
+      "at_ms": 2000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000002",
+        "revision": "$sha256(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "id": "inventory-1",
+      "kind": "message",
+      "body": "inventory",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "inventory-2",
+      "kind": "message",
+      "body": "inventory",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "mismatch",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_REJECTED",
+        "ack.rejectReason": "REJECT_REASON_REVISION_MISMATCH"
+      }
+    },
+    {
+      "id": "accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000002",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    }
+  ]
+}

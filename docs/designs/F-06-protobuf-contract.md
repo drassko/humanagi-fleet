@@ -1,7 +1,7 @@
 # F-06 Protobuf contract and simulated robot
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-16); building (Phases 1 and 2 built 2026-12-16)
+*   **Status:** Approved (2026-12-16); building (Phases 1–3 built 2026-12-16; `done` after Phase 3's CI)
 *   **Date:** 2026-12-16
 *   **Backlog item:** F-06 (Full), [`docs/backlog.md`](../backlog.md), milestone M2
 *   **Implements:** [CLAUDE.md](../../CLAUDE.md) §7 (Robot Link, the `Envelope`), §11 (`Ingest.Upload`) and §16; decisions D-03 (the robot opens the connection), D-04 (gRPC now, MQTT later, same envelope) and D-06 (command semantics); [ADR-0029](../adr/0029-robot-protocol-precedence.md), checked here against the inputs; [ADR-0027](../adr/0027-per-install-robot-ca-and-platform-keys.md) (robot identity)
@@ -1495,5 +1495,46 @@ The review also:
     *   `check:workspaces`, `check:docs`, `pytest tools/` (32), `buf lint` and `buf format`;
     *   in `packages/proto/python`, on Python 3.10 and 3.8: generate, `ruff check`, `ruff format --check`, `mypy src tests` and `pytest` (37 tests).
 *   **Still to check after the push:** CI's `proto`, `proto-python`, `node` and `repo-checks` jobs. The `proto` job's breaking check now compares against Phase 1.
+
+### Phase 3: the development robot CA, the simulated robot and the test server (2026-12-16)
+
+*   **Built:** items 22–26 and 28. Item 27 (the `done` status) follows in a small commit once this phase's CI is green.
+*   **Confirmed:**
+    *   **Peer certificate.** `TestLinkServer` reads the peer certificate with `call.getAuthContext().sslPeerCertificate` (grpc-js 1.14.7). The socket fallback was not needed, so it isn't built.
+    *   **`_pb2_grpc.pyi`.** As recorded in Phase 2, strict mypy rejects these stubs, so they are excluded.
+    *   **TLS refusals.** Node's TLS refuses the `wrong-ca`, `expired` and `server-only` client certificates, and a TLS 1.2 client. The robot refuses a robot certificate presented as the server's.
+    *   **Not refused by TLS.** `both-usages`, `no-uri-san` and `two-uri-sans` pass TLS, as the plan expected. `identity.test.ts` covers the URI SAN rule; F-07 and F-08 decide the rest.
+*   **`dev-robot-ca.sh`:**
+    *   **OpenSSL version.** It accepts OpenSSL 3 or later: this machine has 4.0, and the CI runners have 3.0.
+    *   **Negative identities.** The negative certificates use a fixed synthetic tenant and robot.
+    *   **Leaf extensions.** Leaf certificates also carry `basicConstraints=CA:FALSE` and a critical `keyUsage=digitalSignature`.
+*   **Server TLS.** `TestLinkServer`'s credentials subclass grpc-js `ServerCredentials`, so the server's own options set `minVersion: "TLSv1.3"` and require a client certificate. The process-wide default is left alone.
+*   **`SimRobot` API, beyond the plan's sketch:**
+    *   `stop()` shuts a robot down for good; `close()` is an offline period after which the robot reconnects, as the plan says.
+    *   `withholdHello()` drives the `withhold_hello` step.
+    *   `serverName` overrides the TLS name, and `log` replaces the default warning output.
+*   **`TestLinkServer`, beyond the plan's sketch:**
+    *   `sendRaw()` sends an unknown body, and `sendCommandNow()` sends a command before the first clock answer. Only the CLOCK_UNKNOWN scenario uses `sendCommandNow()`; robot-link never does this.
+    *   `onMessage()` streams transcript entries.
+    *   `helloTimeoutMs` lets a test shorten the Hello timeout.
+    *   Transcript entries also record stream ends, the robot's stream number and a time.
+*   **The scenario format, additions beyond the plan** (all in the schema):
+    *   **`content_file`** for mission files, relative to the scenario.
+    *   **`reoffer`** sends an earlier step's command again unchanged (CUJ 4 and R5).
+    *   **`before_clock`** sends a command before the first clock answer.
+    *   **`$sha256(<file>)` and `$sha256_first(<file>)`** give a mission file's hash from the latest or the first `MissionInventory`, as the platform learns it.
+    *   **`_stream`** matches the robot's stream number.
+    *   **`settle_ms`** sets how long checking continues after the last step.
+    *   **Meanings.** `exclusive` means no other message with the same body may arrive first. An `absent` window starts at the previous match.
+*   **Event replay (R9).** The contract has no event acknowledgement. The simulator marks events sent when written; on losing a connection it un-marks those written in the last 30 s, then replays everything unsent from the last 24 h after each reconnect. The robot-sim README records this choice for F-41 and F-33.
+*   **`ROBOT_ERROR`** is not produced by the simulator; `reject-reasons.json` says so. `CLOCK_UNKNOWN` has its own scenario.
+*   **A flaky teardown, fixed.** The 30 s black-hole test passed, but its teardown sometimes hung: grpc-js `tryShutdown` waited on a session the keepalive had left behind, and the proxy's `server.close()` waited on untracked sockets. `TestLinkServer.close()` now forces the shutdown, and the proxy destroys every socket it accepted. Before the commit, the whole suite passed three runs in a row.
+*   **Conformance tests.** They run the 14 scenarios concurrently, each with its own server on its own port, so the suite takes about 16 s.
+*   **Gate passed:**
+    *   lint, typecheck, and `pnpm test` (proto 84, robot-sim 125, API 405 tests);
+    *   `check:workspaces` (9 workspaces), `check:docs`, `pytest tools/` (32), `buf lint` and `buf format`.
+    *   The Python project is unchanged since Phase 2.
+    *   `shellcheck` is not installed here; `bash -n` passes.
+*   **Still to check after the push:** CI's `proto`, `proto-python`, `node` and `repo-checks` jobs. Then F-06 is set to `done` in a follow-up commit.
 
 *Drafted with EGM*

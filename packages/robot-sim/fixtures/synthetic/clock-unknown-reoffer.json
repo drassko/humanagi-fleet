@@ -1,0 +1,75 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "CLOCK_UNKNOWN is not remembered (R5)",
+  "description": "A command that arrives before the robot has a clock estimate is rejected as CLOCK_UNKNOWN. Once a clock sample is accepted, the same command offered again is judged afresh and accepted.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "stall-clock",
+      "at_ms": 0,
+      "action": "delay_clock_samples",
+      "ms": 25000
+    },
+    {
+      "id": "early",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "stopRequest": {
+          "reason": "Operator request"
+        }
+      },
+      "before_clock": true
+    },
+    {
+      "id": "clock-back",
+      "at_ms": 1500,
+      "action": "delay_clock_samples",
+      "ms": 0
+    },
+    {
+      "id": "reoffer",
+      "at_ms": 4000,
+      "action": "send_command",
+      "reoffer": "early"
+    }
+  ],
+  "expect": [
+    {
+      "id": "unknown",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_REJECTED",
+        "ack.rejectReason": "REJECT_REASON_CLOCK_UNKNOWN"
+      }
+    },
+    {
+      "id": "accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    }
+  ]
+}

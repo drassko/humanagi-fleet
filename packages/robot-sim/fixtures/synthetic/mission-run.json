@@ -1,0 +1,143 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "mission run",
+  "description": "A dispatched robot mission file runs its waypoints, sends its events and completes with MISSION_RESULT_DONE.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "dispatch",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "$sha256(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "id": "accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_ACCEPTED",
+        "ack.runId": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "id": "started",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_STARTED",
+        "event.runId": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "id": "running",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_NAVIGATING",
+        "state.runId": "11111111-1111-4111-8111-111111111111",
+        "state.mission.robotMission.name": "example-mission.json"
+      }
+    },
+    {
+      "id": "reached-1",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_WAYPOINT_REACHED",
+        "event.nodeId": 1,
+        "event.runId": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "id": "captured-1",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_CAPTURE_DONE",
+        "event.nodeId": 1
+      }
+    },
+    {
+      "id": "reached-2",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_WAYPOINT_REACHED",
+        "event.nodeId": 2
+      }
+    },
+    {
+      "id": "captured-2",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_CAPTURE_DONE",
+        "event.nodeId": 2
+      }
+    },
+    {
+      "id": "reached-3",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_WAYPOINT_REACHED",
+        "event.nodeId": 3
+      }
+    },
+    {
+      "id": "captured-3",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_CAPTURE_DONE",
+        "event.nodeId": 3
+      }
+    },
+    {
+      "id": "finished",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_FINISHED",
+        "event.runId": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "id": "completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_COMPLETED",
+        "ack.runId": "11111111-1111-4111-8111-111111111111",
+        "ack.missionResult": "MISSION_RESULT_DONE"
+      }
+    },
+    {
+      "id": "idle",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_IDLE",
+        "state.missionResult": "MISSION_RESULT_DONE"
+      }
+    }
+  ]
+}

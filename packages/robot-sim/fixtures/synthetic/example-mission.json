@@ -1,0 +1,13 @@
+{
+  "mission_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "mission_name": "Synthetic example route",
+  "home_node": 0,
+  "steps": [
+    { "action": "navigate", "node": 1 },
+    { "action": "measure", "sensors": ["thermal"] },
+    { "action": "navigate", "node": 2 },
+    { "action": "measure", "sensors": ["thermal", "visual"] },
+    { "action": "navigate", "node": 3 },
+    { "action": "measure", "sensors": ["acoustic"] }
+  ]
+}

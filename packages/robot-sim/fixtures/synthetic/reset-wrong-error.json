@@ -1,0 +1,135 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "reset naming the wrong error (CUJ 5)",
+  "description": "A stop request latches an error. A reset naming another error_id is rejected as REVISION_MISMATCH; a reset naming the latched error_id clears it.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "stop",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "stopRequest": {
+          "reason": "Operator request"
+        }
+      }
+    },
+    {
+      "id": "wrong-reset",
+      "at_ms": 1500,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000002",
+        "revision": "00000000-0000-4000-8000-00000000dead",
+        "reset": {
+          "confirmedByPersonId": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
+          "confirmedAt": "2026-12-16T10:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "reset",
+      "at_ms": 2000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000003",
+        "revision": "$err",
+        "reset": {
+          "confirmedByPersonId": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
+          "confirmedAt": "2026-12-16T10:00:00Z"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "id": "stop-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "raised",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_ERROR_RAISED"
+      }
+    },
+    {
+      "id": "stop-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "latched",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_ERROR",
+        "state.error.errorId": "$err",
+        "state.error.reason": "ERROR_REASON_STOP_REQUEST",
+        "state.error.resetRequired": true
+      }
+    },
+    {
+      "id": "mismatch",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000002",
+        "ack.state": "ACK_STATE_REJECTED",
+        "ack.rejectReason": "REJECT_REASON_REVISION_MISMATCH"
+      }
+    },
+    {
+      "id": "reset-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000003",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "cleared",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_ERROR_CLEARED"
+      }
+    },
+    {
+      "id": "reset-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000003",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "idle",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_IDLE"
+      }
+    }
+  ]
+}

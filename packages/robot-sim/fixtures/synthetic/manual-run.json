@@ -1,0 +1,100 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "a run started on the robot (R8)",
+  "description": "The robot starts a run itself, creates its run_id and reports it with manual_run. Run-scoped commands name that run_id as their revision.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "manual",
+      "at_ms": 1000,
+      "action": "start_manual_run",
+      "name": "example-mission.json"
+    },
+    {
+      "id": "pause",
+      "at_ms": 1100,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "$run",
+        "pause": {}
+      }
+    },
+    {
+      "id": "resume",
+      "at_ms": 1400,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000002",
+        "revision": "$run",
+        "resume": {}
+      }
+    }
+  ],
+  "expect": [
+    {
+      "id": "started",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_STARTED",
+        "event.runId": "$run"
+      }
+    },
+    {
+      "id": "manual",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.runId": "$run",
+        "state.manualRun": true,
+        "state.activity": "ACTIVITY_NAVIGATING"
+      }
+    },
+    {
+      "id": "pause",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_ACCEPTED",
+        "ack.runId": "$run"
+      }
+    },
+    {
+      "id": "resume",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000002",
+        "ack.state": "ACK_STATE_ACCEPTED",
+        "ack.runId": "$run"
+      }
+    },
+    {
+      "id": "finished",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_FINISHED",
+        "event.runId": "$run"
+      }
+    },
+    {
+      "id": "idle",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_IDLE",
+        "state.manualRun": false
+      }
+    }
+  ]
+}

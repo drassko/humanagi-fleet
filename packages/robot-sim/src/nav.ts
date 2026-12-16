@@ -1,0 +1,336 @@
+// The simulated nav stack: a pure state machine (F-06 design, item 24).
+// applyCommand runs R1 steps 5–7 (state, inventory, revision); the robot runs
+// steps 1–4 first. stepRun advances a run by one phase.
+import {
+  Activity,
+  ErrorReason,
+  EventType,
+  MissionResult,
+  RejectReason,
+  CommandVerb,
+  type Command,
+} from "@humanagi/proto";
+
+export interface MissionFile {
+  name: string;
+  content: string;
+  sha256: Uint8Array;
+  sha256Hex: string;
+  /** Route graph nodes of the mission's navigate steps, in order. */
+  nodes: number[];
+}
+
+export interface NavState {
+  activity: Activity;
+  /** The activity to return to on resume. */
+  resumeTo: Activity;
+  runId: string;
+  mission: string | undefined;
+  manualRun: boolean;
+  /** Index into the mission's nodes of the next waypoint. */
+  waypoint: number;
+  reached: number;
+  nodes: number[];
+  /** end_mission accepted: the robot is returning home. */
+  ending: boolean;
+  missionResult: MissionResult;
+  errorId: string;
+  errorReason: ErrorReason;
+}
+
+export interface NavEvent {
+  type: EventType;
+  nodeId?: number;
+  reason?: string;
+  capture?: boolean;
+}
+
+export type Outcome =
+  | { kind: "rejected"; reason: RejectReason; detail: string }
+  /** now: COMPLETED at once; run_end: when the run ends; idle: when the robot is idle. */
+  | { kind: "accepted"; complete: "now" | "run_end" | "idle" };
+
+export interface Transition {
+  outcome: Outcome;
+  state: NavState;
+  events: NavEvent[];
+  /** Set when this transition ended a run. */
+  runEnded?: MissionResult;
+}
+
+export interface NavContext {
+  inventory: ReadonlyMap<string, MissionFile>;
+  newId: () => string;
+}
+
+export function initialState(): NavState {
+  return {
+    activity: Activity.ACTIVITY_IDLE,
+    resumeTo: Activity.ACTIVITY_IDLE,
+    runId: "",
+    mission: undefined,
+    manualRun: false,
+    waypoint: 0,
+    reached: 0,
+    nodes: [],
+    ending: false,
+    missionResult: MissionResult.MISSION_RESULT_UNSPECIFIED,
+    errorId: "",
+    errorReason: ErrorReason.ERROR_REASON_UNSPECIFIED,
+  };
+}
+
+export function verbOf(command: Command): CommandVerb {
+  if (command.dispatch) return CommandVerb.COMMAND_VERB_DISPATCH;
+  if (command.pause) return CommandVerb.COMMAND_VERB_PAUSE;
+  if (command.resume) return CommandVerb.COMMAND_VERB_RESUME;
+  if (command.skipPoi) return CommandVerb.COMMAND_VERB_SKIP_POI;
+  if (command.endMission) return CommandVerb.COMMAND_VERB_END_MISSION;
+  if (command.stopRequest) return CommandVerb.COMMAND_VERB_STOP_REQUEST;
+  if (command.reset) return CommandVerb.COMMAND_VERB_RESET;
+  return CommandVerb.COMMAND_VERB_UNSPECIFIED;
+}
+
+const RUNNING = new Set([Activity.ACTIVITY_NAVIGATING, Activity.ACTIVITY_INSPECTING]);
+
+export function isRunning(state: NavState): boolean {
+  return RUNNING.has(state.activity) || state.activity === Activity.ACTIVITY_PAUSED;
+}
+
+/** The verbs allowed in a state (StateSnapshot.allowed_commands), as the table says. */
+export function allowedVerbs(state: NavState): CommandVerb[] {
+  const V = CommandVerb;
+  switch (state.activity) {
+    case Activity.ACTIVITY_IDLE:
+      return [V.COMMAND_VERB_DISPATCH, V.COMMAND_VERB_STOP_REQUEST];
+    case Activity.ACTIVITY_NAVIGATING:
+    case Activity.ACTIVITY_INSPECTING:
+      return [
+        V.COMMAND_VERB_PAUSE,
+        V.COMMAND_VERB_SKIP_POI,
+        V.COMMAND_VERB_END_MISSION,
+        V.COMMAND_VERB_STOP_REQUEST,
+      ];
+    case Activity.ACTIVITY_PAUSED:
+      return [V.COMMAND_VERB_RESUME, V.COMMAND_VERB_END_MISSION, V.COMMAND_VERB_STOP_REQUEST];
+    case Activity.ACTIVITY_ERROR:
+      return [V.COMMAND_VERB_STOP_REQUEST, V.COMMAND_VERB_RESET];
+    default:
+      // CHARGING, GUIDING and MAINTENANCE (scenario setup only), or unknown.
+      return [V.COMMAND_VERB_STOP_REQUEST];
+  }
+}
+
+const rejected = (state: NavState, reason: RejectReason, detail: string): Transition => ({
+  outcome: { kind: "rejected", reason, detail },
+  state,
+  events: [],
+});
+
+const accepted = (
+  state: NavState,
+  complete: "now" | "run_end" | "idle",
+  events: NavEvent[] = [],
+  runEnded?: MissionResult,
+): Transition => ({
+  outcome: { kind: "accepted", complete },
+  state,
+  events,
+  ...(runEnded ? { runEnded } : {}),
+});
+
+/** Ends the run (if any) and returns to IDLE with the given result. */
+function endRun(
+  state: NavState,
+  result: MissionResult,
+  reason: string,
+): { state: NavState; events: NavEvent[] } {
+  return {
+    state: {
+      ...state,
+      activity: Activity.ACTIVITY_IDLE,
+      resumeTo: Activity.ACTIVITY_IDLE,
+      ending: false,
+      missionResult: result,
+      waypoint: 0,
+      reached: 0,
+    },
+    events: [{ type: EventType.EVENT_TYPE_MISSION_FINISHED, ...(reason ? { reason } : {}) }],
+  };
+}
+
+/** Starts a run on a mission file. */
+export function startRun(
+  state: NavState,
+  file: MissionFile,
+  runId: string,
+  manualRun: boolean,
+): NavState {
+  return {
+    ...state,
+    activity: Activity.ACTIVITY_NAVIGATING,
+    resumeTo: Activity.ACTIVITY_NAVIGATING,
+    runId,
+    mission: file.name,
+    manualRun,
+    waypoint: 0,
+    reached: 0,
+    nodes: file.nodes,
+    ending: false,
+    missionResult: MissionResult.MISSION_RESULT_UNSPECIFIED,
+  };
+}
+
+/** R1 steps 5–7, then the state change. The robot has already run steps 1–4. */
+export function applyCommand(state: NavState, command: Command, ctx: NavContext): Transition {
+  const verb = verbOf(command);
+  if (!allowedVerbs(state).includes(verb)) {
+    return rejected(
+      state,
+      RejectReason.REJECT_REASON_NOT_ALLOWED_IN_STATE,
+      `not allowed while ${Activity[state.activity]}`,
+    );
+  }
+
+  if (verb === CommandVerb.COMMAND_VERB_DISPATCH) {
+    const name = command.dispatch?.robotMissionName ?? "";
+    const file = ctx.inventory.get(name);
+    if (!file)
+      return rejected(state, RejectReason.REJECT_REASON_UNKNOWN_MISSION, `no mission file ${name}`);
+    if (command.revision !== file.sha256Hex) {
+      return rejected(
+        state,
+        RejectReason.REJECT_REASON_REVISION_MISMATCH,
+        `mission file is now ${file.sha256Hex}`,
+      );
+    }
+    const next = startRun(state, file, command.dispatch?.runId ?? "", false);
+    return accepted(next, "run_end", [{ type: EventType.EVENT_TYPE_MISSION_STARTED }]);
+  }
+
+  if (verb === CommandVerb.COMMAND_VERB_STOP_REQUEST) {
+    if (state.activity === Activity.ACTIVITY_ERROR) return accepted(state, "now");
+    const reason = command.stopRequest?.reason ?? "";
+    const events: NavEvent[] = [];
+    let base = state;
+    let runEnded: MissionResult | undefined;
+    if (isRunning(state)) {
+      const ended = endRun(state, MissionResult.MISSION_RESULT_CANCELLED, "Stop request");
+      base = ended.state;
+      events.push(...ended.events);
+      runEnded = MissionResult.MISSION_RESULT_CANCELLED;
+    }
+    const next: NavState = {
+      ...base,
+      activity: Activity.ACTIVITY_ERROR,
+      resumeTo: Activity.ACTIVITY_IDLE,
+      ending: false,
+      errorId: ctx.newId(),
+      errorReason: ErrorReason.ERROR_REASON_STOP_REQUEST,
+    };
+    events.push({ type: EventType.EVENT_TYPE_ERROR_RAISED, ...(reason ? { reason } : {}) });
+    return accepted(next, "now", events, runEnded);
+  }
+
+  if (verb === CommandVerb.COMMAND_VERB_RESET) {
+    if (command.revision !== state.errorId) {
+      return rejected(
+        state,
+        RejectReason.REJECT_REASON_REVISION_MISMATCH,
+        `the latched error is ${state.errorId}`,
+      );
+    }
+    const next: NavState = {
+      ...state,
+      activity: Activity.ACTIVITY_IDLE,
+      resumeTo: Activity.ACTIVITY_IDLE,
+      errorId: "",
+      errorReason: ErrorReason.ERROR_REASON_UNSPECIFIED,
+    };
+    return accepted(next, "now", [{ type: EventType.EVENT_TYPE_ERROR_CLEARED }]);
+  }
+
+  // Run-scoped verbs: the revision is the run_id.
+  if (command.revision !== state.runId) {
+    return rejected(
+      state,
+      RejectReason.REJECT_REASON_REVISION_MISMATCH,
+      `the current run is ${state.runId}`,
+    );
+  }
+  switch (verb) {
+    case CommandVerb.COMMAND_VERB_PAUSE:
+      return accepted(
+        { ...state, activity: Activity.ACTIVITY_PAUSED, resumeTo: state.activity },
+        "now",
+      );
+    case CommandVerb.COMMAND_VERB_RESUME:
+      return accepted({ ...state, activity: state.resumeTo }, "now");
+    case CommandVerb.COMMAND_VERB_END_MISSION:
+      // From PAUSED too: the robot moves again to return home.
+      return accepted({ ...state, ending: true, activity: Activity.ACTIVITY_NAVIGATING }, "idle");
+    case CommandVerb.COMMAND_VERB_SKIP_POI: {
+      const nodeId = state.nodes[state.waypoint] ?? -1;
+      const reason = command.skipPoi?.reason || "Skipped by the platform";
+      const skipped: NavState = {
+        ...state,
+        activity: Activity.ACTIVITY_NAVIGATING,
+        waypoint: state.waypoint + 1,
+      };
+      const events: NavEvent[] = [{ type: EventType.EVENT_TYPE_WAYPOINT_SKIPPED, nodeId, reason }];
+      if (skipped.waypoint >= skipped.nodes.length) {
+        const ended = endRun(skipped, MissionResult.MISSION_RESULT_DONE, "");
+        return accepted(
+          ended.state,
+          "now",
+          [...events, ...ended.events],
+          MissionResult.MISSION_RESULT_DONE,
+        );
+      }
+      return accepted(skipped, "now", events);
+    }
+    default:
+      return rejected(state, RejectReason.REJECT_REASON_UNSUPPORTED, "unsupported verb");
+  }
+}
+
+/** The next phase of a running, unpaused run. */
+export function stepRun(state: NavState): {
+  state: NavState;
+  events: NavEvent[];
+  runEnded?: MissionResult;
+} {
+  if (state.ending) {
+    const ended = endRun(
+      state,
+      MissionResult.MISSION_RESULT_CANCELLED,
+      "Mission ended by the platform",
+    );
+    return { ...ended, runEnded: MissionResult.MISSION_RESULT_CANCELLED };
+  }
+  const nodeId = state.nodes[state.waypoint] ?? -1;
+  if (state.activity === Activity.ACTIVITY_NAVIGATING) {
+    return {
+      state: { ...state, activity: Activity.ACTIVITY_INSPECTING, reached: state.reached + 1 },
+      events: [{ type: EventType.EVENT_TYPE_WAYPOINT_REACHED, nodeId }],
+    };
+  }
+  if (state.activity === Activity.ACTIVITY_INSPECTING) {
+    const next: NavState = {
+      ...state,
+      activity: Activity.ACTIVITY_NAVIGATING,
+      waypoint: state.waypoint + 1,
+    };
+    const events: NavEvent[] = [{ type: EventType.EVENT_TYPE_CAPTURE_DONE, nodeId, capture: true }];
+    if (next.waypoint >= next.nodes.length) {
+      const ended = endRun(next, MissionResult.MISSION_RESULT_DONE, "");
+      return {
+        state: ended.state,
+        events: [...events, ...ended.events],
+        runEnded: MissionResult.MISSION_RESULT_DONE,
+      };
+    }
+    return { state: next, events };
+  }
+  return { state, events: [] };
+}

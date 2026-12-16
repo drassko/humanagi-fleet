@@ -1,0 +1,86 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "re-offer after a reconnect (CUJ 4)",
+  "description": "A dispatch is accepted, the link closes, and the platform offers the same command again after the reconnect. The robot answers from memory and does not start a second run.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "dispatch",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "$sha256(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    },
+    {
+      "id": "close",
+      "at_ms": 1100,
+      "action": "close"
+    },
+    {
+      "id": "reoffer",
+      "at_ms": 3000,
+      "action": "send_command",
+      "reoffer": "dispatch"
+    }
+  ],
+  "expect": [
+    {
+      "id": "accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "closed",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "hello-again",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 2,
+        "seq": "1"
+      }
+    },
+    {
+      "id": "remembered",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_COMPLETED",
+        "ack.missionResult": "MISSION_RESULT_DONE"
+      }
+    },
+    {
+      "id": "no-second-run",
+      "kind": "absent",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_MISSION_STARTED"
+      },
+      "within_ms": 2000
+    }
+  ]
+}

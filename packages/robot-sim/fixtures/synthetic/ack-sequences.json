@@ -1,0 +1,252 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "acknowledgement sequence per verb",
+  "description": "Every verb is answered ACCEPTED, then COMPLETED: pause, resume and skip POI at once; end mission when the robot is idle again; dispatch when its run ends (here cancelled by end mission); stop request when the error is latched; reset when it is cleared.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "dispatch",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "$sha256(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    },
+    {
+      "id": "pause",
+      "at_ms": 1100,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000002",
+        "revision": "11111111-1111-4111-8111-111111111111",
+        "pause": {}
+      }
+    },
+    {
+      "id": "resume",
+      "at_ms": 1400,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000003",
+        "revision": "11111111-1111-4111-8111-111111111111",
+        "resume": {}
+      }
+    },
+    {
+      "id": "skip",
+      "at_ms": 1500,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000004",
+        "revision": "11111111-1111-4111-8111-111111111111",
+        "skipPoi": {
+          "poiId": "poi-1",
+          "reason": "Area closed"
+        }
+      }
+    },
+    {
+      "id": "end",
+      "at_ms": 1600,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000005",
+        "revision": "11111111-1111-4111-8111-111111111111",
+        "endMission": {}
+      }
+    },
+    {
+      "id": "stop",
+      "at_ms": 2800,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000006",
+        "stopRequest": {
+          "reason": "Operator request"
+        }
+      }
+    },
+    {
+      "id": "reset",
+      "at_ms": 3300,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000007",
+        "revision": "$err",
+        "reset": {
+          "confirmedByPersonId": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
+          "confirmedAt": "2026-12-16T10:00:00Z"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "id": "dispatch-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "pause-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000002",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "pause-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000002",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "paused",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_PAUSED",
+        "state.paused": true
+      }
+    },
+    {
+      "id": "resume-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000003",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "resume-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000003",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "skip-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000004",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "skipped",
+      "kind": "message",
+      "body": "event",
+      "match": {
+        "event.type": "EVENT_TYPE_WAYPOINT_SKIPPED",
+        "event.nodeId": 1,
+        "event.reason": "Area closed"
+      }
+    },
+    {
+      "id": "skip-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000004",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "end-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000005",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "dispatch-cancelled",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_COMPLETED",
+        "ack.missionResult": "MISSION_RESULT_CANCELLED"
+      }
+    },
+    {
+      "id": "end-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000005",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "stop-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000006",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "stop-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000006",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    },
+    {
+      "id": "latched",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "state.activity": "ACTIVITY_ERROR",
+        "state.error.errorId": "$err"
+      }
+    },
+    {
+      "id": "reset-accepted",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000007",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    },
+    {
+      "id": "reset-completed",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000007",
+        "ack.state": "ACK_STATE_COMPLETED"
+      }
+    }
+  ]
+}

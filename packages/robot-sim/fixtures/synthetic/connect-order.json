@@ -1,0 +1,91 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "order on connect (R2) and the Hello timeout",
+  "description": "Each stream starts Hello, ClockProbe, StateSnapshot, MissionInventory. A stream that sends no Hello is closed by the platform within 5 s, and the robot reconnects.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "silent",
+      "at_ms": 1000,
+      "action": "withhold_hello"
+    }
+  ],
+  "expect": [
+    {
+      "id": "hello",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 1,
+        "seq": "1",
+        "schema": "humanagi.robot.v1",
+        "robotId": "00000000-0000-4000-8000-0000000000b1",
+        "tenantId": "00000000-0000-4000-8000-0000000000a1"
+      },
+      "exclusive": true
+    },
+    {
+      "id": "probe",
+      "kind": "message",
+      "body": "clock_probe",
+      "match": {
+        "_stream": 1,
+        "seq": "2"
+      }
+    },
+    {
+      "id": "state",
+      "kind": "message",
+      "body": "state",
+      "match": {
+        "_stream": 1,
+        "seq": "3"
+      }
+    },
+    {
+      "id": "inventory",
+      "kind": "message",
+      "body": "inventory",
+      "match": {
+        "_stream": 1,
+        "seq": "4",
+        "inventory.files.0.name": "example-mission.json"
+      }
+    },
+    {
+      "id": "closed",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "silent-closed",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 2
+      },
+      "within_ms": 7000
+    },
+    {
+      "id": "hello-3",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 3,
+        "seq": "1"
+      },
+      "within_ms": 6000
+    }
+  ],
+  "settle_ms": 10000
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "unknowns (R11)",
+  "description": "An unset verb and a dispatch of a route version are rejected as UNSUPPORTED. An Envelope with an unknown body is ignored, and the robot carries on.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "no-verb",
+      "at_ms": 1000,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000001",
+        "revision": "11111111-1111-4111-8111-111111111111"
+      }
+    },
+    {
+      "id": "route-version",
+      "at_ms": 1200,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000002",
+        "revision": "",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "routeVersion": {}
+        }
+      }
+    },
+    {
+      "id": "unknown-body",
+      "at_ms": 1400,
+      "action": "send_unknown_body",
+      "field_number": 30
+    },
+    {
+      "id": "dispatch",
+      "at_ms": 1600,
+      "action": "send_command",
+      "command": {
+        "commandId": "c0000000-0000-4000-8000-000000000003",
+        "revision": "$sha256(example-mission.json)",
+        "dispatch": {
+          "runId": "11111111-1111-4111-8111-111111111111",
+          "robotMissionName": "example-mission.json"
+        }
+      }
+    }
+  ],
+  "expect": [
+    {
+      "id": "no-verb",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000001",
+        "ack.state": "ACK_STATE_REJECTED",
+        "ack.rejectReason": "REJECT_REASON_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "route-version",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000002",
+        "ack.state": "ACK_STATE_REJECTED",
+        "ack.rejectReason": "REJECT_REASON_UNSUPPORTED"
+      }
+    },
+    {
+      "id": "still-connected",
+      "kind": "absent",
+      "body": "stream_end",
+      "within_ms": 1000
+    },
+    {
+      "id": "dispatch",
+      "kind": "message",
+      "body": "ack",
+      "match": {
+        "ack.commandId": "c0000000-0000-4000-8000-000000000003",
+        "ack.state": "ACK_STATE_ACCEPTED"
+      }
+    }
+  ]
+}

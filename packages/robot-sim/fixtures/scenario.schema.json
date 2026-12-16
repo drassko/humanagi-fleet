@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanagi.io/schemas/robot-sim/scenario.schema.json",
+  "title": "Robot conformance scenario (F-06)",
+  "description": "A scenario plays the platform side of RobotLink against one robot: timed steps, then the messages the robot must (or must not) send. Shared by @humanagi/robot-sim and the robot-side shim (F-41). Steps run at at_ms from the scenario's start. Expectations are matched in order against what the server receives; unlisted messages may arrive between them unless an entry is exclusive (then no other message with the same body may arrive before it). An absent entry checks that no matching message arrives within within_ms of the previous match. Match keys are dotted paths into the Envelope in proto3 canonical JSON (camelCase), plus _stream, the robot's stream number counted from 1; a field missing from canonical JSON matches its default. A string value \"$name\" binds on its first match and must match afterwards; it may also be used in any string of a command, as may \"$sha256(<file>)\" and \"$sha256_first(<file>)\", the file's SHA-256 in hex from the latest or the first MissionInventory.",
+  "type": "object",
+  "required": ["name", "description", "setup", "steps", "expect"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "setup": {
+      "type": "object",
+      "required": ["inventory"],
+      "additionalProperties": false,
+      "properties": {
+        "inventory": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/missionFile" }
+        },
+        "activity": {
+          "description": "An Activity value name, for example ACTIVITY_CHARGING.",
+          "type": "string",
+          "pattern": "^ACTIVITY_[A-Z_]+$"
+        },
+        "error_id": {
+          "description": "Start with this error latched.",
+          "type": "string"
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "at_ms", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "at_ms": { "type": "integer", "minimum": 0 },
+          "action": {
+            "enum": [
+              "send_command",
+              "edit_mission",
+              "close",
+              "blackhole",
+              "restart",
+              "delay_clock_samples",
+              "send_unknown_body",
+              "wait",
+              "start_manual_run",
+              "open_second_stream",
+              "withhold_hello"
+            ]
+          },
+          "command": {
+            "description": "A Command in proto3 canonical JSON; the verb is optional. command_id defaults to a new UUID, ttl_ms to 10 s (30 s for dispatch); issued_at is always set from the step's time.",
+            "type": "object"
+          },
+          "issued_offset_ms": {
+            "description": "The command's issued_at relative to the step's time.",
+            "type": "integer"
+          },
+          "reoffer": {
+            "description": "Send the command of this earlier step again, unchanged.",
+            "type": "string"
+          },
+          "before_clock": {
+            "description": "Send at once, even before the stream's first clock answer (robot-link never does).",
+            "type": "boolean"
+          },
+          "name": { "type": "string" },
+          "content": { "type": "string" },
+          "content_file": { "type": "string" },
+          "field_number": { "type": "integer", "minimum": 1, "maximum": 536870911 },
+          "ms": { "type": "integer", "minimum": 0 }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "action": { "const": "send_command" } } },
+            "then": { "anyOf": [{ "required": ["command"] }, { "required": ["reoffer"] }] }
+          },
+          {
+            "if": { "properties": { "action": { "const": "edit_mission" } } },
+            "then": {
+              "required": ["name"],
+              "anyOf": [{ "required": ["content"] }, { "required": ["content_file"] }]
+            }
+          },
+          {
+            "if": { "properties": { "action": { "enum": ["blackhole", "delay_clock_samples"] } } },
+            "then": { "required": ["ms"] }
+          },
+          {
+            "if": { "properties": { "action": { "const": "start_manual_run" } } },
+            "then": { "required": ["name"] }
+          },
+          {
+            "if": { "properties": { "action": { "const": "send_unknown_body" } } },
+            "then": { "required": ["field_number"] }
+          }
+        ]
+      }
+    },
+    "expect": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "body"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["message", "absent"] },
+          "body": {
+            "enum": [
+              "hello",
+              "state",
+              "pose",
+              "event",
+              "inventory",
+              "ack",
+              "clock_probe",
+              "stream_end"
+            ]
+          },
+          "match": { "type": "object" },
+          "within_ms": { "type": "integer", "minimum": 0 },
+          "exclusive": { "type": "boolean" }
+        },
+        "if": { "properties": { "kind": { "const": "absent" } } },
+        "then": { "required": ["within_ms"] }
+      }
+    },
+    "exempt": {
+      "description": "Step or expect ids skipped for an agent kind, keyed by AgentKind value name.",
+      "type": "object",
+      "propertyNames": { "pattern": "^AGENT_KIND_[A-Z0-9_]+$" },
+      "additionalProperties": { "type": "array", "items": { "type": "string" } }
+    },
+    "settle_ms": {
+      "description": "How long to keep checking after the last step (default 3000).",
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "missionFile": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "content": { "type": "string" },
+        "content_file": { "description": "A file relative to the scenario.", "type": "string" }
+      },
+      "anyOf": [{ "required": ["content"] }, { "required": ["content_file"] }]
+    }
+  },
+  "examples": [
+    {
+      "name": "late stop",
+      "description": "A stop request issued 40 s ago is rejected as expired and latches nothing.",
+      "setup": {
+        "inventory": [{ "name": "example-mission.json", "content_file": "example-mission.json" }]
+      },
+      "steps": [
+        {
+          "id": "stop",
+          "at_ms": 1000,
+          "action": "send_command",
+          "command": {
+            "commandId": "5e1f0000-0000-4000-8000-000000000001",
+            "stopRequest": { "reason": "Operator" }
+          },
+          "issued_offset_ms": -40000
+        }
+      ],
+      "expect": [
+        {
+          "id": "rejected",
+          "kind": "message",
+          "body": "ack",
+          "match": {
+            "ack.commandId": "5e1f0000-0000-4000-8000-000000000001",
+            "ack.state": "ACK_STATE_REJECTED",
+            "ack.rejectReason": "REJECT_REASON_EXPIRED"
+          }
+        },
+        {
+          "id": "no-error",
+          "kind": "absent",
+          "body": "event",
+          "match": { "event.type": "EVENT_TYPE_ERROR_RAISED" },
+          "within_ms": 2000
+        }
+      ],
+      "exempt": { "AGENT_KIND_SHIM": [] }
+    }
+  ]
+}

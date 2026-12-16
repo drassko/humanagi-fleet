@@ -1,0 +1,86 @@
+{
+  "$schema": "../scenario.schema.json",
+  "name": "offline modes",
+  "description": "A clean close, a short stall that keepalives ride out, and a restart. After each reconnect the robot starts again with Hello at seq 1.",
+  "setup": {
+    "inventory": [
+      {
+        "name": "example-mission.json",
+        "content_file": "example-mission.json"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "close",
+      "at_ms": 1000,
+      "action": "close"
+    },
+    {
+      "id": "stall",
+      "at_ms": 3000,
+      "action": "blackhole",
+      "ms": 1500
+    },
+    {
+      "id": "restart",
+      "at_ms": 6000,
+      "action": "restart"
+    }
+  ],
+  "expect": [
+    {
+      "id": "hello-1",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 1,
+        "seq": "1"
+      }
+    },
+    {
+      "id": "closed",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 1
+      }
+    },
+    {
+      "id": "hello-2",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 2,
+        "seq": "1"
+      },
+      "within_ms": 6000
+    },
+    {
+      "id": "stall-survived",
+      "kind": "absent",
+      "body": "stream_end",
+      "within_ms": 3000
+    },
+    {
+      "id": "restarted",
+      "kind": "message",
+      "body": "stream_end",
+      "match": {
+        "_stream": 2
+      }
+    },
+    {
+      "id": "hello-3",
+      "kind": "message",
+      "body": "hello",
+      "match": {
+        "_stream": 3,
+        "seq": "1",
+        "hello.agentKind": "AGENT_KIND_SIMULATOR"
+      },
+      "within_ms": 6000
+    }
+  ],
+  "settle_ms": 5000
+}

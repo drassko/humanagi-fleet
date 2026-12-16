@@ -1,0 +1,666 @@
+// The simulated robot (F-06): a v1 robot that follows rules R1–R11 of
+// packages/proto/README.md against a RobotLink server, over mutual TLS.
+import { createHash, randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import type { ClientDuplexStream } from "@grpc/grpc-js";
+import {
+  Activity,
+  AckState,
+  AgentKind,
+  CommandEffect,
+  CommandVerb,
+  ErrorReason,
+  EventType,
+  MissionResult,
+  RejectReason,
+  RobotLinkClient,
+  type Command,
+  type CommandAck,
+  type Envelope,
+  type StateSnapshot,
+} from "@humanagi/proto";
+import { ClockEstimator } from "./clock.js";
+import { CommandMemory } from "./dedup.js";
+import { EventBuffer } from "./events.js";
+import {
+  allowedVerbs,
+  applyCommand,
+  initialState,
+  isRunning,
+  startRun,
+  stepRun,
+  verbOf,
+  type MissionFile,
+  type NavEvent,
+  type NavState,
+} from "./nav.js";
+import { BlackholeProxy } from "./proxy.js";
+import { robotCredentials } from "./tls.js";
+
+export const SCHEMA = "humanagi.robot.v1";
+const STATE_INTERVAL_MS = 5_000;
+const MAX_BACKOFF_MS = 5_000;
+
+/** The effects this robot declares in Hello (F-06 Technical Plan §3). */
+export const SIM_CAPABILITIES = [
+  { verb: CommandVerb.COMMAND_VERB_DISPATCH, effect: CommandEffect.COMMAND_EFFECT_STARTS_RUN },
+  { verb: CommandVerb.COMMAND_VERB_PAUSE, effect: CommandEffect.COMMAND_EFFECT_PAUSES_RUN },
+  { verb: CommandVerb.COMMAND_VERB_RESUME, effect: CommandEffect.COMMAND_EFFECT_RESUMES_RUN },
+  { verb: CommandVerb.COMMAND_VERB_SKIP_POI, effect: CommandEffect.COMMAND_EFFECT_SKIPS_POI },
+  {
+    verb: CommandVerb.COMMAND_VERB_END_MISSION,
+    effect: CommandEffect.COMMAND_EFFECT_RETURNS_TO_MISSION_HOME,
+  },
+  {
+    verb: CommandVerb.COMMAND_VERB_STOP_REQUEST,
+    effect: CommandEffect.COMMAND_EFFECT_HALTS_AND_LATCHES_ERROR,
+  },
+  { verb: CommandVerb.COMMAND_VERB_RESET, effect: CommandEffect.COMMAND_EFFECT_CLEARS_ERROR },
+];
+const SUPPORTED = new Set(SIM_CAPABILITIES.map((c) => c.verb));
+
+export interface MissionSource {
+  name: string;
+  content: string;
+}
+
+export interface RobotSetup {
+  inventory?: MissionSource[];
+  activity?: Activity;
+  errorId?: string;
+}
+
+export interface SimRobotOptions {
+  /** host:port of the RobotLink server. */
+  target: string;
+  cert: string;
+  key: string;
+  ca: string;
+  robotId: string;
+  tenantId: string;
+  inventory?: MissionSource[];
+  setup?: { activity?: Activity; errorId?: string };
+  pose?: "known" | "unknown";
+  positionHz?: number;
+  waypointMs?: number;
+  captureMs?: number;
+  endMissionDelayMs?: number;
+  reconnectMinMs?: number;
+  /** The robot's monotonic clock in milliseconds. */
+  clock?: () => number;
+  /** Route traffic through a local proxy, so blackhole() can stall it. */
+  viaProxy?: boolean;
+  /** TLS server name to check; defaults to the target's host. */
+  serverName?: string;
+  log?: (message: string) => void;
+}
+
+/** A mission file as the robot holds it: name, content, SHA-256 and its navigate nodes. */
+export function missionFile(source: MissionSource): MissionFile {
+  const sha256 = createHash("sha256").update(source.content).digest();
+  let nodes: number[];
+  try {
+    const parsed = JSON.parse(source.content) as { steps?: { action?: string; node?: number }[] };
+    nodes = (parsed.steps ?? [])
+      .filter((s) => s.action === "navigate" && typeof s.node === "number")
+      .map((s) => s.node as number);
+  } catch {
+    nodes = [];
+  }
+  return {
+    name: source.name,
+    content: source.content,
+    sha256: new Uint8Array(sha256),
+    sha256Hex: sha256.toString("hex"),
+    nodes: nodes.length ? nodes : [1, 2, 3],
+  };
+}
+
+interface Connection {
+  id: number;
+  call: ClientDuplexStream<Envelope, Envelope>;
+  seq: bigint;
+  timers: NodeJS.Timeout[];
+  live: boolean;
+  gotMessage: boolean;
+}
+
+interface Pending {
+  commandId: string;
+  ttlMs: number;
+  runId: string;
+}
+
+export class SimRobot {
+  readonly transcript: Envelope[] = [];
+  private readonly now: () => number;
+  private readonly clock: ClockEstimator;
+  private readonly memory: CommandMemory;
+  private readonly events: EventBuffer;
+  private readonly inventory = new Map<string, MissionFile>();
+  private nav: NavState = initialState();
+  private boot = 1;
+  private client: RobotLinkClient | undefined;
+  private proxy: BlackholeProxy | undefined;
+  private conn: Connection | undefined;
+  private connCounter = 0;
+  private runTimer: NodeJS.Timeout | undefined;
+  private reconnectTimer: NodeJS.Timeout | undefined;
+  private backoffMs: number;
+  private stopped = true;
+  private withholdNextHello = false;
+  private dispatchPending: Pending | undefined;
+  private endPending: Pending[] = [];
+  private x = 0;
+  private proxyTarget = "";
+  private readonly log: (message: string) => void;
+
+  constructor(private readonly opts: SimRobotOptions) {
+    this.now = opts.clock ?? (() => performance.now());
+    this.clock = new ClockEstimator(this.now);
+    this.memory = new CommandMemory(this.now);
+    this.events = new EventBuffer(this.now);
+    this.backoffMs = opts.reconnectMinMs ?? 500;
+    this.log = opts.log ?? ((message) => console.warn(`robot-sim ${opts.robotId}: ${message}`));
+    for (const source of opts.inventory ?? []) this.inventory.set(source.name, missionFile(source));
+    if (opts.setup?.activity !== undefined) {
+      this.nav = { ...this.nav, activity: opts.setup.activity, resumeTo: opts.setup.activity };
+    }
+    if (opts.setup?.errorId) {
+      this.nav = {
+        ...this.nav,
+        activity: Activity.ACTIVITY_ERROR,
+        errorId: opts.setup.errorId,
+        errorReason: ErrorReason.ERROR_REASON_OTHER,
+      };
+    }
+  }
+
+  get state(): NavState {
+    return this.nav;
+  }
+
+  /** Connects and keeps connecting until stop(). */
+  async start(): Promise<void> {
+    this.stopped = false;
+    await this.newClient();
+    this.connect();
+  }
+
+  /** A clean close of the current stream; the robot reconnects after reconnectMinMs. */
+  close(): Promise<void> {
+    const conn = this.conn;
+    if (!conn) return Promise.resolve();
+    this.dropConnection(conn, false);
+    conn.call.end();
+    this.scheduleReconnect();
+    return Promise.resolve();
+  }
+
+  /** Stalls the link for `ms` in both directions (needs viaProxy). */
+  blackhole(ms: number): Promise<void> {
+    if (!this.proxy) throw new Error("blackhole needs viaProxy: true");
+    this.proxy.blackhole(ms);
+    return Promise.resolve();
+  }
+
+  /** A new process: nav state, remembered IDs and buffered events survive; seq and the clock reset. */
+  async restart(): Promise<void> {
+    const conn = this.conn;
+    if (conn) this.dropConnection(conn, true);
+    this.clearRunTimer();
+    this.client?.close();
+    this.boot += 1;
+    this.memory.rebooted();
+    if (this.stopped) return;
+    await this.newClient();
+    this.scheduleReconnect();
+  }
+
+  /** Shuts the robot down for good. */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.clearRunTimer();
+    const conn = this.conn;
+    if (conn) {
+      this.dropConnection(conn, false);
+      conn.call.end();
+    }
+    this.client?.close();
+    await this.proxy?.close();
+    this.proxy = undefined;
+  }
+
+  /** Changes a mission file on the robot; the inventory is sent again. */
+  editMission(name: string, content: string): void {
+    this.inventory.set(name, missionFile({ name, content }));
+    this.sendInventory();
+  }
+
+  /** A run started on the robot (R8): the robot creates the run_id. */
+  startManualRun(name: string): void {
+    const file = this.inventory.get(name);
+    if (!file || this.nav.activity !== Activity.ACTIVITY_IDLE)
+      throw new Error(`cannot start a manual run of ${name}`);
+    this.nav = startRun(this.nav, file, randomUUID(), true);
+    this.emit([{ type: EventType.EVENT_TYPE_MISSION_STARTED }]);
+    this.stateChanged();
+  }
+
+  /** Opens a second stream with the same certificate (R10); it becomes the current one. */
+  openSecondStream(): Promise<void> {
+    const old = this.conn;
+    if (old) this.dropConnection(old, false);
+    this.connect();
+    return Promise.resolve();
+  }
+
+  /** Reconnects with a stream that never sends Hello; the server must close it within 5 s. */
+  async withholdHello(): Promise<void> {
+    this.withholdNextHello = true;
+    await this.close();
+  }
+
+  // --- connection -------------------------------------------------------
+
+  private async newClient(): Promise<void> {
+    const [host = "localhost", port = "0"] = this.opts.target.split(":");
+    let target = this.opts.target;
+    if (this.opts.viaProxy) {
+      if (!this.proxy) {
+        this.proxy = new BlackholeProxy(host, Number(port));
+        const local = await this.proxy.listen();
+        target = `127.0.0.1:${local}`;
+        this.proxyTarget = target;
+      } else {
+        target = this.proxyTarget;
+      }
+    }
+    const serverName = this.opts.serverName ?? host;
+    this.client = new RobotLinkClient(target, robotCredentials(this.opts), {
+      "grpc.ssl_target_name_override": serverName,
+      "grpc.default_authority": serverName,
+      "grpc.keepalive_time_ms": 10_000,
+      "grpc.keepalive_timeout_ms": 5_000,
+      "grpc.keepalive_permit_without_calls": 1,
+      "grpc.initial_reconnect_backoff_ms": this.opts.reconnectMinMs ?? 500,
+      "grpc.max_reconnect_backoff_ms": MAX_BACKOFF_MS,
+    });
+  }
+
+  private connect(): void {
+    if (this.stopped || !this.client) return;
+    const call = this.client.connect();
+    const conn: Connection = {
+      id: ++this.connCounter,
+      call,
+      seq: 0n,
+      timers: [],
+      live: true,
+      gotMessage: false,
+    };
+    this.conn = conn;
+    this.clock.reset();
+    call.on("data", (envelope: Envelope) => this.receive(conn, envelope));
+    call.on("error", () => this.lost(conn));
+    call.on("end", () => this.lost(conn));
+    call.on("close", () => this.lost(conn));
+    if (this.withholdNextHello) {
+      this.withholdNextHello = false;
+      return;
+    }
+    // R2: Hello, ClockProbe, StateSnapshot, MissionInventory, buffered events, telemetry.
+    this.send(conn, {
+      robotId: this.opts.robotId,
+      tenantId: this.opts.tenantId,
+      schema: SCHEMA,
+      hello: {
+        agentVersion: "robot-sim 0.0.0",
+        agentKind: AgentKind.AGENT_KIND_SIMULATOR,
+        navBuild: "sim-nav 0.0.0",
+        robotModelCode: "A2",
+        supportedCommands: SIM_CAPABILITIES,
+      },
+    });
+    this.probe(conn);
+    this.send(conn, { state: this.snapshot() });
+    this.sendInventory();
+    for (const buffered of this.events.pending()) {
+      this.send(conn, { event: this.events.toWire(buffered, this.boot) });
+      this.events.markSent(buffered);
+    }
+    const hz = this.opts.positionHz ?? 2;
+    if (hz > 0) conn.timers.push(setInterval(() => this.sendPose(conn), 1000 / hz));
+    conn.timers.push(
+      setInterval(() => this.send(conn, { state: this.snapshot() }), STATE_INTERVAL_MS),
+    );
+    this.scheduleRun();
+  }
+
+  private lost(conn: Connection): void {
+    if (!conn.live) return;
+    this.dropConnection(conn, true);
+    this.scheduleReconnect();
+  }
+
+  private dropConnection(conn: Connection, unclean: boolean): void {
+    if (!conn.live) return;
+    conn.live = false;
+    for (const t of conn.timers) clearTimeout(t);
+    if (unclean) this.events.connectionLost();
+    if (this.conn === conn) this.conn = undefined;
+  }
+
+  private scheduleReconnect(): void {
+    if (this.stopped || this.reconnectTimer) return;
+    const delay = this.backoffMs;
+    this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      if (!this.conn) this.connect();
+    }, delay);
+  }
+
+  private send(conn: Connection, body: Partial<Envelope>): void {
+    if (!conn.live) return;
+    conn.seq += 1n;
+    const envelope: Envelope = {
+      // Identity may be empty after Hello on gRPC (the certificate's identity).
+      messageId: body.pose ? "" : randomUUID(),
+      robotId: "",
+      tenantId: "",
+      seq: conn.seq,
+      sentAt: new Date(),
+      schema: "",
+      ...body,
+    };
+    this.transcript.push(envelope);
+    conn.call.write(envelope);
+  }
+
+  private sendCurrent(body: Partial<Envelope>): boolean {
+    const conn = this.conn;
+    if (!conn?.live) return false;
+    this.send(conn, body);
+    return true;
+  }
+
+  private probe(conn: Connection): void {
+    if (!conn.live) return;
+    this.send(conn, { clockProbe: { probeT0Ms: BigInt(this.clock.probe()) } });
+    conn.timers.push(setTimeout(() => this.probe(conn), this.clock.nextProbeDelayMs()));
+  }
+
+  private receive(conn: Connection, envelope: Envelope): void {
+    if (!conn.live) return;
+    if (!conn.gotMessage) {
+      conn.gotMessage = true;
+      this.backoffMs = this.opts.reconnectMinMs ?? 500;
+    }
+    const receivedAt = this.now();
+    if (envelope.clockSample) {
+      const { echoT0Ms, issuedAt } = envelope.clockSample;
+      if (issuedAt) this.clock.onSample(Number(echoT0Ms), issuedAt.getTime());
+      return;
+    }
+    if (envelope.command) {
+      this.handleCommand(envelope.command, receivedAt);
+      return;
+    }
+    // R11: an unknown body is ignored and logged.
+    this.log(`ignored a message with no known body (seq ${envelope.seq})`);
+  }
+
+  // --- commands (R1) -----------------------------------------------------
+
+  private handleCommand(command: Command, receivedAt: number): void {
+    // 1. A remembered final answer.
+    const remembered = command.commandId ? this.memory.get(command.commandId) : undefined;
+    if (remembered) {
+      this.sendCurrent({ ack: remembered });
+      return;
+    }
+    const reject = (reason: RejectReason, detail: string): void =>
+      this.answer(command, AckState.ACK_STATE_REJECTED, reason, detail);
+    // 2. Form.
+    const invalid = this.formError(command);
+    if (invalid) return reject(RejectReason.REJECT_REASON_INVALID, invalid);
+    // 3. Supported verb and target (R11).
+    const verb = verbOf(command);
+    if (!SUPPORTED.has(verb))
+      return reject(RejectReason.REJECT_REASON_UNSUPPORTED, "unset or unknown verb");
+    if (command.dispatch && command.dispatch.robotMissionName === undefined) {
+      return reject(
+        RejectReason.REJECT_REASON_UNSUPPORTED,
+        "only robot mission files can be dispatched",
+      );
+    }
+    // 4. Expiry.
+    const age = this.clock.ageMs(receivedAt, command.issuedAt?.getTime() ?? 0);
+    if (age === undefined)
+      return reject(
+        RejectReason.REJECT_REASON_CLOCK_UNKNOWN,
+        "no clock estimate on this connection yet",
+      );
+    if (age > command.ttlMs)
+      return reject(
+        RejectReason.REJECT_REASON_EXPIRED,
+        `age ${Math.round(age)} ms exceeds ttl ${command.ttlMs} ms`,
+      );
+    // 5–7 and the state change.
+    const t = applyCommand(this.nav, command, { inventory: this.inventory, newId: randomUUID });
+    if (t.outcome.kind === "rejected") return reject(t.outcome.reason, t.outcome.detail);
+    const before = this.nav;
+    this.nav = t.state;
+    const runId =
+      verb === CommandVerb.COMMAND_VERB_DISPATCH ? (command.dispatch?.runId ?? "") : before.runId;
+    this.answer(
+      command,
+      AckState.ACK_STATE_ACCEPTED,
+      RejectReason.REJECT_REASON_UNSPECIFIED,
+      "",
+      runId,
+    );
+    if (t.runEnded !== undefined) this.runEnded(t.runEnded, before.runId);
+    this.emit(t.events, runId);
+    const pending: Pending = { commandId: command.commandId, ttlMs: command.ttlMs, runId };
+    if (t.outcome.complete === "now") this.complete(pending);
+    else if (t.outcome.complete === "run_end") this.dispatchPending = pending;
+    else this.endPending.push(pending);
+    this.afterChange();
+  }
+
+  private formError(command: Command): string | undefined {
+    if (!command.commandId) return "command_id is empty";
+    if (!command.issuedAt) return "issued_at is missing";
+    if (command.ttlMs <= 0) return "ttl_ms is 0";
+    const name = command.dispatch?.robotMissionName;
+    if (command.dispatch && name !== undefined && (name === "" || /[/\\]/.test(name))) {
+      return "a mission name is a basename, without a path";
+    }
+    if (
+      command.dispatch &&
+      command.dispatch.robotMissionName === undefined &&
+      !command.dispatch.routeVersion
+    ) {
+      return "dispatch has no target";
+    }
+    if (command.reset && (!command.reset.confirmedAt || !command.reset.confirmedByPersonId)) {
+      return "reset needs confirmed_by_person_id and confirmed_at";
+    }
+    return undefined;
+  }
+
+  private answer(
+    command: Command,
+    state: AckState,
+    reason: RejectReason,
+    detail: string,
+    runId = "",
+  ): void {
+    const ack: CommandAck = {
+      commandId: command.commandId,
+      state,
+      rejectReason: reason,
+      detail,
+      runId,
+    };
+    this.memory.remember(ack, command.ttlMs);
+    this.sendCurrent({ ack });
+  }
+
+  private complete(pending: Pending, result?: MissionResult): void {
+    const ack: CommandAck = {
+      commandId: pending.commandId,
+      state: AckState.ACK_STATE_COMPLETED,
+      rejectReason: RejectReason.REJECT_REASON_UNSPECIFIED,
+      detail: "",
+      runId: pending.runId,
+      ...(result !== undefined ? { missionResult: result } : {}),
+    };
+    this.memory.remember(ack, pending.ttlMs);
+    this.sendCurrent({ ack });
+  }
+
+  private runEnded(result: MissionResult, runId: string): void {
+    const pending = this.dispatchPending;
+    if (pending && pending.runId === runId) {
+      this.dispatchPending = undefined;
+      this.complete(pending, result);
+    }
+  }
+
+  // --- the run ------------------------------------------------------------
+
+  private clearRunTimer(): void {
+    if (this.runTimer) clearTimeout(this.runTimer);
+    this.runTimer = undefined;
+  }
+
+  private scheduleRun(): void {
+    this.clearRunTimer();
+    const nav = this.nav;
+    if (!isRunning(nav) || (nav.activity === Activity.ACTIVITY_PAUSED && !nav.ending)) return;
+    const ms = nav.ending
+      ? (this.opts.endMissionDelayMs ?? 500)
+      : nav.activity === Activity.ACTIVITY_INSPECTING
+        ? (this.opts.captureMs ?? 100)
+        : (this.opts.waypointMs ?? 200);
+    this.runTimer = setTimeout(() => {
+      this.runTimer = undefined;
+      const runId = this.nav.runId;
+      const step = stepRun(this.nav);
+      this.nav = step.state;
+      this.emit(step.events, runId);
+      if (step.runEnded !== undefined) this.runEnded(step.runEnded, runId);
+      this.afterChange();
+    }, ms);
+  }
+
+  private afterChange(): void {
+    if (this.nav.activity === Activity.ACTIVITY_IDLE && this.endPending.length) {
+      const done = this.endPending;
+      this.endPending = [];
+      for (const p of done) this.complete(p);
+    }
+    this.stateChanged();
+    this.scheduleRun();
+  }
+
+  private stateChanged(): void {
+    this.sendCurrent({ state: this.snapshot() });
+  }
+
+  private emit(events: NavEvent[], runId = this.nav.runId): void {
+    for (const e of events) {
+      const buffered = this.events.add(
+        {
+          eventId: randomUUID(),
+          type: e.type,
+          runId,
+          nodeId: e.nodeId ?? -1,
+          nodeName: e.nodeId !== undefined && e.nodeId >= 0 ? `node ${e.nodeId}` : "",
+          captureId: e.capture ? randomUUID() : "",
+          reason: e.reason ?? "",
+        },
+        this.boot,
+      );
+      if (this.sendCurrent({ event: this.events.toWire(buffered, this.boot) }))
+        this.events.markSent(buffered);
+    }
+  }
+
+  // --- telemetry ------------------------------------------------------------
+
+  private snapshot(): StateSnapshot {
+    const nav = this.nav;
+    const file = nav.mission ? this.inventory.get(nav.mission) : undefined;
+    return {
+      activity: nav.activity,
+      runId: nav.runId,
+      mission: file
+        ? {
+            robotMission: {
+              name: file.name,
+              sizeBytes: BigInt(Buffer.byteLength(file.content)),
+              sha256: file.sha256,
+            },
+          }
+        : undefined,
+      missionResult: nav.missionResult,
+      progress: {
+        reachedWaypoints: isRunning(nav) ? nav.reached : 0,
+        totalWaypoints: isRunning(nav) ? nav.nodes.length : 0,
+        currentNode: isRunning(nav) && nav.waypoint > 0 ? (nav.nodes[nav.waypoint - 1] ?? -1) : -1,
+        targetNode: isRunning(nav) ? (nav.nodes[nav.waypoint] ?? -1) : -1,
+        graphId: "sim-graph",
+        mapVersion: 1,
+      },
+      error:
+        nav.activity === Activity.ACTIVITY_ERROR
+          ? {
+              errorId: nav.errorId,
+              reason: nav.errorReason,
+              message: "Latched error",
+              resetRequired: true,
+            }
+          : undefined,
+      battery: {
+        socPercent: 80,
+        charging: nav.activity === Activity.ACTIVITY_CHARGING,
+        currentMa: -1500,
+      },
+      pose: this.pose(),
+      allowedCommands: allowedVerbs(nav),
+      paused: nav.activity === Activity.ACTIVITY_PAUSED,
+      maintenanceActive: nav.activity === Activity.ACTIVITY_MAINTENANCE,
+      maintenanceReason:
+        nav.activity === Activity.ACTIVITY_MAINTENANCE ? "Scheduled maintenance" : "",
+      manualRun: nav.manualRun && isRunning(nav),
+      ageMs: 0,
+    };
+  }
+
+  private pose(): Envelope["pose"] {
+    if (this.opts.pose === "unknown") return { unknown: {}, ageMs: 0 };
+    if (this.nav.activity === Activity.ACTIVITY_NAVIGATING) this.x += 0.1;
+    return {
+      mapFrame: { xM: this.x, yM: 0, headingRad: 0, mapVersion: 1, confidence: 0.9 },
+      ageMs: 0,
+    };
+  }
+
+  private sendPose(conn: Connection): void {
+    this.send(conn, { pose: this.pose() });
+  }
+
+  private sendInventory(): void {
+    const files = [...this.inventory.values()].slice(0, 200).map((f) => ({
+      name: f.name,
+      sizeBytes: BigInt(Buffer.byteLength(f.content)),
+      sha256: f.sha256,
+    }));
+    this.sendCurrent({ inventory: { files, truncated: this.inventory.size > 200 } });
+  }
+}

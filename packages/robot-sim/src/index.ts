@@ -1,0 +1,11 @@
+// @humanagi/robot-sim: simulated robots for dev and CI (F-06).
+export {
+  SimRobot,
+  missionFile,
+  SIM_CAPABILITIES,
+  type SimRobotOptions,
+  type MissionSource,
+  type RobotSetup,
+} from "./robot.js";
+export { robotIdentity, IdentityError, type RobotIdentity } from "./identity.js";
+export { robotCredentials, linkServerCredentials, type TlsFiles } from "./tls.js";
