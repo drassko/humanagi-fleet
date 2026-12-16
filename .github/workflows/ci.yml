@@ -154,12 +154,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the gate reads commit messages and the freeze tag
+      # Picks what to compare against and applies the pre-freeze exception
+      # (F-06, ADR-0041; packages/proto/README.md, "The freeze rule").
+      - id: gate
+        run: >-
+          python3 tools/proto_breaking_gate.py
+          --event "${{ github.event_name }}"
+          --before "${{ github.event.before }}"
+          --after "${{ github.sha }}"
+          --base-sha "${{ github.event.pull_request.base.sha }}"
       - uses: bufbuild/buf-action@v1
         with:
           input: packages/proto
+          version: 1.76.0 # the pnpm catalog's pin
           lint: true
+          format: true
+          breaking: ${{ steps.gate.outputs.mode != 'skip' }}
+          breaking_against: ${{ steps.gate.outputs.against }}
+          push: false
+      - if: steps.gate.outputs.mode == 'check-previous-and-tag'
+        uses: bufbuild/buf-action@v1
+        with:
+          input: packages/proto
+          version: 1.76.0
+          lint: false
           format: false
-          breaking: false # added in F-06, once main contains real protos
+          breaking: true
+          breaking_against: .git#tag=robot-proto-v1-frozen,subdir=packages/proto
           push: false
 
   repo-checks:

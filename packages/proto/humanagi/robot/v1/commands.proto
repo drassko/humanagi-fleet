@@ -1,0 +1,153 @@
+// Commands, acknowledgements and the clock (CLAUDE.md §2 rule 4, ADR-0006,
+// ADR-0041).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "humanagi/robot/v1/common.proto";
+import "humanagi/robot/v1/routes.proto";
+
+// A command, platform to robot. The robot checks it in the order of R1:
+// remembered answer, INVALID, UNSUPPORTED, EXPIRED or CLOCK_UNKNOWN,
+// NOT_ALLOWED_IN_STATE, UNKNOWN_MISSION, REVISION_MISMATCH. A re-offer keeps
+// command_id, issued_at and ttl_ms unchanged, and happens only until the
+// command expires.
+message Command {
+  // A UUID. The robot remembers each final answer for ttl_ms plus 60 s and
+  // answers a repeated ID from memory (R5). At most 64 bytes.
+  string command_id = 1;
+  // Platform wall-clock time. The robot never compares it with its own clock;
+  // it estimates the command's age by round trip (ClockProbe, R4).
+  google.protobuf.Timestamp issued_at = 2;
+  // Time-to-live. Default 10 s, 30 s for dispatch.
+  uint32 ttl_ms = 3;
+  // What the command applies to:
+  // - dispatch: the mission file's SHA-256 in lowercase hex;
+  // - pause, resume, skip_poi, end_mission: the run_id;
+  // - reset: the latched error_id;
+  // - stop_request: empty (applies to whatever the robot is doing).
+  string revision = 4;
+
+  // Fields 10–16 map in order to CommandVerb 1–7. 17–29 are free for later
+  // verbs (return_to_dock is expected there). An unset or unknown verb is
+  // UNSUPPORTED (R11).
+  oneof verb {
+    DispatchCommand dispatch = 10;
+    PauseCommand pause = 11;
+    ResumeCommand resume = 12;
+    SkipPoiCommand skip_poi = 13;
+    EndMissionCommand end_mission = 14;
+    // A software stop request, not an emergency stop (CLAUDE.md §2 rule 3).
+    StopRequestCommand stop_request = 15;
+    ResetCommand reset = 16;
+  }
+}
+
+// Starts a run.
+message DispatchCommand {
+  // The new run's ID, a UUID the platform chooses. The robot uses it in
+  // StateSnapshot, Event, CommandAck and Chunk.run_id. At most 64 bytes.
+  string run_id = 1;
+  oneof target {
+    // A basename from the robot's MissionInventory; a path separator or an
+    // absolute path is INVALID. At most 128 bytes.
+    string robot_mission_name = 2;
+    // A published route version (F-18). UNSUPPORTED until the robot supports it.
+    RouteVersionRef route_version = 3;
+  }
+}
+
+message PauseCommand {}
+
+message ResumeCommand {}
+
+// Skips a point of interest. The robot records the skip and its reason
+// (CLAUDE.md §2 rule 6).
+message SkipPoiCommand {
+  // At most 64 bytes.
+  string poi_id = 1;
+  // At most 256 bytes.
+  string reason = 2;
+}
+
+// Ends the current mission; the robot returns to the mission's home.
+message EndMissionCommand {}
+
+message StopRequestCommand {
+  // At most 256 bytes.
+  string reason = 1;
+}
+
+// Clears a latched error after an operator confirmed the area is safe
+// (CLAUDE.md §2 rule 7). Its revision is the error_id; a different one is
+// REVISION_MISMATCH (R6).
+message ResetCommand {
+  // At most 64 bytes.
+  string confirmed_by_person_id = 1;
+  google.protobuf.Timestamp confirmed_at = 2;
+}
+
+// The robot's answer to a command. ACCEPTED, then COMPLETED: dispatch when the
+// run ends (outcome holds the MissionResult); end_mission when the robot is
+// idle; stop_request when the error is latched; reset when the error is
+// cleared; pause, resume and skip_poi immediately.
+message CommandAck {
+  // At most 64 bytes.
+  string command_id = 1;
+  AckState state = 2;
+  // Set when state is REJECTED.
+  RejectReason reject_reason = 3;
+  // At most 512 bytes.
+  string detail = 4;
+  // At most 64 bytes.
+  string run_id = 5;
+  oneof outcome {
+    MissionResult mission_result = 6;
+  }
+}
+
+// Robot to platform: a clock probe. After Hello the robot probes every 1 s
+// until a sample is accepted (at most 20 tries), then every 5 s until one is
+// accepted, then every 30 s. See packages/proto/README.md, "Time".
+message ClockProbe {
+  // The robot's monotonic time in milliseconds when it sent the probe.
+  uint64 probe_t0_ms = 1;
+}
+
+// Platform to robot: the answer to a ClockProbe, sent immediately. With
+// t1 the arrival time: rtt = t1 − t0; the sample is accepted while rtt / 2 is
+// under 10 s; offset = issued_at − (t0 + t1) / 2. A command's age is
+// (receive time + offset) − Command.issued_at − rtt / 2.
+message ClockSample {
+  // The probe's probe_t0_ms.
+  uint64 echo_t0_ms = 1;
+  // Platform time when it answered, from the clock that stamps
+  // Command.issued_at.
+  google.protobuf.Timestamp issued_at = 2;
+}
+
+enum AckState {
+  ACK_STATE_UNSPECIFIED = 0;
+  ACK_STATE_ACCEPTED = 1;
+  ACK_STATE_REJECTED = 2;
+  ACK_STATE_COMPLETED = 3;
+}
+
+enum RejectReason {
+  REJECT_REASON_UNSPECIFIED = 0;
+  // Older than its time-to-live.
+  REJECT_REASON_EXPIRED = 1;
+  // No accepted clock estimate on this connection yet. Never remembered (R5),
+  // so a re-offer is judged afresh.
+  REJECT_REASON_CLOCK_UNKNOWN = 2;
+  // An unset or unknown verb, or an unsupported target.
+  REJECT_REASON_UNSUPPORTED = 3;
+  REJECT_REASON_NOT_ALLOWED_IN_STATE = 4;
+  REJECT_REASON_REVISION_MISMATCH = 5;
+  // The mission name is not in the robot's inventory.
+  REJECT_REASON_UNKNOWN_MISSION = 6;
+  // Malformed, for example a mission name with a path separator.
+  REJECT_REASON_INVALID = 7;
+  REJECT_REASON_ROBOT_ERROR = 8;
+}

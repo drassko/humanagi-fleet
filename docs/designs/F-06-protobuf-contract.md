@@ -1,7 +1,7 @@
 # F-06 Protobuf contract and simulated robot
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-16)
+*   **Status:** Approved (2026-12-16); building (Phase 1 built 2026-12-16)
 *   **Date:** 2026-12-16
 *   **Backlog item:** F-06 (Full), [`docs/backlog.md`](../backlog.md), milestone M2
 *   **Implements:** [CLAUDE.md](../../CLAUDE.md) §7 (Robot Link, the `Envelope`), §11 (`Ingest.Upload`) and §16; decisions D-03 (the robot opens the connection), D-04 (gRPC now, MQTT later, same envelope) and D-06 (command semantics); [ADR-0029](../adr/0029-robot-protocol-precedence.md), checked here against the inputs; [ADR-0027](../adr/0027-per-install-robot-ca-and-platform-keys.md) (robot identity)
@@ -1441,5 +1441,35 @@ The review also:
 *   chose the 64 KiB bound, below AWS IoT Core's 128 KB MQTT message limit, and added `MissionInventory.truncated` for more than 200 files;
 *   added the Wire schema appendix and `common.proto`, which breaks an import cycle;
 *   made ADR-0041 carry decision D-29, and rewrote CLAUDE.md §5.2's first bullet to match.
+
+## Build notes
+
+### Phase 1: the contract (2026-12-16)
+
+*   **Built:** items 1–15.
+    *   The twelve `.proto` files match the Wire schema field for field. This was checked by dumping the compiled image (`buf build --exclude-imports`) and comparing every message, field number, type and enum value.
+    *   `envelope.proto` imports every body file except `common.proto`, which no `Envelope` field uses directly. buf lint reports unused imports, and the import graph allows it.
+*   **`@bufbuild/buf` 1.76.0** runs without its install script: the binary comes from its platform package. `onlyBuiltDependencies` is therefore unchanged, and `pnpm install` warns that the script was ignored.
+*   **The CI gate:**
+    *   **Quoted arguments.** The workflow quotes the gate's arguments, because GitHub expands a missing value (`event.before` on a pull request, `pull_request.base.sha` on a push) to an empty string. The script also accepts an empty value.
+    *   **`--repo`.** The script takes a `--repo` option, defaulting to `.`, so the tests can run it against throwaway repositories.
+    *   **Tests.** There are 11 cases: the nine the plan lists, plus an empty `--before` on a new branch, and the `$GITHUB_OUTPUT` file.
+*   **A local dry run** of `buf breaking` against `.git#ref=3ee1b3d,subdir=packages/proto` reports the deleted `placeholder.proto`. That is the one change the Phase 1 commit's `[proto-breaking-approved]` exception covers, and it confirms the `.git#ref=…,subdir=…` input form.
+*   **Documents, beyond the plan's wording:**
+    *   ADR-0006 gets a dated note, and ADR-0027 a dated "Amended by ADR-0041" section, each placed before its References, as earlier amendments are.
+    *   The architecture document gets the same `ChunkAck` sentence as CLAUDE.md §11, after its `Chunk` block.
+    *   The backlog's ordering note adds "F-41 follows F-07".
+    *   F-41's entry lists the 30-day retirement rule from Technical Plan §10.
+*   **Item 15, the read:**
+    *   The D-29 text is identical in CLAUDE.md §17 and Table 24.
+    *   CLAUDE.md §5.2 and the architecture document's robot-link paragraph agree with ADR-0041.
+    *   `pnpm check:docs` reports no differences.
+*   **Gate passed:**
+    *   lint (ESLint, Stylelint, Prettier), typecheck, and `pnpm test`, which includes `buf lint` for `@humanagi/proto` (405 API tests);
+    *   `check:workspaces` (8 workspaces) and `check:docs`;
+    *   `pytest tools/` (32 tests);
+    *   `buf lint` and `buf format --diff --exit-code` in `packages/proto`.
+*   **Still to check after the push:** CI's `proto` job takes the `skip` path for this commit, and the `node` and `repo-checks` jobs pass.
+*   **For the author:** copy the architecture document edits (line 300, the `Envelope` and `Chunk` blocks, the `ChunkAck` sentence, and the D-29 row) into the claude.ai original.
 
 *Drafted with EGM*

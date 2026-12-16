@@ -1,0 +1,17 @@
+// Route messages: placeholders (ADR-0041). Fields are added by their owners
+// and never renumbered; each owner states the message's size bound.
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// Placeholder. Owner: F-18 (mission or guide route with revision).
+message Route {}
+
+// Placeholder. Owner: F-18 (reference to a published route version).
+message RouteVersionRef {}
+
+// Placeholder. Owner: F-19 (live route change naming its base revision).
+message RoutePatch {}
+
+// Placeholder. Owner: F-19 (local re-plan or blocked path, robot to platform).
+message RouteDeviation {}

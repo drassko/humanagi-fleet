@@ -43,7 +43,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0026](0026-keycloak-shared-realm-organizations.md) | D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization | 1 | Accepted |
 | [0027](0027-per-install-robot-ca-and-platform-keys.md) | D-27 | Per-install robot CA with long-lived certificates; separate per-install signing and master keys | 1 | Accepted |
 | [0028](0028-per-container-egress-allow-list.md) | D-28 | Outbound access by per-container allow-list (`exporter`, `keycloak`); amends ADR-0021's egress statement | 1 | Accepted |
-| [0029](0029-robot-protocol-precedence.md) | D-29 | Robot protocol: fixed new Envelope, filled with the existing Edge Comms Agent messages; config path in fields 30–39 | 1 | Accepted (check against inputs 1–3 before F-06) |
+| [0029](0029-robot-protocol-precedence.md) | D-29 | Robot protocol: fixed new Envelope, filled with the existing Edge Comms Agent messages; config path in fields 30–39 | 1 | Superseded by ADR-0041 |
 | [0030](0030-tls-on-internal-hops.md) | D-30 | TLS 1.3 on every internal hop with a per-install internal service CA; amends ADR-0027's key table | 1 | Accepted |
 | [0031](0031-platform-admin-path.md) | D-31 | Platform admin path: the super admin is limited to the platform; its grant in PostgreSQL; amends ADR-0026 | 1 | Accepted |
 | [0032](0032-mfa-step-up-for-admin-roles.md) | D-32 | MFA by API-driven step-up for the super admin and tenant admin; amends ADR-0026 | 1 | Accepted |
@@ -55,6 +55,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0038](0038-console-components-shadcn-tailwind.md) | D-38 | Console components: shadcn/ui on Base UI, styled with Tailwind on per-role `hf-` token names; reserved colours only in `tones.ts`; Storybook with axe in both themes; refines ADR-0007 | 1 | Accepted |
 | [0039](0039-console-session-backend-for-frontend.md) | D-39 | Console session: a backend-for-frontend keeping verified claims only; amends ADR-0026, refines ADR-0037 | 1 | Accepted |
 | [0040](0040-console-tenant-provisioning.md) | — | Console tenant provisioning: the broker runs the provisioning service with the narrow `humanagi_provisioner` login; first-admin re-invite only; one tenant per domain; supersedes part of ADR-0034's F-31 amendment, amends ADR-0031, ADR-0033 and ADR-0037 | 1 | Accepted |
+| [0041](0041-robot-protocol-v1-and-robot-side-shim.md) | D-29 | Robot protocol v1: clean messages and a robot-side shim; supersedes ADR-0029, amends ADR-0027 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

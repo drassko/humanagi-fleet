@@ -1,10 +1,26 @@
-# humanagi.robot.v1 protobuf contract (CLAUDE.md §7, ADR-0029).
+# humanagi.robot.v1 protobuf contract (CLAUDE.md §7 and §11, ADR-0041).
 version: v2
 modules:
   - path: .
+    # Keep buf away from .proto files inside dependencies, the Python
+    # environment and generated code.
+    excludes:
+      - node_modules
+      - python
+      - gen
 lint:
   use:
     - STANDARD
+  except:
+    # CLAUDE.md §7 and §11 fix the RPC signatures
+    # Connect(stream Envelope) returns (stream Envelope) and
+    # Upload(stream Chunk) returns (stream ChunkAck), so the request and
+    # response types cannot follow the <Rpc>Request/<Rpc>Response pattern.
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    # CLAUDE.md §7 and §11 fix the service names RobotLink and Ingest.
+    - SERVICE_SUFFIX
 breaking:
   use:
     - FILE

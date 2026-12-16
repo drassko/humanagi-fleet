@@ -1,0 +1,41 @@
+// Robot position (CLAUDE.md §7 and §9, ADR-0041).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// A position, either in the map frame or geographic, or unknown. Sent as an
+// Envelope body and embedded in StateSnapshot. A Pose Envelope may leave
+// message_id empty: seq orders and deduplicates telemetry.
+message Pose {
+  oneof position {
+    MapFramePosition map_frame = 1;
+    GeoPosition geographic = 2;
+    // The robot does not know where it is. Never encoded as the origin.
+    UnknownPosition unknown = 3;
+  }
+  // How old the position was when sent, in milliseconds on the robot's
+  // monotonic clock. 0 for a live position.
+  uint32 age_ms = 4;
+}
+
+// A position in the map frame, in metres and radians.
+message MapFramePosition {
+  float x_m = 1;
+  float y_m = 2;
+  float heading_rad = 3;
+  // The map version the robot is localized on.
+  uint32 map_version = 4;
+  // Localization confidence, from 0 to 1.
+  float confidence = 5;
+}
+
+// A geographic position (WGS 84).
+message GeoPosition {
+  double latitude_deg = 1;
+  double longitude_deg = 2;
+  float heading_rad = 3;
+  float accuracy_m = 4;
+}
+
+// No position is known.
+message UnknownPosition {}

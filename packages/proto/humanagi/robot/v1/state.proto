@@ -1,0 +1,105 @@
+// The robot's full state (CLAUDE.md §7, ADR-0041).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+import "humanagi/robot/v1/common.proto";
+import "humanagi/robot/v1/missions.proto";
+import "humanagi/robot/v1/pose.proto";
+import "humanagi/robot/v1/routes.proto";
+
+// The robot's full state. Sent after every reconnect (R2) and whenever it
+// changes. After a reconnect it is the authority over buffered events (R9).
+// Connectivity is derived by the platform, so it is not here.
+message StateSnapshot {
+  Activity activity = 1;
+  // The current or last run. The platform creates it in DispatchCommand; for a
+  // run started on the robot, the robot creates a UUID (R8). At most 64 bytes.
+  string run_id = 2;
+  MissionRef mission = 3;
+  // How the last run ended; UNSPECIFIED while a run is active.
+  MissionResult mission_result = 4;
+  MissionProgress progress = 5;
+  // Set while an error is latched.
+  ErrorInfo error = 6;
+  Battery battery = 7;
+  Pose pose = 8;
+  // The verbs allowed in the current state. The robot's refusal is the real
+  // guard; the console only reflects this list (R7).
+  repeated CommandVerb allowed_commands = 9;
+  bool paused = 10;
+  bool maintenance_active = 11;
+  // At most 256 bytes.
+  string maintenance_reason = 12;
+  // The run was started on the robot, not dispatched by the platform.
+  bool manual_run = 13;
+  // How old the state was when sent, in milliseconds on the robot's monotonic
+  // clock. 0 for a live state.
+  uint32 age_ms = 14;
+}
+
+// What the current run executes.
+message MissionRef {
+  oneof ref {
+    // A mission file on the robot, with its SHA-256.
+    RobotMissionFile robot_mission = 1;
+    // A published route version (F-18).
+    RouteVersionRef route_version = 2;
+  }
+}
+
+message MissionProgress {
+  uint32 reached_waypoints = 1;
+  uint32 total_waypoints = 2;
+  // -1 when unknown.
+  int32 current_node = 3;
+  // -1 when none.
+  int32 target_node = 4;
+  // At most 64 bytes.
+  string graph_id = 5;
+  uint32 map_version = 6;
+}
+
+// A latched error.
+message ErrorInfo {
+  // A UUID the robot sets when the error latches and keeps until it is
+  // cleared. A reset names it as its revision (R6). At most 64 bytes.
+  string error_id = 1;
+  ErrorReason reason = 2;
+  // At most 512 bytes.
+  string message = 3;
+  // Only a reset, confirmed by an operator, clears it (CLAUDE.md §2 rule 7).
+  bool reset_required = 4;
+}
+
+message Battery {
+  uint32 soc_percent = 1;
+  bool charging = 2;
+  // Positive while charging.
+  int32 current_ma = 3;
+}
+
+// The activity states of CLAUDE.md §7.
+enum Activity {
+  ACTIVITY_UNSPECIFIED = 0;
+  ACTIVITY_IDLE = 1;
+  ACTIVITY_CHARGING = 2;
+  ACTIVITY_INSPECTING = 3;
+  ACTIVITY_GUIDING = 4;
+  ACTIVITY_NAVIGATING = 5;
+  ACTIVITY_PAUSED = 6;
+  ACTIVITY_ERROR = 7;
+  ACTIVITY_MAINTENANCE = 8;
+}
+
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  // A platform stop request latched the error.
+  ERROR_REASON_STOP_REQUEST = 1;
+  ERROR_REASON_POSITION_LOST = 2;
+  ERROR_REASON_RECOVERY_FAILED = 3;
+  // The robot's software lost contact with its navigation service.
+  ERROR_REASON_NAV_LINK_FAILURE = 4;
+  ERROR_REASON_INTERNAL_CHECK_FAILED = 5;
+  ERROR_REASON_OTHER = 6;
+}

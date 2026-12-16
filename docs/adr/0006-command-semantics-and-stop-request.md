@@ -64,6 +64,10 @@ Operators control robots through missions only: dispatch, pause, resume, skip a 
 
 - A certified remote safety stop becomes available from Unitree and is assessed with a safety engineer.
 
+## Note from F-06 (2026-12-16)
+
+ADR-0041 sets the default time-to-live per command type, left above as follow-up work: 10 s, and 30 s for dispatch. Robots judge a command's age by a round-trip clock estimate, never by comparing the platform's time with their own (`packages/proto/README.md`, "Time").
+
 ## References
 
 - Architecture Design Document: Robot edge agent and robot link (Command rules, Safety boundary); UC-04 to UC-06; Risk R9

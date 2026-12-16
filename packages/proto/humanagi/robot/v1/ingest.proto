@@ -1,0 +1,64 @@
+// Chunked uploads (CLAUDE.md §11, ADR-0041). Uploads never move to the control
+// stream or to MQTT (CLAUDE.md §2 rule 20).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// The robot opens one stream per file, over mutual TLS, on a separate port
+// from RobotLink.
+service Ingest {
+  // One stream per file; one ack per chunk; final ack after verification.
+  rpc Upload(stream Chunk) returns (stream ChunkAck);
+}
+
+// One chunk of a file. A file is identified by (tenant, robot, run_id,
+// file_id). Numbers 1–6 are fixed by CLAUDE.md §11.
+message Chunk {
+  // At most 64 bytes.
+  string run_id = 1;
+  // The file's ID from the run manifest. At most 64 bytes.
+  string file_id = 2;
+  uint32 index = 3;
+  // 1 MB by default.
+  bytes data = 4;
+  // SHA-256 of data, 32 bytes.
+  bytes sha256 = 5;
+  bool last = 6;
+  // Last chunk only: SHA-256 of the whole file, 32 bytes.
+  bytes file_sha256 = 7;
+  // Last chunk only: the file's size in bytes.
+  uint64 file_size = 8;
+}
+
+// The answer to a chunk. RECEIVED per chunk; VERIFIED after read-back, on the
+// last chunk, or on the first chunk of a file already verified (stored once).
+// A robot resumes from the highest RECEIVED index it was told about, and
+// deletes a file only after VERIFIED (CLAUDE.md §2 rule 9).
+message ChunkAck {
+  // At most 64 bytes.
+  string file_id = 1;
+  uint32 index = 2;
+  ChunkState state = 3;
+  // Set when state is REJECTED.
+  ChunkRejectReason reject_reason = 4;
+}
+
+enum ChunkState {
+  CHUNK_STATE_UNSPECIFIED = 0;
+  CHUNK_STATE_RECEIVED = 1;
+  CHUNK_STATE_VERIFIED = 2;
+  CHUNK_STATE_REJECTED = 3;
+}
+
+enum ChunkRejectReason {
+  CHUNK_REJECT_REASON_UNSPECIFIED = 0;
+  CHUNK_REJECT_REASON_CHUNK_SHA256_MISMATCH = 1;
+  CHUNK_REJECT_REASON_FILE_SHA256_MISMATCH = 2;
+  // The file is already verified with a different file_sha256. Never
+  // silently dropped.
+  CHUNK_REJECT_REASON_FILE_SHA256_CONFLICT = 3;
+  CHUNK_REJECT_REASON_OUT_OF_ORDER = 4;
+  CHUNK_REJECT_REASON_TOO_LARGE = 5;
+  CHUNK_REJECT_REASON_UNKNOWN_RUN = 6;
+  CHUNK_REJECT_REASON_STORAGE_ERROR = 7;
+}

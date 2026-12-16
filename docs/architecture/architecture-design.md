@@ -297,14 +297,14 @@ The edge agent lets a robot finish a whole mission with no connection, then deli
 | Link client | Keeps the connection to Robot Link open, with keepalives and reconnects with backoff, tuned for roaming between access points and moving between Wi-Fi and 4G/5G |
 | Config and update client | Pulls descriptors, maps and driver images; reports versions |
 
-**Robot link, phase 1 (gRPC).** The robot opens one long-lived bidirectional stream, `RobotLink.Connect`, to the platform, and every message in both directions travels in one envelope. This turns the existing Edge Comms Agent from a gRPC server into a gRPC client; the protobuf messages themselves carry over.
+**Robot link, phase 1 (gRPC).** The robot opens one long-lived bidirectional stream, `RobotLink.Connect`, to the platform, and every message in both directions travels in one envelope. This turns the existing Edge Comms Agent from a gRPC server into a gRPC client; today's agent is bridged by a robot-side shim (F-41), and the v1 messages are defined in F-06 (ADR-0041).
 
 ```protobuf
 message Envelope {
-  string message_id = 1;      // UUID, used for acks and deduplication
+  string message_id = 1;      // UUID, used for acks and deduplication; may be empty on Pose
   string robot_id = 2;
   string tenant_id = 3;
-  uint64 seq = 4;              // per-robot sequence number
+  uint64 seq = 4;              // per direction, per connection; a connection runs from one Hello to the next
   google.protobuf.Timestamp sent_at = 5;
   string schema = 6;           // e.g. "humanagi.robot.v1"
   oneof body {
@@ -314,11 +314,15 @@ message Envelope {
     Event event = 13;          // POI reached, capture done, arrived…
     ResolveRequest resolve = 14; // robot → platform: a guest's destination query
     RouteDeviation deviation = 15; // robot → platform: local re-plan or blocked path
+    MissionInventory inventory = 16; // robot → platform: mission files by name and hash
+    ClockProbe clock_probe = 17; // robot → platform: clock round-trip probe
     Command command = 20;      // platform → robot
     CommandAck ack = 21;       // robot → platform: accepted, rejected, completed
     RoutePatch route_patch = 22;
     Route route = 23;            // platform → robot: full mission or guide route with revision
     ResolveResult resolved = 24; // platform → robot: destination or candidates
+    ClockSample clock_sample = 25; // platform → robot: answer to a clock probe
+    // 30–39: config path, reserved by convention
   }
 }
 ```
@@ -804,8 +808,12 @@ message Chunk {
   bytes data = 4;              // 1 MB by default
   bytes sha256 = 5;
   bool last = 6;
+  bytes file_sha256 = 7;       // last chunk only
+  uint64 file_size = 8;        // last chunk only
 }
 ```
+
+Each chunk is answered `RECEIVED` or `REJECTED` with a reason; the last chunk is answered `VERIFIED` after read-back, and a file already verified is answered `VERIFIED` without storing it again (`packages/proto/README.md`, "Uploads").
 
 **Phase 2 MQTT topics** (`{t}` tenant, `{r}` robot). Payloads are the same protobuf `Envelope`.
 
@@ -930,7 +938,7 @@ This design is based on 39 decisions (D-25 and D-30 were decided in backlog item
 | D-26 | One shared Keycloak realm for every install; each tenant is a Keycloak Organization; the API maps the token's organization to the tenant and checks RoleGrant before setting row-level security | 1 |
 | D-27 | Each install has its own robot CA (offline root, intermediate on the host), one-year robot certificates issued by enrollment and revocable within 60 s, and separate signing and master keys | 1 |
 | D-28 | Outbound network access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets; application emails are sent by `exporter` | 1 |
-| D-29 | Robot protocol: the Envelope wrapper, its field numbers and services are fixed; existing Edge Comms Agent messages fill the body unchanged; additions use new field numbers; fields 30–39 reserved for the config path | 1 |
+| D-29 | Robot protocol v1: fixed Envelope and field numbers; existing messages carried over where clean, replaced with a recorded reason where they fail the inputs check; today's agent reaches the platform through a robot-side shim; fields 30–39 for the config path (ADR-0041) | 1 |
 | D-30 | TLS 1.3 with certificate verification on every network hop between containers, issued by a per-install internal service CA; the only plain-HTTP listener is Nginx port 80, which only redirects to HTTPS | 1 |
 | D-31 | The super admin acts on the platform only (tenants, licences, the sensor catalogue, creating tenants and inviting their admins); tenant data only through support access; the grant lives in PostgreSQL; a platform session needs the stated intent and the grant; one authority per session | 1 |
 | D-32 | MFA by API-driven step-up for the super admin and tenant admin: a second-factor sign-in, or an immediate step-up after a password sign-in; the API keeps the factor's age; admin routes declare the requirement and startup refuses a route without it | 1 |

@@ -1,0 +1,16 @@
+// The robot control stream (CLAUDE.md §7, ADR-0041).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+import "humanagi/robot/v1/envelope.proto";
+
+// The robot always opens the connection (CLAUDE.md §2 rule 1), over mutual
+// TLS; the platform never dials a robot. Robot rules R1–R11 are in
+// packages/proto/README.md.
+service RobotLink {
+  // Robot opens and keeps this stream; commands come down the same stream.
+  // One stream per robot: if the same certificate opens a second stream, the
+  // newest wins and the platform closes the old one (R10).
+  rpc Connect(stream Envelope) returns (stream Envelope);
+}

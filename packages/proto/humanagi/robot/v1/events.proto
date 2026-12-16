@@ -1,0 +1,44 @@
+// Mission events, robot to platform (ADR-0041).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// Something that happened on the robot. The robot keeps events across outages
+// and reboots for 24 h and replays them oldest first after MissionInventory
+// (R9). The platform deduplicates on event_id. After a reconnect the
+// StateSnapshot is the authority; events add detail, not truth.
+message Event {
+  // A UUID. At most 64 bytes.
+  string event_id = 1;
+  EventType type = 2;
+  // The run the event belongs to. At most 64 bytes.
+  string run_id = 3;
+  // The route graph node, or -1 when none.
+  int32 node_id = 4;
+  // At most 256 bytes.
+  string node_name = 5;
+  // Set on CAPTURE_DONE. At most 64 bytes.
+  string capture_id = 6;
+  // Required on WAYPOINT_SKIPPED (CLAUDE.md §2 rule 6). At most 256 bytes.
+  string reason = 7;
+  // How old the event was when sent, in milliseconds on the robot's monotonic
+  // clock. 0 for an event from before a reboot (see from_previous_boot).
+  uint32 age_ms = 8;
+  // The event happened before the robot's last reboot; it is ordered by its
+  // position in the replay.
+  bool from_previous_boot = 9;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_MISSION_STARTED = 1;
+  EVENT_TYPE_WAYPOINT_REACHED = 2;
+  // A reason is required.
+  EVENT_TYPE_WAYPOINT_SKIPPED = 3;
+  EVENT_TYPE_CAPTURE_DONE = 4;
+  EVENT_TYPE_MISSION_FINISHED = 5;
+  EVENT_TYPE_ERROR_RAISED = 6;
+  EVENT_TYPE_ERROR_CLEARED = 7;
+  // Meet & Greet: the guest's destination was reached.
+  EVENT_TYPE_ARRIVED = 8;
+}

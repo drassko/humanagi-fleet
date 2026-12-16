@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0040 (one per decision D-01 … D-39; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0041 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -123,6 +123,7 @@ edge/
 packages/
   proto/                humanagi.robot.v1 protobuf (Envelope, RobotLink, Ingest), generated TS + Python
   design-system/        tokens (generated from docs), Tailwind theme on hf- names, shadcn/ui components on Base UI, Storybook
+  robot-sim/            Simulated robots and a test link server (dev and CI only)
   shared/               Shared TypeScript types and JSON Schemas (manifest, descriptors, events)
   sensor-schema/        JSON Schema for sensor and sensor-platform descriptors
 db/
@@ -142,7 +143,7 @@ docs/
 tools/                  Repository checks run in CI (doc drift, forward-only migrations, workspace tests) — ADR-0025
 ```
 
-**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv`; `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright Test for the console's end-to-end tests, while story tests run in Vitest browser mode with Playwright as its provider; ESLint + Stylelint + Prettier; Ruff + mypy.
+**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv` (exception, ADR-0041: `packages/proto/python` targets Python 3.8 and 3.10, the robots' runtime); `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright Test for the console's end-to-end tests, while story tests run in Vitest browser mode with Playwright as its provider; ESLint + Stylelint + Prettier; Ruff + mypy.
 
 **Commands** (targets to implement when scaffolding; keep these names):
 
@@ -153,7 +154,7 @@ pnpm test                        # all TypeScript unit tests
 pnpm test:db                     # database tenancy tests, run inside the Docker network (api-test container)
 pnpm test:e2e                    # Storybook stories and component tests in both themes with axe (Vitest browser mode, Playwright); console end-to-end tests (Playwright Test)
 pnpm lint && pnpm typecheck
-buf lint && buf breaking --against '.git#branch=main'   # in packages/proto
+buf lint && buf breaking --against '.git#branch=develop'   # in packages/proto
 uv run pytest                    # inside each Python worker
 pnpm db:migrate                  # apply db/migrations against the dev database
 ```
@@ -176,7 +177,7 @@ Install once per machine: `claude plugin marketplace add google/elephant-goldfis
 
 ### 5.2 Inputs, not inventions
 
-- The robot protocol builds on the **existing Edge Comms Agent** messages in `docs/inputs/`. Never invent replacements for messages that already exist there. Precedence (ADR-0029): the `Envelope` wrapper, its field numbers and the services are fixed by the design; existing messages fill the body unchanged; missing fields are added with new numbers, never renumbered; a message is replaced only with a recorded reason the human approves in the F-06 design. Body fields 30–39 are reserved for the config path.
+- The robot protocol (ADR-0041) keeps the fixed `Envelope`, its field numbers and the services. Existing Edge Comms Agent messages in `docs/inputs/` are carried over where they are clean, and replaced, with a recorded reason, where they fail the check against the inputs. Missing fields get new numbers; numbers are never reused. Today's agent reaches the platform through a robot-side shim (F-41). Body fields 30–39 are reserved for the config path.
 - Use the real sample maps and sensor data in `docs/inputs/` for map processing, the map editor, the route planner, drivers and analyzers. If an input is missing, stop and ask for it; do not fabricate sample data that tests would then depend on.
 - **Fixture policy.** Synthetic test data is allowed, and expected, where no real-world physics is involved: tenants, sites, users and roles; tokens and certificates (dev CA); protocol messages; upload byte payloads and checksums; UI seed data. Keep it under a `fixtures/synthetic/` folder in the package that uses it, with a one-line header saying it is synthetic. Real data from `docs/inputs/` is required for anything physical or domain-specific: robot model specs, maps and point clouds, sensor captures, launch-sensor descriptors, and thresholds or analysis rules. Never present synthetic data as real.
 
@@ -253,10 +254,10 @@ service RobotLink {
 }
 
 message Envelope {
-  string message_id = 1;      // UUID, used for acks and deduplication
+  string message_id = 1;      // UUID, used for acks and deduplication; may be empty on Pose
   string robot_id = 2;
   string tenant_id = 3;
-  uint64 seq = 4;             // per-robot sequence number
+  uint64 seq = 4;             // per direction, per connection; a connection runs from one Hello to the next
   google.protobuf.Timestamp sent_at = 5;
   string schema = 6;          // e.g. "humanagi.robot.v1"
   oneof body {
@@ -266,11 +267,15 @@ message Envelope {
     Event event = 13;                 // POI reached, capture done, arrived…
     ResolveRequest resolve = 14;      // robot → platform: a guest's destination query
     RouteDeviation deviation = 15;    // robot → platform: local re-plan or blocked path
+    MissionInventory inventory = 16;  // robot → platform: mission files by name and hash
+    ClockProbe clock_probe = 17;      // robot → platform: clock round-trip probe
     Command command = 20;             // platform → robot
     CommandAck ack = 21;              // robot → platform: accepted, rejected, completed
     RoutePatch route_patch = 22;
     Route route = 23;                 // platform → robot: mission or guide route with revision
     ResolveResult resolved = 24;      // platform → robot: destination or candidates
+    ClockSample clock_sample = 25;    // platform → robot: answer to a clock probe
+    // 30–39: config path, reserved by convention
   }
 }
 ```
@@ -405,10 +410,12 @@ message Chunk {
   bytes data = 4;       // 1 MB by default
   bytes sha256 = 5;
   bool last = 6;
+  bytes file_sha256 = 7;  // last chunk only
+  uint64 file_size = 8;   // last chunk only
 }
 ```
 
-Integrity chain: SHA-256 per chunk (acked individually; resume from last ack), per file, run manifest checksum verified on completion; schema validation of every manifest entry; storage verified by read-back; robot deletes only after "verified"; `upload_chunks` and `captures` tables record every step so the console can show what is still on a robot.
+Integrity chain: SHA-256 per chunk (acked individually; resume from last ack), per file, run manifest checksum verified on completion; schema validation of every manifest entry; storage verified by read-back; robot deletes only after "verified"; `upload_chunks` and `captures` tables record every step so the console can show what is still on a robot. Each chunk is answered `RECEIVED` or `REJECTED` with a reason; the last chunk is answered `VERIFIED` after read-back, and a file already verified is answered `VERIFIED` without storing it again (`packages/proto/README.md`, "Uploads").
 
 ---
 
@@ -589,7 +596,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization; token organization → tenant → RoleGrant check → RLS |
 | D-27 | Per-install robot CA (offline root), one-year robot certificates by enrollment, revocation ≤ 60 s; separate signing and master keys |
 | D-28 | Outbound access by per-container allow-list: only `exporter` and `keycloak`, each to configured targets |
-| D-29 | Robot protocol: fixed Envelope and field numbers; existing Edge Comms Agent messages fill the body; fields 30–39 for the config path |
+| D-29 | Robot protocol v1: fixed Envelope and field numbers; existing messages carried over where clean, replaced with a recorded reason where they fail the inputs check; today's agent reaches the platform through a robot-side shim; fields 30–39 for the config path (ADR-0041) |
 | D-30 | TLS 1.3 with certificate verification on every internal hop; per-install internal service CA |
 | D-31 | The super admin acts on the platform only; the grant lives in PostgreSQL; a platform session needs the stated intent and the grant; one authority per session |
 | D-32 | MFA by API-driven step-up for the super admin and tenant admin: a second-factor sign-in or an immediate step-up; the API keeps the factor's age; admin routes declare it |

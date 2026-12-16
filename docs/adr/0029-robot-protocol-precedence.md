@@ -1,6 +1,6 @@
 # ADR-0029: Robot protocol precedence: a fixed new Envelope, filled with the existing Edge Comms Agent messages
 
-- **Status:** Accepted, with a mandatory check against the existing proto when team inputs 1–3 arrive, before F-06 design starts. If the check fails, a new ADR supersedes this one.
+- **Status:** Superseded by ADR-0041
 - **Date:** 2026-12-12
 - **Decision log:** D-29 (Architecture Design Document)
 - **Phase:** 1

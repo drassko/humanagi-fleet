@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-40 sits in M10).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-40 sits in M10).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -40,7 +40,7 @@ Depends on: nothing. Inputs: none.
 - `docker compose` dev stack starts PostgreSQL (TimescaleDB + PostGIS), RustFS, Keycloak and Nginx; every container reports healthy within 120 s of `docker compose up` (image downloads excluded), and a script checks this.
 - Every TypeScript workspace and every Python project contains one trivial smoke test; `pnpm test` and `uv run pytest` (in each Python project) exit 0. Empty test suites are not allowed to pass silently.
 - `pnpm lint` and `pnpm typecheck` exit 0.
-- `packages/proto` contains `buf.yaml` and a placeholder `humanagi/robot/v1/placeholder.proto` (one empty message, removed in F-06) so `buf lint` exits 0. `buf breaking` is added to CI in F-06, once `main` contains real protos.
+- `packages/proto` contains `buf.yaml` and a placeholder `humanagi/robot/v1/placeholder.proto` (one empty message, removed in F-06) so `buf lint` exits 0. `buf breaking` is turned on in F-06.
 - CI runs install, lint, typecheck, unit tests (TypeScript and Python) and `buf lint` on every PR.
 - Structured JSON logging set up in every service (request ID, tenant ID, robot ID where relevant; never secrets), with correlation-ID helpers and the shared field names in TypeScript and Python. End-to-end propagation is verified in F-08, F-12 and F-20.
 - ADR-0025 written (status Proposed) and added to `docs/adr/README.md`.
@@ -135,11 +135,11 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on
 
 ## M2 — Robots connect
 
-### F-06 Protobuf contract and simulated robot — Full — approved
-Implements: Robot edge agent and robot link; APIs and contracts; D-03, D-04, D-06; ADR-0029 (check it against inputs 1–3 before design starts; mapping table of existing → body messages in `packages/proto/README.md`; config-path range 30–39 reserved).
+### F-06 Protobuf contract and simulated robot — Full — building
+Implements: Robot edge agent and robot link; APIs and contracts; D-03, D-04, D-06, D-29; ADR-0041 (supersedes ADR-0029; lineage table of existing → v1 messages in `packages/proto/README.md`; config-path range 30–39 reserved by convention). Design: `docs/designs/F-06-protobuf-contract.md`.
 Depends on: F-00. Inputs: 1, 2, 3.
 **Stub until F-07:** a development CA script issues test client certificates naming tenant and robot; the simulated robot and tests use them. F-07 replaces it with platform-issued certificates and revocation. The development CA is never used outside dev and CI.
-- `packages/proto` defines `humanagi.robot.v1` (Envelope incl. field 15 `RouteDeviation`, RobotLink, Ingest), **built from the existing Edge Comms Agent messages** (see `docs/inputs/`).
+- `packages/proto` defines `humanagi.robot.v1` (ADR-0041): Envelope incl. field 15 `RouteDeviation`, RobotLink, Ingest; existing Edge Comms Agent messages carried over where clean (see `docs/inputs/`).
 - `buf breaking` runs in CI.
 - A simulated robot (CLI) connects over mTLS, sends Hello, StateSnapshot, Pose and Events, and answers commands; it can simulate offline periods.
 
@@ -150,6 +150,17 @@ Depends on: F-03, F-04, F-05, F-06. Inputs: 4 (not blocking; RobotModel values m
 - Tenant admins register robots; the platform issues a per-robot client certificate naming tenant and robot; revocation from the console.
 - RobotModel catalogue (code, footprint, max speed, step height, energy profile, product image).
 - The simulated robot and tests use platform-issued certificates; the F-06 development CA is limited to dev and CI fixtures.
+- The enrollment signer ignores requested extensions; robot certificates get `clientAuth` only and exactly one URI SAN (ADR-0041).
+
+### F-41 Robot-side shim for today's agent — Full — todo
+Implements: Robot edge agent and robot link; D-03, D-04, D-06, D-29; ADR-0041 (compatibility runs on the robot, not in `robot-link`).
+Depends on: F-06, F-07. Inputs: 1, 2.
+- A shim on the robot, beside today's Edge Comms Agent, that enrols through F-07 with its own client certificate and dials `RobotLink.Connect`; it translates `navigation.v1` to `humanagi.robot.v1`.
+- Creates `error_id`s for latched errors; builds the mission inventory (names, sizes, SHA-256); deduplicates command IDs and persists them across restarts (R5); probes the clock by round trip; maps the nav stack's run ID to the platform's `run_id`.
+- Passes F-06's conformance scenarios (`packages/robot-sim/fixtures/synthetic/`) through the shim and the legacy agent, tested against `TestLinkServer` first.
+- Runs on Python 3.8 (Go2-W) and 3.10 (A2-W) with protobuf 4.25.3 and grpcio 1.59.3.
+- Retired robot by robot, each when it has made no legacy connection for 30 days; on the Go2-W it stays until the robot is retired.
+- If this item makes the first connection of a v1 agent or the shim to a non-dev install, set the tag `robot-proto-v1-frozen` and create its GitHub tag ruleset (ADR-0041).
 
 ### F-09 Live events and WebSocket — Lite — designing
 Implements: System architecture (live events); D-11.
@@ -161,6 +172,7 @@ Depends on: F-03, F-04. Inputs: none.
 Implements: UC-22; Robot edge agent and robot link; NFR-02, NFR-03; D-03, D-06.
 Depends on: F-06, F-07, F-09. Inputs: 1.
 - Accepts only robots with valid certificates, only messages for that robot.
+- `robot-link` speaks v1 only; the field robots reach it through F-41.
 - Commands carry ID, expiry and revision; expired commands are never delivered; duplicates ignored; ack states recorded.
 - Status and pose published as live events; a status change reaches a WebSocket subscriber ≤ 5 s (measured end to end in the console in F-10); a command reaches a LAN robot ≤ 1 s.
 - Reconnect storms (50 simulated robots reconnecting at once) handled without errors.
@@ -168,15 +180,17 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 - Commands are audited with `runOutsideEffect` (F-05 design, Technical Plan §6): a `requested` row before the command is sent, and the robot's answer correlated to it; a reviewed migration (`-- audit-reviewed:` marker) widens the audit `stage` CHECK with `accepted`, `rejected` and `completed`.
 - Telemetry (pose, battery, activity, link type) stored in the `TelemetrySample` hypertable at 1 Hz for trail replay (F-14).
 - Internal TLS (ADR-0030) for `robot-link`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- If this item makes the first connection of a v1 agent or the shim to a non-dev install, set the tag `robot-proto-v1-frozen` and create its GitHub tag ruleset (ADR-0041).
 
 ## M3 — Fleet in the console
 
 ### F-10 Fleet overview and robot dashboard — Full — todo
 Implements: UC-01, UC-02, UC-04, UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16.
 Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
-**Stub until F-12/F-18/F-22:** latest captures, mission progress and open alarms show their empty states; the command bar sends only commands robot-link already supports (Stop, Return to dock); Pause, Resume and Skip POI are hidden until F-18. F-12, F-18 and F-22 each fill in their part of this screen as an acceptance criterion.
+**Stub until F-12/F-18/F-22:** latest captures, mission progress and open alarms show their empty states; the command bar sends only commands robot-link already supports (Stop, End mission); Pause, Resume and Skip POI are hidden until F-18. F-12, F-18 and F-22 each fill in their part of this screen as an acceptance criterion.
 - Fleet grid of RobotCards sorted by attention; KPI tiles; open alarms panel; upcoming missions.
-- Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, Return to dock, StopButton with mandatory hint and press-and-hold).
+- Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, End mission, StopButton with mandatory hint and press-and-hold).
+- If a stop request expired unconfirmed and the robot reconnects still active, the operator is prompted to send a new stop (a new command and ID) (ADR-0041).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
 - A Stop request answered with 503 (its audit row could not be written, F-05) shows "Stop request not sent" with the E-stop hint, and can be retried.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
@@ -352,6 +366,9 @@ Depends on: F-03, F-04, F-12. Inputs: none.
 - Internal TLS (ADR-0030) for `backup`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 - Audit (F-05, `docs/designs/F-05-audit-log.md`): `restore` records the restore in every audit chain, and the verifier reports a declared restore apart from tampering, with its own state and exit code; `humanagi audit verify` (using `--from-anchor` around upgrades) and `humanagi audit export-anchors`, which records each export so `status` reports a stale copy off the host; `status` shows the age of the last successful anchor run; `humanagi audit acknowledge` clears a broken state through its own definer function and is audited in the platform chain; `upgrade` runs the verifier before and after, and its notes say that rolling back to an image without F-05 leaves changes in that window unaudited.
 - Adds HSTS to the console's headers (`deploy/compose/nginx/includes/console-headers.conf`, F-02) once install certificates are provisioned and renewed, with a `max-age` chosen then.
+- Issues the `robot-link` and `ingest` server certificates from the robot CA's intermediate (ADR-0041 amends ADR-0027); `upgrade` renews them and rotates them with the intermediate.
+- The install host's NTP adjusts the clock by slewing only after boot, with no steps (the clock that stamps command `issued_at`, ADR-0041).
+- Sets the tag `robot-proto-v1-frozen` and its GitHub tag ruleset at the first customer install release, if it isn't set yet (ADR-0041).
 
 ### F-30 RustFS pilot test suite — Lite — todo
 Implements: Deployment (object storage); Risk R3; D-12.
@@ -374,12 +391,12 @@ Depends on: F-00. Inputs: 1, 3.
 - No ROS 2/DDS, rosbridge or SDK port is exposed outside the robot (rule 2); a CI check inspects the image and Compose/service files for published ports.
 
 ### F-33 Link client and enrollment — Full — todo
-Implements: Robot edge agent and robot link; UC-22; D-03, D-04, D-06; ADR-0027, ADR-0029.
+Implements: Robot edge agent and robot link; UC-22; D-03, D-04, D-06; ADR-0027, ADR-0041.
 Depends on: F-06, F-07, F-08, F-32. Inputs: 1, 3.
 - The agent generates its key and CSR on the robot and enrolls with a one-time token; renews with its current certificate before expiry.
-- `RobotLink.Connect` stream: `Hello`, full `StateSnapshot` after every reconnect, per-robot `seq`, keepalives, reconnect with backoff, roaming between access points and Wi-Fi ↔ 4G/5G.
+- `RobotLink.Connect` stream: `Hello`, full `StateSnapshot` after every reconnect, `seq` per direction and connection (ADR-0041), keepalives, reconnect with backoff, roaming between access points and Wi-Fi ↔ 4G/5G.
 - Commands: expired commands never applied, repeated IDs ignored, acks accepted / rejected-with-reason / completed (rule 4).
-- If robots in the field run the old agent: the migration path agreed in ADR-0029 is tested end to end.
+- If robots in the field run the old agent: the migration path agreed in ADR-0041 is tested end to end.
 
 ### F-34 Upload queue — Full — todo
 Implements: Inspection missions, upload and data integrity (robot side); NFR-07; D-05.
@@ -412,7 +429,7 @@ Depends on: F-11, F-34. Inputs: 6, 7, 13.
 ### F-38 Config and update client — Full — todo
 Implements: Robot edge agent (config and update client); Map editor (sync to robots); NFR-21; D-23; ADR-0027.
 Depends on: F-15, F-33. Inputs: 13.
-- Receives, verifies and loads map bundles on the config path (body fields 30–39, ADR-0029) and acknowledges them; reports the loaded map version.
+- Receives, verifies and loads map bundles on the config path (body fields 30–39, ADR-0041) and acknowledges them; reports the loaded map version.
 - Pulls descriptors and driver images; reports versions of agent, drivers, descriptors and map.
 - Accepts signing-key rotation messages (ADR-0027).
 

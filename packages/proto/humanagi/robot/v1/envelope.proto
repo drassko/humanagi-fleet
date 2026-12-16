@@ -1,0 +1,80 @@
+// The Envelope: every message on RobotLink.Connect, in both directions
+// (CLAUDE.md §7, ADR-0041). Fields 1–6 and the body numbers are fixed; a
+// number is never reused or renumbered (CLAUDE.md §2 rule 18).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "humanagi/robot/v1/commands.proto";
+import "humanagi/robot/v1/events.proto";
+import "humanagi/robot/v1/guide.proto";
+import "humanagi/robot/v1/hello.proto";
+import "humanagi/robot/v1/missions.proto";
+import "humanagi/robot/v1/pose.proto";
+import "humanagi/robot/v1/routes.proto";
+import "humanagi/robot/v1/state.proto";
+
+// Every body defined by F-06 stays under 64 KiB; a body owned by a later item
+// states its own bound. Unknown bodies are ignored and logged, on both sides
+// (R11).
+message Envelope {
+  // UUID, used for acks and deduplication; may be empty on Pose.
+  string message_id = 1;
+  // robot_id and tenant_id are required in Hello. On later gRPC messages they
+  // may be empty, meaning the connection's certificate identity; if present
+  // they must match the certificate, and a mismatch closes the stream. On
+  // MQTT (phase 2) they are required on every message.
+  string robot_id = 2;
+  string tenant_id = 3;
+  // Per direction, per connection; a connection runs from one Hello to the
+  // next. Hello is 1; the platform's first message is 1.
+  uint64 seq = 4;
+  // The sender's clock; advisory, since robot clocks are not synchronised.
+  google.protobuf.Timestamp sent_at = 5;
+  // "humanagi.robot.v1"; set in Hello only.
+  string schema = 6;
+
+  // The body numbers. This comment is the single authoritative allocation
+  // table:
+  //
+  //   No.    Body              Direction          Owner             State
+  //   10     Hello             robot → platform   F-06              complete
+  //   11     StateSnapshot     robot → platform   F-06              complete
+  //   12     Pose              robot → platform   F-06              complete
+  //   13     Event             robot → platform   F-06              complete
+  //   14     ResolveRequest    robot → platform   F-27              placeholder
+  //   15     RouteDeviation    robot → platform   F-19              placeholder
+  //   16     MissionInventory  robot → platform   F-06              complete
+  //   17     ClockProbe        robot → platform   F-06              complete
+  //   18–19  free              robot → platform   —                 —
+  //   20     Command           platform → robot   F-06              complete
+  //   21     CommandAck        robot → platform   F-06              complete
+  //   22     RoutePatch        platform → robot   F-19              placeholder
+  //   23     Route             platform → robot   F-18              placeholder
+  //   24     ResolveResult     platform → robot   F-27              placeholder
+  //   25     ClockSample       platform → robot   F-06              complete
+  //   26–29  free              both               —                 —
+  //   30–39  config path       both               F-15, F-18, F-36  not defined
+  //
+  // 30–39: config path, reserved by convention (map bundle offer and
+  // acknowledgement, mission package, temporary closure, signing key update).
+  // Protobuf cannot reserve numbers inside a oneof, so do not use them for
+  // anything else.
+  oneof body {
+    Hello hello = 10; // robot → platform, first message after connect
+    StateSnapshot state = 11; // full state after every reconnect
+    Pose pose = 12;
+    Event event = 13; // POI reached, capture done, arrived…
+    ResolveRequest resolve = 14; // robot → platform: a guest's destination query
+    RouteDeviation deviation = 15; // robot → platform: local re-plan or blocked path
+    MissionInventory inventory = 16; // robot → platform: mission files by name and hash
+    ClockProbe clock_probe = 17; // robot → platform: clock round-trip probe
+    Command command = 20; // platform → robot
+    CommandAck ack = 21; // robot → platform: accepted, rejected, completed
+    RoutePatch route_patch = 22;
+    Route route = 23; // platform → robot: mission or guide route with revision
+    ResolveResult resolved = 24; // platform → robot: destination or candidates
+    ClockSample clock_sample = 25; // platform → robot: answer to a clock probe
+  }
+}

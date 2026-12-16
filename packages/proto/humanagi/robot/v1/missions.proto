@@ -1,0 +1,25 @@
+// The robot's mission files (ADR-0041).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// The robot's mission files by name, size and SHA-256. Sent after Hello,
+// ClockProbe and StateSnapshot on every connection (R2), and again when the
+// files change. Replaces mission.sync.v1.SyncedFile: file contents never
+// travel on the control stream (CLAUDE.md §2 rule 20).
+message MissionInventory {
+  // At most 200 files. With more, the robot sends the first 200 and sets
+  // truncated; a dispatch naming a file beyond them is UNKNOWN_MISSION.
+  repeated RobotMissionFile files = 1;
+  bool truncated = 2;
+}
+
+// One mission file on the robot.
+message RobotMissionFile {
+  // A basename, never a path. At most 128 bytes.
+  string name = 1;
+  uint64 size_bytes = 2;
+  // SHA-256 of the file contents, 32 bytes. Command.revision carries the same
+  // hash as lowercase hex.
+  bytes sha256 = 3;
+}

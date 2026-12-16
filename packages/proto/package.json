@@ -1,0 +1,14 @@
+{
+  "name": "@humanagi/proto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "buf lint",
+    "format": "buf format --diff --exit-code",
+    "test": "buf lint"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "catalog:"
+  }
+}

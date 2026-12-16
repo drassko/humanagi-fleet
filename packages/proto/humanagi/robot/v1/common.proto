@@ -1,0 +1,69 @@
+// Shared enums of humanagi.robot.v1 (ADR-0041). This file has no imports, so
+// every other file can use these enums without an import cycle.
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// What kind of software speaks for the robot. Sent in Hello.
+enum AgentKind {
+  AGENT_KIND_UNSPECIFIED = 0;
+  // A native v1 edge agent (F-33).
+  AGENT_KIND_V1_AGENT = 1;
+  // The robot-side shim in front of today's agent (F-41).
+  AGENT_KIND_SHIM = 2;
+  // The simulated robot in packages/robot-sim (dev and CI only).
+  AGENT_KIND_SIMULATOR = 3;
+}
+
+// The command verbs. They map one-to-one, in order, to Command.verb fields
+// 10–16. A verb added later takes the next value here and a free number from
+// 17–29 in Command.verb.
+enum CommandVerb {
+  COMMAND_VERB_UNSPECIFIED = 0;
+  COMMAND_VERB_DISPATCH = 1;
+  COMMAND_VERB_PAUSE = 2;
+  COMMAND_VERB_RESUME = 3;
+  COMMAND_VERB_SKIP_POI = 4;
+  COMMAND_VERB_END_MISSION = 5;
+  COMMAND_VERB_STOP_REQUEST = 6;
+  COMMAND_VERB_RESET = 7;
+}
+
+// What a verb actually does on this robot. The console words its warnings
+// from the effect, never from the verb alone (CLAUDE.md §20.1, principle 5).
+enum CommandEffect {
+  COMMAND_EFFECT_UNSPECIFIED = 0;
+  // The robot halts and latches an error that only a reset clears (the stop
+  // request on today's nav stack). Not an emergency stop (CLAUDE.md §2 rule 3).
+  COMMAND_EFFECT_HALTS_AND_LATCHES_ERROR = 1;
+  COMMAND_EFFECT_RETURNS_TO_MISSION_HOME = 2;
+  COMMAND_EFFECT_STARTS_RUN = 3;
+  COMMAND_EFFECT_PAUSES_RUN = 4;
+  COMMAND_EFFECT_RESUMES_RUN = 5;
+  COMMAND_EFFECT_SKIPS_POI = 6;
+  COMMAND_EFFECT_CLEARS_ERROR = 7;
+}
+
+// How a mission run ended. Imported unchanged, names and numbers, from
+// docs/inputs/edge-navigation/proto/robot_navigator.proto (robot.navigator.v1),
+// so a v1 agent copies the nav stack's value across directly.
+enum MissionResult {
+  MISSION_RESULT_UNSPECIFIED = 0;
+  // All nodes visited, returned home successfully.
+  MISSION_RESULT_DONE = 1;
+  // All nodes visited, charging on dock verified.
+  MISSION_RESULT_DONE_CHARGING = 2;
+  // All nodes visited, at dock but charging not detected.
+  MISSION_RESULT_DONE_CHARGE_FAILED = 3;
+  // Cancelled. Remaining waypoints abandoned; the robot returned to the
+  // mission's home node where it could.
+  MISSION_RESULT_CANCELLED = 4;
+  // Could not stand up or load the mission.
+  MISSION_RESULT_FAILED_PREPARE = 5;
+  // Relocation failed after the maximum number of attempts.
+  MISSION_RESULT_FAILED_RELOCATE = 6;
+  // Navigation failed and backtracking failed.
+  MISSION_RESULT_FAILED_NAVIGATION = 7;
+  // Sit or shutdown failed in the finish phase.
+  MISSION_RESULT_FAILED_FINISH = 8;
+}

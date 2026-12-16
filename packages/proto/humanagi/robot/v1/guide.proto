@@ -1,0 +1,11 @@
+// Meet & Greet destination resolution: placeholders (ADR-0041). Fields are
+// added by their owner and never renumbered; the owner states the size bound.
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// Placeholder. Owner: F-27 (a guest's destination query, robot to platform).
+message ResolveRequest {}
+
+// Placeholder. Owner: F-27 (destination or candidates, platform to robot).
+message ResolveResult {}
