@@ -135,7 +135,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on
 
 ## M2 — Robots connect
 
-### F-06 Protobuf contract and simulated robot — Full — designing
+### F-06 Protobuf contract and simulated robot — Full — approved
 Implements: Robot edge agent and robot link; APIs and contracts; D-03, D-04, D-06; ADR-0029 (check it against inputs 1–3 before design starts; mapping table of existing → body messages in `packages/proto/README.md`; config-path range 30–39 reserved).
 Depends on: F-00. Inputs: 1, 2, 3.
 **Stub until F-07:** a development CA script issues test client certificates naming tenant and robot; the simulated robot and tests use them. F-07 replaces it with platform-issued certificates and revocation. The development CA is never used outside dev and CI.
