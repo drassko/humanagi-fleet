@@ -99,10 +99,10 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
   - `postgres`: an init script in `deploy/compose/postgres/init/` creates the `keycloak` database and user from `.env` variables (runs only on an empty volume).
   - TLS (ADR-0030): `postgres` with `ssl=on`, `ssl_min_protocol_version=TLSv1.3`, `pg_hba.conf` hostssl only; `objectstore` with `RUSTFS_TLS_PATH`; clients use `sslmode=verify-full`.
   - `keycloak` (finding [7]): `KC_DB=postgres` with its own database and user over `verify-full`; `KC_HTTP_ENABLED=false`, HTTPS on 8443 with `KC_HTTPS_PROTOCOLS=TLSv1.3`; the management port 9000 inherits HTTPS; `KC_CACHE=local`; `KC_HTTP_RELATIVE_PATH=/auth`; `KC_PROXY_HEADERS=xforwarded`; `KC_HOSTNAME=https://localhost:${HTTPS_PORT}/auth` (finding [13]); `KC_HEALTH_ENABLED=true`. Health check: `deploy/compose/keycloak/HealthCheck.java` (JDK source-file probe) calls `https://localhost:9000/auth/health/ready` trusting the internal CA and requires `"UP"`, every 10 s.
-- [x] `docker-compose.dev.yml` — dev override: Keycloak `start --import-realm` (not `start-dev`, which re-opens plain HTTP on 8080) with the realm file mounted read-only and the seed passwords passed in.
+- [x] *(Retired in F-04; see "Drift report" at the end.)* `docker-compose.dev.yml` — dev override: Keycloak `start --import-realm` (not `start-dev`, which re-opens plain HTTP on 8080) with the realm file mounted read-only and the seed passwords passed in.
 - [x] Every `${VAR}` in the Compose files is written `${VAR:?VAR is required}` so `config -q` against `.env.example` fails on any omission (finding [4]).
 - [x] `.env.example` — every variable the stack reads, placeholders only; secret keys marked `# secret` on the line above (finding [6]); includes the application database name and user and the dbmate `DATABASE_URL` built from interpolated parts (finding [5]): Postgres superuser, Keycloak DB user/password, RustFS access/secret keys (names from Step 0), Keycloak admin user/password, seed-user passwords for `tenant-a` and `tenant-b`, hostnames, published ports.
-- [x] `fixtures/synthetic/realm-dev.json` + `fixtures/synthetic/README.md` (under `deploy/compose/`; finding [8]) — realm `humanagi`, Organizations enabled, organizations `tenant-a` and `tenant-b`, one synthetic user each; user passwords are `${…}` placeholders filled from `.env` at import; README states the data is synthetic (CLAUDE.md §5.2). No credentials committed.
+- [x] *(Retired in F-04; see "Drift report" at the end.)* `fixtures/synthetic/realm-dev.json` + `fixtures/synthetic/README.md` (under `deploy/compose/`; finding [8]) — realm `humanagi`, Organizations enabled, organizations `tenant-a` and `tenant-b`, one synthetic user each; user passwords are `${…}` placeholders filled from `.env` at import; README states the data is synthetic (CLAUDE.md §5.2). No credentials committed.
 - [x] `nginx/default.conf.template` — TLS 1.3 only on 443 with the dev certificate; 80 redirects to 443; `/auth/` proxied to `https://keycloak:8443` with `proxy_ssl_verify` against the internal CA and `X-Forwarded-*` headers; `/healthz` returns 200; placeholder page at `/`.
 - [x] `scripts/dev-secrets.sh` (finding [9]) — creates `.env` from `.env.example` if missing, generating values for keys marked `# secret` and copying the rest (finding [6]); secrets are 32 random alphanumeric characters only (finding [5]); on later runs **appends any keys missing from `.env`** with generated values and never changes existing ones; never prints secret values; idempotent.
 - [x] `scripts/dev-certs.sh` — dev internal CA in `deploy/compose/dev-ca/` (never mounted); `deploy/compose/certs/<service>/` holds only that service's certificate and key plus `ca.pem` (`nginx` for `localhost`, `postgres`, `keycloak`, `objectstore` by service name; `migrate` gets `ca.pem` only); each service mounts only its own folder; idempotent.
@@ -222,3 +222,17 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
 
 - `[⚠️ UNVERIFIED]`: Siloed external contract. Requires indisputable evidence to verify.
 - `[⏳ ACK]`: Acknowledged assumption. Factual evidence unavailable; risk accepted and opaque-box empirical test strictly scheduled.
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium):** the dev realm is no longer imported from a file. F-04 retired `realm-dev.json`, `start --import-realm` in the dev override, and `SEED_PASSWORD_TENANT_A/B` (F-04 design lines 449 and 906). Since then:
+  - the `realm-provision` one-shot service applies the realm (ADR-0036);
+  - people are created by the bootstrap commands;
+  - no seed users `tenant-a` or `tenant-b` exist after `pnpm dev`.
+- **Corrected:** `.env.example` has no variable for the application database user or for host names. The API login is the fixed role `humanagi_api` (ADR-0037), and the public host name comes from `PUBLIC_ORIGIN` (F-04).
+- **Accepted:**
+  - `KC_HOSTNAME` comes from `PUBLIC_ORIGIN`, and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` is set (F-04).
+  - `pnpm dev` runs pull, then build, then migrate, then db-provision, then `up -d`, then wait-healthy, then realm-provision, and the 120 s timer starts before migrate (F-02, F-03 and F-04).
+  - Nginx is the built `humanagi/nginx` image serving the console, with `/v1/` proxy locations; the dev override mounts the template (F-02).

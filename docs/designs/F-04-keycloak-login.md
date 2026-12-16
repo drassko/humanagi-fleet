@@ -473,6 +473,8 @@ Each prints the sign-in link and the one-time code once on standard output (or a
 3. In the same transaction, `app.audit_open_tenant_chain`, unless the chain is open (a SELECT on `app.platform_audit_events` for `audit.tenant_chain.opened` with this tenant as target).
 4. Keycloak (through `runOutsideEffect`, `platform.tenant_admin.invited`): if a user with the admin email exists and carries the attribute `humanagi.provisioned_for` = this tenant's ID, reuse it (a resumed run); if it exists without it, refuse (F-31 handles existing accounts); otherwise create the user with that attribute. Then set a new one-time code (a resumed run always prints a new one) and add the user as an UNMANAGED member.
 5. Platform transaction: `upsert_person` and `code_expires_at = now() + AUTH_CODE_TTL_S` (`platform.person.provisioned`), then `app.provision_tenant_admin`.
+
+> **Changed by F-31 and F-39** (see "Drift report" at the end): the first admin is now invited, an existing account is accepted without a code, steps 2, 3 and 6 go through the `app.prov_*` functions, and a rerun on an active tenant is refused with `tenant-exists`.
 6. Platform transaction: tenant `active`, `platform.tenant.created`.
 
 A tenant still `provisioning` gets no session at sign-in: `app.resolve_tenant` returns its status, and the callback accepts only `active` (the `tenant_unavailable` outcome), so nobody can sign in to it. Running `tenant:create` again with the same alias resumes from the first missing step; with a different name for an existing alias it refuses.
@@ -1412,3 +1414,16 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium):** `tenant:create` no longer creates an active first admin through `app.provision_tenant_admin`, with `code_expires_at` on the person. Since F-39 (design lines 107, 109 and 330; ADR-0040):
+  - it invites the first admin, with an `invited` membership and `invited_until` (7 days, F-31 decision 6, ADR-0033), which their first sign-in activates;
+  - it accepts an existing account without a code;
+  - it refuses a rerun on an active tenant with `tenant-exists`, and a rerun on a tenant being set up resumes and issues a new code.
+
+  `app.provision_tenant_admin` stays, but nothing calls it. This supersedes §8 steps 4–5, CUJ 2's "member with `tenant_admin`", and the note that a finished `tenant:create` reruns with a new code.
+- **Corrected:** `src/db/tenant-reads.ts` and `membershipStatus(q)` were never created. The callback's membership and grant reads are inline in `src/auth/session.ts` (`tenantFacts`), with the person ID as a parameter. Since F-31 they read `app.role_grants` rather than `app.current_grants()`.
+- **Accepted:** tenant-creation steps 2, 3 and 6 go through `app.prov_insert_tenant`, `app.prov_open_tenant_chain` and `app.prov_set_tenant_active`, and the `chainOpened` helper is gone (F-39 §1).

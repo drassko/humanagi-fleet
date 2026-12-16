@@ -1519,3 +1519,11 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Fixed in code:**
+  - A skipped anchor run, or one that fails before reading the anchor file under the lock, now reads the last anchor line outside the lock, so its summary line carries `last_success_at` as §6 says. A new test in `test/db/audit-anchor.int.test.ts` covers the skipped case.
+  - The replica-session trigger test now checks DELETE and TRUNCATE as well as UPDATE, as the Phase 1 build note states.

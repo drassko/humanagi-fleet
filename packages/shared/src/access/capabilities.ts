@@ -18,7 +18,7 @@ export const TENANT_ROLES = [
 ] as const;
 export type TenantRole = (typeof TENANT_ROLES)[number];
 
-/** Platform roles. Not a tenant grant; F-04 issues it in the token. */
+/** Platform roles. Not a tenant grant: a grant held in PostgreSQL (`app.platform_grants`), reported by `/v1/me` (ADR-0031). */
 export const PLATFORM_ROLES = ["super_admin"] as const;
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
 

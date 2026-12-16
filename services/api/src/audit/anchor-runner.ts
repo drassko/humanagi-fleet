@@ -47,6 +47,20 @@ export function startAnchorRunner(options: RunnerOptions, schedule = true): Anch
   let running: Promise<RunOutcome> | undefined;
   let stopped = false;
 
+  /**
+   * The last successful run's time, for a run that never read the anchor file
+   * under the lock (skipped, or failed first): every summary line carries it
+   * (F-05 §6). Read-only, so reading beside a runner that holds the lock is
+   * safe; a torn last line is skipped by readLastAnchor. Null when unreadable.
+   */
+  async function lastSuccessOutsideLock(): Promise<string | null> {
+    try {
+      return (await readLastAnchor(dir))?.line.last_success_at ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async function run(): Promise<RunOutcome> {
     const started = Date.now();
     const at = new Date();
@@ -214,7 +228,7 @@ export function startAnchorRunner(options: RunnerOptions, schedule = true): Anch
             event: "audit.anchor.run",
             outcome: "skipped",
             reason: "lock held by another runner or the verifier",
-            last_success_at: lastSuccessAt ?? null,
+            last_success_at: lastSuccessAt ?? (await lastSuccessOutsideLock()),
           },
           "audit anchor run skipped",
         );
@@ -228,7 +242,7 @@ export function startAnchorRunner(options: RunnerOptions, schedule = true): Anch
           outcome: "failed",
           err,
           duration_ms: Date.now() - started,
-          last_success_at: lastSuccessAt ?? null,
+          last_success_at: lastSuccessAt ?? (await lastSuccessOutsideLock()),
         },
         "audit anchor run failed",
       );

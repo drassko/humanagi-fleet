@@ -270,7 +270,7 @@ A new subpath export `@humanagi/shared/access` holds everything the console and 
   | Can't load | a `MeLoadError`: `/v1/me` fails with a network error, a non-2xx status, or a body `parseMeClient` rejects | "Can't load your account"; the reason; the request ID; the countdown (see below) | Retry now, Sign out |
   | Something went wrong | any other error: a page fails to render, its code (a route chunk) fails to load — a chunk missing after an upgrade, or the server briefly unreachable — or a route's `beforeLoad` or loader throws | "Something went wrong on this page.", or for a chunk that failed to load "This page was updated or couldn't load."; the request ID when the error carries one | Reload page, Go to the landing page |
   | Not found | no registered route matches, or the person lacks the route's capability | "Page not found"; "This page doesn't exist or isn't available to you." | Go to the landing page |
-  | Signed out | the `/signed-out` route | "You're signed out." | Sign in again |
+  | Signed out | the `/signed-out` route | "You're signed out." | Sign in again (since F-04: "Sign in" and "Sign in to the platform"; see "Drift report") |
 
   Can't load in detail: the request ID comes from the `X-Request-Id` header or the problem+json `request_id` (the API's field name, F-03) and is shown through `Notice`'s `requestId` prop, in data style (Roboto Mono with tabular figures, CLAUDE.md §20.2) with a copy button; there is no request ID when no response arrived; the countdown "Retrying in N s" appears only for a network error, 502, 503 or 504.
 
@@ -318,6 +318,8 @@ A new subpath export `@humanagi/shared/access` holds everything the console and 
 - **`src/shell/settings.ts`** exports the key name and the read and write functions; the theme provider writes `data-theme` and the key together, so the whole page switches at once (rule 23: a screen is entirely dark or entirely light). A unit test checks that `theme-init.js` contains the same key string.
 
 ### 6. Dev-only code: personas, persona picker, preview features
+
+> **Removed in F-04** (see "Drift report" at the end): the personas and the persona picker are gone, and every build loads `/v1/me` from the API. Only the preview features remain, and since F-39 that list is empty.
 
 All dev-only code lives in `apps/console/src/dev/` and enters the app only through `if (import.meta.env.DEV) { await import("./dev/…") }` in `main.tsx`. `vite build` replaces `import.meta.env.DEV` with `false`, and Rollup drops the branch and the chunk.
 
@@ -1112,3 +1114,24 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium): dev personas.** The dev-persona machinery was removed in F-04 (F-04 design line 34, item 30 and its build notes): the persona source, `NoPersonaChosen`, the "Dev persona…" menu item and dialog, the persona list on Signed out, `src/dev/fixtures/synthetic/personas.ts`, and the `devHooks` router option. Every build loads `/v1/me`, and tests use the shared personas from `@humanagi/shared/access/fixtures`. This affects §6, items 20, 21, 34 and 37–39, and CUJs 1–3.
+- **Corrected (Medium): sign-out.** Since F-04 (§10):
+  - `signOut()` calls `POST /v1/auth/logout` and goes to Keycloak's logout page.
+  - Signed out offers "Sign in" and "Sign in to the platform".
+  - A `/no-access?reason=` route exists.
+  - A 401 from `/v1/me` shows Signed out, not Can't load.
+
+  This supersedes the state table and item 26's signature.
+- **Corrected:** `FeaturePage` and the Shell read `me` from a React context (`MeContext`), which `AppLayout` fills from its own query. Only the landing route reads `me` from the router context.
+- **Accepted:** the Nginx image and its template carry F-04's additions (§11 and §12):
+  - `/assets-stable/`;
+  - the blocked and rate-limited `/auth/` locations;
+  - `limit_req_zone` and an access-log format without query strings;
+  - `NGINX_ENVSUBST_FILTER=^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN)$`;
+  - the `keycloak-theme` build input.
+- **Fixed in code:** the comment on platform roles in `packages/shared/src/access/capabilities.ts` now says the role is a grant in PostgreSQL (ADR-0031), not a token claim.

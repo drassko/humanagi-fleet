@@ -15,7 +15,7 @@
  * gets a code.
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
-import type { Logger } from "@humanagi/shared";
+import { withExactRedaction, type Logger } from "@humanagi/shared";
 import { canReissueAtSite, type Grant, type TenantRole } from "@humanagi/shared/access";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Type } from "typebox";
@@ -56,7 +56,15 @@ export interface InvitationDeps {
   maxOutstanding: number;
   publicOrigin: string;
   now: () => Date;
-  logger: Pick<Logger, "error">;
+  logger: Pick<Logger, "debug" | "info" | "warn" | "error">;
+}
+
+/**
+ * The invitation routes' logger (F-31 §4, rule 15): `code` is redacted by exact
+ * key, so a one-time code can never reach a log line from these routes.
+ */
+export function invitationLog(logger: Pick<Logger, "debug" | "info" | "warn" | "error">) {
+  return withExactRedaction(logger, ["code"]);
 }
 
 /** A broker that is not configured: every call answers 503 (servers built without one). */
@@ -164,7 +172,8 @@ async function tenantOrgId(q: Query): Promise<string> {
   return org;
 }
 
-export function invitationRoutes(deps: InvitationDeps) {
+export function invitationRoutes(options: InvitationDeps) {
+  const deps = { ...options, logger: invitationLog(options.logger) };
   const { db, broker } = deps;
 
   const link = (request: FastifyRequest, email: string, grants: readonly WantedGrant[]) => {

@@ -1,7 +1,7 @@
 # F-39 Super admin: create tenant and first tenant admin
 
 - **Author:** Dragan Stankovski
-- **Status:** Approved (2026-12-16)
+- **Status:** Done (built in six phases; CI green 2026-12-16)
 - **Date:** 2026-12-15
 - **Backlog item:** F-39 (Full), [`docs/backlog.md`](../backlog.md)
 - **Implements:** UC-19 (create part) from the [architecture document](../architecture/architecture-design.md)'s use cases, and its "Tenancy, identity and roles" section; [ADR-0026](../adr/0026-keycloak-shared-realm-organizations.md), [ADR-0031](../adr/0031-platform-admin-path.md), [ADR-0034](../adr/0034-tenant-provisioning-keycloak-postgresql.md).
@@ -165,11 +165,13 @@ None.
   - "Finish setup" shows the name, alias and domains read-only and asks for the first admin again. It resumes the remaining steps. The code shown is new; no earlier code was ever shown.
   - Running `pnpm tenant:create` with the same name and alias on the host does the same.
 
+The quoted refusal sentences below are the console's (`apps/console/src/pages/tenants/labels.ts`, corrected after the 2026-12-16 drift report); the API's problem detail carries the code's plain message (`refusalMessage`).
+
 ### CUJ 3: Two super admins submit the same alias at once
 
 - **Given:** two super admins submit `acme` within a second of each other.
 - **When:** both requests reach the broker.
-- **Then:** one runs. The other gets "This tenant is being set up by another request; refresh the list in a moment" (409 `provisioning-in-progress`). No duplicate organization, tenant row or code appears.
+- **Then:** one runs. The other gets "The same change is already running. Wait a moment, then refresh the list." (409 `provisioning-in-progress`). No duplicate organization, tenant row or code appears.
 
 ### CUJ 4: The first admin's invitation expired
 
@@ -180,19 +182,19 @@ None.
   - The platform chain records the invitation with the reason and the super admin as actor. Acme's chain records Ben's `invited` membership and tenant_admin grant as actor `system`, with the reason and the platform row's sequence number.
   - Entering Ana again instead renews her invitation with a new code.
   - If ben@acme.example already has an account (for example, he is an admin of another tenant), no code is issued. Only the link is shown, and he signs in with his own password.
-  - Once Ben has signed in, Acme has an active admin. The action disappears from its row, and a crafted request is refused with "This tenant has active admins; ask them to invite" (409 `tenant-has-admins`).
+  - Once Ben has signed in, Acme has an active admin. The action disappears from its row, and a crafted request is refused with "This tenant already has an active tenant admin, who invites others." (409 `tenant-has-admins`).
 
 ### CUJ 5: A refusal is not an outage
 
 - **Given:** alias `acme` belongs to an existing organization with another name.
 - **When:** a super admin submits a new tenant "Acme Holdings" with alias `acme`.
-- **Then:** the page shows "The alias acme already belongs to another tenant" next to the alias field (409 `alias-taken`). Nothing is written, and the page does not offer "Try again".
+- **Then:** the page shows "Another tenant already uses this alias." next to the alias field (409 `alias-taken`). Nothing is written, and the page does not offer "Try again".
 
 ### CUJ 6: A create repeats an active tenant
 
 - **Given:** tenant "Acme Chemicals", alias `acme`, is active with domain `acme.example`.
 - **When:** someone submits a create with name "Acme Chemicals", alias `acme`, domain `attacker.example` and an admin at that domain.
-- **Then:** the request is refused with "A tenant with this alias already exists" (409 `tenant-exists`). The broker checks this before any Keycloak write. Acme's domains, members and chain are unchanged.
+- **Then:** the request is refused with "This tenant is already set up. Refresh the list." (409 `tenant-exists`). The broker checks this before any Keycloak write. Acme's domains, members and chain are unchanged.
 
 ## Technical Plan (Architecture)
 
@@ -357,6 +359,7 @@ A refusal responds with `{ error: "refused", code }`. `api` maps each code to a 
 | `in-progress` | invite | 409 | `invitation-in-progress` (existing) | 409 |
 | `email-invalid` | create, invite | 422 | `validation` (existing) | 400 |
 | `alias-invalid`, `name-invalid`, `domains-required` | create | 422 | not reached: the route's schema responds with 400 `validation` first. These reach only the command line | — |
+| `account-exists`, `person-not-found`, `person-ambiguous` | bootstrap commands only | 422 | not reached from the console; a route that receives one answers 500, as for any refusal on the list | 500 |
 
 Other broker behaviour:
 - `LockPoolBusy` responds with 503 and `Retry-After: 5`. Other errors respond with 502, as F-31's do.
@@ -620,8 +623,9 @@ The phases:
 All bodies are JSON with `additionalProperties: false`. Nulls come first in unions, because ajv would otherwise turn `null` into `""` (an F-31 build note). Errors are `application/problem+json`.
 
 - `Admin` = `{ email (3–254), firstName (1–100), lastName (1–100) }`, using the email and name schemas exported from `routes/schemas.ts`.
-- `TenantSummary` = `{ tenantId, name, alias, status: "provisioning" | "active" | "suspended", emailDomains: string[], createdAt, awaitingFirstAdmin: boolean }`.
+- `TenantSummary` = `{ tenantId, name, alias: string | null, status: "provisioning" | "active" | "suspended", emailDomains: string[], createdAt, awaitingFirstAdmin: boolean }`.
 - `Issued` = `{ link, code?: string, invitedUntil }`. `code` is present only when a code was set.
+- `alias` is null when the tenant's Keycloak organization cannot be read (Phase 2 and Phase 4 build notes).
 
 | Route | Request body | Success | Response | Problems |
 | --- | --- | --- | --- | --- |
@@ -1098,7 +1102,7 @@ Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
   - **"Finish setup"** opens `CreateTenantDialog` with the name, alias and domains filled in and read-only, and the admin fields empty.
   - **`InviteTenantAdminDialog`** takes the admin and an optional reason. After a 504 on a create, the "Refresh" banner offers "Recover the first admin's code", which opens this dialog for the tenant with that reason filled in.
   - **Results** use `InvitationResult`.
-  - **The status chip** uses neutral tokens with icon and word: `loader` with "Setting up", `check` with "Active", `pause` with "Suspended". It uses no status or severity colour.
+  - **The status chip** uses neutral tokens with icon and word: `loader` with "Setting up", `check` with "Active", `ban` with "Suspended" (`pause` is the Paused robot status's reserved icon, CLAUDE.md §20.5). It uses no status or severity colour.
   - The page and dialogs use design tokens only, render in both themes, and are fully keyboard reachable.
 
 ##### 37. `apps/console/src/features.ts`, `apps/console/src/dev/preview-features.ts`, `apps/console/src/features.test.ts`, `apps/console/src/shell/Shell.test.tsx`, `apps/console/src/shell/registry.test.ts` (Modify); `apps/console/src/dev/preview-pages.tsx` (Delete)
@@ -1343,3 +1347,16 @@ Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
 - **Gate:**
   - Passed: lint, typecheck, `pnpm test`, `pnpm test:stack` (23 tests, including the new journey), `check:docs`, the tool tests (21), `check:workspaces`, and both migration checks.
   - Not re-run: `pnpm test:db`, `pnpm test:e2e` and `check-isolation.sh`. They passed at the Phase 5 gate, and this phase changes no code they cover.
+
+#### Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` found six Low differences for this design, none Medium or High.
+- **Corrected here:**
+  - the CUJ refusal sentences now quote the console's wording;
+  - item 36 names `ban` for Suspended;
+  - the route contract allows a null `alias`;
+  - the §3 table lists the codes only the command line reaches.
+- **Accepted as built** (Phase 5 build notes):
+  - axe runs in the shell end-to-end spec, not in the component tests;
+  - the 504 banner sits on the Tenants page, and offers recovery once the refreshed list shows the tenant awaiting its first admin.
+- **F-39 is done:** CI is green on `9a1fe75`, and the drift report has no open item for this design.

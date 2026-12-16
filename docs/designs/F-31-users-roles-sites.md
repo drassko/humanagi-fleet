@@ -1318,3 +1318,14 @@ Files to modify:
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Fixed in code:** the invitation routes' logger now redacts `code` by exact key (`invitationLog` in `src/routes/invitations.ts`, with a unit test), as the plan for `routes/invitations.ts` says.
+- **Corrected:**
+  - **Settings.** The broker and the API read their TLS files from `TLS_DIR` (`tls.pem`, `tls.key` and `ca.pem` for the broker; `client.pem`, `client.key` and the CA for the API's client), and the broker reaches Keycloak at `OIDC_INTERNAL_URL`. `KEYCLOAK_URL`, `BROKER_TLS_*` and `PROVISION_BROKER_CLIENT_*` do not exist.
+  - **`visibleGrants(siteId, personGrants)`** marks as `readOnly` every grant a site route cannot change: all-sites grants, and non-basic grants on the site itself.
+  - **Repair-step audit rows.** `users.invitation.code_voided` and `users.invitation.expired` carry only `invitation_id`, and `users.invitation.discarded` uses a `person` target, because the account has no membership row.
+  - **A third reissue answer.** Reissuing an invitation whose account this tenant did not create (`account_created = false`) does not call the broker. The answer carries neither `code` nor `codeWithheld`, and the console shows "No code needed".

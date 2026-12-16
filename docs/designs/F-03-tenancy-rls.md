@@ -1060,3 +1060,15 @@ The policy's function runs once per statement, never once per row, and the plann
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected:**
+  - The `provisioning` tenant status was added by F-04's migration (`20261214100000_identity.sql`), not by F-39.
+  - The `api-test` service has no Compose `command`; the same command is the `CMD` of the Dockerfile's `test` stage.
+- **Accepted (later designs):**
+  - `TenantContext` has a required `actor`, and the prelude also sets `app.actor_kind`, `app.actor_id` and `app.on_behalf_of`; `q` carries the audit write (F-05).
+  - `db` exposes more non-tenant calls than `resolveTenant` and `ping`: the sign-in, session and audit definer calls, and `src/db/platform.ts` (F-04, F-05). Each is a narrow definer function that the catalog test pins.
+  - There is a fifth role, `humanagi_provisioner`, with its login from `PROVISIONER_DB_PASSWORD` (F-39, ADR-0040).

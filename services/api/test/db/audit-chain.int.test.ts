@@ -170,10 +170,12 @@ describe("append-only triggers", () => {
     await refused("TRUNCATE app.audit_events", ["SET LOCAL ROLE humanagi_owner"]);
   });
 
-  it("refuse UPDATE in a session_replication_role = replica session", async () => {
-    await refused("UPDATE app.audit_events SET reason = 'x'", [
-      "SET LOCAL session_replication_role = replica",
-    ]);
+  it("refuse UPDATE, DELETE and TRUNCATE in a session_replication_role = replica session", async () => {
+    const replica = ["SET LOCAL session_replication_role = replica"];
+    await refused("UPDATE app.audit_events SET reason = 'x'", replica);
+    await refused("DELETE FROM app.audit_events", replica);
+    await refused("TRUNCATE app.audit_events", replica);
+    await refused("TRUNCATE app.platform_audit_events", replica);
   });
 });
 

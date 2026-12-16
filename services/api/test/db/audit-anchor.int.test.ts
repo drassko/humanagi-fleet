@@ -127,8 +127,23 @@ describe("the anchor runner", () => {
     expect(outcome).toBe("skipped");
     expect(out.find((l) => l["event"] === "audit.anchor.run")).toMatchObject({
       outcome: "skipped",
+      last_success_at: null,
     });
     await expect(readdir(dir)).resolves.toEqual([]);
+  });
+
+  it("logs the last successful run's time on a skipped run", async () => {
+    expect(await runner.runOnce()).toBe("ok");
+    const last = (await fileLines())[0]?.last_success_at;
+    expect(last).toBeDefined();
+    const lockKey = `test-${randomUUID()}`;
+    const { logger, out } = capture();
+    const other = startAnchorRunner({ db, logger, intervalS: 3600, dir, lockKey }, false);
+    expect(await db.withExclusiveRun(lockKey, () => other.runOnce())).toBe("skipped");
+    expect(out.find((l) => l["event"] === "audit.anchor.run")).toMatchObject({
+      outcome: "skipped",
+      last_success_at: last,
+    });
   });
 
   it("stop() waits for a run in progress", async () => {

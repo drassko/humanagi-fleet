@@ -13,6 +13,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { buildServer } from "../server.js";
+import { invitationLog } from "./invitations.js";
 import { FakeBroker, FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
 
 const SITE_A = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01";
@@ -350,5 +351,23 @@ describe("invite again and reissue", () => {
       payload: { invitationId: randomUUID() },
     });
     expect(refused.statusCode).toBe(403);
+  });
+});
+
+describe("invitationLog", () => {
+  it("redacts a field named code at any depth, and keeps the rest", () => {
+    const lines: object[] = [];
+    const sink = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: (o: object) => lines.push(o),
+    };
+    invitationLog(sink).error({
+      event: "x",
+      code: "CODEABCDEFGHJKLMNPQR",
+      outcome: { code: "C2" },
+    });
+    expect(lines).toEqual([{ event: "x", code: "[redacted]", outcome: { code: "[redacted]" } }]);
   });
 });

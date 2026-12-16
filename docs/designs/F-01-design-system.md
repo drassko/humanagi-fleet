@@ -814,3 +814,18 @@ Each phase ends with a check that must pass before the next starts. Each file en
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-16)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `9a1fe75`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected:**
+  - **Lint callees.** The Tailwind lint plugin keeps its default callees (`cn`, `cva`, `clsx`, `twMerge` and others), which is stricter than the `cn` and `cva` named in file 3. The config sets `entryPoint` and `variables` only.
+  - **The theme.css override.** The Stylelint override for `theme.css` also allows `color-mix()`, which file 15's tints need. File 4's override should be read that way.
+  - **A missing dependency.** `@vitejs/plugin-react` is a catalog entry and a design-system dev dependency, used by the bundle probe (file 31). The lists for files 2 and 3 should include it.
+  - **Menu danger items** use `dangerMenuItem`, not `dangerAction`, as the phase 4 note and the reserved list say. The component table's row is stale.
+  - **The StatusChip Offline story** sets `lastSeen` four minutes before render, as the phase 4 note says. File 28's fixed clock is stale.
+- **Accepted (later designs):**
+  - `theme.css` imports `base-ui.css`, and Storybook wraps stories in `CSPProvider` (F-02).
+  - There is a `components` Vitest project and a `test:components` script, and the root `test:e2e` is wider (F-02).
+  - `TopBar`'s `user.email` is `string | null` (F-04).
