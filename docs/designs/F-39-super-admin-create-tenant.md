@@ -1304,3 +1304,23 @@ Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
   - Passed: lint, typecheck, `pnpm test` (404 API tests), `pnpm test:db` (324 tests, the full run), the shell end-to-end tests (35), `pnpm test:stack` (22), `check:docs`, `check:workspaces`, both migration checks, and `check-isolation.sh`.
   - Also checked: the running dev `api` answers 401 on `GET /v1/platform/tenants` through Nginx.
   - Not run locally: `oasdiff breaking`, which is not installed here (CI runs it), and the image end-to-end project, as before.
+
+#### Phase 5: the console (2026-12-16)
+
+- **CI after Phase 4:** the `node` job failed on one design-system story, Select's Keyboard story in the light run. It is a timing race that Phase 4 did not cause: the story pressed ArrowDown to reopen the list while it was still closing, and the key was lost. The story now waits for the list to close and for focus to return to the trigger. Fixed in this commit.
+- **Built:** items 34–39.
+  - `people-api.ts` exports `call()`, and `InvitationResult` takes only the link and code fields.
+  - `pages/tenants/` holds `tenants-api.ts`, `labels.ts`, `TenantsPage`, `CreateTenantDialog` and `InviteTenantAdminDialog`.
+  - Tenants moved to `productionFeatures`, `previewFeatures` is empty, and `preview-pages.tsx` is deleted.
+- **Deviation:** the Suspended status uses the `ban` icon, not `pause`. CLAUDE.md §20.5 reserves `pause` for the Paused robot status. Setting up uses `loader` and Active uses `check`, as planned.
+- **Details the plan left open:**
+  - The status chip is drawn in `TenantsPage` with the account `Tag`'s neutral classes. A tenant being set up shows "Setting up" and "since <time>".
+  - Times use the format "2026-12-16 10:42", 24-hour, in the browser's time zone, because a platform page has no site.
+  - Email domains are typed as one field, separated by commas or spaces. The API normalizes them.
+  - The 504 banner lives on the page, not in the dialog. The dialog closes and hands over the alias; the banner offers "Refresh". Once the refreshed list shows that tenant active and awaiting its first admin, it offers "Recover the first admin's code", which opens the re-invite dialog with the recovery reason filled in.
+  - "Finish setup" leaves the alias editable only when the list has none (an unreadable organization).
+  - The re-invite dialog's button reads "Send again" after a 504, because a resend issues a new code.
+- **Accessibility:** the console's component tests (Vitest browser mode) do not run axe, as in F-31. axe runs in the shell end-to-end tests: the page, the create dialog with its result, and the re-invite dialog, each in both themes. The component tests cover behaviour in both themes.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (49 console tests), `pnpm test:e2e` (stories 182, design-system components 1, console components 76 including the 16 new ones, Playwright 41 including the 6 new ones), `check:budget`, `pnpm test:db` (324), `pnpm test:stack` (22), `check:docs`, `check:workspaces`, both migration checks, and `check-isolation.sh`.
+  - Not run locally: the image end-to-end project, as before.

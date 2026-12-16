@@ -7,7 +7,7 @@ import { renderApp, unmountApp } from "../test/render-app";
 import { readSettings, SETTINGS_KEY } from "./settings";
 import { SHELL_READY_MARK } from "./Shell";
 
-/** The M1 pages: Sites and Users (production since F-31) and the Tenants preview. */
+/** The M1 pages: Sites and Users (production since F-31) and Tenants (since F-39). */
 const m1Features = [...productionFeatures, ...previewFeatures];
 
 function persona(id: string) {

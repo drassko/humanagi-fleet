@@ -72,7 +72,8 @@ export function refreshOnForbidden(
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** One API call through `apiFetch`; a non-2xx answer throws an `ApiError`. F-39's tenant calls use it too. */
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set("content-type", "application/json");
   const response = await apiFetch(path, { ...init, headers });

@@ -47,6 +47,10 @@ export const Keyboard: Story = {
     await waitFor(() => expect(screen.getByRole("option", { name: /Operator/ })).toHaveFocus());
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(trigger).toHaveTextContent("Operator"));
+    // Reopen only once the list has closed and focus is back on the trigger:
+    // a key pressed while the popup is still closing is lost (a CI flake).
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
     await userEvent.keyboard("{ArrowDown}");
     await waitFor(() => expect(screen.getByRole("listbox")).toBeVisible());
     await userEvent.keyboard("{Escape}");

@@ -4,9 +4,13 @@ import type { Invitation } from "../people-api";
 /**
  * The link and the shown-once code (F-31 §10). The code lives only in this
  * component's props: never logged, stored or put in a URL (rule 15), and gone
- * when the dialog closes.
+ * when the dialog closes. F-39's tenant dialogs pass only the link and code.
  */
-export function InvitationResult({ invitation }: { invitation: Invitation }) {
+export function InvitationResult({
+  invitation,
+}: {
+  invitation: Pick<Invitation, "link" | "code" | "codeWithheld">;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <Field label="Invitation link" help="It carries no secret.">

@@ -3,8 +3,8 @@ import { previewFeatures } from "./dev/preview-features";
 import { productionFeatures } from "./features";
 
 describe("productionFeatures", () => {
-  // F-31 registered Sites and Users (CUJ 6); F-39 adds Tenants.
-  it("registers Sites and Users, with the preview's ids, paths and capabilities", () => {
+  // F-31 registered Sites and Users (CUJ 6); F-39 moved Tenants.
+  it("registers Sites, Users and Tenants, with the preview's ids, paths and capabilities", () => {
     expect(
       productionFeatures.map((f) => ({
         id: f.id,
@@ -15,10 +15,11 @@ describe("productionFeatures", () => {
     ).toEqual([
       { id: "sites", path: "/sites", capability: "sites.manage", nav: "Sites" },
       { id: "users", path: "/users", capability: "users.manage", nav: "Users and roles" },
+      { id: "tenants", path: "/tenants", capability: "tenants.manage", nav: "Tenants" },
     ]);
   });
 
-  it("leaves only Tenants as a preview", () => {
-    expect(previewFeatures.map((f) => f.id)).toEqual(["tenants"]);
+  it("leaves no previews", () => {
+    expect(previewFeatures).toEqual([]);
   });
 });

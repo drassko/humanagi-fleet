@@ -7,7 +7,7 @@ import { PERSONAS, personaById } from "@humanagi/shared/access/fixtures";
 import type { FeatureDescriptor } from "./feature";
 import { consoleCan, isChunkLoadError, landingPath, navFor, validateFeatures } from "./registry";
 
-/** The M1 pages: Sites and Users (production since F-31) and the Tenants preview. */
+/** The M1 pages: Sites and Users (production since F-31) and Tenants (since F-39). */
 const m1Features = [...productionFeatures, ...previewFeatures];
 
 function me(id: string) {
