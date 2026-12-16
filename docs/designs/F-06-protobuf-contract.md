@@ -1,7 +1,7 @@
 # F-06 Protobuf contract and simulated robot
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-16); building (Phases 1–3 built 2026-12-16; `done` after Phase 3's CI)
+*   **Status:** Done (built in three phases; CI green 2026-12-16)
 *   **Date:** 2026-12-16
 *   **Backlog item:** F-06 (Full), [`docs/backlog.md`](../backlog.md), milestone M2
 *   **Implements:** [CLAUDE.md](../../CLAUDE.md) §7 (Robot Link, the `Envelope`), §11 (`Ingest.Upload`) and §16; decisions D-03 (the robot opens the connection), D-04 (gRPC now, MQTT later, same envelope) and D-06 (command semantics); [ADR-0029](../adr/0029-robot-protocol-precedence.md), checked here against the inputs; [ADR-0027](../adr/0027-per-install-robot-ca-and-platform-keys.md) (robot identity)
@@ -1535,6 +1535,6 @@ The review also:
     *   `check:workspaces` (9 workspaces), `check:docs`, `pytest tools/` (32), `buf lint` and `buf format`.
     *   The Python project is unchanged since Phase 2.
     *   `shellcheck` is not installed here; `bash -n` passes.
-*   **Still to check after the push:** CI's `proto`, `proto-python`, `node` and `repo-checks` jobs. Then F-06 is set to `done` in a follow-up commit.
+*   **After the push:** CI run 49842439098 passed every job, including `proto`, `proto-python` (3.8 and 3.10), `node` and `repo-checks`. F-06 is set to `done` (item 27).
 
 *Drafted with EGM*
