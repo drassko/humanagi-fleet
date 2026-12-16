@@ -135,7 +135,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on
 
 ## M2 — Robots connect
 
-### F-06 Protobuf contract and simulated robot — Full — todo
+### F-06 Protobuf contract and simulated robot — Full — designing
 Implements: Robot edge agent and robot link; APIs and contracts; D-03, D-04, D-06; ADR-0029 (check it against inputs 1–3 before design starts; mapping table of existing → body messages in `packages/proto/README.md`; config-path range 30–39 reserved).
 Depends on: F-00. Inputs: 1, 2, 3.
 **Stub until F-07:** a development CA script issues test client certificates naming tenant and robot; the simulated robot and tests use them. F-07 replaces it with platform-issued certificates and revocation. The development CA is never used outside dev and CI.
@@ -151,7 +151,7 @@ Depends on: F-03, F-04, F-05, F-06. Inputs: 4 (not blocking; RobotModel values m
 - RobotModel catalogue (code, footprint, max speed, step height, energy profile, product image).
 - The simulated robot and tests use platform-issued certificates; the F-06 development CA is limited to dev and CI fixtures.
 
-### F-09 Live events and WebSocket — Lite — todo
+### F-09 Live events and WebSocket — Lite — designing
 Implements: System architecture (live events); D-11.
 Depends on: F-03, F-04. Inputs: none.
 - LISTEN/NOTIFY behind one internal publisher interface; WebSocket subscriptions filtered by tenant and site; the console reloads state on reconnect.
