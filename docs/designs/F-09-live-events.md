@@ -1,7 +1,7 @@
 # F-09 Live events and WebSocket
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-16); building
+*   **Status:** Approved (2026-12-16); done (CI green, 0522d6a)
 *   **Backlog item:** F-09 (Lite), [`docs/backlog.md`](../backlog.md), milestone M2
 *   **Record:** the approved EGM Lite checklist (CLAUDE.md §5.1 step 4), after three spec review rounds and four diff review rounds.
 
