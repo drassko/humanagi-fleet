@@ -52,3 +52,7 @@ egm_lite_alternatives.md
 scratch/
 deploy/compose/certs/
 deploy/compose/dev-ca/
+# Generated Python protobuf code (F-06) and development robot certificates
+packages/proto/python/src/
+deploy/compose/dev-robot-ca/
+packages/robot-sim/.certs/

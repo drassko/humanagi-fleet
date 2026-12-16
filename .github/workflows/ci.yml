@@ -185,6 +185,28 @@ jobs:
           breaking_against: .git#tag=robot-proto-v1-frozen,subdir=packages/proto
           push: false
 
+  # Generated Python for the robots' runtimes (F-06; ADR-0041 records the
+  # exception to ADR-0025's Python 3.12).
+  proto-python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.8", "3.10"]
+    defaults:
+      run:
+        working-directory: packages/proto/python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # no moving major tag is published; pin the full version
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --group robot --group dev
+      - run: uv run python generate.py
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy src tests
+      - run: uv run pytest
+
   repo-checks:
     runs-on: ubuntu-latest
     steps:

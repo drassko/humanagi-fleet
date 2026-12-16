@@ -16,3 +16,7 @@ egm_lite_checklist.md
 **/dist
 **/test-results
 **/playwright-report
+# Generated protobuf code and the Python environment of packages/proto (F-06).
+**/.venv
+packages/proto/gen
+packages/proto/python/src

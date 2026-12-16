@@ -24,6 +24,23 @@ pnpm exec buf format --diff --exit-code
 pnpm exec buf breaking --against '.git#branch=develop,subdir=packages/proto'
 ```
 
+## Generated code
+
+Generated code is never committed; it is rebuilt from the `.proto` files.
+
+- **TypeScript** (`gen/ts`, exported by `src/index.ts`): `pnpm --filter @humanagi/proto generate`. It also runs on `pnpm install` and before `typecheck` and `test`. It uses `ts-proto` with gRPC services for `@grpc/grpc-js`; 64-bit integers are `bigint` and timestamps are `Date`.
+- **Python** (`python/src`, imported as `humanagi.robot.v1`), from `python/`:
+
+  ```bash
+  uv sync --group robot --group dev
+  uv run python generate.py
+  uv run pytest
+  ```
+
+  The package `humanagi-robot-proto` targets Python 3.8 and 3.10 with protobuf 4.25.3 and grpcio 1.59.3, the robots' runtimes (ADR-0041).
+
+- **The shared fixture** `fixtures/synthetic/hello-envelope.json` and `.bin` is read by both languages. After an intended change to `Hello` or `Envelope`, rewrite the `.bin` with `UPDATE_FIXTURES=1 pnpm --filter @humanagi/proto test` and commit it.
+
 ## Numbers
 
 The body numbers of the `Envelope` are listed once, in the comment on `oneof body` in [`envelope.proto`](humanagi/robot/v1/envelope.proto). That comment is the single allocation table; do not copy it elsewhere. Numbers 30–39 are reserved by convention for the config path (map bundles, mission packages, temporary closures, signing key updates). Protobuf cannot reserve numbers inside a `oneof`, so nothing in the schema enforces this.

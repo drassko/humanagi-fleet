@@ -92,6 +92,7 @@ export default tseslint.config(
       "docs/**",
       "workers/**",
       "edge/**",
+      "packages/proto/gen/**",
     ],
   },
   js.configs.recommended,

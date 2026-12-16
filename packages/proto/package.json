@@ -3,12 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
+    "generate": "buf generate",
+    "prepare": "buf generate",
     "lint": "buf lint",
     "format": "buf format --diff --exit-code",
-    "test": "buf lint"
+    "typecheck": "buf generate && tsc -p tsconfig.json",
+    "test": "buf generate && vitest run"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "catalog:",
+    "@grpc/grpc-js": "catalog:"
   },
   "devDependencies": {
-    "@bufbuild/buf": "catalog:"
+    "@bufbuild/buf": "catalog:",
+    "@types/node": "catalog:",
+    "ts-proto": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

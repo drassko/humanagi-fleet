@@ -1,0 +1,49 @@
+# Generated Python code for the robot contract humanagi.robot.v1 (F-06).
+# Targets the robots' runtimes, Python 3.8 and 3.10 with protobuf 4.25.3 and
+# grpcio 1.59.3: an exception to ADR-0025 that ADR-0041 records.
+[project]
+name = "humanagi-robot-proto"
+version = "0.0.0"
+description = "Generated Python code for humanagi.robot.v1"
+requires-python = ">=3.8"
+dependencies = ["protobuf>=4.25.3,<5", "grpcio>=1.59.3,<1.60"]
+
+[tool.uv]
+# Code is generated into src/ (git-ignored) by generate.py; no build backend.
+package = false
+
+[dependency-groups]
+robot = ["protobuf==4.25.3", "grpcio==1.59.3"]
+# setuptools<70: grpcio-tools 1.59 imports pkg_resources.
+dev = [
+  "grpcio-tools==1.59.3",
+  "setuptools<70",
+  "mypy-protobuf==3.6.0",
+  "mypy==1.14.1",
+  "pytest==8.3.5",
+  "ruff==0.17.7",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py38"
+line-length = 100
+extend-exclude = ["src/humanagi/robot/v1"]
+
+[tool.mypy]
+# No python_version: mypy checks against the interpreter it runs under, so
+# the CI matrix checks 3.8 on 3.8 and 3.10 on 3.10.
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+# The generated _pb2.pyi stubs are checked; the generated .py files are not.
+# The _pb2_grpc.pyi stubs are excluded too: grpc has no type information, so
+# their "type: ignore" comments are unused under strict mode.
+exclude = ['_pb2\.py$', '_pb2_grpc\.pyi?$']
+
+[[tool.mypy.overrides]]
+module = ["grpc", "grpc.*"]
+ignore_missing_imports = true

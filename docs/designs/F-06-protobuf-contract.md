@@ -1,7 +1,7 @@
 # F-06 Protobuf contract and simulated robot
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-16); building (Phase 1 built 2026-12-16)
+*   **Status:** Approved (2026-12-16); building (Phases 1 and 2 built 2026-12-16)
 *   **Date:** 2026-12-16
 *   **Backlog item:** F-06 (Full), [`docs/backlog.md`](../backlog.md), milestone M2
 *   **Implements:** [CLAUDE.md](../../CLAUDE.md) §7 (Robot Link, the `Envelope`), §11 (`Ingest.Upload`) and §16; decisions D-03 (the robot opens the connection), D-04 (gRPC now, MQTT later, same envelope) and D-06 (command semantics); [ADR-0029](../adr/0029-robot-protocol-precedence.md), checked here against the inputs; [ADR-0027](../adr/0027-per-install-robot-ca-and-platform-keys.md) (robot identity)
@@ -1471,5 +1471,29 @@ The review also:
     *   `buf lint` and `buf format --diff --exit-code` in `packages/proto`.
 *   **Still to check after the push:** CI's `proto` job takes the `skip` path for this commit, and the `node` and `repo-checks` jobs pass.
 *   **For the author:** copy the architecture document edits (line 300, the `Envelope` and `Chunk` blocks, the `ChunkAck` sentence, and the D-29 row) into the claude.ai original.
+
+### Phase 2: generated code (2026-12-16)
+
+*   **Built:** items 16–21.
+    *   The catalog gains `ts-proto` 2.25.0, `@bufbuild/protobuf` 2.17.0 and `@grpc/grpc-js` 1.14.7.
+    *   `@humanagi/proto` generates into `gen/ts` on `pnpm install` and before `typecheck` and `test`.
+*   **Strict TypeScript.** The generated code typechecks under the strict base config, including `exactOptionalPropertyTypes` and `verbatimModuleSyntax`. The `tsconfig.build.json` fallback is not needed.
+*   **"Every message has an example."** ts-proto, without its schema option, exports no message descriptors. The TypeScript test therefore reads the message names from the `.proto` files and compares them with the examples. The Python test does the same from the generated descriptors.
+*   **Extra TypeScript test.** `roundtrip.test.ts` also round-trips every example through canonical JSON. This is the form the shared fixture uses, and the form Python reads.
+*   **The fixture.** `hello-envelope.json` uses canonical JSON field names (camelCase), which both ts-proto and Python's `json_format` read.
+*   **Size test.** It covers the dispatch, skip POI, stop request and reset commands separately, and checks that the 200-file inventory, the largest body, is over 30 KB and under 64 KiB.
+*   **Python, beyond the plan's wording:**
+    *   **`ruff`.** Pinned to 0.17.7, the pin in `workers/worker`, with `line-length = 100`.
+    *   **mypy and `python_version`.** The mypy config sets no `python_version`, so mypy checks against the interpreter it runs under. With `python_version = "3.8"` on Python 3.10, mypy parsed the newer `packaging` (pulled in through pytest) with 3.8 syntax and failed. The CI matrix still checks 3.8 on 3.8.
+    *   **`_pb2_grpc.pyi` excluded.** These stubs are excluded from mypy, as the plan allows: `grpc` has no type information, so their `type: ignore` comments are unused under strict mode. The `_pb2.pyi` stubs are checked.
+    *   **`explicit_package_bases`.** Set, so mypy resolves `src/humanagi` as a package.
+    *   **`uv lock`.** It resolves under Python 3.8, which confirms the pins. The whole Python check also ran locally under 3.8 (protobuf 4.25.3), in a separate environment.
+    *   **A local quirk.** On Apple Silicon, `uv run` reinstalls `grpcio` and `grpcio-tools` on each call, because their 1.59.3 macOS wheels carry an x86_64 tag. Generation and the tests still work, and Linux CI is not affected.
+*   **Ignores:** `.dockerignore` gains `**/.venv`, `packages/proto/gen` and `packages/proto/python/src`, so the Python environment and generated code stay out of image build contexts. The service images install only `@humanagi/api...` or `@humanagi/console...`, so the proto package's `prepare` script does not run there.
+*   **Gate passed:**
+    *   lint, typecheck, and `pnpm test` (84 proto tests, 405 API tests);
+    *   `check:workspaces`, `check:docs`, `pytest tools/` (32), `buf lint` and `buf format`;
+    *   in `packages/proto/python`, on Python 3.10 and 3.8: generate, `ruff check`, `ruff format --check`, `mypy src tests` and `pytest` (37 tests).
+*   **Still to check after the push:** CI's `proto`, `proto-python`, `node` and `repo-checks` jobs. The `proto` job's breaking check now compares against Phase 1.
 
 *Drafted with EGM*

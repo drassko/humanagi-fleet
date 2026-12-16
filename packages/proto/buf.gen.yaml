@@ -1,0 +1,19 @@
+# TypeScript generation for @humanagi/proto (F-06, ADR-0041). The ts-proto
+# plugin runs locally from node_modules: no network, no Buf registry.
+version: v2
+inputs:
+  - directory: .
+clean: true
+plugins:
+  - local: [node_modules/.bin/protoc-gen-ts_proto]
+    out: gen/ts
+    include_imports: true
+    include_wkt: true
+    opt:
+      - outputServices=grpc-js
+      - forceLong=bigint
+      - useDate=true
+      - esModuleInterop=true
+      - importSuffix=.js
+      - exportCommonSymbols=false
+      - outputIndex=false
