@@ -61,6 +61,9 @@ beforeAll(async () => {
     discardInvitee: (a) => brokerImpl.discardInvitee(a),
     taggedAccounts: (a) => brokerImpl.taggedAccounts(a),
     orgMembers: (a) => brokerImpl.orgMembers(a),
+    listTenants: (r) => brokerImpl.listTenants(r),
+    createTenant: (r, b) => brokerImpl.createTenant(r, b),
+    inviteTenantAdmin: (r, b) => brokerImpl.inviteTenantAdmin(r, b),
   };
   h = await usersHarness({ now: () => clock, users: { broker, ratePerPersonHour: 1000 } });
   (h as UsersHarness & { realBroker: BrokerClient }).realBroker = real;

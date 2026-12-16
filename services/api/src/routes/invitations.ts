@@ -43,9 +43,9 @@ import {
   Timestamp,
   Uuid,
 } from "./schemas.js";
+import { emailKey, INVITATION_DAYS } from "../users/invitations.js";
 
-/** How long an invitation lasts (decision 6). */
-export const INVITATION_DAYS = 7;
+export { INVITATION_DAYS } from "../users/invitations.js";
 
 export interface InvitationDeps {
   db: Pick<Db, "tx" | "withEmailLock" | "platformGrantForEmail" | "upsertPerson">;
@@ -286,7 +286,7 @@ export function invitationRoutes(deps: InvitationDeps) {
     const email = lower(body.email);
     deps.limit.take(p.personId);
 
-    const result = await db.withEmailLock(`humanagi.invite:${tenantId}:${email}`, async () => {
+    const result = await db.withEmailLock(emailKey(tenantId, email), async () => {
       if (await db.platformGrantForEmail(email)) {
         throw new ProblemError("forbidden", "This person cannot be invited.");
       }
@@ -422,20 +422,17 @@ export function invitationRoutes(deps: InvitationDeps) {
       );
       return { email: lower(people[0]?.out_email ?? ""), callerGrants };
     });
-    const result = await db.withEmailLock(
-      `humanagi.invite:${tenantId}:${found.email}`,
-      async () => {
-        const step = await request.tenantTx(async (q) => {
-          const member = await membershipById(q, membershipId);
-          if (member === null || member.status !== "invited") throw new ProblemError("not-found");
-          return { member, orgId: await tenantOrgId(q) };
-        });
-        if (route === "site" && !canReissueAtSite(found.callerGrants, step.member.grants)) {
-          throw new ProblemError("forbidden");
-        }
-        return reissue(request, step.member, step.orgId, invitationId, grants);
-      },
-    );
+    const result = await db.withEmailLock(emailKey(tenantId, found.email), async () => {
+      const step = await request.tenantTx(async (q) => {
+        const member = await membershipById(q, membershipId);
+        if (member === null || member.status !== "invited") throw new ProblemError("not-found");
+        return { member, orgId: await tenantOrgId(q) };
+      });
+      if (route === "site" && !canReissueAtSite(found.callerGrants, step.member.grants)) {
+        throw new ProblemError("forbidden");
+      }
+      return reissue(request, step.member, step.orgId, invitationId, grants);
+    });
     if (result === "busy") throw new ProblemError("invitation-in-progress");
     return result;
   }

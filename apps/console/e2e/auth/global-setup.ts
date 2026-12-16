@@ -42,13 +42,13 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     "--alias",
     alias,
     "--admin-email",
-    `admin-${run}@stack.example.test`,
+    `admin-${run}@${run}.stack.example.test`,
     "--admin-first-name",
     "Stack",
     "--admin-last-name",
     "Admin",
     "--email-domains",
-    "stack.example.test",
+    `${run}.stack.example.test`,
   ]);
   // A third person: the admin of a second tenant, whose membership is
   // suspended after the first sign-in, so the next one ends in no_membership.
@@ -58,17 +58,21 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     "--alias",
     `${alias}-b`,
     "--admin-email",
-    `suspended-${run}@stack.example.test`,
+    `suspended-${run}@${run}-b.stack.example.test`,
     "--admin-first-name",
     "Stack",
     "--admin-last-name",
     "Suspended",
     "--email-domains",
-    "stack.example.test",
+    `${run}-b.stack.example.test`,
   ]);
 
   const browser = await chromium.launch();
+  // Each tenant has its own domains, per run: a domain belongs to one tenant
+  // (F-39 D6), and the setup reruns on an existing stack. The tenant admins
+  // are invited until the first sign-in below activates them (F-31 §7).
   const signInFirst = async (issued: Issued, save?: string): Promise<Person> => {
+    if (issued.code === null) throw new Error(`No code was issued for ${issued.email}`);
     const context = await browser.newContext({
       baseURL,
       ignoreHTTPSErrors: use.ignoreHTTPSErrors ?? false,
@@ -76,7 +80,8 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     const page = await context.newPage();
     const person = blank(issued.email);
     await page.goto(issued.link);
-    await completeKeycloakSignIn(page, person, { code: issued.code, newPassword: newPassword() });
+    const code = issued.code;
+    await completeKeycloakSignIn(page, person, { code, newPassword: newPassword() });
     await page.getByRole("heading", { level: 1 }).waitFor();
     if (save !== undefined) await context.storageState({ path: save });
     await context.close();
@@ -102,7 +107,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
         `UPDATE app.memberships SET status = 'suspended' WHERE person_id = ${who};`,
       ].join(" "),
     );
-    writePeople({ superAdmin, tenantAdmin, suspended, alias });
+    writePeople({ superAdmin, tenantAdmin, suspended, alias, domain: `${run}.stack.example.test` });
   } finally {
     await browser.close();
   }

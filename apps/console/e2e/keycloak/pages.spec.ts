@@ -107,7 +107,9 @@ async function watched(page: Page, info: TestInfo) {
   return watch.violations;
 }
 
-const newPerson = (label: string): { issued: ReturnType<typeof bootstrap>; person: Person } => {
+const newPerson = (
+  label: string,
+): { issued: ReturnType<typeof bootstrap> & { code: string }; person: Person } => {
   const run = `${label}-${Date.now().toString(36)}`;
   const issued = bootstrap("platform:create-super-admin", [
     "--email",
@@ -117,7 +119,13 @@ const newPerson = (label: string): { issued: ReturnType<typeof bootstrap>; perso
     "--last-name",
     "Pages",
   ]);
-  return { issued, person: { email: issued.email, password: "", totpSecret: "", lastStep: 0 } };
+  // A super admin's code is never null; only an existing tenant admin's is (F-39 D4).
+  const code = issued.code;
+  if (code === null) throw new Error("No code was issued for the super admin");
+  return {
+    issued: { ...issued, code },
+    person: { email: issued.email, password: "", totpSecret: "", lastStep: 0 },
+  };
 };
 
 for (const theme of THEMES) {

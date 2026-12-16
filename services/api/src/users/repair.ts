@@ -18,6 +18,7 @@
  * anything. Each pass logs its counts per tenant.
  */
 import { randomUUID } from "node:crypto";
+import { emailKey } from "./invitations.js";
 import type { Logger } from "@humanagi/shared";
 import { runOutsideEffect } from "../audit/outside-effect.js";
 import type { Db, Query, TenantContext } from "../db/index.js";
@@ -58,9 +59,6 @@ export interface RepairDeps {
 class Changed extends Error {
   override name = "Changed";
 }
-
-const emailKey = (tenantId: string, email: string | null) =>
-  `humanagi.invite:${tenantId}:${(email ?? "").toLowerCase()}`;
 
 const empty = (): RepairCounts => ({
   codesVoided: 0,

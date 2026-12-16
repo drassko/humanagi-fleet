@@ -38,8 +38,9 @@ async function newContext(
   return browser.newContext(options);
 }
 
+// New accounts must be within the tenant's email domain (F-31 decision 19).
 const person = (local: string): Person => ({
-  email: `${local}-${run}@stack.example.test`,
+  email: `${local}-${run}@${readPeople().domain}`,
   password: "",
   totpSecret: "",
   lastStep: 0,

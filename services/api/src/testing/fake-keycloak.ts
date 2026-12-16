@@ -27,6 +27,8 @@ export class FakeKeycloak {
   users = new Map<string, FakeUser>();
   /** organization ID → member user IDs */
   orgs = new Map<string, Set<string>>();
+  /** organization ID → name and alias (F-39: the organization reads). */
+  orgInfo = new Map<string, { name: string; alias: string }>();
   /** Every call, "METHOD path" (tests check what was not called). */
   calls: string[] = [];
   /** Advances each time a password is stored, so creation times always differ. */
@@ -36,9 +38,13 @@ export class FakeKeycloak {
     return new KeycloakAdmin("https://kc.example.test", () => Promise.resolve("token"), this.fetch);
   }
 
-  addOrg(): string {
+  addOrg(name?: string, alias?: string): string {
     const id = randomUUID();
     this.orgs.set(id, new Set());
+    this.orgInfo.set(id, {
+      name: name ?? `Synthetic Org ${id.slice(0, 8)}`,
+      alias: alias ?? `org-${id.slice(0, 8)}`,
+    });
     return id;
   }
 
@@ -158,6 +164,16 @@ export class FakeKeycloak {
           ? []
           : [{ id: "cred-1", type: "password", createdDate: user.passwordCreatedAt }],
       );
+    }
+    const orgView = (id: string) => ({ id, ...(this.orgInfo.get(id) ?? { name: id, alias: id }) });
+    if (method === "GET" && path === "/organizations") {
+      const first = Number(searchParams.get("first") ?? 0);
+      const max = Number(searchParams.get("max") ?? 100);
+      return answer(200, [...this.orgs.keys()].slice(first, first + max).map(orgView));
+    }
+    if ((m = path.match(/^\/organizations\/([^/]+)$/)) && method === "GET") {
+      const id = m[1] ?? "";
+      return this.orgs.has(id) ? answer(200, orgView(id)) : answer(404);
     }
     if (
       (m = path.match(/^\/organizations\/members\/([^/]+)\/organizations$/)) &&

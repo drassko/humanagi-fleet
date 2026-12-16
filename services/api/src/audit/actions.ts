@@ -4,7 +4,7 @@
  * written with, and the shape of its `details` (IDs and fixed values only,
  * Technical Plan §3). Later items add their actions here.
  */
-import { Type, type TObject } from "typebox";
+import { Type, type Static, type TObject } from "typebox";
 
 export const STAGES = ["done", "requested", "succeeded", "failed"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -20,13 +20,21 @@ const Uuid = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
 });
 const Alias = Type.String({ pattern: "^[a-z0-9][a-z0-9-]{0,62}$" });
-/** The bootstrap command that wrote a platform row (F-04, Technical Plan §8). */
+/**
+ * What wrote a platform row: a bootstrap command (F-04, Technical Plan §8) or
+ * a console request served by the provisioning broker (F-39). The field keeps
+ * its name, `command`, for compatibility; the console values are additive.
+ */
 const Command = Type.Union([
   Type.Literal("platform:create-super-admin"),
   Type.Literal("tenant:create"),
   Type.Literal("person:reset-credentials"),
   Type.Literal("tenant:set-email-domains"),
+  Type.Literal("console:create-tenant"),
+  Type.Literal("console:invite-tenant-admin"),
 ]);
+/** The single type for an audit source (`details.command`). */
+export type CommandSource = Static<typeof Command>;
 /** Tenant roles, as stored in app.role_grants.role. */
 const Role = Type.Union([
   Type.Literal("tenant_admin"),

@@ -1,56 +1,74 @@
 /**
- * The provisioning service behind the bootstrap commands (F-04, Technical
- * Plan §8; ADR-0034). Every step is resumable, so a half-finished run denies
- * access (a tenant stays `provisioning`) and running the command again
- * finishes it. Keycloak calls go through `runOutsideEffect` (an intent row,
- * then an outcome row on the platform chain); database changes go through
- * `platformDb.platformTx` with their own entries. The actor is `system`: no
- * one is signed in at the command line (§13).
+ * The provisioning service (F-04, Technical Plan §8; ADR-0034), behind the
+ * bootstrap commands and, from F-39, the provisioning broker's platform verbs
+ * (F-39 Technical Plan §2; ADR-0040). Every step is resumable, so a
+ * half-finished run denies access (a tenant stays `provisioning`) and running
+ * it again finishes it. Keycloak calls go through `runOutsideEffect` (an
+ * intent row, then an outcome row on the platform chain); database changes go
+ * through `platformDb.platformTx` with their own entries.
+ *
+ * Every exported function takes the platform context: the request ID and the
+ * actor. The command line passes `system` and a `cli:` request ID; the broker
+ * passes the signed-in super admin and `api`'s request ID. The tenant helpers
+ * call the `app.prov_*` functions, so the same calls work as
+ * `humanagi_platform` (command line) and as `humanagi_provisioner` (broker).
  */
 import { randomUUID } from "node:crypto";
 import type { Logger } from "@humanagi/shared";
+import type { CommandSource } from "../audit/actions.js";
 import { runOutsideEffect } from "../audit/outside-effect.js";
 import {
   findPersonsByEmail,
   findTenantByOrg,
   holdsSuperAdmin,
   insertPlatformGrant,
+  insertPlatformInvitation,
   insertTenant,
+  inviteCheck,
+  listTenants as listTenantRows,
   openTenantChain,
   platformUpsertPerson,
-  provisionTenantAdmin,
   sessionDeleteByPerson,
   setCodeExpiry,
   setTenantActive,
   setTenantEmailDomains,
+  tenantById,
+  type PlatformContext,
   type PlatformDb,
+  type TenantRow,
 } from "../db/platform.js";
 import type { Query } from "../db/index.js";
 import { createdId, type KeycloakAdmin } from "../keycloak/admin-client.js";
 import { CODE_SET_AT, PROVISIONED_FOR, REALM } from "../keycloak/realm/spec.js";
 import { domainAllowed } from "../users/domains.js";
+import { emailKey, INVITATION_DAYS } from "../users/invitations.js";
 import { generateCode, setOneTimeCode } from "./credential.js";
-import { createInvitees } from "./invitee.js";
+import { createInvitees, InviteeRefused, type EnsureResult } from "./invitee.js";
 import { ProvisionRefused } from "./refused.js";
 
-export type Command =
+export { ProvisionRefused, type RefusalCode } from "./refused.js";
+
+/** The four bootstrap commands. */
+export type CliCommand = Extract<
+  CommandSource,
   | "platform:create-super-admin"
   | "tenant:create"
   | "person:reset-credentials"
-  | "tenant:set-email-domains";
-
-export { ProvisionRefused } from "./refused.js";
+  | "tenant:set-email-domains"
+>;
 
 export interface ProvisionDeps {
   platformDb: PlatformDb;
   keycloak: KeycloakAdmin;
   publicOrigin: string;
-  codeTtlS: number;
-  logger: Pick<Logger, "error">;
+  /** The one-time code's lifetime; needed by createSuperAdmin and resetCredentials only. */
+  codeTtlS?: number;
+  logger: Logger;
   now?: () => Date;
   code?: () => string;
 }
 
+/** A super admin's code, or a reset code (the person's own expiry). */
 export interface Issued {
   email: string;
   personId: string;
@@ -59,7 +77,34 @@ export interface Issued {
   /** The one-time code; printed once, never logged. */
   code: string;
   codeExpiresAt: Date;
-  tenantId?: string;
+}
+
+/** A tenant admin's invitation: a code only for a new or unused account (D4). */
+export interface AdminInvited {
+  email: string;
+  personId: string;
+  link: string;
+  code: string | null;
+  invitedUntil: Date;
+}
+
+export interface TenantIssued extends AdminInvited {
+  tenantId: string;
+}
+
+export interface AdminReinvited extends AdminInvited {
+  membershipId: string;
+}
+
+export interface TenantSummary {
+  tenantId: string;
+  name: string;
+  /** Null when the tenant's organization is no longer in Keycloak. */
+  alias: string | null;
+  status: TenantRow["status"];
+  emailDomains: string[];
+  createdAt: Date;
+  awaitingFirstAdmin: boolean;
 }
 
 export interface Person {
@@ -72,6 +117,7 @@ const R = `/${REALM}`;
 const enc = encodeURIComponent;
 const ALIAS = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const STUCK_AFTER_MS = 60 * 60 * 1000;
 
 interface KcUser {
   id: string;
@@ -79,12 +125,21 @@ interface KcUser {
   attributes?: Record<string, string[]>;
 }
 
+interface KcOrg {
+  id: string;
+  name: string;
+  alias: string;
+}
+
 function checkPerson(p: Person): void {
-  if (!EMAIL.test(p.email)) throw new ProvisionRefused("The email address is not valid");
+  if (!EMAIL.test(p.email)) throw new ProvisionRefused("email-invalid");
   if (p.firstName.trim() === "" || p.lastName.trim() === "") {
-    throw new ProvisionRefused("First and last name are required");
+    throw new ProvisionRefused("name-invalid", "First and last name are required");
   }
 }
+
+const sameDomains = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
 
 export function createProvisioning(deps: ProvisionDeps) {
   const now = deps.now ?? (() => new Date());
@@ -92,14 +147,14 @@ export function createProvisioning(deps: ProvisionDeps) {
   const kc = deps.keycloak;
   const invitees = createInvitees(kc, { code });
 
-  const context = (command: Command) => ({
-    requestId: `cli:${command}:${randomUUID()}`,
-    actor: { kind: "system" } as const,
-  });
   const runner =
-    (ctx: ReturnType<typeof context>) =>
+    (ctx: PlatformContext) =>
     <T>(fn: (q: Query) => Promise<T>): Promise<T> =>
       deps.platformDb.platformTx(ctx, fn);
+
+  /** The command line acts as `system`; the console as the signed-in super admin. */
+  const sourceOf = (ctx: PlatformContext, cli: CliCommand, console: CommandSource) =>
+    ctx.actor.kind === "system" ? cli : console;
 
   async function findUser(email: string): Promise<KcUser | null> {
     const users = (
@@ -108,14 +163,12 @@ export function createProvisioning(deps: ProvisionDeps) {
     return users.find((u) => u.username.toLowerCase() === email.toLowerCase()) ?? users[0] ?? null;
   }
 
-  /** Reuses a user this command created for `owner`; refuses any other existing account (F-31 handles those). */
+  /** Reuses a user this command created for `owner`; refuses any other existing account. */
   async function ensureUser(person: Person, owner: string): Promise<string> {
     const existing = await findUser(person.email);
     if (existing) {
       if (existing.attributes?.[PROVISIONED_FOR]?.[0] === owner) return existing.id;
-      throw new ProvisionRefused(
-        "The email already has an account that this command did not create; inviting an existing account comes with F-31",
-      );
+      throw new ProvisionRefused("account-exists");
     }
     return createdId(
       await kc.post(`${R}/users`, {
@@ -131,14 +184,18 @@ export function createProvisioning(deps: ProvisionDeps) {
   }
 
   const name = (p: Person) => `${p.firstName} ${p.lastName}`;
-  const expiry = () => new Date(now().getTime() + deps.codeTtlS * 1000);
+  const expiry = () => {
+    if (deps.codeTtlS === undefined) throw new Error("codeTtlS is not configured");
+    return new Date(now().getTime() + deps.codeTtlS * 1000);
+  };
   const link = (params: Record<string, string>) =>
     `${deps.publicOrigin}/v1/auth/login?${new URLSearchParams({ ...params, step_up: "1" }).toString()}`;
+  const tenantLink = (alias: string, email: string) =>
+    link({ intent: "tenant", org: alias, login_hint: email });
 
-  async function createSuperAdmin(person: Person): Promise<Issued> {
+  async function createSuperAdmin(ctx: PlatformContext, person: Person): Promise<Issued> {
     checkPerson(person);
-    const command: Command = "platform:create-super-admin";
-    const ctx = context(command);
+    const command: CliCommand = "platform:create-super-admin";
     const issued = await runOutsideEffect(
       runner(ctx),
       { action: "platform.super_admin.invited", target: { kind: "person" }, details: { command } },
@@ -176,197 +233,288 @@ export function createProvisioning(deps: ProvisionDeps) {
     };
   }
 
-  /** Keycloak's organization search matches names and domains, not aliases: list and match the alias. */
-  async function orgByAlias(alias: string): Promise<{ id: string; name: string } | null> {
+  /** Every organization, 100 per page. */
+  async function listOrgs(): Promise<KcOrg[]> {
+    const out: KcOrg[] = [];
     for (let first = 0; ; first += 100) {
       const page = (
-        await kc.get<{ id: string; name: string; alias: string }[]>(
-          `${R}/organizations?first=${first}&max=100&briefRepresentation=true`,
-        )
+        await kc.get<KcOrg[]>(`${R}/organizations?first=${first}&max=100&briefRepresentation=true`)
       ).body;
-      const found = page.find((o) => o.alias === alias);
-      if (found) return found;
-      if (page.length < 100) return null;
+      out.push(...page);
+      if (page.length < 100) return out;
     }
   }
 
-  async function findOrCreateOrg(tenantName: string, alias: string): Promise<string> {
-    const found = await orgByAlias(alias);
-    if (found) {
-      if (found.name !== tenantName) {
-        throw new ProvisionRefused(`The alias ${alias} already belongs to another tenant`);
-      }
-      return found.id;
-    }
+  /** Keycloak's organization search matches names and domains, not aliases: list and match the alias. */
+  async function orgByAlias(alias: string): Promise<KcOrg | null> {
+    return (await listOrgs()).find((o) => o.alias === alias) ?? null;
+  }
+
+  async function createOrg(tenantName: string, alias: string): Promise<string> {
     const res = await kc.post(
       `${R}/organizations`,
       { name: tenantName, alias, enabled: true },
       [201, 409],
     );
-    if (res.status === 409) {
-      throw new ProvisionRefused(`A tenant named ${tenantName} already exists with another alias`);
-    }
+    if (res.status === 409) throw new ProvisionRefused("name-taken");
     return createdId(res);
   }
 
   /**
-   * Records the tenant's email domains when they differ (F-31 decision 19),
-   * audited on the platform chain. The domains are already in normal form.
+   * Steps 4 and 5 (Technical Plan §2): the admin's account and code in
+   * Keycloak, then the person, the invited membership and the grant, written
+   * with the outcome row. Shared by createTenant and inviteTenantAdmin.
    */
-  async function recordEmailDomains(
-    q: Query,
-    command: Command,
-    tenantId: string,
-    emailDomains: readonly string[],
-  ): Promise<void> {
-    if (await setTenantEmailDomains(q, tenantId, emailDomains)) {
-      q.audit({
-        action: "platform.tenant.email_domains_set",
-        target: { kind: "tenant", id: tenantId },
-        details: { command, domain_count: emailDomains.length },
-      });
-    }
-  }
-
-  async function createTenant(
-    tenantName: string,
-    alias: string,
+  async function inviteAdmin(
+    ctx: PlatformContext,
+    command: CommandSource,
+    tenant: { id: string; orgId: string; alias: string; emailDomains: readonly string[] },
     admin: Person,
-    emailDomains: readonly string[],
-  ): Promise<Issued> {
-    if (tenantName.trim() === "" || tenantName.length > 200) {
-      throw new ProvisionRefused("The tenant name must be 1 to 200 characters");
-    }
-    if (!ALIAS.test(alias)) {
-      throw new ProvisionRefused("The alias must be lower-case letters, digits and hyphens");
-    }
-    checkPerson(admin);
-    if (emailDomains.length === 0) {
-      throw new ProvisionRefused("At least one email domain is required (--email-domains)");
-    }
-    if (!domainAllowed(admin.email, emailDomains)) {
-      throw new ProvisionRefused(
-        "The first admin's email must be in one of the tenant's email domains",
+    reason: string | null,
+  ): Promise<AdminReinvited> {
+    const invitedUntil = new Date(now().getTime() + INVITATION_DAYS * 86_400_000);
+    let written: { personId: string; membershipId: string } | undefined;
+    let result: EnsureResult;
+    try {
+      result = await runOutsideEffect(
+        runner(ctx),
+        {
+          action: "platform.tenant_admin.invited",
+          target: { kind: "person" },
+          details: { command, tenant_id: tenant.id },
+          ...(reason === null ? {} : { reason }),
+        },
+        () => Promise.resolve(),
+        () =>
+          // A new account, or an unused one this tenant owns (a resumed run, a
+          // re-invite), gets a fresh code; an account someone uses joins
+          // without one (D4). A new account must be within the domains.
+          invitees.ensureInvitee({
+            tenantId: tenant.id,
+            orgId: tenant.orgId,
+            email: admin.email,
+            firstName: admin.firstName,
+            lastName: admin.lastName,
+            admin: true,
+            allowNew: domainAllowed(admin.email, tenant.emailDomains),
+            allowExisting: true,
+          }),
+        deps.logger,
+        {
+          refused: (r) => r.kind === "not-found" || r.kind === "pending-elsewhere",
+          complete: async (q, r, requestSeq) => {
+            if (r.kind !== "new" && r.kind !== "existing") return;
+            const personId = await platformUpsertPerson(q, r.subject, r.name, r.email);
+            const { membershipId } = await insertPlatformInvitation(q, {
+              tenantId: tenant.id,
+              personId,
+              invitationId: randomUUID(),
+              invitedUntil,
+              invitedBy: ctx.actor.kind === "person" ? ctx.actor.id : null,
+              accountCreated: r.kind === "new",
+              requestId: ctx.requestId,
+              platformSeq: requestSeq,
+              reason,
+            });
+            q.audit({
+              action: "platform.person.provisioned",
+              target: { kind: "person", id: personId },
+              details: { command, person_id: personId, tenant_id: tenant.id },
+            });
+            written = { personId, membershipId };
+          },
+        },
       );
+    } catch (err) {
+      if (err instanceof InviteeRefused)
+        throw new ProvisionRefused("email-invalid", undefined, { cause: err });
+      throw err;
     }
-    const command: Command = "tenant:create";
-    const ctx = context(command);
-
-    // 1. The Keycloak organization.
-    const orgId = await runOutsideEffect(
-      runner(ctx),
-      {
-        action: "platform.tenant.requested",
-        target: { kind: "tenant" },
-        details: { command, alias },
-      },
-      () => Promise.resolve(),
-      () => findOrCreateOrg(tenantName, alias),
-      deps.logger,
-    );
-
-    // 2–3. The tenant row (provisioning) and its audit chain.
-    const tenantId = await deps.platformDb.platformTx(ctx, async (q) => {
-      let id = (await findTenantByOrg(q, orgId))?.id ?? null;
-      let wrote = false;
-      if (id === null) {
-        id = await insertTenant(q, tenantName, orgId);
-        wrote = true;
-      }
-      if (await openTenantChain(q, id, ctx.requestId)) {
-        wrote = true;
-      }
-      if (wrote) {
-        q.audit({
-          action: "platform.tenant.registered",
-          target: { kind: "tenant", id },
-          details: { command, tenant_id: id, org_id: orgId },
-        });
-      }
-      await recordEmailDomains(q, command, id, emailDomains);
-      return id;
-    });
-
-    // 4. The first admin in Keycloak: user, one-time code, membership.
-    const issued = await runOutsideEffect(
-      runner(ctx),
-      {
-        action: "platform.tenant_admin.invited",
-        target: { kind: "person" },
-        details: { command, tenant_id: tenantId },
-      },
-      () => Promise.resolve(),
-      async () => {
-        // The shared invitee module (F-31 §3): a new account tagged for this
-        // tenant, or an unused one it already tagged (a resumed run), gets a
-        // fresh code and joins the organization. An account someone already
-        // uses never gets a code.
-        const result = await invitees.ensureInvitee({
-          tenantId,
-          orgId,
-          email: admin.email,
-          firstName: admin.firstName,
-          lastName: admin.lastName,
-          admin: true,
-          allowNew: true,
-          allowExisting: false,
-        });
-        if (result.kind === "new") return { userId: result.subject, code: result.code };
-        throw new ProvisionRefused(
-          result.kind === "pending-elsewhere"
-            ? "The email has a pending invitation from another tenant"
-            : "The email already has an account that this command did not create or that is in use; invite it from the console once the tenant exists, or reset it with person:reset-credentials",
-        );
-      },
-      deps.logger,
-    );
-
-    // 5. The person, the code's expiry, the membership and the grant.
-    const codeExpiresAt = expiry();
-    const personId = await deps.platformDb.platformTx(ctx, async (q) => {
-      const id = await platformUpsertPerson(q, issued.userId, name(admin), admin.email);
-      await setCodeExpiry(q, id, codeExpiresAt);
-      await provisionTenantAdmin(q, tenantId, id, ctx.requestId);
-      q.audit({
-        action: "platform.person.provisioned",
-        target: { kind: "person", id },
-        details: { command, person_id: id, tenant_id: tenantId },
-      });
-      return id;
-    });
-
-    // 6. Active: from now on, sign-in to the tenant is possible.
-    await deps.platformDb.platformTx(ctx, async (q) => {
-      if (await setTenantActive(q, tenantId)) {
-        q.audit({
-          action: "platform.tenant.created",
-          target: { kind: "tenant", id: tenantId },
-          details: { command, tenant_id: tenantId },
-        });
-      }
-    });
-
+    if (result.kind === "not-found") throw new ProvisionRefused("email-domain-not-allowed");
+    if (result.kind === "pending-elsewhere") throw new ProvisionRefused("pending-elsewhere");
+    if (written === undefined) throw new Error("The invitation was not written");
     return {
       email: admin.email,
-      personId,
-      tenantId,
-      link: link({ intent: "tenant", org: alias, login_hint: admin.email }),
-      code: issued.code,
-      codeExpiresAt,
+      personId: written.personId,
+      membershipId: written.membershipId,
+      link: tenantLink(tenant.alias, admin.email),
+      code: result.kind === "new" ? result.code : null,
+      invitedUntil,
     };
   }
 
-  async function resetCredentials(email: string): Promise<Issued> {
-    const command: Command = "person:reset-credentials";
-    const ctx = context(command);
-    const { person, superAdmin } = await deps.platformDb.platformTx(ctx, async (q) => {
-      const matches = await findPersonsByEmail(q, email);
-      if (matches.length === 0) throw new ProvisionRefused("No person has that email address");
-      if (matches.length > 1) {
-        throw new ProvisionRefused(
-          "Several people have that email address; reset by Keycloak is needed",
+  async function createTenant(
+    ctx: PlatformContext,
+    args: { name: string; alias: string; emailDomains: readonly string[]; admin: Person },
+  ): Promise<TenantIssued> {
+    const { name: tenantName, alias, emailDomains, admin } = args;
+    if (tenantName.trim() === "" || tenantName.length > 200) {
+      throw new ProvisionRefused("name-invalid", "The tenant name must be 1 to 200 characters");
+    }
+    if (!ALIAS.test(alias)) throw new ProvisionRefused("alias-invalid");
+    checkPerson(admin);
+    if (emailDomains.length === 0) throw new ProvisionRefused("domains-required");
+    const command = sourceOf(ctx, "tenant:create", "console:create-tenant");
+
+    const out = await deps.platformDb.withLock(`humanagi.tenant-create:${alias}`, async () => {
+      // Checks before any Keycloak write (D5): an active tenant is never
+      // touched again by a create, and an alias of another name is refused.
+      const found = await orgByAlias(alias);
+      if (found !== null) {
+        const row = await deps.platformDb.platformTx(ctx, (q) => findTenantByOrg(q, found.id));
+        if (row !== null && row.status !== "provisioning") {
+          throw new ProvisionRefused("tenant-exists");
+        }
+        if (found.name !== tenantName) throw new ProvisionRefused("alias-taken");
+      }
+
+      // 1. The Keycloak organization.
+      const orgId = await runOutsideEffect(
+        runner(ctx),
+        {
+          action: "platform.tenant.requested",
+          target: { kind: "tenant" },
+          details: { command, alias },
+        },
+        () => Promise.resolve(),
+        () => (found !== null ? Promise.resolve(found.id) : createOrg(tenantName, alias)),
+        deps.logger,
+      );
+
+      // 2–3. The tenant row (provisioning), its email domains and its audit chain.
+      const tenantId = await deps.platformDb.platformTx(ctx, async (q) => {
+        const existing = await findTenantByOrg(q, orgId);
+        // A resumed create must not change the domains it started with (D5).
+        const stored = existing?.emailDomains ?? [];
+        if (stored.length > 0 && !sameDomains(stored, emailDomains)) {
+          throw new ProvisionRefused("domains-differ");
+        }
+        let id = existing?.id ?? null;
+        let wrote = false;
+        if (id === null) {
+          id = await insertTenant(q, tenantName, orgId);
+          wrote = true;
+        }
+        if (await openTenantChain(q, id, ctx.requestId)) wrote = true;
+        if (wrote) {
+          q.audit({
+            action: "platform.tenant.registered",
+            target: { kind: "tenant", id },
+            details: { command, tenant_id: id, org_id: orgId },
+          });
+        }
+        if (await setTenantEmailDomains(q, id, emailDomains)) {
+          q.audit({
+            action: "platform.tenant.email_domains_set",
+            target: { kind: "tenant", id },
+            details: { command, domain_count: emailDomains.length },
+          });
+        }
+        return id;
+      });
+
+      // 4–5. The first admin: account and code, then person and invited membership.
+      const invited = await inviteAdmin(
+        ctx,
+        command,
+        { id: tenantId, orgId, alias, emailDomains },
+        admin,
+        null,
+      );
+
+      // 6. Active: from now on, sign-in to the tenant is possible.
+      await deps.platformDb.platformTx(ctx, async (q) => {
+        if (await setTenantActive(q, tenantId)) {
+          q.audit({
+            action: "platform.tenant.created",
+            target: { kind: "tenant", id: tenantId },
+            details: { command, tenant_id: tenantId },
+          });
+        }
+      });
+
+      return {
+        email: invited.email,
+        personId: invited.personId,
+        tenantId,
+        link: invited.link,
+        code: invited.code,
+        invitedUntil: invited.invitedUntil,
+      };
+    });
+    if (out === "busy") throw new ProvisionRefused("in-progress");
+    return out;
+  }
+
+  /**
+   * Invites a tenant admin from the platform: only while the tenant awaits its
+   * first admin (D2), under F-31's email lock.
+   */
+  async function inviteTenantAdmin(
+    ctx: PlatformContext,
+    args: { tenantId: string; admin: Person; reason: string | null },
+  ): Promise<AdminReinvited> {
+    const { tenantId, admin, reason } = args;
+    checkPerson(admin);
+    const out = await deps.platformDb.withLock(emailKey(tenantId, admin.email), async () => {
+      const { check, tenant } = await deps.platformDb.platformTx(ctx, async (q) => ({
+        check: await inviteCheck(q, tenantId),
+        tenant: await tenantById(q, tenantId),
+      }));
+      if (check !== "ok") throw new ProvisionRefused(check);
+      if (tenant === null) throw new ProvisionRefused("tenant-not-found");
+      const org = await kc.get<KcOrg>(`${R}/organizations/${tenant.orgId}`, [200, 404]);
+      if (org.status === 404) throw new Error("The tenant's organization is missing in Keycloak");
+      return inviteAdmin(
+        ctx,
+        "console:invite-tenant-admin",
+        {
+          id: tenant.id,
+          orgId: tenant.orgId,
+          alias: org.body.alias,
+          emailDomains: tenant.emailDomains,
+        },
+        admin,
+        reason,
+      );
+    });
+    if (out === "busy") throw new ProvisionRefused("in-progress");
+    return out;
+  }
+
+  /** Every tenant, with its alias; logs each tenant stuck in `provisioning` for over an hour. */
+  async function listTenants(ctx: PlatformContext): Promise<TenantSummary[]> {
+    const rows = await deps.platformDb.platformTx(ctx, (q) => listTenantRows(q));
+    const aliases = new Map((await listOrgs()).map((o) => [o.id, o.alias]));
+    const at = now().getTime();
+    for (const r of rows) {
+      const age = at - r.createdAt.getTime();
+      if (r.status === "provisioning" && age > STUCK_AFTER_MS) {
+        deps.logger.warn(
+          { event: "provision.tenant_stuck", tenant_id: r.id, age_s: Math.floor(age / 1000) },
+          "tenant stuck in provisioning",
         );
       }
+    }
+    return rows
+      .map((r) => ({
+        tenantId: r.id,
+        name: r.name,
+        alias: aliases.get(r.orgId) ?? null,
+        status: r.status,
+        emailDomains: r.emailDomains,
+        createdAt: r.createdAt,
+        awaitingFirstAdmin: r.awaitingFirstAdmin,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async function resetCredentials(ctx: PlatformContext, email: string): Promise<Issued> {
+    const command: CliCommand = "person:reset-credentials";
+    const { person, superAdmin } = await deps.platformDb.platformTx(ctx, async (q) => {
+      const matches = await findPersonsByEmail(q, email);
+      if (matches.length === 0) throw new ProvisionRefused("person-not-found");
+      if (matches.length > 1) throw new ProvisionRefused("person-ambiguous");
       const p = matches[0] as { id: string; subject: string };
       return { person: p, superAdmin: await holdsSuperAdmin(q, p.id) };
     });
@@ -425,21 +573,37 @@ export function createProvisioning(deps: ProvisionDeps) {
   }
 
   /** `tenant:set-email-domains` (F-31 decision 19): replaces a tenant's email domains. */
-  async function setEmailDomains(alias: string, emailDomains: readonly string[]) {
-    if (emailDomains.length === 0) {
-      throw new ProvisionRefused("At least one email domain is required (--email-domains)");
-    }
-    const command: Command = "tenant:set-email-domains";
-    const ctx = context(command);
+  async function setEmailDomains(
+    ctx: PlatformContext,
+    alias: string,
+    emailDomains: readonly string[],
+  ) {
+    if (emailDomains.length === 0) throw new ProvisionRefused("domains-required");
+    const command: CliCommand = "tenant:set-email-domains";
     const org = await orgByAlias(alias);
-    if (org === null) throw new ProvisionRefused(`No tenant has the alias ${alias}`);
+    if (org === null) throw new ProvisionRefused("tenant-not-found");
     return deps.platformDb.platformTx(ctx, async (q) => {
       const tenant = await findTenantByOrg(q, org.id);
-      if (tenant === null) throw new ProvisionRefused(`No tenant has the alias ${alias}`);
-      await recordEmailDomains(q, command, tenant.id, emailDomains);
+      if (tenant === null) throw new ProvisionRefused("tenant-not-found");
+      if (await setTenantEmailDomains(q, tenant.id, emailDomains)) {
+        q.audit({
+          action: "platform.tenant.email_domains_set",
+          target: { kind: "tenant", id: tenant.id },
+          details: { command, domain_count: emailDomains.length },
+        });
+      }
       return { tenantId: tenant.id, emailDomains: [...emailDomains] };
     });
   }
 
-  return { createSuperAdmin, createTenant, resetCredentials, setEmailDomains };
+  return {
+    createSuperAdmin,
+    createTenant,
+    inviteTenantAdmin,
+    listTenants,
+    resetCredentials,
+    setEmailDomains,
+  };
 }
+
+export type Provisioning = ReturnType<typeof createProvisioning>;

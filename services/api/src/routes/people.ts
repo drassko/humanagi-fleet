@@ -22,6 +22,7 @@ import {
   type PersonRow,
 } from "../db/tenant-people.js";
 import { ProblemError } from "../plugins/problem.js";
+import { emailKey } from "../users/invitations.js";
 import {
   DEFAULT_LIMIT,
   GrantSchema,
@@ -187,57 +188,54 @@ export function peopleRoutes(deps: PeopleDeps) {
           return { member, orgId: org[0]?.org ?? "" };
         });
         const { member, orgId } = found;
-        const result = await deps.db.withEmailLock(
-          `humanagi.invite:${tenantId}:${(member.email ?? "").toLowerCase()}`,
-          async () => {
-            await runOutsideEffect(
-              (fn) =>
-                deps.db.tx(
-                  {
-                    tenantId,
-                    requestId: request.id,
-                    personId: p.personId,
-                    actor: { kind: "person" },
-                  },
-                  fn,
-                ),
-              {
-                action: "users.membership.removed",
-                target: { kind: "membership", id: member.membershipId },
-                details: {
-                  person_id: personId,
-                  roles: member.grants.map((g) => g.role),
-                  site_ids: member.grants.map((g) => g.siteId),
+        const result = await deps.db.withEmailLock(emailKey(tenantId, member.email), async () => {
+          await runOutsideEffect(
+            (fn) =>
+              deps.db.tx(
+                {
+                  tenantId,
+                  requestId: request.id,
+                  personId: p.personId,
+                  actor: { kind: "person" },
                 },
+                fn,
+              ),
+            {
+              action: "users.membership.removed",
+              target: { kind: "membership", id: member.membershipId },
+              details: {
+                person_id: personId,
+                roles: member.grants.map((g) => g.role),
+                site_ids: member.grants.map((g) => g.siteId),
               },
-              async (q) => {
-                const gone = await q.query<{ id: string }>(
-                  "DELETE FROM app.memberships WHERE id = $1 RETURNING id",
-                  [member.membershipId],
-                );
-                if (gone.length === 0) throw new ProblemError("not-found");
-                await q.query("SELECT app.session_delete_for_member($1)", [personId]);
-              },
-              async () => {
-                try {
-                  await deps.broker.leaveOrganization({ tenantId, orgId, subject: member.subject });
-                  if (member.status === "invited" && member.accountCreated) {
-                    await deps.broker.discardInvitee({ tenantId, orgId, subject: member.subject });
-                  }
-                  return { done: true };
-                } catch (err) {
-                  deps.logger.warn(
-                    { event: "users.remove.keycloak_failed", err },
-                    "removal done; the repair step finishes Keycloak",
-                  );
-                  return { done: false };
+            },
+            async (q) => {
+              const gone = await q.query<{ id: string }>(
+                "DELETE FROM app.memberships WHERE id = $1 RETURNING id",
+                [member.membershipId],
+              );
+              if (gone.length === 0) throw new ProblemError("not-found");
+              await q.query("SELECT app.session_delete_for_member($1)", [personId]);
+            },
+            async () => {
+              try {
+                await deps.broker.leaveOrganization({ tenantId, orgId, subject: member.subject });
+                if (member.status === "invited" && member.accountCreated) {
+                  await deps.broker.discardInvitee({ tenantId, orgId, subject: member.subject });
                 }
-              },
-              deps.logger,
-              { refused: (r2) => !r2.done },
-            );
-          },
-        );
+                return { done: true };
+              } catch (err) {
+                deps.logger.warn(
+                  { event: "users.remove.keycloak_failed", err },
+                  "removal done; the repair step finishes Keycloak",
+                );
+                return { done: false };
+              }
+            },
+            deps.logger,
+            { refused: (r2) => !r2.done },
+          );
+        });
         if (result === "busy") throw new ProblemError("invitation-in-progress");
         return reply.code(204).send(null);
       },

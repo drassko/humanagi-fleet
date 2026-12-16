@@ -20,6 +20,12 @@
  *   made in transaction 2 before the `succeeded` row, so they commit together.
  *   With `complete`, an outcome that cannot be recorded throws
  *   `OutcomeUnrecorded`: the writes did not happen, so the caller must retry.
+ *
+ * F-39 adds two optional, additive inputs (Technical Plan §2):
+ * - `reason`: written on the `requested` row only.
+ * - `complete` receives the `requested` row's sequence number as its third
+ *   argument, so rows it writes elsewhere (a tenant chain) can point at the
+ *   platform row that has already committed.
  */
 import type { Logger } from "@humanagi/shared";
 import type { AuditRef, Query } from "../db/index.js";
@@ -29,6 +35,8 @@ export interface OutsideEffect {
   action: AuditAction;
   target: { kind: string; id?: string };
   details?: Record<string, unknown>;
+  /** Written on the `requested` row only (F-39). */
+  reason?: string;
 }
 
 export const OUTCOME_ATTEMPTS = 3;
@@ -40,7 +48,7 @@ export class OutcomeUnrecorded extends Error {
 
 export interface OutsideEffectHooks<R> {
   refused?: (result: R) => boolean;
-  complete?: (q: Query, result: R) => Promise<void>;
+  complete?: (q: Query, result: R, requestSeq: bigint) => Promise<void>;
 }
 const RETRY_DELAY_MS = 100;
 
@@ -81,7 +89,11 @@ export async function runOutsideEffect<R>(
   let requested: AuditRef | undefined;
   await run(async (q) => {
     await change(q);
-    requested = q.audit({ ...entry, stage: "requested" });
+    requested = q.audit({
+      ...entry,
+      stage: "requested",
+      ...(effect.reason === undefined ? {} : { reason: effect.reason }),
+    });
   });
   if (requested === undefined) throw new Error("The requested row was not queued");
   const requestedSeq = requested.seq;
@@ -106,7 +118,7 @@ export async function runOutsideEffect<R>(
   for (let attempt = 1; attempt <= OUTCOME_ATTEMPTS && !recorded; attempt += 1) {
     try {
       await run(async (q) => {
-        if (complete !== undefined) await complete(q, result as R);
+        if (complete !== undefined) await complete(q, result as R, requestedSeq);
         q.audit({ ...entry, stage, correlatesSeq: requestedSeq });
       });
       recorded = true;

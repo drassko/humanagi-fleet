@@ -9,24 +9,34 @@
  *
  * Each prints the sign-in link and the one-time code once, on standard output
  * (or as one JSON object with --json, for tests), never to the structured log.
+ * `tenant:create` invites the first admin (F-39): a code only for a new or
+ * unused account, and an invitation that lasts 7 days.
  * Exit codes: 0 done; 1 refused (the message says what to do); 2 could not run.
  */
+import { randomUUID } from "node:crypto";
 import { createLogger } from "@humanagi/shared";
 import { loadProvisionConfig } from "../config.js";
-import { createPlatformDb } from "../db/platform.js";
+import { createPlatformDb, type PlatformContext } from "../db/platform.js";
 import { clientCredentialsToken, KeycloakAdmin, KeycloakError } from "../keycloak/admin-client.js";
 import { PROVISIONER_CLIENT, REALM } from "../keycloak/realm/spec.js";
 import { parseDomainList } from "../users/domains.js";
-import { createProvisioning, ProvisionRefused, type Command, type Issued } from "./service.js";
+import {
+  createProvisioning,
+  ProvisionRefused,
+  type CliCommand,
+  type Issued,
+  type RefusalCode,
+  type TenantIssued,
+} from "./service.js";
 
-export const COMMANDS: readonly Command[] = [
+export const COMMANDS: readonly CliCommand[] = [
   "platform:create-super-admin",
   "tenant:create",
   "person:reset-credentials",
   "tenant:set-email-domains",
 ];
 
-const FLAGS: Record<Command, readonly string[]> = {
+const FLAGS: Record<CliCommand, readonly string[]> = {
   "platform:create-super-admin": ["email", "first-name", "last-name"],
   "tenant:create": [
     "name",
@@ -45,7 +55,7 @@ export const DOMAIN_REMINDER =
   "List only email domains the customer owns: anyone with an address there can be invited as a new account.";
 
 export interface ParsedArgs {
-  command: Command;
+  command: CliCommand;
   values: Record<string, string>;
   json: boolean;
 }
@@ -53,7 +63,7 @@ export interface ParsedArgs {
 /** Parses `<command> --flag value … [--json]`; returns a usage message on error. */
 export function parseArgs(argv: readonly string[]): ParsedArgs | string {
   const args = argv.filter((a) => a !== "--");
-  const command = args[0] as Command | undefined;
+  const command = args[0] as CliCommand | undefined;
   if (command === undefined || !COMMANDS.includes(command)) {
     return `Usage: provision <${COMMANDS.join(" | ")}> --flag value …`;
   }
@@ -79,13 +89,42 @@ export function parseArgs(argv: readonly string[]): ParsedArgs | string {
   return { command, values, json };
 }
 
-function print(issued: Issued, json: boolean): void {
+/** Prints a super admin's or reset code (`Issued`), or a tenant admin's invitation (`TenantIssued`). */
+export function print(
+  issued: Issued | TenantIssued,
+  json: boolean,
+  out: (line: string) => void = console.log,
+): void {
+  if ("invitedUntil" in issued) {
+    if (json) {
+      out(
+        JSON.stringify({
+          email: issued.email,
+          personId: issued.personId,
+          tenantId: issued.tenantId,
+          link: issued.link,
+          code: issued.code,
+          invitedUntil: issued.invitedUntil.toISOString(),
+        }),
+      );
+      return;
+    }
+    out(`Sign-in link for ${issued.email} (it carries no secret):`);
+    out(`  ${issued.link}`);
+    if (issued.code === null) {
+      out("No code: this person already has an account and signs in with their own password.");
+    } else {
+      out("One-time code (shown once; send it separately from the link):");
+      out(`  ${issued.code}`);
+    }
+    out(`Invited until ${issued.invitedUntil.toISOString()} (UTC).`);
+    return;
+  }
   if (json) {
-    console.log(
+    out(
       JSON.stringify({
         email: issued.email,
         personId: issued.personId,
-        tenantId: issued.tenantId ?? null,
         link: issued.link,
         code: issued.code,
         codeExpiresAt: issued.codeExpiresAt.toISOString(),
@@ -93,14 +132,30 @@ function print(issued: Issued, json: boolean): void {
     );
     return;
   }
-  console.log(`Sign-in link for ${issued.email} (it carries no secret):`);
-  console.log(`  ${issued.link}`);
-  console.log("One-time code (shown once; send it separately from the link):");
-  console.log(`  ${issued.code}`);
-  console.log(`The code works until ${issued.codeExpiresAt.toISOString()} (UTC).`);
+  out(`Sign-in link for ${issued.email} (it carries no secret):`);
+  out(`  ${issued.link}`);
+  out("One-time code (shown once; send it separately from the link):");
+  out(`  ${issued.code}`);
+  out(`The code works until ${issued.codeExpiresAt.toISOString()} (UTC).`);
 }
 
-function explain(err: unknown): string {
+/** Refusal messages with the command-line hints the service leaves out. */
+const HINTS: Partial<Record<RefusalCode, string>> = {
+  "tenant-exists":
+    "This tenant is already active. If no one has signed in yet, re-invite the first admin from the console's Tenants page.",
+  "alias-taken": "The alias already belongs to another tenant. Choose another --alias.",
+  "alias-invalid": "The --alias must be lower-case letters, digits and hyphens.",
+  "domains-required": "At least one email domain is required (--email-domains).",
+  "domains-differ":
+    "The tenant is being set up with other email domains. Repeat the command with the same --email-domains.",
+  "domain-taken": "An email domain already belongs to another tenant. Check --email-domains.",
+  "email-domain-not-allowed":
+    "The first admin's email is outside --email-domains and has no account.",
+  "tenant-not-found": "No tenant has that --alias.",
+};
+
+export function explain(err: unknown): string {
+  if (err instanceof ProvisionRefused) return HINTS[err.code] ?? err.message;
   if (err instanceof KeycloakError) {
     if (err.status === 0)
       return "Keycloak cannot be reached. Is the stack running? Run `pnpm dev`.";
@@ -111,14 +166,15 @@ function explain(err: unknown): string {
   return (err as Error).message;
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   const parsed = parseArgs(argv);
   if (typeof parsed === "string") {
     console.error(parsed);
     return 2;
   }
   const cfg = loadProvisionConfig(process.env);
-  const platformDb = createPlatformDb(cfg.db);
+  // One lock connection: tenant:create takes the alias lock (F-39).
+  const platformDb = createPlatformDb(cfg.db, { lockMax: 1 });
   const keycloak = new KeycloakAdmin(
     cfg.keycloakUrl,
     clientCredentialsToken(cfg.keycloakUrl, REALM, PROVISIONER_CLIENT, cfg.provisionerSecret),
@@ -131,6 +187,10 @@ async function main(argv: readonly string[]): Promise<number> {
     logger: createLogger("provision"),
   });
   const v = parsed.values;
+  const ctx: PlatformContext = {
+    requestId: `cli:${parsed.command}:${randomUUID()}`,
+    actor: { kind: "system" },
+  };
   let emailDomains: string[] = [];
   if (v["email-domains"] !== undefined) {
     const list = parseDomainList(v["email-domains"]);
@@ -144,7 +204,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   try {
     if (parsed.command === "tenant:set-email-domains") {
-      const set = await service.setEmailDomains(v["alias"] ?? "", emailDomains);
+      const set = await service.setEmailDomains(ctx, v["alias"] ?? "", emailDomains);
       console.log(
         parsed.json
           ? JSON.stringify(set)
@@ -154,23 +214,23 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     const issued =
       parsed.command === "platform:create-super-admin"
-        ? await service.createSuperAdmin({
+        ? await service.createSuperAdmin(ctx, {
             email: v["email"] ?? "",
             firstName: v["first-name"] ?? "",
             lastName: v["last-name"] ?? "",
           })
         : parsed.command === "tenant:create"
-          ? await service.createTenant(
-              v["name"] ?? "",
-              v["alias"] ?? "",
-              {
+          ? await service.createTenant(ctx, {
+              name: v["name"] ?? "",
+              alias: v["alias"] ?? "",
+              emailDomains,
+              admin: {
                 email: v["admin-email"] ?? "",
                 firstName: v["admin-first-name"] ?? "",
                 lastName: v["admin-last-name"] ?? "",
               },
-              emailDomains,
-            )
-          : await service.resetCredentials(v["email"] ?? "");
+            })
+          : await service.resetCredentials(ctx, v["email"] ?? "");
     print(issued, parsed.json);
     return 0;
   } catch (err) {

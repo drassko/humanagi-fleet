@@ -32,6 +32,8 @@ export interface People {
   /** A member of the tenant's organization whose membership is suspended. */
   suspended: Person;
   alias: string;
+  /** The tenant's email domain for this run (F-39 D6: one tenant per domain). */
+  domain: string;
 }
 
 export const statePath = (name: "superAdmin" | "tenantAdmin"): string =>
@@ -46,10 +48,14 @@ export function writePeople(people: People): void {
   writeFileSync(PEOPLE_FILE, JSON.stringify(people, null, 2), { mode: 0o600 });
 }
 
+/**
+ * What a bootstrap command printed with `--json`. `code` is null for a tenant
+ * admin who already had an account (F-39 D4).
+ */
 export interface Issued {
   email: string;
   link: string;
-  code: string;
+  code: string | null;
 }
 
 /** Runs a bootstrap command (`pnpm <script> … --json`) and returns what it issued. */

@@ -11,7 +11,14 @@ import type { AuditEntry, Query, SessionRow, Settings } from "../db/index.js";
 import type { ServerDb } from "../server.js";
 import { IdpUnavailable, TokenInvalid, type IdClaims, type Oidc } from "../auth/oidc.js";
 import { hashSessionId } from "../auth/session.js";
-import type { BrokerClient } from "../provision/broker-client.js";
+import type {
+  AdminInvitedWire,
+  BrokerClient,
+  BrokerTenant,
+  CreateTenantBody,
+  InviteAdminBody,
+  TenantCreated,
+} from "../provision/broker-client.js";
 
 export const TEST_ORIGIN = "https://console.example.test";
 
@@ -379,5 +386,28 @@ export class FakeBroker implements BrokerClient {
   }
   orgMembers(a: Parameters<BrokerClient["orgMembers"]>[0]) {
     return this.#call("orgMembers", a, () => []);
+  }
+  // F-39's platform verbs. A scripted answer may throw ProvisionRefusedError,
+  // BrokerUnavailable or BrokerTimeout, or return a promise that resolves later.
+  listTenants(requestId: string) {
+    return this.#call("listTenants", { requestId }, (): BrokerTenant[] => []);
+  }
+  createTenant(requestId: string, body: CreateTenantBody) {
+    return this.#call("createTenant", { requestId, ...body }, (): TenantCreated => ({
+      tenantId: "00000000-0000-4000-8000-0000000000a1",
+      personId: "00000000-0000-4000-8000-0000000000b1",
+      link: `https://console.example.test/v1/auth/login?intent=tenant&org=${body.alias}`,
+      code: "FAKECODEABCDEFGHJKLM",
+      invitedUntil: "2026-12-23T10:00:00.000Z",
+    }));
+  }
+  inviteTenantAdmin(requestId: string, body: InviteAdminBody) {
+    return this.#call("inviteTenantAdmin", { requestId, ...body }, (): AdminInvitedWire => ({
+      membershipId: "00000000-0000-4000-8000-0000000000c1",
+      personId: "00000000-0000-4000-8000-0000000000b1",
+      link: "https://console.example.test/v1/auth/login?intent=tenant",
+      code: "FAKECODE2ABCDEFGHJKL",
+      invitedUntil: "2026-12-23T10:00:00.000Z",
+    }));
   }
 }

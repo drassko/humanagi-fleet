@@ -269,9 +269,7 @@ export async function setTenantEmailDomains(
     return rows[0]?.changed === true;
   } catch (err) {
     if (hasHint(err, "humanagi:domain-taken")) {
-      throw new ProvisionRefused("An email domain already belongs to another tenant", {
-        cause: err,
-      });
+      throw new ProvisionRefused("domain-taken", undefined, { cause: err });
     }
     throw err;
   }

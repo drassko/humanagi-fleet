@@ -1214,3 +1214,30 @@ The broker's refusal codes map to these problem types as in Technical Plan §3.
 - **Gate:**
   - Passed: lint, typecheck, `pnpm test` (330 tests), `pnpm test:db` (the full run, plus a re-run of the three changed files after one test fix), the shell end-to-end tests, `check:docs`, both migration checks, `check-isolation.sh`, and `docker compose config` with `.env.example`.
   - Not passed locally: the image end-to-end project. Run against the dev stack's Nginx (`humanagi/nginx-dev`), 5 of its 9 tests fail on the dev image's CSP and because the API is running. Phase 1 changes no console or Nginx code; CI's console-image job runs it against the production image.
+
+#### Phase 2: the provisioning service (2026-12-16)
+
+- **Built:** items 10–19.
+  - `users/invitations.ts` holds `INVITATION_DAYS` and `emailKey`.
+  - `service.ts` takes the platform context everywhere, and adds `inviteTenantAdmin`, `listTenants` and `listOrgs`.
+  - The command line prints the invitation form.
+  - The broker client interface and errors are in place, along with the fakes.
+- **Where the audit source comes from:** `details.command` follows the actor. `system` writes the command-line value; a person writes the console value. `inviteTenantAdmin` always writes `console:invite-tenant-admin`, because it has no command.
+- **Refusal codes:** `RefusalCode` and the messages are in `provision/refused.ts`. Besides the §3 codes and `domains-required`, it holds three codes that only the bootstrap commands reach: `account-exists`, `person-not-found` and `person-ambiguous`. `ProvisionRefused` takes a code and an optional message.
+- **Broker client:**
+  - `listTenants` takes a request ID, because §3 has every request on the new verbs carry one.
+  - The platform verbs' types carry times as ISO strings, as on the wire.
+  - Until Phase 3, the HTTP client's three platform methods reject with `BrokerUnavailable`.
+- **F-31 tests changed:** `test/users/invitations.int.test.ts` and `remove.int.test.ts` build their broker object by hand, so each gained three delegating lines. The plan expected no change.
+- **The tenant summary:** `alias` is `string | null`; null means the organization is missing from Keycloak. Phase 4 decides how the route shows it.
+- **The command line:** its platform database has one lock connection, for the alias lock.
+- **Finding, not fixed:** F-31's invitee rule counts an account as unused only when it has its code marker. If setting the code fails after the account is created, the account has no password and no marker, so a resumed run, or a re-invite, treats it as used and issues no code. The resume test leaves that step out. This needs the author's decision, because it changes F-31's ownership rule.
+- **Stack tests, brought forward from Phase 6 (item 40):** CI's console-stack job failed on the Phase 1 push. The stack setup gave two tenants one domain, which D6 refuses. Fixed now:
+  - `global-setup.ts` gives each tenant its own domain per run (`${run}.stack.example.test` and `${run}-b.stack.example.test`) and records tenant A's in `people.json`;
+  - `onboarding.spec.ts` invites at that domain;
+  - `stack.ts`'s `Issued.code` is `string | null`, and `pages.spec.ts` narrows the super admin's code.
+
+  The new console journey in item 40 stays in Phase 6, because it needs the Tenants page.
+- **Gate:**
+  - Passed: lint, typecheck, `pnpm test` (351 tests), `pnpm test:db` (315 tests, the full run), the shell end-to-end tests (35), `pnpm test:stack` (22 tests), `check:docs`, `check:workspaces`, both migration checks, `check-isolation.sh`, and a run of two command-line refusals through the `provision` container.
+  - Not run locally: the image end-to-end project, as in Phase 1.

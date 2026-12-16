@@ -5,6 +5,7 @@
  * Outcomes that need a browser (Keycloak's error, the step-up legs,
  * stale_authentication) are covered by src/auth tests and the end-to-end tests.
  */
+import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import { createLogger } from "@humanagi/shared";
 import type { FastifyInstance, InjectOptions } from "fastify";
@@ -458,7 +459,10 @@ describe("sessions through the API", () => {
       codeTtlS: 3600,
       logger: quiet(),
     });
-    await provisioning.resetCredentials(user.email);
+    await provisioning.resetCredentials(
+      { requestId: `cli:person:reset-credentials:${randomUUID()}`, actor: { kind: "system" } },
+      user.email,
+    );
     expect(
       (await inject(cookie, `tenant:${t.tenantId}`, { method: "GET", url: "/v1/me" })).statusCode,
     ).toBe(401);
