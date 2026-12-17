@@ -154,7 +154,7 @@ Depends on: F-03, F-04, F-05, F-06, F-09. Inputs: 4 (not blocking; RobotModel va
 - The simulated robot and tests use platform-issued certificates; the F-06 development CA is limited to dev and CI fixtures.
 - The enrollment signer ignores requested extensions; robot certificates get `clientAuth` only and exactly one URI SAN (ADR-0041).
 
-### F-41 Robot-side shim for today's agent — Full — todo
+### F-41 Robot-side shim for today's agent — Full — approved
 Implements: Robot edge agent and robot link; D-03, D-04, D-06, D-29; ADR-0041 (compatibility runs on the robot, not in `robot-link`).
 Depends on: F-06, F-07. Inputs: 1, 2.
 - A shim on the robot, beside today's Edge Comms Agent, that enrols through F-07 with its own client certificate and dials `RobotLink.Connect`; it translates `navigation.v1` to `humanagi.robot.v1`.
