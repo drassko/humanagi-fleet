@@ -97,8 +97,10 @@ def run() -> int:
     while not stopping.is_set():
         stopping.wait(0.5)
     log.event("shim.stopping")
-    server.stop(grace=1).wait()
-    link_thread.join(timeout=3)
+    # A quick stop: the agent retries within about 1 s, and a restart should be
+    # back by then (Technical Plan §11, timing).
+    server.stop(grace=0.1).wait()
+    link_thread.join(timeout=1)
     store.close()
     return 0
 

@@ -212,6 +212,49 @@ jobs:
       - run: uv run mypy src tests
       - run: uv run pytest
 
+  # The robot-side shim for today's agent (F-41): its checks on the robots'
+  # Python versions, the agent's real code through it, and every conformance
+  # scenario through it (docs/designs/F-41-robot-shim.md, target 26).
+  edge-shim:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.8", "3.10"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # version from packageManager in package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v10.4.2 # no moving major tag is published; pin the full version
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pnpm install --frozen-lockfile
+      - name: Sync and generate
+        working-directory: edge/shim
+        run: |
+          uv sync --locked
+          uv run python generate.py
+      - name: Generate the agent fixture's code
+        working-directory: edge/shim/tests/fixtures/edge-comms-agent
+        run: mkdir -p generated && PYTHON=../../../.venv/bin/python bash generate_proto.sh
+      - name: Lint, types and unit tests
+        working-directory: edge/shim
+        run: |
+          uv run ruff check
+          uv run ruff format --check
+          uv run mypy src tests
+          uv run pytest tests/unit
+      # robot-sim's global setup writes the development robot CA's test
+      # certificates into packages/robot-sim/.certs.
+      - run: pnpm --filter @humanagi/robot-sim exec vitest run src/tls.test.ts
+      - name: Integration tests
+        working-directory: edge/shim
+        run: uv run pytest tests/integration
+      - name: Conformance scenarios through the shim
+        run: SHIM_PYTHON=$PWD/edge/shim/.venv/bin/python pnpm --filter @humanagi/robot-sim exec vitest run src/shim-conformance.test.ts
+
   repo-checks:
     runs-on: ubuntu-latest
     steps:

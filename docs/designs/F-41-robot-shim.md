@@ -1162,6 +1162,29 @@ The work is done in three phases. Each phase is committed separately after the a
   - `packages/proto/python`: still passes its CI steps as a package (ruff, mypy, 37 tests);
   - the repository: `pnpm lint`, `typecheck` and `test`.
 
+### Phase 3 (2026-12-17)
+
+- **The harness (`tests/harness/robot.py`)** waits until the fake nav stack and then the shim are listening before it starts the next process. The agent backs off its nav stream to 16 s when the nav stack is not up yet.
+  - The harness writes the shim's port to `ports`.
+  - Its `close` relay records the shim's first handshake record, which `test_tls13` parses.
+- **The fake nav stack** clears `run_id` on an emergency stop as well as on a result, and answers `StartMission` at once.
+- **`FakeLink`** counts ended streams (`wait_ended`), and `wait_for` takes a start position, so a test can wait for a new opening after a restart.
+- **Integration tests** (9):
+  - `test_tls13`, `test_gateway_link_up`, `test_loopback_only`;
+  - `test_opening_order_and_identity`, added: R2's order, the identity from the certificate, and `seq` from 1;
+  - `test_new_error_id_after_restart`, `test_new_error_id_after_agent_drop`;
+  - `test_agent_gone`: the stream upstream closes; the `ROBOT_ERROR` answer is covered by the unit test `test_a_command_with_the_agent_away_is_robot_error`;
+  - `test_dispatch_after_edit`;
+  - `test_events_survive_a_link_outage`, in `test_agent_through_shim.py`, not a separate `test_events.py`.
+
+  G7's measure stays the unit test `test_disk_low_is_logged_once_an_hour`, with free space mocked.
+- **`ShimRobot`** types its child process as `ChildProcessByStdio<Writable, Readable, null>`, because the harness's stderr is inherited.
+- **A shutdown that was too slow**, found by a flaky run. `event-replay-after-restart` failed about one run in four. The shim took about 1.1 s to stop, because of the server's 1 s grace, so the agent's status retry could land after the scenario's deadline. The shim now stops with 0.1 s grace, and a restart takes about 0.27 s. Afterwards: 0 failures in 10 runs of that scenario, and 4 more full runs of all 14.
+- **The checks are not vacuous.** With the gate answering `NOT_ALLOWED_IN_STATE` instead of `UNSUPPORTED`, `reject-reasons` and `unknowns` fail. That change was reverted.
+- **Gate:**
+  - **The `edge-shim` job's steps, run locally on Python 3.8 and 3.10:** ruff, mypy strict on `src` and `tests`, 48 unit tests, 9 integration tests, and all 14 conformance scenarios through the agent's real code, with the agent running on that Python.
+  - **The repository:** `pnpm lint`, `typecheck` and `test`; robot-sim 123 tests, with the 14 shim scenarios skipped there because `SHIM_PYTHON` is not set; `check:docs`; `check:workspaces`.
+
 ## Review history
 
 Review reports are kept, git-ignored, at the repository root.

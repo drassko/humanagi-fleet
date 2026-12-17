@@ -444,6 +444,10 @@ export async function runScenario(file: string, opts: ScenarioOptions): Promise<
   } else {
     robot = await opts.robot.connect(port, setup);
   }
+  // Step times and the deadline count from here, after the robot connected, so
+  // a robot that takes longer to start (the shim's three processes, F-41) does
+  // not lose step time. The Matcher keeps `start` for its windows.
+  const stepsStart = Date.now();
 
   const timers = scenario.steps
     .filter((s) => !(s.at_ms === 0 && s.action === "delay_clock_samples"))
@@ -454,12 +458,12 @@ export async function runScenario(file: string, opts: ScenarioOptions): Promise<
             diffs.push(`${step.id}: ${(error as Error).message}`),
           );
         },
-        Math.max(0, start + step.at_ms - Date.now()),
+        Math.max(0, stepsStart + step.at_ms - Date.now()),
       ),
     );
   const lastStep = Math.max(0, ...scenario.steps.map((s) => s.at_ms));
-  const deadline = start + lastStep + (scenario.settle_ms ?? DEFAULT_SETTLE_MS);
-  while (Date.now() < deadline && !(Date.now() > start + lastStep && matcher.done)) {
+  const deadline = stepsStart + lastStep + (scenario.settle_ms ?? DEFAULT_SETTLE_MS);
+  while (Date.now() < deadline && !(Date.now() > stepsStart + lastStep && matcher.done)) {
     await new Promise((r) => setTimeout(r, 50));
   }
   for (const t of timers) clearTimeout(t);
