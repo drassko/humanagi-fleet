@@ -3,20 +3,32 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "./src/index.ts",
+  "main": "./src/main.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/main.ts"
   },
   "scripts": {
+    "start": "node --import tsx src/main.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@humanagi/robot-sim": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@humanagi/shared": "workspace:*"
-  }
+    "@grpc/grpc-js": "catalog:",
+    "@humanagi/db": "workspace:*",
+    "@humanagi/proto": "workspace:*",
+    "@humanagi/robot-identity": "workspace:*",
+    "@humanagi/shared": "workspace:*",
+    "tsx": "catalog:"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "healthcheck.mjs"
+  ]
 }

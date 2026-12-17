@@ -35,6 +35,16 @@ describe("live event schema", () => {
     expect(channelOf("robot.certificate.changed")).toBe("hf_live_robot");
   });
 
+  it("carries robot.state with its robot, on the robot channel (F-08)", () => {
+    const event: LiveEvent = {
+      ...EVENT,
+      type: "robot.state",
+      robotId: "0b000000-0000-4000-8000-000000000001",
+    };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("robot.state")).toBe("hf_live_robot");
+  });
+
   it("refuses unknown fields, bad IDs and unknown types", () => {
     expect(() => encodeLiveEvent({ ...EVENT, extra: 1 } as LiveEvent)).toThrow();
     expect(() => encodeLiveEvent({ ...EVENT, siteId: "x" })).toThrow();

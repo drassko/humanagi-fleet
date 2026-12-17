@@ -26,6 +26,10 @@
         {
           "type": "string",
           "const": "robot.certificate.changed"
+        },
+        {
+          "type": "string",
+          "const": "robot.state"
         }
       ]
     },

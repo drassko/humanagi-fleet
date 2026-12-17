@@ -59,3 +59,4 @@ packages/robot-sim/.certs/
 # Robot-side shim (F-41): generated stubs and the agent fixture's generated code
 edge/shim/src/humanagi_shim/_gen/
 edge/shim/tests/fixtures/edge-comms-agent/generated/
+services/robot-link/.certs/

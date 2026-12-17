@@ -591,6 +591,14 @@ describe("the permission matrix (§14)", () => {
       ...signedIn(403),
       tenantAdmin: 404,
     },
+    // F-08: the state read needs fleet.view at the robot's site, which every
+    // role holds there; the robot has no presence yet, so it reads offline.
+    "GET /v1/sites/:siteId/robots/:robotId/state": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
     "GET /v1/robot-enrollment/ca": all(503),
     "POST /v1/robot-enrollment": all(503),
     // Run after the routes above: the tenant admin retires the robot; it then

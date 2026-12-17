@@ -57,3 +57,14 @@ export {
   type TxRunner,
 } from "./audit/outside-effect.js";
 export { LiveTenantMismatch, PgLiveBus, type PgLiveBusOptions } from "./live-pg.js";
+export {
+  certificateList,
+  DbError,
+  openDedicatedClient,
+  resetPresence,
+  writePresence,
+  type CurrentCertificate,
+  type DedicatedClient,
+  type PresenceChange,
+  type PresenceOptions,
+} from "./robot-link.js";

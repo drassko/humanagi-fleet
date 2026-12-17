@@ -12,7 +12,10 @@ interface Gap {
 }
 
 const RUNTIME_ROLES =
-  "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner')";
+  "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link', 'humanagi_robot_link_rw')";
+
+/** Tenant tables robot-link writes (F-08): their policy also names humanagi_robot_link_rw. */
+const ROBOT_LINK_TABLES = "('robot_presence', 'commands', 'telemetry_samples')";
 
 const TENANT_TABLES = `
   SELECT c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity
@@ -59,11 +62,13 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
        WHERE p.polcmd <> '*' OR NOT p.polpermissive
        UNION ALL
-       SELECT 'app.' || t.relname, 'tenant_isolation does not apply to exactly humanagi_tenant_rw and humanagi_owner' FROM t
+       SELECT 'app.' || t.relname, 'tenant_isolation does not apply to exactly its designed roles' FROM t
        JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
        WHERE (SELECT array_agg(r ORDER BY r) FROM unnest(p.polroles) r)
              IS DISTINCT FROM
-             (SELECT array_agg(oid ORDER BY oid) FROM pg_roles WHERE rolname IN ('humanagi_tenant_rw', 'humanagi_owner'))
+             (SELECT array_agg(oid ORDER BY oid) FROM pg_roles
+              WHERE rolname IN ('humanagi_tenant_rw', 'humanagi_owner')
+                 OR (rolname = 'humanagi_robot_link_rw' AND t.relname IN ${ROBOT_LINK_TABLES}))
        UNION ALL
        SELECT 'app.' || t.relname, 'tenant_isolation expression is not tenant_id = (SELECT app.current_tenant())' FROM t
        JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
@@ -117,7 +122,13 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        FROM (${TENANT_TABLES}) t
        JOIN pg_class c ON c.oid = t.oid
        CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
-       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform', 'humanagi_provisioner')`,
+       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link')
+       UNION ALL
+       SELECT 'app.' || t.relname, 'humanagi_robot_link_rw has ' || a.privilege_type || ' on a table it does not write'
+       FROM (${TENANT_TABLES}) t
+       JOIN pg_class c ON c.oid = t.oid
+       CROSS JOIN LATERAL aclexplode(c.relacl) a
+       WHERE a.grantee = 'humanagi_robot_link_rw'::regrole AND t.relname NOT IN ${ROBOT_LINK_TABLES}`,
       [],
     ],
     // SECURITY DEFINER functions: fixed search_path; owner neither superuser nor BYPASSRLS.
@@ -136,7 +147,8 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
       `WITH expected(rolname, may_login) AS (
          VALUES ('humanagi_owner', false), ('humanagi_tenant_rw', false),
                 ('humanagi_api', true), ('humanagi_platform', true), ('humanagi_provisioner', true),
-                ('humanagi_robot_gateway', false))
+                ('humanagi_robot_gateway', false), ('humanagi_robot_link_rw', false),
+                ('humanagi_robot_link', true))
        SELECT 'role ' || e.rolname AS object, 'missing' AS gap
        FROM expected e LEFT JOIN pg_roles r USING (rolname) WHERE r.oid IS NULL
        UNION ALL
@@ -155,7 +167,23 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        UNION ALL
        SELECT 'role ' || r.rolname, 'member of humanagi_tenant_rw with INHERIT TRUE'
        FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
-       WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND m.inherit_option`,
+       WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND m.inherit_option
+       UNION ALL
+       SELECT 'role humanagi_robot_link', 'not a member of humanagi_robot_link_rw with INHERIT FALSE, SET TRUE'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_auth_members m
+         WHERE m.roleid = 'humanagi_robot_link_rw'::regrole AND m.member = 'humanagi_robot_link'::regrole
+           AND NOT m.inherit_option AND m.set_option)
+       UNION ALL
+       SELECT 'role humanagi_robot_link', 'not a member of humanagi_robot_gateway with INHERIT TRUE'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_auth_members m
+         WHERE m.roleid = 'humanagi_robot_gateway'::regrole AND m.member = 'humanagi_robot_link'::regrole
+           AND m.inherit_option)
+       UNION ALL
+       SELECT 'role ' || r.rolname, 'member of humanagi_tenant_rw (robot-link must not reach api''s tenant role)'
+       FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+       WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND r.rolname IN ('humanagi_robot_link', 'humanagi_robot_link_rw')`,
       [],
     ],
   ];
@@ -376,6 +404,54 @@ describe("catalog and roles", () => {
     expect(role.rows[0]?.privileges).toEqual([]);
   });
 
+  // F-08: robot-link's presence table and its two cross-tenant functions.
+  it("grants on app.robot_presence are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.oid = 'app.robot_presence'::regclass AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "humanagi_robot_link_rw:INSERT",
+      "humanagi_robot_link_rw:SELECT",
+      "humanagi_robot_link_rw:UPDATE",
+      "humanagi_tenant_rw:SELECT",
+    ]);
+  });
+
+  it("robot-link's definer functions are for humanagi_robot_link only", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace AND p.proname LIKE 'robot\\_link\\_%'
+       ORDER BY p.proname`,
+    );
+    expect(result.rows).toEqual([
+      {
+        proname: "robot_link_certificates",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_robot_link"],
+      },
+      {
+        proname: "robot_link_reset_presence",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_robot_link"],
+      },
+    ]);
+  });
+
   it("humanagi_provisioner may execute exactly the provisioning functions and has no table privileges", async () => {
     const functions = await superuser.query<{ proname: string }>(
       `SELECT p.proname FROM pg_proc p
@@ -491,7 +567,7 @@ describe("catalog and roles", () => {
     const invoker = { prosecdef: false, search_path: true, lock_timeout: false, grantees: [] };
     const actual = Object.fromEntries(result.rows.map(({ proname, ...rest }) => [proname, rest]));
     expect(actual).toEqual({
-      audit_append: definer(["humanagi_tenant_rw"], true),
+      audit_append: definer(["humanagi_robot_link_rw", "humanagi_tenant_rw"], true),
       audit_bytes_v1: invoker,
       audit_chain_status: definer(["humanagi_tenant_rw"]),
       audit_chains: definer(["humanagi_api"]),
@@ -511,7 +587,7 @@ describe("catalog and roles", () => {
     });
   });
 
-  it.each(["humanagi_platform", "humanagi_provisioner"])(
+  it.each(["humanagi_platform", "humanagi_provisioner", "humanagi_robot_link"])(
     "%s has the same statement and idle limits as humanagi_api",
     async (role) => {
       const result = await superuser.query<{ setting: string }>(

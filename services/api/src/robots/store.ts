@@ -175,3 +175,46 @@ export function mapUniqueViolation(err: unknown): never {
   }
   throw err;
 }
+
+/** A robot's presence and latest state, as robot-link wrote them (F-08 §8). */
+export interface RobotStateRow {
+  connected: boolean;
+  online: boolean;
+  last_seen_at: Date | null;
+  activity: string | null;
+  paused: boolean;
+  run_id: string | null;
+  manual_run: boolean;
+  mission_result: string | null;
+  error_id: string | null;
+  error_since: Date | null;
+  battery_percent: number | null;
+  link_type: string | null;
+  signal_percent: number | null;
+}
+
+/**
+ * The state of a robot at a site; not-found when the robot is not at that site.
+ * A robot robot-link has never seen has no presence row: it is reported offline
+ * with nothing known.
+ */
+export async function robotState(
+  q: Query,
+  siteId: string,
+  robotId: string,
+): Promise<RobotStateRow> {
+  const rows = await q.query<RobotStateRow>(
+    `SELECT coalesce(p.connected, false) AS connected,
+       coalesce(p.connected AND p.online_until > now(), false) AS online,
+       p.last_seen_at, p.activity, coalesce(p.paused, false) AS paused, p.run_id,
+       coalesce(p.manual_run, false) AS manual_run, p.mission_result, p.error_id, p.error_since,
+       p.battery_percent, p.link_type, p.signal_percent
+     FROM app.robots r
+     LEFT JOIN app.robot_presence p ON p.tenant_id = r.tenant_id AND p.robot_id = r.id
+     WHERE r.id = $1 AND r.site_id = $2`,
+    [robotId, siteId],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new ProblemError("not-found");
+  return row;
+}

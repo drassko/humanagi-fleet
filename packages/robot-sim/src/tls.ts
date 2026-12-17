@@ -1,5 +1,5 @@
 // TLS 1.3 with mutual authentication for the robot link (CLAUDE.md §2 rule 13).
-import { ChannelCredentials, ServerCredentials, credentials } from "@grpc/grpc-js";
+import { ChannelCredentials, credentials } from "@grpc/grpc-js";
 import {
   checkServerIdentity,
   createSecureContext,
@@ -8,12 +8,9 @@ import {
 } from "node:tls";
 import { readFileSync } from "node:fs";
 
-/** PEM files of one party: its CA chain, certificate and key. */
-export interface TlsFiles {
-  ca: string;
-  cert: string;
-  key: string;
-}
+import type { TlsFiles } from "@humanagi/robot-identity/tls";
+
+export type { TlsFiles } from "@humanagi/robot-identity/tls";
 
 const SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
 
@@ -46,23 +43,4 @@ export function robotCredentials(
   });
 }
 
-/**
- * Server credentials with their own TLS 1.3 minimum (not the process-wide
- * tls.DEFAULT_MIN_VERSION) and a required, verified client certificate.
- */
-class Tls13ServerCredentials extends ServerCredentials {
-  constructor(context: SecureContextOptions) {
-    super(
-      { requestCert: true, rejectUnauthorized: true, minVersion: "TLSv1.3" },
-      { ...context, minVersion: "TLSv1.3" },
-    );
-  }
-
-  override _equals(other: ServerCredentials): boolean {
-    return other === this;
-  }
-}
-
-export function linkServerCredentials(files: TlsFiles): ServerCredentials {
-  return new Tls13ServerCredentials(read(files));
-}
+export { linkServerCredentials } from "@humanagi/robot-identity/tls";

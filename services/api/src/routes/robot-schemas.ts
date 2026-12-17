@@ -109,3 +109,33 @@ export const EnrollResultSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+/**
+ * A robot's current state (F-08 §8): presence and the latest StateSnapshot as
+ * robot-link wrote them. Revisions for commands come from here: `runId` for
+ * pause, resume, skip POI and end mission; `errorId` for reset.
+ */
+export const RobotStateSchema = Type.Object(
+  {
+    online: Type.Boolean(),
+    lastSeenAt: Type.Union([Timestamp, Type.Null()]),
+    activity: Type.Union([Type.String(), Type.Null()]),
+    paused: Type.Boolean(),
+    runId: Type.Union([Uuid, Type.Null()]),
+    manualRun: Type.Boolean(),
+    missionResult: Type.Union([Type.String(), Type.Null()]),
+    errorId: Type.Union([Type.String(), Type.Null()]),
+    errorSince: Type.Union([Timestamp, Type.Null()]),
+    batteryPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+    link: Type.Object(
+      {
+        type: Type.Union([Type.String(), Type.Null()]),
+        signalPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+    /** The latest telemetry sample's pose; null until telemetry is stored (F-08 build phase 4). */
+    pose: Type.Null(),
+  },
+  { additionalProperties: false },
+);

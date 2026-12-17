@@ -8,6 +8,7 @@ import { X509Certificate } from "node:crypto";
 import { Server, status, type ServerDuplexStream, type ServiceDefinition } from "@grpc/grpc-js";
 import { Envelope, RobotLinkService, type Command } from "@humanagi/proto";
 import { robotIdentity } from "../identity.js";
+import { LINK_KEEPALIVE } from "@humanagi/robot-identity/tls";
 import { linkServerCredentials, type TlsFiles } from "../tls.js";
 
 export const HELLO_TIMEOUT_MS = 5_000;
@@ -67,9 +68,11 @@ export class TestLinkServer {
 
   async listen(port = 0): Promise<number> {
     const server = new Server({
-      "grpc.keepalive_time_ms": this.opts.keepaliveTimeMs ?? 10_000,
-      "grpc.keepalive_timeout_ms": this.opts.keepaliveTimeoutMs ?? 5_000,
-      "grpc.keepalive_permit_without_calls": 1,
+      ...LINK_KEEPALIVE.server,
+      "grpc.keepalive_time_ms":
+        this.opts.keepaliveTimeMs ?? LINK_KEEPALIVE.server["grpc.keepalive_time_ms"],
+      "grpc.keepalive_timeout_ms":
+        this.opts.keepaliveTimeoutMs ?? LINK_KEEPALIVE.server["grpc.keepalive_timeout_ms"],
     });
     server.addService(SERVICE, {
       connect: (call: ServerDuplexStream<Envelope, Outgoing>) => this.onStream(call),

@@ -1,0 +1,214 @@
+/**
+ * One robot's stream (F-08 §6). The robot opens it (rule 1) and sends Hello,
+ * ClockProbe, StateSnapshot, MissionInventory, replayed events, then telemetry
+ * (R2). robot-link answers every ClockProbe at once from the clock that stamps
+ * Command.issued_at; the first answer makes the stream ready.
+ */
+import { randomUUID } from "node:crypto";
+import { status, type ServerDuplexStream } from "@grpc/grpc-js";
+import type { Envelope, Pose } from "@humanagi/proto";
+import type { Logger } from "@humanagi/shared";
+import type { PeerIdentity } from "./certs/identity.js";
+import type { PresenceSink, PresenceTarget } from "./presence.js";
+import type { Stats } from "./stats.js";
+
+export const HELLO_TIMEOUT_MS = 5_000;
+const SCHEMA = "humanagi.robot.v1";
+const HEADER_FIELDS = new Set(["messageId", "robotId", "tenantId", "seq", "sentAt", "schema"]);
+
+/** The body field of an Envelope, or "unknown" when none is set (an unknown body number, R11). */
+export function bodyOf(envelope: Envelope): string {
+  for (const [k, v] of Object.entries(envelope)) {
+    if (!HEADER_FIELDS.has(k) && v !== undefined) return k;
+  }
+  return "unknown";
+}
+
+export interface ConnectionDeps {
+  presence: PresenceSink;
+  stats: Stats;
+  log: Logger;
+  helloTimeoutMs?: number;
+  now?: () => Date;
+  /** Called once when the stream ends, for whatever reason. */
+  onEnd: (c: Connection, reason: string) => void;
+}
+
+export class Connection {
+  readonly id = randomUUID();
+  readonly openedAt = Date.now();
+  ready = false;
+  latestPose: Pose | undefined;
+  private open = true;
+  /** The reason given to close(); the call's own error event must not replace it. */
+  private closing: string | undefined;
+  private sawHello = false;
+  private seqOut = 0n;
+  private lastSeqIn = 0n;
+  private helloTimer: NodeJS.Timeout | undefined;
+  private expiryTimer: NodeJS.Timeout | undefined;
+  private readonly bodies = new Map<string, number>();
+  private readonly loggedUnknown = new Set<string>();
+  readonly log: Logger;
+
+  constructor(
+    readonly call: ServerDuplexStream<Envelope, Envelope>,
+    readonly identity: PeerIdentity,
+    readonly siteId: string,
+    private readonly deps: ConnectionDeps,
+  ) {
+    this.log = deps.log.child({
+      connection_id: this.id,
+      tenant_id: identity.tenantId,
+      robot_id: identity.robotId,
+    });
+  }
+
+  get target(): PresenceTarget {
+    return {
+      connectionId: this.id,
+      tenantId: this.identity.tenantId,
+      robotId: this.identity.robotId,
+      siteId: this.siteId,
+    };
+  }
+
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  start(): void {
+    this.helloTimer = setTimeout(
+      () => this.close("no_hello", status.DEADLINE_EXCEEDED, "no Hello within 5 s"),
+      this.deps.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
+    );
+    // Rule 2 of Goal 2: a connection ends at its certificate's expiry.
+    const untilExpiry = this.identity.notAfter.getTime() - Date.now();
+    this.expiryTimer = setTimeout(
+      () => this.close("certificate_expired", status.UNAUTHENTICATED, "certificate expired"),
+      Math.max(0, Math.min(untilExpiry, 2_147_483_647)),
+    );
+    this.call.on("data", (envelope: Envelope) => this.onData(envelope));
+    const ended = (): void => this.finish("closed");
+    this.call.on("end", ended);
+    this.call.on("error", ended);
+    this.call.on("cancelled", ended);
+    this.call.on("close", ended);
+  }
+
+  /** Sends one message; the Envelope header is filled here (R3: seq from 1 per connection). */
+  send(body: Partial<Envelope>): void {
+    if (!this.open) return;
+    this.seqOut += 1n;
+    this.call.write({
+      messageId: randomUUID(),
+      robotId: "",
+      tenantId: "",
+      schema: SCHEMA,
+      ...body,
+      seq: this.seqOut,
+      sentAt: new Date(),
+    });
+  }
+
+  /** Ends the stream with a gRPC status; `reason` is logged. */
+  close(reason: string, code: status, details: string): void {
+    if (!this.open) return;
+    this.closing = reason;
+    try {
+      this.call.emit("error", { code, details });
+    } catch {
+      // The call may already be gone.
+    }
+    this.finish(reason);
+  }
+
+  private finish(reason: string): void {
+    if (!this.open) return;
+    this.open = false;
+    const why = this.closing ?? reason;
+    clearTimeout(this.helloTimer);
+    clearTimeout(this.expiryTimer);
+    try {
+      this.call.end();
+    } catch {
+      // Already ended.
+    }
+    this.deps.onEnd(this, why);
+  }
+
+  /** Counts of each body received, for the close log line. */
+  bodyCounts(): Record<string, number> {
+    return Object.fromEntries(this.bodies);
+  }
+
+  private onData(envelope: Envelope): void {
+    if (!this.open) return;
+    // Every message names this robot and tenant, or leaves them empty after Hello.
+    const robotOk = envelope.robotId === "" || envelope.robotId === this.identity.robotId;
+    const tenantOk = envelope.tenantId === "" || envelope.tenantId === this.identity.tenantId;
+    if (!robotOk || !tenantOk) {
+      this.close("identity_mismatch", status.PERMISSION_DENIED, "message names another robot");
+      return;
+    }
+    if (envelope.seq !== this.lastSeqIn + 1n) {
+      this.deps.stats.inc("seq_gaps");
+      this.log.warn(
+        {
+          event: "robot_link.seq_gap",
+          expected: String(this.lastSeqIn + 1n),
+          got: String(envelope.seq),
+        },
+        "sequence gap from robot",
+      );
+    }
+    this.lastSeqIn = envelope.seq;
+    const body = bodyOf(envelope);
+    this.bodies.set(body, (this.bodies.get(body) ?? 0) + 1);
+
+    if (envelope.hello) {
+      if (!this.sawHello) {
+        this.sawHello = true;
+        clearTimeout(this.helloTimer);
+        this.log.info(
+          {
+            event: "robot_link.hello",
+            agent_kind: envelope.hello.agentKind,
+            agent_version: envelope.hello.agentVersion,
+          },
+          "robot said hello",
+        );
+      }
+      return;
+    }
+    if (envelope.clockProbe) {
+      this.send({
+        clockSample: { echoT0Ms: envelope.clockProbe.probeT0Ms, issuedAt: new Date() },
+      });
+      if (!this.ready) {
+        this.ready = true;
+        this.deps.presence.connected(this.target);
+      }
+      return;
+    }
+    if (envelope.state) {
+      this.deps.presence.snapshot(this.target, envelope.state);
+      return;
+    }
+    if (envelope.pose) {
+      this.latestPose = envelope.pose;
+      return;
+    }
+    if (envelope.event || envelope.inventory || envelope.ack) {
+      // Counted only: events and the inventory are not stored or published (R9;
+      // F-08 Non-Goals). Command answers are handled from build phase 3.
+      return;
+    }
+    // A body robot-link does not handle, or an unknown one: logged once per stream (R11).
+    if (!this.loggedUnknown.has(body)) {
+      this.loggedUnknown.add(body);
+      this.deps.stats.inc("unknown_bodies");
+      this.log.info({ event: "robot_link.unknown_body", body }, "body ignored");
+    }
+  }
+}

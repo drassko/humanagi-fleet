@@ -2,6 +2,7 @@
 # The api image (F-03). Build context: the repository root.
 #   install  workspace dependencies for @humanagi/api and what it depends on
 #   test     database tests (api-test, `pnpm test:db`), run on the internal network
+#   link-test  robot-link's stack tests (robot-link-test, `pnpm test:link`, F-08)
 #   deploy   production dependencies only, with @humanagi/shared copied in
 #   runtime  the api service: TypeScript source run through tsx (no compile step)
 
@@ -23,6 +24,15 @@ RUN pnpm install --frozen-lockfile --filter "@humanagi/api..."
 FROM install AS test
 ENV COREPACK_ENABLE_NETWORK=0
 CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:db"]
+
+# The link stack tests (F-08, `pnpm test:link`): as root, with the Docker CLI,
+# because they restart robot-link and stop PostgreSQL through the mounted Docker
+# socket. Dev and CI only (tools profile; ADR-0045's test-only exception).
+FROM install AS link-test
+USER root
+RUN apk add --no-cache docker-cli
+ENV COREPACK_ENABLE_NETWORK=0
+CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:link"]
 
 FROM install AS deploy
 # --legacy: pnpm 10's default deploy needs injectWorkspacePackages, which would

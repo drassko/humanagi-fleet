@@ -46,6 +46,18 @@ services:
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
       - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
 
+  # robot-link (F-08) with hot reload, like api. tsx watch reloads on changes
+  # under src/; after editing a workspace package, restart robot-link.
+  robot-link:
+    environment:
+      NODE_ENV: development
+    command: ["node_modules/.bin/tsx", "watch", "src/main.ts"]
+    volumes:
+      - ../../services/robot-link/src:/app/src:ro
+      - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+      - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
+      - ../../packages/robot-identity/src:/app/node_modules/@humanagi/robot-identity/src:ro
+
   # Plain Nginx with the configuration mounted from the repository: an edit needs
   # only `docker compose restart nginx`. Its own tag, so it never replaces the
   # production image built as humanagi/nginx:dev (F-02).

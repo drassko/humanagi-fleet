@@ -6,13 +6,15 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./tls": "./src/tls.ts"
   },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@grpc/grpc-js": "catalog:",
     "@peculiar/x509": "catalog:",
     "reflect-metadata": "catalog:"
   },

@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import type { CoreDb, TenantContext } from "./core.js";
+import type { Query, TxOptions } from "./audited-tx.js";
+import { DbError, writePresence } from "./robot-link.js";
+
+const TENANT = "7e000000-0000-4000-8000-000000000001";
+const ROBOT = "0b000000-0000-4000-8000-000000000001";
+const SITE = "51000000-0000-4000-8000-000000000001";
+
+function recordingCore(): {
+  core: CoreDb;
+  calls: { ctx: TenantContext; options?: TxOptions; sql: string[] }[];
+} {
+  const calls: { ctx: TenantContext; options?: TxOptions; sql: string[] }[] = [];
+  const core = {
+    tx: async <T>(ctx: TenantContext, fn: (q: Query) => Promise<T>, options?: TxOptions) => {
+      const call = { ctx, ...(options ? { options } : {}), sql: [] as string[] };
+      calls.push(call);
+      const q: Query = {
+        query: (sql: string) => {
+          call.sql.push(sql);
+          return Promise.resolve([]);
+        },
+        audit: () => ({ seq: 0n }),
+        afterCommit: () => undefined,
+      };
+      return fn(q);
+    },
+  } as unknown as CoreDb;
+  return { core, calls };
+}
+
+describe("writePresence", () => {
+  it("writes with the one fixed exempt reason, as actor system", async () => {
+    const { core, calls } = recordingCore();
+    await writePresence(
+      core,
+      TENANT,
+      { robotId: ROBOT, siteId: SITE, connected: true },
+      { requestId: "robot-link:c1" },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.options?.auditExempt).toBe("robot telemetry and presence");
+    expect(calls[0]?.ctx.actor).toEqual({ kind: "system" });
+    expect(calls[0]?.sql[0]).toContain(
+      "INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected)",
+    );
+    expect(calls[0]?.sql[0]).toContain(
+      "site_id = EXCLUDED.site_id, connected = EXCLUDED.connected",
+    );
+  });
+
+  it("names only the columns given", async () => {
+    const { core, calls } = recordingCore();
+    await writePresence(
+      core,
+      TENANT,
+      { robotId: ROBOT, siteId: SITE, lastSeenAt: new Date(0) },
+      { requestId: "r" },
+    );
+    expect(calls[0]?.sql[0]).not.toContain("connected");
+    expect(calls[0]?.sql[0]).toContain("last_seen_at");
+  });
+
+  it("publishes robot.state in the transaction when a bus is given", async () => {
+    const { core } = recordingCore();
+    const published: unknown[] = [];
+    const bus = {
+      publish: (event: unknown, tx: unknown) => {
+        published.push({ event, inTx: tx !== undefined });
+        return Promise.resolve();
+      },
+      subscribe: () => () => undefined,
+      close: () => Promise.resolve(),
+    };
+    await writePresence(
+      core,
+      TENANT,
+      { robotId: ROBOT, siteId: SITE, activity: "idle" },
+      { requestId: "r", bus },
+    );
+    expect(published).toHaveLength(1);
+    const [only] = published as { event: Record<string, unknown>; inTx: boolean }[];
+    expect(only?.inTx).toBe(true);
+    expect(only?.event).toMatchObject({
+      type: "robot.state",
+      tenantId: TENANT,
+      siteId: SITE,
+      robotId: ROBOT,
+    });
+  });
+});
+
+describe("DbError", () => {
+  it("keeps the SQLSTATE or Node code of its cause", () => {
+    expect(new DbError("x", { cause: Object.assign(new Error("y"), { code: "28P01" }) }).code).toBe(
+      "28P01",
+    );
+    expect(
+      new DbError("x", { cause: Object.assign(new Error("y"), { code: "ECONNREFUSED" }) }).code,
+    ).toBe("ECONNREFUSED");
+    expect(new DbError("x", { cause: new Error("no code") }).code).toBeUndefined();
+  });
+});

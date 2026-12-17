@@ -456,6 +456,9 @@ importers:
 
   packages/robot-identity:
     dependencies:
+      '@grpc/grpc-js':
+        specifier: 'catalog:'
+        version: 1.14.7
       '@peculiar/x509':
         specifier: 'catalog:'
         version: 3.1.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(asn1js@4.1.0)
@@ -580,6 +583,9 @@ importers:
         specifier: 'catalog:'
         version: 8.14.1
     devDependencies:
+      '@humanagi/robot-sim':
+        specifier: workspace:*
+        version: link:../../packages/robot-sim
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
@@ -614,10 +620,28 @@ importers:
 
   services/robot-link:
     dependencies:
+      '@grpc/grpc-js':
+        specifier: 'catalog:'
+        version: 1.14.7
+      '@humanagi/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@humanagi/proto':
+        specifier: workspace:*
+        version: link:../../packages/proto
+      '@humanagi/robot-identity':
+        specifier: workspace:*
+        version: link:../../packages/robot-identity
       '@humanagi/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.16
     devDependencies:
+      '@humanagi/robot-sim':
+        specifier: workspace:*
+        version: link:../../packages/robot-sim
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5

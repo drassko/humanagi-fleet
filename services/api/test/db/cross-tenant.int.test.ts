@@ -10,6 +10,7 @@ import {
   resetTenantTables,
   rowBuilders,
   SEED,
+  seedPresence,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
@@ -40,12 +41,20 @@ afterAll(async () => {
 beforeEach(async () => {
   await resetTenantTables(superuser);
   seed = await seedTwoTenants(platform, db);
+  await seedPresence(superuser, seed);
 });
 
-/** One row ID of `table` that belongs to `tenantId`, read as the superuser. */
+/**
+ * The column that identifies a row within a tenant: `id`, except for tables
+ * keyed by (tenant_id, robot_id) (F-08: one presence row per robot).
+ */
+const KEY: Record<string, string> = { robot_presence: "robot_id" };
+const keyOf = (table: string): string => KEY[table] ?? "id";
+
+/** One row key of `table` that belongs to `tenantId`, read as the superuser. */
 async function rowOf(table: string, tenantId: string): Promise<string> {
   const result = await superuser.query<{ id: string }>(
-    `SELECT id FROM app.${table} WHERE tenant_id = $1 LIMIT 1`,
+    `SELECT ${keyOf(table)} AS id FROM app.${table} WHERE tenant_id = $1 LIMIT 1`,
     [tenantId],
   );
   const row = result.rows[0];
@@ -58,7 +67,18 @@ async function rowOf(table: string, tenantId: string): Promise<string> {
  * tokens are history). A DELETE on them is refused outright (42501) instead of
  * matching no rows.
  */
-const NO_DELETE = new Set(["robots", "robot_certificates", "robot_enrollment_tokens"]);
+const NO_DELETE = new Set([
+  "robots",
+  "robot_certificates",
+  "robot_enrollment_tokens",
+  "robot_presence",
+]);
+
+/**
+ * Tenant tables api's tenant role may read but not update (F-08: robot-link
+ * writes presence). An UPDATE on them is refused outright (42501).
+ */
+const NO_UPDATE = new Set(["robot_presence"]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {
   return db.tx(
@@ -83,7 +103,9 @@ describe("tenant tables", () => {
 describe.each(tables)("under tenant A's context: %s", (table) => {
   it("selecting B's row by ID returns nothing", async () => {
     const idB = await rowOf(table, seed.B.tenantId);
-    const rows = await underA((q) => q.query(`SELECT id FROM app.${table} WHERE id = $1`, [idB]));
+    const rows = await underA((q) =>
+      q.query(`SELECT ${keyOf(table)} FROM app.${table} WHERE ${keyOf(table)} = $1`, [idB]),
+    );
     expect(rows).toEqual([]);
   });
 
@@ -107,18 +129,31 @@ describe.each(tables)("under tenant A's context: %s", (table) => {
 
   it("updating or deleting B's row affects no rows", async () => {
     const idB = await rowOf(table, seed.B.tenantId);
-    const updated = await underA((q) =>
-      q.query(`UPDATE app.${table} SET tenant_id = tenant_id WHERE id = $1 RETURNING id`, [idB]),
-    );
-    expect(updated).toEqual([]);
+    const key = keyOf(table);
+    if (NO_UPDATE.has(table)) {
+      await expectSqlState(
+        underA((q) =>
+          q.query(`UPDATE app.${table} SET tenant_id = tenant_id WHERE ${key} = $1`, [idB]),
+        ),
+        "42501",
+      );
+    } else {
+      const updated = await underA((q) =>
+        q.query(
+          `UPDATE app.${table} SET tenant_id = tenant_id WHERE ${key} = $1 RETURNING ${key}`,
+          [idB],
+        ),
+      );
+      expect(updated).toEqual([]);
+    }
     if (NO_DELETE.has(table)) {
       await expectSqlState(
-        underA((q) => q.query(`DELETE FROM app.${table} WHERE id = $1`, [idB])),
+        underA((q) => q.query(`DELETE FROM app.${table} WHERE ${key} = $1`, [idB])),
         "42501",
       );
     } else {
       const deleted = await underA((q) =>
-        q.query(`DELETE FROM app.${table} WHERE id = $1 RETURNING id`, [idB]),
+        q.query(`DELETE FROM app.${table} WHERE ${key} = $1 RETURNING ${key}`, [idB]),
       );
       expect(deleted).toEqual([]);
     }
@@ -129,7 +164,10 @@ describe.each(tables)("under tenant A's context: %s", (table) => {
     const idA = await rowOf(table, seed.A.tenantId);
     await expectSqlState(
       underA((q) =>
-        q.query(`UPDATE app.${table} SET tenant_id = $1 WHERE id = $2`, [seed.B.tenantId, idA]),
+        q.query(`UPDATE app.${table} SET tenant_id = $1 WHERE ${keyOf(table)} = $2`, [
+          seed.B.tenantId,
+          idA,
+        ]),
       ),
       "42501",
     );

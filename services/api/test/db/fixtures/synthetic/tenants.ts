@@ -158,6 +158,72 @@ export async function seedRobot(
   return { robotId, tokenId, certificateId };
 }
 
+/** A certificate issued by the signer core (`issueRobotCertificate`), as stored. */
+export interface IssuedForSeed {
+  certificatePem: string;
+  serialHex: string;
+  fingerprintSha256: Buffer;
+  publicKeySha256: Buffer;
+  notBefore: Date;
+  notAfter: Date;
+  issuerKeyId: string;
+}
+
+/**
+ * A robot whose current certificate is a real one (F-08's link tests), with
+ * the used enrollment token it was issued for. `robotId` is chosen by the
+ * caller, because the certificate names it. Inside db.tx with SEED.
+ */
+export async function seedRobotWithCertificate(
+  q: Query,
+  tenantId: string,
+  siteId: string,
+  createdBy: string,
+  robotId: string,
+  name: string,
+  issued: IssuedForSeed,
+): Promise<{ certificateId: string }> {
+  await q.query(
+    `INSERT INTO app.robots (id, tenant_id, site_id, name, model_id, hardware_serial, role, created_by)
+     VALUES ($1, $2, $3, $4, ${MODEL_A2W}, $5, 'inspection', $6)`,
+    [robotId, tenantId, siteId, name, `SN-${robotId}`, createdBy],
+  );
+  const tokenId = await one(
+    q,
+    `INSERT INTO app.robot_enrollment_tokens (tenant_id, robot_id, secret_sha256, issued_by, expires_at)
+     VALUES ($1, $2, ${RANDOM_32}, $3, now() + interval '1 day') RETURNING id`,
+    [tenantId, robotId, createdBy],
+  );
+  const certificateId = await one(
+    q,
+    `INSERT INTO app.robot_certificates (tenant_id, robot_id, serial_hex, fingerprint_sha256,
+       public_key_sha256, not_before, not_after, issuer_key_id, certificate_pem, token_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    [
+      tenantId,
+      robotId,
+      issued.serialHex,
+      issued.fingerprintSha256,
+      issued.publicKeySha256,
+      issued.notBefore,
+      issued.notAfter,
+      issued.issuerKeyId,
+      issued.certificatePem,
+      tokenId,
+    ],
+  );
+  await q.query(
+    `UPDATE app.robot_enrollment_tokens SET used_at = now(), bound_public_key_sha256 = $3,
+       certificate_id = $2 WHERE id = $1`,
+    [tokenId, certificateId, issued.publicKeySha256],
+  );
+  await q.query("UPDATE app.robots SET current_certificate_id = $2 WHERE id = $1", [
+    robotId,
+    certificateId,
+  ]);
+  return { certificateId };
+}
+
 /** The seeded site and robot of a tenant, for the row builders. */
 function tenantOf(seed: Seeded, tenantId: string): SeededTenant {
   return tenantId === seed.A.tenantId ? seed.A : seed.B;
@@ -209,7 +275,27 @@ export const rowBuilders: Record<
             'ab', 'synthetic', $3, now(), 'superseded') RETURNING id`,
     params: [tenantId, tenantOf(seed, tenantId).robotId, tenantOf(seed, tenantId).tokenId],
   }),
+  // F-08: robot-link writes presence; api's tenant role only reads it, so this
+  // INSERT is refused for any tenant (42501), as the test expects.
+  robot_presence: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id) VALUES ($1, $2, $3)`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId, tenantOf(seed, tenantId).siteIds[0]],
+  }),
 };
+
+/**
+ * Presence rows for the seeded robots (F-08), written as the superuser: only
+ * robot-link's tenant role may write presence.
+ */
+export async function seedPresence(superuser: pg.Client, seed: Seeded): Promise<void> {
+  for (const t of [seed.A, seed.B]) {
+    await superuser.query(
+      `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until, activity)
+       VALUES ($1, $2, $3, true, now() + interval '1 minute', 'idle')`,
+      [t.tenantId, t.robotId, t.siteIds[0]],
+    );
+  }
+}
 
 const PLATFORM_AUDIT_TABLES = ["platform_audit_events", "platform_audit_head"];
 /** Platform catalogues seeded by migrations, which the reset keeps (F-07: the robot models). */

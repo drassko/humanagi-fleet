@@ -17,7 +17,11 @@ export const LiveEventSchema = Type.Object(
   {
     v: Type.Literal(1),
     // Written out so TypeBox infers the union; a test checks it matches LIVE_EVENT_TYPES.
-    type: Type.Union([Type.Literal("test.ping"), Type.Literal("robot.certificate.changed")]),
+    type: Type.Union([
+      Type.Literal("test.ping"),
+      Type.Literal("robot.certificate.changed"),
+      Type.Literal("robot.state"),
+    ]),
     tenantId: Uuid,
     siteId: Uuid,
     robotId: Type.Optional(Uuid),

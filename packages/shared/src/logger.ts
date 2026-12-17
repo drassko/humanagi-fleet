@@ -4,13 +4,16 @@ import { pino, type DestinationStream, type Logger } from "pino";
 /**
  * Structured JSON logging shared by every TypeScript service (CLAUDE.md §5.3).
  * Field names are the same in the Python workers: service, request_id,
- * correlation_id, tenant_id, robot_id.
+ * correlation_id, tenant_id, robot_id; robot-link adds connection_id and
+ * command_id (F-08).
  */
 export interface LogContext {
   request_id?: string;
   correlation_id?: string;
   tenant_id?: string;
   robot_id?: string;
+  connection_id?: string;
+  command_id?: string;
 }
 
 /**

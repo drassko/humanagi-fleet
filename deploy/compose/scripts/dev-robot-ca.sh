@@ -21,8 +21,17 @@
 #                        hostname; reissued when the name changes
 #   api                  copies intermediate.pem, intermediate.key and root.pem
 #                        into deploy/compose/certs/api-robot-ca/ for api's signer
+#   robot-link <name>    deploy/compose/certs/robot-link/robot-server.pem (with
+#                        the intermediate), robot-server.key and robot-chain.pem
+#                        for robot-link: DNS SANs robot-link, <name> (the robot
+#                        hostname) and localhost; reissued when the name changes (F-08)
+#   probe-client         deploy/compose/certs/probe-client/cert.pem, key.pem and
+#                        root.pem: one client certificate for an unregistered
+#                        robot, used only by check-isolation.sh to prove a
+#                        TLS 1.3 handshake with robot-link (F-08)
 # Robot certificates come from enrollment, or in tests from the signer core
-# (packages/robot-identity); this script issues none.
+# (packages/robot-identity); this script issues none, except the probe client,
+# which names no registered robot, so robot-link refuses its stream.
 # --out defaults to deploy/compose/dev-robot-ca (git-ignored, mode 700). Keys in
 # it are mode 600; keys copied into mounted folders are 644, because containers
 # run as other users than the one who owns the checkout (as dev-certs.sh does).
@@ -228,7 +237,38 @@ subjectAltName=DNS:$1"
     chmod 644 "$dir/intermediate.pem" "$dir/intermediate.key" "$dir/root.pem"
     say "copied the intermediate and root to $dir for api."
     ;;
+  robot-link)
+    need_ca
+    [ $# -eq 1 ] || die "usage: robot-link <robot hostname>"
+    [[ $1 =~ ^[A-Za-z0-9.-]+$ ]] || die "the robot hostname must be a DNS name (ADR-0042), not an address"
+    dir="$repo_root/deploy/compose/certs/robot-link"
+    mkdir -p "$dir"
+    if [ -f "$dir/robot-server.pem" ] &&
+      openssl x509 -in "$dir/robot-server.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$1,"; then
+      cp "$chain" "$dir/robot-chain.pem"
+      exit 0
+    fi
+    issue "$dir/.server" robot-link "extendedKeyUsage=serverAuth
+subjectAltName=DNS:robot-link,DNS:$1,DNS:localhost"
+    mv "$dir/.server/cert.pem" "$dir/robot-server.pem"
+    mv "$dir/.server/key.pem" "$dir/robot-server.key"
+    rm -rf "$dir/.server"
+    cp "$chain" "$dir/robot-chain.pem"
+    chmod 644 "$dir/robot-server.key" "$dir/robot-server.pem" "$dir/robot-chain.pem"
+    say "issued robot-link's server certificate for robot-link and $1."
+    ;;
+  probe-client)
+    need_ca
+    dir="$repo_root/deploy/compose/certs/probe-client"
+    if [ ! -f "$dir/cert.pem" ]; then
+      issue "$dir" probe-client "extendedKeyUsage=clientAuth
+subjectAltName=$(robot_san "$neg_tenant" 00000000-0000-4000-8000-0000000000f3)"
+      say "issued the isolation probe's client certificate."
+    fi
+    cp "$root_cert" "$dir/root.pem"
+    chmod 644 "$dir/key.pem" "$dir/cert.pem" "$dir/root.pem"
+    ;;
   *)
-    die "unknown subcommand: $cmd (init, server, negatives, nginx, api)"
+    die "unknown subcommand: $cmd (init, server, negatives, nginx, api, robot-link, probe-client)"
     ;;
 esac

@@ -11,9 +11,12 @@ robot_hostname=$(grep '^ROBOT_HOSTNAME_NAME=' .env | cut -d= -f2)
 bash scripts/dev-robot-ca.sh init
 bash scripts/dev-robot-ca.sh nginx "$robot_hostname"
 bash scripts/dev-robot-ca.sh api
+# robot-link's robot-facing certificate and the isolation probe's client (F-08).
+bash scripts/dev-robot-ca.sh robot-link "$robot_hostname"
+bash scripts/dev-robot-ca.sh probe-client
 compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 "${compose[@]}" pull --quiet --ignore-buildable
-"${compose[@]}" build api nginx console-dev
+"${compose[@]}" build api robot-link nginx console-dev
 # The 120 s budget starts here: image pulls and builds are excluded.
 started=$(date +%s)
 # Migrations and role provisioning are explicit steps (F-03, T6). Each starts

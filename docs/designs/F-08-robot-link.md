@@ -1,7 +1,7 @@
 # F-08 robot-link service
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phase 1 done). Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
+*   **Status:** Building (build phases 1 and 2 done). Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
 *   **Date:** 2026-12-17
 *   **Backlog item:** F-08 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1378,6 +1378,53 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
   - `pnpm lint`, `typecheck` and `test` pass in every workspace (`packages/db` 35 tests, `api` 414);
   - `pnpm test:db` passes all 403 database tests in the rebuilt `api-test` image, so the image packs the new package;
   - `check:docs`, `check:workspaces`, `check:live`, and the `tools/` tests.
+
+### Build phase 2 (2026-12-17)
+
+- **Module layout.**
+  - The one-stream-per-robot registry lives in `LinkServer` (`server.ts`) as a map; there is no separate `registry.ts`.
+  - `repo.ts` is not created yet: build phase 2 has no queries of `robot-link`'s own beyond the package methods. It comes with the command path in build phase 3.
+- **A bug the connection tests found.** `Connection.close()` emits the gRPC error, and the stream's own error listener then ended the connection first, with reason `closed`. Every disconnect would have been logged as `closed`, not as `replaced`, `no_hello` or a refusal. `close()` now records its reason before emitting the error.
+- **The certificate cache.**
+  - **Reload timing:** the 30 s reload, the 5 s retry and the 200 ms debounce, as designed.
+  - **Reconnect set:** reset after each successful load to the robots connected at that moment; a robot connecting while the cache is fresh is added to it.
+  - **Error classes:** a pool or connection timeout without a SQLSTATE counts as an outage, tested; SQLSTATE 28P01 fails closed, tested.
+- **Presence.**
+  - `error_since` is set when an `error_id` first appears, and cleared with it.
+  - A replaced stream leaves presence to its successor, so R10 never writes "disconnected" for a robot that is still connected.
+- **TLS and keepalive.**
+  - `LINK_KEEPALIVE` in `@humanagi/robot-identity/tls` holds the values `TestLinkServer` and `SimRobot` used inline before. `robot-sim` now imports it, so the test server runs with the production settings.
+  - `packages/proto` gained a `files` field that includes `gen/ts`, so `pnpm deploy` packs the generated code into the `robot-link` image.
+- **The state read** returns `pose: null` until build phase 4.
+- **The permission matrix** (`test/auth/sessions.int.test.ts`) lists the state read: tenant admin, site manager and viewer at the robot's site get 200; every other session gets 403.
+- **Link stack tests.**
+  - **Placement:** `services/api/test/link/*.link.test.ts`, run by `robot-link-test`. That container is built from a new `link-test` stage of `services/api/Dockerfile`: the `install` stage plus `docker-cli`, run as root because of the Docker socket.
+  - **No table reset:** each test file seeds a fresh tenant and its robots, so the shim fixture's robot survives for the host-side shim test.
+  - **Revocation:** done as F-07's revoke does it in the database, by ending the certificate and clearing the robot's current certificate. Then `robot.certificate.changed` is published as `api`, instead of going through `api`'s route with a session. The cut-off measured is the same.
+  - **Early reload after seeding:** `seedFleet` publishes `robot.certificate.changed`, as `api` does on enrollment, so `robot-link` reloads at once. Without it, a just-seeded robot was refused as `not_current` until the next 30 s reload.
+  - **State latency:** measured from a robot dialling to its first `robot.state` event at a LiveBus subscriber: under 3 s, covering TLS, `Hello`, the clock answer, the presence write and NOTIFY. The change-to-event path itself (a changed snapshot is written and published in one transaction) is covered by the presence unit tests.
+  - **Measured locally:**
+    - revocation with the event: 0.33 s;
+    - revocation without it, through the regular reload: 30.0 s;
+    - the 200-robot storm: all 200 online, `robot-link` restarted, and all 200 back, the whole test in 4.1 s, with no error lines and `robot-link`'s connections within 9.
+- **The shim against the real `robot-link`.**
+  - `packages/robot-sim/src/shim-real-link.test.ts` runs the F-41 harness on the host with the certificate the link fixture wrote. The harness reads the files from its fixed robot folder; the shim presents the certificate's own identity.
+  - It passed locally in 2 s: admitted, presence recorded.
+- **CI.**
+  - A new `robot-link-stack` job runs `dev.sh`, then `pnpm test:link`, then the shim's environment on Python 3.10 and the shim test.
+  - `compose-stack` starts `robot-link` through `dev.sh` and runs the isolation probes.
+- **Isolation, run locally:** `robot-link` refuses TLS 1.2 and a client without a certificate, completes a verified TLS 1.3 handshake with the probe client's certificate (answer 415: HTTP/2 without gRPC), and reaches PostgreSQL over TLS 1.3 only. On Docker Desktop its route out is reported as the known exception that `nginx` already has.
+- **Dev.**
+  - `pnpm dev` builds and starts `robot-link`.
+  - `dev-secrets.sh` adds the five new `.env` keys to an existing `.env`.
+  - In the local run, Keycloak lost its database connections when the stack was recreated, and `realm-provision` answered 500 until Keycloak was restarted. CI starts from a clean stack.
+- **Gate:**
+  - `pnpm lint`, `typecheck` and `test` in every workspace (`robot-link` 56, `packages/db` 39, `api` 414);
+  - `pnpm test:db`: 425 tests;
+  - `pnpm test:link`: 6 tests;
+  - the shim test;
+  - `check-isolation.sh`;
+  - `check:docs`, `check:workspaces`, `check:live`, and the migration checks.
 
 ## Review history
 

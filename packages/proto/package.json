@@ -7,6 +7,11 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "gen/ts"
+  ],
   "scripts": {
     "generate": "buf generate",
     "prepare": "buf generate",

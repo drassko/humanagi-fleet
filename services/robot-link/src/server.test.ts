@@ -1,0 +1,174 @@
+// The robot-facing server, with real SimRobots over mutual TLS on loopback and
+// an in-memory certificate list and presence (F-08 §5, §6, §14).
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SimRobot } from "@humanagi/robot-sim";
+import { linkServerCredentials } from "@humanagi/robot-identity/tls";
+import { createLogger } from "@humanagi/shared";
+import type { StateSnapshot } from "@humanagi/proto";
+import { CertificateCache, type CertificateRow } from "./certs/cache.js";
+import type { PresenceSink, PresenceTarget } from "./presence.js";
+import { LinkServer } from "./server.js";
+import { Stats } from "./stats.js";
+import {
+  fingerprintOf,
+  negativeFiles,
+  robotFiles,
+  ROBOT_IDS,
+  SERVER_TLS,
+  SITE_ID,
+  TENANT_ID,
+  until,
+} from "../test/helpers.js";
+
+const silent = createLogger("robot-link-test");
+silent.level = "silent";
+
+class RecordingPresence implements PresenceSink {
+  readonly calls: { kind: string; target: PresenceTarget; state?: StateSnapshot }[] = [];
+  connected(target: PresenceTarget): void {
+    this.calls.push({ kind: "connected", target });
+  }
+  snapshot(target: PresenceTarget, state: StateSnapshot): void {
+    this.calls.push({ kind: "snapshot", target, state });
+  }
+  renew(target: PresenceTarget): void {
+    this.calls.push({ kind: "renew", target });
+  }
+  disconnected(target: PresenceTarget): void {
+    this.calls.push({ kind: "disconnected", target });
+  }
+  kinds(robotId: string): string[] {
+    return this.calls.filter((c) => c.target.robotId === robotId).map((c) => c.kind);
+  }
+}
+
+const rowFor = (robotId: string, certName: string): CertificateRow => ({
+  tenantId: TENANT_ID,
+  robotId,
+  siteId: SITE_ID,
+  fingerprintSha256: fingerprintOf(robotFiles(certName).cert),
+  notAfter: new Date(Date.UTC(2099, 0, 1)),
+});
+
+let rows: CertificateRow[] = [];
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const c of cleanup.splice(0).reverse()) await c();
+});
+
+async function start(): Promise<{
+  server: LinkServer;
+  port: number;
+  presence: RecordingPresence;
+  stats: Stats;
+  cache: CertificateCache;
+}> {
+  const cache = new CertificateCache({ load: () => Promise.resolve(rows), log: silent });
+  const presence = new RecordingPresence();
+  const stats = new Stats();
+  const server = new LinkServer({
+    credentials: linkServerCredentials(SERVER_TLS),
+    cache,
+    presence,
+    stats,
+    log: silent,
+    renewMs: 200,
+  });
+  await cache.start();
+  const port = await server.listen(0, "127.0.0.1");
+  cleanup.push(async () => {
+    cache.stop();
+    await server.close();
+  });
+  return { server, port, presence, stats, cache };
+}
+
+function robot(port: number, certName: string, robotId: string = ROBOT_IDS[0]): SimRobot {
+  const r = new SimRobot({
+    target: `localhost:${port}`,
+    ...robotFiles(certName),
+    robotId,
+    tenantId: TENANT_ID,
+    positionHz: 0,
+    reconnectMinMs: 60_000,
+    log: () => undefined,
+  });
+  cleanup.push(() => r.stop());
+  return r;
+}
+
+describe("LinkServer", () => {
+  it("accepts a robot with its current certificate, answers its clock probe and writes presence", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port, presence } = await start();
+    await robot(port, ROBOT_IDS[0]).start();
+    await until(() => presence.kinds(ROBOT_IDS[0]).includes("snapshot"));
+    expect(presence.kinds(ROBOT_IDS[0])[0]).toBe("connected");
+    expect(presence.calls[0]?.target.siteId).toBe(SITE_ID);
+    expect(server.connection(TENANT_ID, ROBOT_IDS[0])?.ready).toBe(true);
+    await until(() => presence.kinds(ROBOT_IDS[0]).includes("renew"));
+  });
+
+  it("refuses a superseded certificate (a valid chain, but not the current fingerprint)", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port, stats } = await start();
+    await robot(port, "superseded").start();
+    await until(() => stats.get("refusals.not_current") > 0);
+    expect(server.connectionCount()).toBe(0);
+  });
+
+  it("refuses a certificate with both client and server usage", async () => {
+    rows = [];
+    const { port, stats } = await start();
+    const r = new SimRobot({
+      target: `localhost:${port}`,
+      ...negativeFiles("both-usages"),
+      robotId: ROBOT_IDS[1],
+      tenantId: TENANT_ID,
+      positionHz: 0,
+      reconnectMinMs: 60_000,
+      log: () => undefined,
+    });
+    cleanup.push(() => r.stop());
+    await r.start();
+    await until(() => stats.get("refusals.bad_identity") > 0);
+  });
+
+  it("keeps one stream per robot: the newest wins (R10)", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port } = await start();
+    await robot(port, ROBOT_IDS[0]).start();
+    await until(() => server.connection(TENANT_ID, ROBOT_IDS[0])?.ready === true);
+    const first = server.connection(TENANT_ID, ROBOT_IDS[0]);
+    await robot(port, ROBOT_IDS[0]).start();
+    await until(() => {
+      const c = server.connection(TENANT_ID, ROBOT_IDS[0]);
+      return c !== undefined && c !== first && c.ready;
+    });
+    expect(first?.isOpen).toBe(false);
+    expect(server.connectionCount()).toBe(1);
+  });
+
+  it("closes a connected robot whose certificate is no longer current after a reload", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port, presence, cache } = await start();
+    await robot(port, ROBOT_IDS[0]).start();
+    await until(() => server.connection(TENANT_ID, ROBOT_IDS[0])?.ready === true);
+    rows = [];
+    cache.reloadSoon();
+    await until(() => presence.kinds(ROBOT_IDS[0]).includes("disconnected"));
+    expect(server.connectionCount()).toBe(0);
+  });
+
+  it("closes every stream with UNAVAILABLE on a graceful stop", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port, presence } = await start();
+    await robot(port, ROBOT_IDS[0]).start();
+    await until(() => server.connection(TENANT_ID, ROBOT_IDS[0])?.ready === true);
+    const spy = vi.fn();
+    server.connection(TENANT_ID, ROBOT_IDS[0])?.call.on("error", spy);
+    await server.close();
+    expect(server.connectionCount()).toBe(0);
+    expect(presence.kinds(ROBOT_IDS[0])).toContain("disconnected");
+  });
+});

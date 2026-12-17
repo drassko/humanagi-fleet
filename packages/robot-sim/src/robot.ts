@@ -1,5 +1,6 @@
 // The simulated robot (F-06): a v1 robot that follows rules R1–R11 of
 // packages/proto/README.md against a RobotLink server, over mutual TLS.
+import { LINK_KEEPALIVE } from "@humanagi/robot-identity/tls";
 import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { ClientDuplexStream } from "@grpc/grpc-js";
@@ -283,9 +284,7 @@ export class SimRobot {
     this.client = new RobotLinkClient(target, robotCredentials(this.opts), {
       "grpc.ssl_target_name_override": serverName,
       "grpc.default_authority": serverName,
-      "grpc.keepalive_time_ms": 10_000,
-      "grpc.keepalive_timeout_ms": 5_000,
-      "grpc.keepalive_permit_without_calls": 1,
+      ...LINK_KEEPALIVE.client,
       "grpc.initial_reconnect_backoff_ms": this.opts.reconnectMinMs ?? 500,
       "grpc.max_reconnect_backoff_ms": MAX_BACKOFF_MS,
     });

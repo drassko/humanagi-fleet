@@ -13,6 +13,8 @@ export const LIVE_EVENT_TYPES = [
   "test.ping",
   // F-07: a robot's current certificate changed (issued, revoked, retired); carries robotId.
   "robot.certificate.changed",
+  // F-08: a robot's presence or state changed (connected, activity, run, error, battery, link); carries robotId.
+  "robot.state",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 

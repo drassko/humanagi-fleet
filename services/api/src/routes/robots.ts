@@ -4,6 +4,7 @@
  * site. `robots.manage` is held by tenant admins and site managers at their
  * sites. Every handler loads the robot by ID and site in the same transaction
  * (`robotAtSite`), so a person never reaches a robot of another site.
+ * F-08 adds the state read (`fleet.view`; design F-08 §8).
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { canAtSite } from "@humanagi/shared/access";
@@ -19,6 +20,7 @@ import {
   pgCode,
   robotAtSite,
   robotById,
+  robotState,
   toRobot,
 } from "../robots/store.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
@@ -29,6 +31,7 @@ import {
   RobotModelListSchema,
   RobotParams,
   RobotSchema,
+  RobotStateSchema,
   UpdateRobotBody,
 } from "./robot-schemas.js";
 import { DEFAULT_LIMIT, PageQuery, SiteParams } from "./schemas.js";
@@ -39,6 +42,7 @@ export interface RobotRouteOptions {
 }
 
 const manage = { name: "robots.manage" as const, level: "site" as const, siteParam: "siteId" };
+const view = { name: "fleet.view" as const, level: "site" as const, siteParam: "siteId" };
 
 function personOf(request: FastifyRequest): string {
   const id = request.principal?.personId;
@@ -215,6 +219,37 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
         request.tenantTx(async (q) =>
           toRobot(await robotAtSite(q, request.params.siteId, request.params.robotId), now()),
         ),
+    );
+
+    r.get(
+      "/v1/sites/:siteId/robots/:robotId/state",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A robot's current state, as robot-link reports it (F-08)",
+          security: [{ consoleSession: [] }],
+          params: RobotParams,
+          response: { 200: RobotStateSchema },
+        },
+      },
+      (request) =>
+        request.tenantTx(async (q) => {
+          const s = await robotState(q, request.params.siteId, request.params.robotId);
+          return {
+            online: s.online,
+            lastSeenAt: s.last_seen_at?.toISOString() ?? null,
+            activity: s.activity,
+            paused: s.paused,
+            runId: s.run_id,
+            manualRun: s.manual_run,
+            missionResult: s.mission_result,
+            errorId: s.error_id,
+            errorSince: s.error_since?.toISOString() ?? null,
+            batteryPercent: s.battery_percent,
+            link: { type: s.link_type, signalPercent: s.signal_percent },
+            pose: null,
+          };
+        }),
     );
 
     r.patch(

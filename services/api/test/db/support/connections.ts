@@ -5,13 +5,19 @@ import pg from "pg";
 import { expect } from "vitest";
 import type { DbConfig } from "../../../src/config.js";
 
-export type TestRole = "postgres" | "humanagi_api" | "humanagi_platform" | "humanagi_provisioner";
+export type TestRole =
+  | "postgres"
+  | "humanagi_api"
+  | "humanagi_platform"
+  | "humanagi_provisioner"
+  | "humanagi_robot_link";
 
 const PASSWORD_VARIABLE: Record<TestRole, string> = {
   postgres: "TEST_SUPERUSER_PASSWORD",
   humanagi_api: "API_DB_PASSWORD",
   humanagi_platform: "PLATFORM_DB_PASSWORD",
   humanagi_provisioner: "PROVISIONER_DB_PASSWORD",
+  humanagi_robot_link: "ROBOT_LINK_DB_PASSWORD",
 };
 
 function env(name: string): string {
