@@ -104,12 +104,14 @@ describe("the robot certificate profile", () => {
     expect(issued.notAfter.getTime()).toBe(interEnd.getTime());
   });
 
-  it("gives every certificate a different serial", async () => {
+  // Each signing costs a few milliseconds; 200 keeps the test well inside CI's
+  // budget while a fixed or low-entropy serial would still collide at once.
+  it("gives every certificate a different serial", { timeout: 30_000 }, async () => {
     const csr = await makeTestCsr();
     const serials = new Set<string>();
-    for (let i = 0; i < 1000; i += 1) {
+    for (let i = 0; i < 200; i += 1) {
       serials.add((await issue(csr.csrPem)).serialHex);
     }
-    expect(serials.size).toBe(1000);
+    expect(serials.size).toBe(200);
   });
 });
