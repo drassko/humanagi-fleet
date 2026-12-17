@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0041 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0043 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -123,6 +123,7 @@ edge/
 packages/
   proto/                humanagi.robot.v1 protobuf (Envelope, RobotLink, Ingest), generated TS + Python
   design-system/        tokens (generated from docs), Tailwind theme on hf- names, shadcn/ui components on Base UI, Storybook
+  robot-identity/       Robot identity: enrollment tokens, certificate profile and signer core, identity parser (server-only; ADR-0043)
   robot-sim/            Simulated robots and a test link server (dev and CI only)
   shared/               Shared TypeScript types and JSON Schemas (manifest, descriptors, events)
   sensor-schema/        JSON Schema for sensor and sensor-platform descriptors
@@ -215,6 +216,7 @@ Roles are granted per tenant and can be narrowed to sites; one person may hold d
 | Tenants, licenses, sensor catalogue; assign sensor units | Yes | – | – | – | – | – |
 | Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
+| Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
@@ -499,8 +501,10 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
 | ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
 | PersonSettings | person, theme, nav collapsed | Platform |
-| Robot | model, serial, role (inspection/guide), activity status, connectivity, last seen, certificate | Site |
-| RobotModel | code (A2, G1…), footprint, max speed, step height, energy profile, product image | Platform catalogue |
+| Robot | display name, model, serial, role (inspection/guide), activity status, connectivity, last seen, current certificate, legacy name, retired | Site |
+| RobotModel | code (GO2-W, A2-W, G1…), footprint, max speed, step height, energy profile (to confirm, input 4), product image | Platform catalogue |
+| RobotCertificate | serial, fingerprint, validity, issued for token; ended (superseded, revoked or retired), by whom; at most one current per robot | Robot |
+| EnrollmentToken | secret hash, expiry, issued by, cancelled, used, bound public key | Robot |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
 | SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |
 | Map, MapVersion | point-cloud tiles, occupancy grid, frame, geo-reference | Site |

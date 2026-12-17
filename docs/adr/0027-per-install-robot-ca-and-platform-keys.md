@@ -5,7 +5,7 @@
 - **Decision log:** D-27 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
-- **Amended by:** ADR-0030 (adds a per-install internal service CA to the key table); ADR-0041 (the intermediate also signs the `robot-link` and `ingest` server certificates; the enrollment signer's constraints; see the note below)
+- **Amended by:** ADR-0030 (adds a per-install internal service CA to the key table); ADR-0041 (the intermediate also signs the `robot-link` and `ingest` server certificates; the enrollment signer's constraints; see the note below); ADR-0042 and F-07 (the robot hostname and pinned enrollment; one current certificate per robot; see the note below)
 
 ## Context
 
@@ -120,6 +120,18 @@ F-06 ([`docs/designs/F-06-protobuf-contract.md`](../designs/F-06-protobuf-contra
 - **Server certificates.** The robot CA's intermediate also signs the `robot-link` and `ingest` server certificates. They are issued only by the install and upgrade tooling (F-29), never through enrollment, rotated with the intermediate, and their private keys are held by those services only. Robots trust one chain for everything robot-facing and check `serverAuth` and the server's hostname.
 - **The replaced sentence.** "`robot-link` and `ingest` hold only public material: the CA chain and the revocation cache" becomes "`robot-link` and `ingest` hold the CA chain, the revocation cache and their own server key".
 - **The enrollment signer** (F-07) ignores every extension a CSR requests: robot certificates get extended key usage `clientAuth` only, exactly one URI SAN, and no DNS or IP SAN.
+
+## Amended by F-07 and ADR-0042 (2026-12-17)
+
+F-07 ([`docs/designs/F-07-robot-registration.md`](../designs/F-07-robot-registration.md), Technical Plan §2–§8, §13) settles what this record left open:
+
+- **Enrollment** happens on a robot hostname on Nginx, served with a robot CA intermediate certificate; the token pins the robot CA root, and the client checks the CA it fetches against the pin before enrolling ([ADR-0042](0042-robot-hostname-and-pinned-enrollment.md)). Only tenant admins issue tokens, with step-up (ADR-0032).
+- **Revocation:** instead of a revocation table of serials, each robot has **one current certificate**, matched by fingerprint. A new certificate replaces the old one at once; revoking or retiring clears it. `app.robot_certificates` keeps every certificate with when and why it ended, as the history. `robot-link` and `ingest` read the current certificates of active tenants through `app.robot_current_certificates()`, granted to the role `humanagi_robot_gateway`.
+- **The 60 s cache and the stream close** move to F-08 (`robot-link`) and F-12 (`ingest`), which own the connections they protect.
+- **Renewal:** phase 1 renews with a fresh token. Renewal with the robot's current key (a CSR signed with that key over a server nonce, accepted only while its certificate is current) needs no Nginx client certificates; it is assigned to F-33.
+- **The signer** stays in `api` for phase 1, behind a narrow interface that is the only reader of the intermediate key. Revisit when: the first non-development install or F-29, whichever comes first; the cost is extracting the database module for a separate signer, not the master key's location.
+- **Token secret:** stored as SHA-256, not Argon2id: it is 32 random bytes made by the platform and cannot be guessed, so a slow hash adds only work per attempt. Rule 15's Argon2id is for API keys that people choose or reuse.
+- **The answer to enrollment** carries the certificate and the intermediate; the robot already holds the root from the checked fetch. F-15 adds the bundle signing keys to the answer and defines how robots enrolled before it receive the first key.
 
 ## References
 

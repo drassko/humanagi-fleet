@@ -875,6 +875,16 @@ Built in two phases, each its own commit after the owner's approval, as in F-06.
 *   **Repository checks:** `pnpm check:docs`, `pnpm check:live`, `pnpm check:migrations`, `pnpm check:audit-migrations`, `pnpm check:workspaces` (the new package has a `test` script), the Compose config check CI runs on `.env.example`, `pytest tools/`.
 *   **Deferred:** the field enrollment client on a real robot (F-33); a connected robot dropped within 60 s of revocation (F-08).
 
+### Build notes
+
+Where the build differs from the plan above (kept here so this design matches the code):
+
+*   **Phase 1 (2026-12-17):**
+    *   `@peculiar/x509` needs the `reflect-metadata` polyfill (its dependency tsyringe requires it), so `packages/robot-identity` also depends on `reflect-metadata` (pinned in the catalog) and imports it before the library; a test that imports `@peculiar/x509` itself imports `reflect-metadata` first.
+    *   `app.robots` also has `updated_at`, kept by the existing `app.touch_updated_at()` trigger, as the other tenant tables do.
+    *   Moving the identity parser in Phase 1 meant `packages/robot-sim/src/identity.ts` became a re-export and `robot-sim` gained its dependency on `@humanagi/robot-identity` now; its `identity.test.ts` moved now too (item 33 lists both under Phase 2).
+    *   The OpenSSL 3 note in the CLAUDE.md commands comes with Phase 2, when `dev.sh` starts to need it.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

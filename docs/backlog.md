@@ -143,12 +143,14 @@ Depends on: F-00. Inputs: 1, 2, 3.
 - `buf breaking` runs in CI.
 - A simulated robot (CLI) connects over mTLS, sends Hello, StateSnapshot, Pose and Events, and answers commands; it can simulate offline periods.
 
-### F-07 Robot registration and certificates — Full — approved
-Implements: UC-18 (register robots); Security controls (Robot identity); Data model (Robot, RobotModel); D-03, D-18; ADR-0027 (enrollment token + CSR, URI SAN identity, revocation cache ≤ 60 s and stream close, expiry warnings).
-Depends on: F-03, F-04, F-05, F-06. Inputs: 4 (not blocking; RobotModel values marked "to confirm" until it arrives).
+### F-07 Robot registration and certificates — Full — building
+Implements: UC-18 (register robots); Security controls (Robot identity); Data model (Robot, RobotModel); D-03, D-18; ADR-0027 (enrollment token + CSR, URI SAN identity, one current certificate per robot, expiry warnings), ADR-0042, ADR-0043. Design: [`docs/designs/F-07-robot-registration.md`](designs/F-07-robot-registration.md).
+Depends on: F-03, F-04, F-05, F-06, F-09. Inputs: 4 (not blocking; RobotModel values marked "to confirm" until it arrives).
 **Stub until F-28:** no licence limit on robot count is enforced; F-28 adds the check at registration.
-- Tenant admins register robots; the platform issues a per-robot client certificate naming tenant and robot; revocation from the console.
-- RobotModel catalogue (code, footprint, max speed, step height, energy profile, product image).
+- Tenant admins, and site managers on their own sites, register, move, revoke and retire robots; only tenant admins issue enrollment tokens (with step-up); the platform issues a per-robot client certificate naming tenant and robot; revocation from the console.
+- RobotModel catalogue (code, footprint, max speed, step height, energy profile, product image), seeded `GO2-W`, `A2-W`, `G1` with physical values to confirm.
+- `app.robot_current_certificates()` lists each active tenant's current robot certificates for `robot-link` and `ingest`; the cache and the stream close are F-08's and F-12's.
+- Enrollment is proven end to end with a test client through Nginx's robot hostname; the field enrollment client is F-33's.
 - The simulated robot and tests use platform-issued certificates; the F-06 development CA is limited to dev and CI fixtures.
 - The enrollment signer ignores requested extensions; robot certificates get `clientAuth` only and exactly one URI SAN (ADR-0041).
 
@@ -160,6 +162,7 @@ Depends on: F-06, F-07. Inputs: 1, 2.
 - Passes F-06's conformance scenarios (`packages/robot-sim/fixtures/synthetic/`) through the shim and the legacy agent, tested against `TestLinkServer` first.
 - Runs on Python 3.8 (Go2-W) and 3.10 (A2-W) with protobuf 4.25.3 and grpcio 1.59.3.
 - Retired robot by robot, each when it has made no legacy connection for 30 days; on the Go2-W it stays until the robot is retired.
+- Enrolls with F-33's enrollment client, or carries a minimal one if F-41 ships first (F-07 provides only a test client).
 - If this item makes the first connection of a v1 agent or the shim to a non-dev install, set the tag `robot-proto-v1-frozen` and create its GitHub tag ruleset (ADR-0041).
 
 ### F-09 Live events and WebSocket — Lite — done
@@ -172,6 +175,7 @@ Depends on: F-03, F-04. Inputs: none.
 Implements: UC-22; Robot edge agent and robot link; NFR-02, NFR-03; D-03, D-06.
 Depends on: F-06, F-07, F-09. Inputs: 1.
 - Accepts only robots with valid certificates, only messages for that robot.
+- A cache over `app.robot_current_certificates()` (F-07), with a login that holds `humanagi_robot_gateway`: a reload at least every 30 s, a retry 5 s after a failed reload, new connections refused when its data is older than 60 s, and existing connections closed when stale for longer than N s (N decided here, or an explicit NFR-19 exception). A connected robot whose certificate stops being current (revoked, retired or superseded) is disconnected within 60 s and cannot reconnect.
 - `robot-link` speaks v1 only; the field robots reach it through F-41.
 - Commands carry ID, expiry and revision; expired commands are never delivered; duplicates ignored; ack states recorded.
 - Status and pose published as live events; a status change reaches a WebSocket subscriber ≤ 5 s (measured end to end in the console in F-10); a command reaches a LAN robot ≤ 1 s.
@@ -192,6 +196,7 @@ Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette
 - Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, End mission, StopButton with mandatory hint and press-and-hold).
 - If a stop request expired unconfirmed and the robot reconnects still active, the operator is prompted to send a new stop (a new command and ID) (ADR-0041).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
+- Wires the console's live client (F-09); the Robots page (F-07) refreshes on `robot.certificate.changed`.
 - A Stop request answered with 503 (its audit row could not be written, F-05) shows "Stop request not sent" with the E-stop hint, and can be retried.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
 - Adds RobotCard, KpiTile, Telemetry and StopButton to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
@@ -212,6 +217,7 @@ Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payl
 - Run manifest JSON Schema defined in `packages/shared` (run, POI, task, sensor unit, time, pose, file list with size and SHA-256); every manifest entry validated against it.
 - `Ingest.Upload` with 1 MB chunks, SHA-256 per chunk and file, run manifest checksum, read-back verification, "verified" ack.
 - Interrupted uploads resume from the last acked chunk; the robot (simulated) never deletes unverified data.
+- Accepts only robots whose certificate is current (F-07's `app.robot_current_certificates()`, with the same cache rules as F-08); an open upload stream on a certificate that stops being current is closed within 60 s.
 - Capture metadata and analysis jobs written in one transaction; `upload_chunks` and `captures` show what remains on a robot.
 - Robot dashboard (F-10) shows latest captures.
 - A test proves the correlation ID of an upload reaches the analysis job payload it creates.
@@ -394,6 +400,8 @@ Depends on: F-00. Inputs: 1, 3.
 Implements: Robot edge agent and robot link; UC-22; D-03, D-04, D-06; ADR-0027, ADR-0041.
 Depends on: F-06, F-07, F-08, F-32. Inputs: 1, 3.
 - The agent generates its key and CSR on the robot and enrolls with a one-time token; renews with its current certificate before expiry.
+- The enrollment client follows F-07's contract (ADR-0042): the token's pin is checked against the fetched robot CA before enrolling; the on-robot file layout, ownership for the agent's service user, and atomic replacement of the key and certificate are defined here. F-41 uses this client.
+- The platform endpoint for renewal with the current key: a CSR signed with the current key over a server nonce, accepted only while that key's certificate is current (ADR-0027 amendment).
 - `RobotLink.Connect` stream: `Hello`, full `StateSnapshot` after every reconnect, `seq` per direction and connection (ADR-0041), keepalives, reconnect with backoff, roaming between access points and Wi-Fi ↔ 4G/5G.
 - Commands: expired commands never applied, repeated IDs ignored, acks accepted / rejected-with-reason / completed (rule 4).
 - If robots in the field run the old agent: the migration path agreed in ADR-0041 is tested end to end.

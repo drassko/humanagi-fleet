@@ -1,0 +1,51 @@
+{
+  "_synthetic": "Synthetic test vectors (CLAUDE.md §5.2): not real tenants, tokens or keys.",
+  "secret_base64url": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "pin": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+  "tenantId": "7e000000-0000-4000-8000-000000000001",
+  "tokenId": "70000000-0000-4000-8000-0000000000a1",
+  "valid": [
+    {
+      "name": "DNS name and port",
+      "host": "robots.example.test:443",
+      "token": "hfe1.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.cm9ib3RzLmV4YW1wbGUudGVzdDo0NDM.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.MOH2xQ"
+    },
+    {
+      "name": "dev name and port",
+      "host": "robots.localhost:8443",
+      "token": "hfe1.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.cm9ib3RzLmxvY2FsaG9zdDo4NDQz.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.D4UFVQ"
+    },
+    {
+      "name": "LAN address",
+      "host": "192.168.123.203:8443",
+      "token": "hfe1.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.MTkyLjE2OC4xMjMuMjAzOjg0NDM.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.RlQTzQ"
+    },
+    {
+      "name": "IPv6 address",
+      "host": "[fd00::1]:443",
+      "token": "hfe1.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.W2ZkMDA6OjFdOjQ0Mw.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.SBr0ww"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "wrong prefix",
+      "token": "hfe2.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.cm9ib3RzLmV4YW1wbGUudGVzdDo0NDM.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.MOH2xQ",
+      "code": "bad-prefix"
+    },
+    {
+      "name": "six fields",
+      "token": "hfe1.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.cm9ib3RzLmV4YW1wbGUudGVzdDo0NDM.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+      "code": "bad-field-count"
+    },
+    {
+      "name": "one character changed",
+      "token": "hfe1.7e000000000040A08000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.cm9ib3RzLmV4YW1wbGUudGVzdDo0NDM.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.MOH2xQ",
+      "code": "bad-check"
+    },
+    {
+      "name": "check changed",
+      "token": "hfe1.7e000000000040008000000000000001.700000000000400080000000000000a1.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc.cm9ib3RzLmV4YW1wbGUudGVzdDo0NDM.CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk.MOH2xA",
+      "code": "bad-check"
+    }
+  ]
+}

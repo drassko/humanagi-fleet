@@ -22,6 +22,10 @@
         {
           "type": "string",
           "const": "test.ping"
+        },
+        {
+          "type": "string",
+          "const": "robot.certificate.changed"
         }
       ]
     },

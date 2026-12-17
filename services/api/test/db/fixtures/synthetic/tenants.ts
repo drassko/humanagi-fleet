@@ -1,4 +1,4 @@
-// Synthetic test data (CLAUDE.md §5.2): two tenants with sites, people, memberships and grants; not real data.
+// Synthetic test data (CLAUDE.md §5.2): two tenants with sites, people, memberships, grants and robots; not real data.
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Db, Query } from "../../../../src/db/index.js";
@@ -12,6 +12,10 @@ export interface SeededTenant {
   siteIds: [string, string];
   membershipIds: [string, string];
   grantIds: [string, string];
+  /** One robot on the first site, with one used token and its current certificate (F-07). */
+  robotId: string;
+  tokenId: string;
+  certificateId: string;
 }
 
 export interface Seeded {
@@ -106,6 +110,59 @@ export function seedGrant(
   );
 }
 
+/** 32 random bytes as SQL, for fingerprints and hashes in synthetic rows. */
+const RANDOM_32 = "decode(md5(random()::text) || md5(random()::text), 'hex')";
+const MODEL_A2W = "(SELECT id FROM app.robot_models WHERE code = 'A2-W')";
+
+/**
+ * A robot with a used enrollment token and the certificate issued for it, as
+ * the robot's current certificate (F-07). Inside db.tx; the circular keys are
+ * deferred to commit.
+ */
+export async function seedRobot(
+  q: Query,
+  tenantId: string,
+  siteId: string,
+  createdBy: string,
+  name: string,
+): Promise<{ robotId: string; tokenId: string; certificateId: string }> {
+  const robotId = await one(
+    q,
+    `INSERT INTO app.robots (tenant_id, site_id, name, model_id, hardware_serial, role, created_by)
+     VALUES ($1, $2, $3, ${MODEL_A2W}, $4, 'inspection', $5) RETURNING id`,
+    [tenantId, siteId, name, `SN-${randomUUID()}`, createdBy],
+  );
+  const tokenId = await one(
+    q,
+    `INSERT INTO app.robot_enrollment_tokens (tenant_id, robot_id, secret_sha256, issued_by, expires_at)
+     VALUES ($1, $2, ${RANDOM_32}, $3, now() + interval '1 day') RETURNING id`,
+    [tenantId, robotId, createdBy],
+  );
+  const certificateId = await one(
+    q,
+    `INSERT INTO app.robot_certificates (tenant_id, robot_id, serial_hex, fingerprint_sha256,
+       public_key_sha256, not_before, not_after, issuer_key_id, certificate_pem, token_id)
+     VALUES ($1, $2, md5(random()::text), ${RANDOM_32}, ${RANDOM_32}, now() - interval '1 hour',
+       now() + interval '365 days', 'ab', 'synthetic', $3) RETURNING id`,
+    [tenantId, robotId, tokenId],
+  );
+  await q.query(
+    `UPDATE app.robot_enrollment_tokens SET used_at = now(), bound_public_key_sha256 = ${RANDOM_32},
+       certificate_id = $2 WHERE id = $1`,
+    [tokenId, certificateId],
+  );
+  await q.query("UPDATE app.robots SET current_certificate_id = $2 WHERE id = $1", [
+    robotId,
+    certificateId,
+  ]);
+  return { robotId, tokenId, certificateId };
+}
+
+/** The seeded site and robot of a tenant, for the row builders. */
+function tenantOf(seed: Seeded, tenantId: string): SeededTenant {
+  return tenantId === seed.A.tenantId ? seed.A : seed.B;
+}
+
 /**
  * One INSERT per tenant table that creates a new valid row for `tenantId`.
  * The cross-tenant test looks builders up by table name; a new tenant table
@@ -127,12 +184,40 @@ export const rowBuilders: Record<
     sql: "INSERT INTO app.role_grants (tenant_id, person_id, role) VALUES ($1, $2, 'viewer') RETURNING id",
     params: [tenantId, seed.persons.p1],
   }),
+  robots: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robots (tenant_id, site_id, name, model_id, hardware_serial, role, created_by)
+          VALUES ($1, $2, $3, ${MODEL_A2W}, $4, 'guide', $5) RETURNING id`,
+    params: [
+      tenantId,
+      tenantOf(seed, tenantId).siteIds[1],
+      `Extra robot ${randomUUID()}`,
+      `SN-${randomUUID()}`,
+      seed.persons.p1,
+    ],
+  }),
+  robot_enrollment_tokens: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_enrollment_tokens (tenant_id, robot_id, secret_sha256, issued_by,
+            expires_at, cancelled_at, cancelled_by)
+          VALUES ($1, $2, ${RANDOM_32}, $3, now() + interval '1 day', now(), $3) RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId, seed.persons.p1],
+  }),
+  robot_certificates: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_certificates (tenant_id, robot_id, serial_hex, fingerprint_sha256,
+            public_key_sha256, not_before, not_after, issuer_key_id, certificate_pem, token_id,
+            ended_at, end_reason)
+          VALUES ($1, $2, md5(random()::text), ${RANDOM_32}, ${RANDOM_32}, now(), now() + interval '1 day',
+            'ab', 'synthetic', $3, now(), 'superseded') RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId, tenantOf(seed, tenantId).tokenId],
+  }),
 };
 
 const PLATFORM_AUDIT_TABLES = ["platform_audit_events", "platform_audit_head"];
+/** Platform catalogues seeded by migrations, which the reset keeps (F-07: the robot models). */
+const SEEDED_CATALOGUES = ["robot_models"];
 
 /**
- * Empties every table in schema `app`, as the superuser. Called in `beforeEach`.
+ * Empties every table in schema `app`, as the superuser, except the catalogues
+ * migrations seed. Called in `beforeEach`.
  * The audit tables are emptied by `resetAudit`, which handles their triggers.
  */
 export async function resetTenantTables(superuser: pg.Client): Promise<void> {
@@ -141,7 +226,12 @@ export async function resetTenantTables(superuser: pg.Client): Promise<void> {
   );
   const tables = result.rows
     .map((row) => row.relname)
-    .filter((name) => !AUDIT_TABLES.includes(name) && !PLATFORM_AUDIT_TABLES.includes(name))
+    .filter(
+      (name) =>
+        !AUDIT_TABLES.includes(name) &&
+        !PLATFORM_AUDIT_TABLES.includes(name) &&
+        !SEEDED_CATALOGUES.includes(name),
+    )
     .map((name) => `app.${superuser.escapeIdentifier(name)}`)
     .join(", ");
   if (tables !== "") await superuser.query(`TRUNCATE ${tables} CASCADE`);
@@ -159,10 +249,12 @@ async function seedTenantData(db: Db, tenantId: string, label: TenantKey, p1: st
       const m2 = await seedMembership(q, tenantId, p2);
       const g1 = await seedGrant(q, tenantId, p1, "tenant_admin");
       const g2 = await seedGrant(q, tenantId, p2, "operator", site1);
+      const robot = await seedRobot(q, tenantId, site1, p1, `Robot ${label}1`);
       return {
         siteIds: [site1, site2] as [string, string],
         membershipIds: [m1, m2] as [string, string],
         grantIds: [g1, g2] as [string, string],
+        ...robot,
       };
     },
     SEED,
@@ -172,7 +264,7 @@ async function seedTenantData(db: Db, tenantId: string, label: TenantKey, p1: st
 /**
  * Tenants A and B, three persons, and per tenant two sites, two active
  * memberships (p1, p2) and two grants: p1 tenant-wide tenant_admin, p2 operator
- * on the first site.
+ * on the first site; and one enrolled robot on the first site (F-07).
  */
 export async function seedTwoTenants(platform: pg.Client, db: Db): Promise<Seeded> {
   const orgA = `org-a-${randomUUID()}`;

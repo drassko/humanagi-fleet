@@ -164,6 +164,11 @@ export default tseslint.config(
               message:
                 "The console uses the lenient parsers (parseMeClient, parseLiveEventClient); TypeBox and the live-event schema and contract are server-only (F-02, F-09).",
             },
+            {
+              group: ["@humanagi/robot-identity", "@humanagi/robot-identity/*"],
+              message:
+                "@humanagi/robot-identity is server-only (Node crypto); only the console's stack tests may import its ./testing export (F-07, ADR-0043).",
+            },
           ],
         },
       ],

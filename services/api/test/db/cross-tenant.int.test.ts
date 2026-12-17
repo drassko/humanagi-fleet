@@ -53,6 +53,13 @@ async function rowOf(table: string, tenantId: string): Promise<string> {
   return row.id;
 }
 
+/**
+ * Tenant tables that grant no DELETE (F-07: robots, their certificates and
+ * tokens are history). A DELETE on them is refused outright (42501) instead of
+ * matching no rows.
+ */
+const NO_DELETE = new Set(["robots", "robot_certificates", "robot_enrollment_tokens"]);
+
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {
   return db.tx(
     { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: { kind: "system" } },
@@ -103,11 +110,18 @@ describe.each(tables)("under tenant A's context: %s", (table) => {
     const updated = await underA((q) =>
       q.query(`UPDATE app.${table} SET tenant_id = tenant_id WHERE id = $1 RETURNING id`, [idB]),
     );
-    const deleted = await underA((q) =>
-      q.query(`DELETE FROM app.${table} WHERE id = $1 RETURNING id`, [idB]),
-    );
     expect(updated).toEqual([]);
-    expect(deleted).toEqual([]);
+    if (NO_DELETE.has(table)) {
+      await expectSqlState(
+        underA((q) => q.query(`DELETE FROM app.${table} WHERE id = $1`, [idB])),
+        "42501",
+      );
+    } else {
+      const deleted = await underA((q) =>
+        q.query(`DELETE FROM app.${table} WHERE id = $1 RETURNING id`, [idB]),
+      );
+      expect(deleted).toEqual([]);
+    }
     expect(await rowOf(table, seed.B.tenantId)).toBe(idB);
   });
 

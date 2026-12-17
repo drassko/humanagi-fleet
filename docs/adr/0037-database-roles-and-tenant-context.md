@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
-- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below)
 
 ## Context
 
@@ -153,6 +153,19 @@ F-39 ([`docs/designs/F-39-super-admin-create-tenant.md`](../designs/F-39-super-a
 | `humanagi_provisioner` | The provisioning broker's login. `USAGE` on schema `app`, no table privileges; `EXECUTE` only on the `app.prov_*` functions, `app.prov_platform_audit_append` and `app.upsert_person` | Yes |
 
 A catalog test pins its grants. The definer functions it calls are owned by `humanagi_owner` and set the tenant context themselves, so the tenant tables stay reachable only through owner-defined entry points.
+
+## Note from F-07 (2026-12-17)
+
+F-07 ([`docs/designs/F-07-robot-registration.md`](../designs/F-07-robot-registration.md), Technical Plan §2) adds:
+
+| Role | Purpose | Logs in |
+| --- | --- | --- |
+| `humanagi_robot_gateway` | Granted to the logins of `robot-link` (F-08) and `ingest` (F-12). `USAGE` on schema `app`; `EXECUTE` only on `app.robot_current_certificates()` | No |
+
+- **A recorded relaxation of T2:** `app.robot_current_certificates()` lists, for every active tenant, each robot's current certificate fingerprint and end date. It is the only cross-tenant read, for the two services that serve every tenant, and reveals identifiers and fingerprints only. The tenant tables force row-level security for `humanagi_owner` too, so the function sets and restores `app.tenant_id` per tenant, as `app.prov_tenants()` does.
+- **An exception:** `app.robot_models` is a platform catalogue with no tenant data and no row-level security, which `humanagi_tenant_rw` may only read.
+- **Enrollment** runs under row-level security for the tenant named in the token; it needs no cross-tenant lookup.
+- **No DELETE** on `app.robots`, `app.robot_certificates` and `app.robot_enrollment_tokens`: they are history.
 
 ## References
 

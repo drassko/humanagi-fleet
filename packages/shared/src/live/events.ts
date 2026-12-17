@@ -9,7 +9,11 @@
  */
 
 /** Every event type. Later items add types; existing ones never change meaning. */
-export const LIVE_EVENT_TYPES = ["test.ping"] as const;
+export const LIVE_EVENT_TYPES = [
+  "test.ping",
+  // F-07: a robot's current certificate changed (issued, revoked, retired); carries robotId.
+  "robot.certificate.changed",
+] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
 /** Event families, one PostgreSQL channel each (F-09, alternative A1). */

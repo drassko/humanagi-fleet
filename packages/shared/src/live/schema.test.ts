@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LIVE_EVENT_TYPES, parseLiveEventClient, type LiveEvent } from "./events.js";
+import { channelOf, LIVE_EVENT_TYPES, parseLiveEventClient, type LiveEvent } from "./events.js";
 import { checkLiveEvent } from "./memory.js";
 import { decodeLiveEvent, encodeLiveEvent, LiveEventSchema, liveWireContract } from "./schema.js";
 
@@ -23,6 +23,16 @@ describe("live event schema", () => {
 
   it("encodes and decodes a valid event", () => {
     expect(decodeLiveEvent(encodeLiveEvent(EVENT))).toEqual(EVENT);
+  });
+
+  it("carries robot.certificate.changed with its robot, on the robot channel (F-07)", () => {
+    const event: LiveEvent = {
+      ...EVENT,
+      type: "robot.certificate.changed",
+      robotId: "0b000000-0000-4000-8000-000000000001",
+    };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("robot.certificate.changed")).toBe("hf_live_robot");
   });
 
   it("refuses unknown fields, bad IDs and unknown types", () => {

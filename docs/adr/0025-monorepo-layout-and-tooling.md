@@ -5,6 +5,7 @@
 - **Decision log:** D-25 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Amended by:** ADR-0043 (`packages/robot-identity` joins the layout)
 
 ## Context
 

@@ -135,7 +135,8 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
     [
       `WITH expected(rolname, may_login) AS (
          VALUES ('humanagi_owner', false), ('humanagi_tenant_rw', false),
-                ('humanagi_api', true), ('humanagi_platform', true), ('humanagi_provisioner', true))
+                ('humanagi_api', true), ('humanagi_platform', true), ('humanagi_provisioner', true),
+                ('humanagi_robot_gateway', false))
        SELECT 'role ' || e.rolname AS object, 'missing' AS gap
        FROM expected e LEFT JOIN pg_roles r USING (rolname) WHERE r.oid IS NULL
        UNION ALL
@@ -327,6 +328,52 @@ describe("catalog and roles", () => {
       prov_tenant_by_org: both,
       prov_tenants: both,
     });
+  });
+
+  // F-07 (plan item 10): the robot tables' grants (no DELETE; the model
+  // catalogue read-only), and the one cross-tenant read for the gateway role.
+  it("grants on the F-07 tables are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('robot_models', 'robots', 'robot_certificates', 'robot_enrollment_tokens')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    const rw = (t: string) =>
+      ["INSERT", "SELECT", "UPDATE"].map((p) => `${t}:humanagi_tenant_rw:${p}`);
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      ...rw("robot_certificates"),
+      ...rw("robot_enrollment_tokens"),
+      "robot_models:humanagi_tenant_rw:SELECT",
+      ...rw("robots"),
+    ]);
+  });
+
+  it("app.robot_current_certificates is a definer for humanagi_robot_gateway only", async () => {
+    const result = await superuser.query<{
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace AND p.proname = 'robot_current_certificates'`,
+    );
+    expect(result.rows).toEqual([
+      { prosecdef: true, search_path: true, grantees: ["humanagi_robot_gateway"] },
+    ]);
+    const role = await superuser.query<{ privileges: string[] }>(
+      `SELECT coalesce(array_agg(c.relname || ':' || a.privilege_type ORDER BY 1), '{}') AS privileges
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+       WHERE c.relnamespace = 'app'::regnamespace AND a.grantee = 'humanagi_robot_gateway'::regrole`,
+    );
+    expect(role.rows[0]?.privileges).toEqual([]);
   });
 
   it("humanagi_provisioner may execute exactly the provisioning functions and has no table privileges", async () => {

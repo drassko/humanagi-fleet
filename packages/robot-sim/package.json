@@ -16,6 +16,7 @@
   "dependencies": {
     "@grpc/grpc-js": "catalog:",
     "@humanagi/proto": "workspace:*",
+    "@humanagi/robot-identity": "workspace:*",
     "ajv": "catalog:"
   },
   "devDependencies": {

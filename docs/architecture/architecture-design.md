@@ -129,7 +129,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-16 | Robot control isolation | ROS 2 unreachable from any network | Dual-interface robot; edge agent as sole bridge |
 | NFR-17 | Crash-safe processing | Jobs survive restarts | pg-boss jobs, idempotent workers, retries, dead-letter |
 | NFR-18 | Export delivery to customer storage | ≤ 15 min after a run is analyzed (to confirm) | Export jobs queued at analysis completion; parallel uploads; retries for 24 h |
-| NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | Revocation list cached for at most 60 s; OAuth tokens revoked in Keycloak |
+| NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | One current certificate per robot, reloaded by `robot-link` and `ingest` at least every 30 s (F-07, ADR-0027 amendment); OAuth tokens revoked in Keycloak |
 | NFR-20 | Data API responsiveness | p95 < 500 ms per page (to confirm) | Cursor paging on indexed columns; continuous aggregates; rate limits per credential |
 | NFR-21 | Map change reaches robots | ≤ 1 min after publishing, for online robots | Bundle pushed over the Robot Link config channel; robot acknowledgement shown in the console |
 | NFR-22 | Auto route planning | ≤ 5 s for a route of 100 POIs; ≤ 1 s to re-plan an edited leg (to confirm) | Planning engine on its own high-priority worker queue; route graph and cost grid cached per map version |
@@ -272,6 +272,7 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | Assign sensor units to tenants | Yes | – | – | – | – | – |
 | Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
+| Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
@@ -725,8 +726,10 @@ About thirty core entities cover both robot roles, maps and customer integration
 | PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
 | ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
 | PersonSettings | person, theme, nav collapsed | Platform |
-| Robot | model, serial, role (inspection or guide), activity status, connectivity, last seen, certificate | Site |
-| RobotModel | code (A2, G1…), footprint, max speed, step height, energy profile, product image | Platform catalogue |
+| Robot | display name, model, serial, role (inspection or guide), activity status, connectivity, last seen, current certificate, legacy name, retired | Site |
+| RobotModel | code (GO2-W, A2-W, G1…), footprint, max speed, step height, energy profile (to confirm, input 4), product image | Platform catalogue |
+| RobotCertificate | serial, fingerprint, validity, issued for token; ended (superseded, revoked or retired), by whom; at most one current per robot | Robot |
+| EnrollmentToken | secret hash, expiry, issued by, cancelled, used, bound public key | Robot |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
 | SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |
 | Map, MapVersion | point-cloud tiles, occupancy grid, frame and geo-reference | Site |
