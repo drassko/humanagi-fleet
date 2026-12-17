@@ -154,7 +154,7 @@ Depends on: F-03, F-04, F-05, F-06, F-09. Inputs: 4 (not blocking; RobotModel va
 - The simulated robot and tests use platform-issued certificates; the F-06 development CA is limited to dev and CI fixtures.
 - The enrollment signer ignores requested extensions; robot certificates get `clientAuth` only and exactly one URI SAN (ADR-0041).
 
-### F-41 Robot-side shim for today's agent — Full — building
+### F-41 Robot-side shim for today's agent — Full — done
 Implements: Robot edge agent and robot link; D-03, D-04, D-06, D-29; ADR-0041 (amended by F-41). Design: [`docs/designs/F-41-robot-shim.md`](designs/F-41-robot-shim.md).
 Depends on: F-06, F-07. Inputs: 1, 2.
 - A shim on the robot, beside today's agent, that stands in for the pilot's gateway on loopback and dials `RobotLink.Connect` in v1; it translates `navigation.v1` to `humanagi.robot.v1` for dispatch, end mission, stop request and reset.
@@ -168,7 +168,7 @@ Depends on: F-03, F-04. Inputs: none.
 - LISTEN/NOTIFY behind one internal publisher interface; WebSocket subscriptions filtered by tenant and site; the console reloads state on reconnect.
 - The publisher interface is the only way services publish or subscribe; tests run the same suite against an in-memory implementation, proving the phase 2 broker can replace LISTEN/NOTIFY without changing callers (rule 19, D-11).
 
-### F-08 robot-link service — Full — todo
+### F-08 robot-link service — Full — designing
 Implements: UC-22; Robot edge agent and robot link; NFR-02, NFR-03; D-03, D-06.
 Depends on: F-06, F-07, F-09. Inputs: 1.
 - Accepts only robots with valid certificates, only messages for that robot.

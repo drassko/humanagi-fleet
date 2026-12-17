@@ -1,7 +1,7 @@
 # F-41 Robot-side shim for today's agent
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
+*   **Status:** Done (2026-12-17; built in three phases, drift check clean). Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
 *   **Date:** 2026-12-17
 *   **Backlog item:** F-41 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:** Robot edge agent and Robot Link (CLAUDE.md §7); D-03, D-04, D-06, D-29 ([ADR-0041](../adr/0041-robot-protocol-v1-and-robot-side-shim.md), amended here); the layout part of D-25 ([ADR-0025](../adr/0025-monorepo-layout-and-tooling.md), amended here)
