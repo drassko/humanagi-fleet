@@ -185,7 +185,7 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 
 ## M3 — Fleet in the console
 
-### F-10 Fleet overview and robot dashboard — Full — todo
+### F-10 Fleet overview and robot dashboard — Full — approved
 Implements: UC-01, UC-02, UC-04, UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16.
 Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
 **Stub until F-12/F-18/F-22:** latest captures, mission progress and open alarms show their empty states; the command bar sends only commands robot-link already supports (Stop, End mission); Pause, Resume and Skip POI are hidden until F-18. F-12, F-18 and F-22 each fill in their part of this screen as an acceptance criterion.
