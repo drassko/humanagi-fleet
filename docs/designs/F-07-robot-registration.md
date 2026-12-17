@@ -1,7 +1,7 @@
 # F-07 Robot registration and certificates
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (Stages 5 to 9 and a Stage 9 re-audit)
+*   **Status:** Done (2026-12-17; CI green). Approved 2026-12-17, after the brainstorm, the draft and `/egm:egm-review` (Stages 5 to 9 and a Stage 9 re-audit)
 *   **Date:** 2026-12-17
 *   **Backlog item:** F-07 (Full), milestone M2, [`docs/backlog.md`](../backlog.md)
 *   **Implements:** [UC-18](../architecture/architecture-design.md) (register robots); Security controls (robot identity); data model (Robot, RobotModel); NFR-12, NFR-19; D-03, D-18, D-27 ([ADR-0027](../adr/0027-per-install-robot-ca-and-platform-keys.md)), D-29 ([ADR-0041](../adr/0041-robot-protocol-v1-and-robot-side-shim.md)), D-32 ([ADR-0032](../adr/0032-mfa-step-up-for-admin-roles.md)), D-37 ([ADR-0037](../adr/0037-database-roles-and-tenant-context.md))
@@ -896,3 +896,46 @@ Where the build differs from the plan above (kept here so this design matches th
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. This section records what the drift report found and how each finding was settled. The text above is kept as approved.
+
+- **Fixed in code:**
+  - The revoke confirmation says only "Q-07 cannot connect until it enrolls again with a new token", as §10 says. It no longer promises that the platform stops accepting the certificate within 60 seconds, because nothing enforces that until F-08. A component test checks the wording and the revoke call.
+  - The robot audit actor has its tests (change target 16):
+    - `test/db/audit-write.int.test.ts` checks that a robot actor is recorded as `actor_kind = 'robot'` with its ID;
+    - `test/db/fail-closed.int.test.ts` checks that a robot ID that is not a UUID is refused with `TenantContextMissing`;
+    - `test/robots/enrollment.int.test.ts` checks that enrollment's audit entries name the robot as actor.
+  - Model specs: the register dialog shows the chosen model's physical specs, or "To confirm (robot specs pending)" (`modelSpecsText` in `robots-api.ts`).
+  - Certificate state: an open token shows "Token issued · until <UTC time to the minute>". Within 7 days of its end, a certificate shows "Expires in N days, enroll again", in addition to the 30-day warning.
+  - `robot.enroll.refused` log lines carry `client_address` (Nginx's `$remote_addr` through `trustProxy`). A test checks it.
+  - The dev override mounts `packages/robot-identity/src` into `api` (change target 30).
+  - New route tests:
+    - renaming, and `robot-name-taken`;
+    - conflict answers that name no site;
+    - a retired robot answering 404 on every robot and token route;
+    - `robot.certificate.changed` not delivered when the revoke fails at COMMIT (a deferred test trigger), and delivered once it commits.
+  - New enrollment test: a token whose tenant field names another tenant is refused with `enrollment-token-invalid`, issues nothing, and leaves both tenants' tokens usable.
+  - The stack test checks the issued certificate with `robotIdentity`, and checks "Valid … until <date>" and then "Revoked" on the Robots page.
+- **Corrected (as built):**
+  - **Enrollment decides in this order** (`decide` in `routes/enrollment.ts`):
+    1. wrong secret;
+    2. tenant not active;
+    3. robot retired;
+    4. token cancelled;
+    5. the CSR (`csr-invalid` or `key-type-unsupported`);
+    6. token used: a replay when the key matches and the bound certificate is still current, otherwise `key-mismatch` or `certificate-ended`;
+    7. token expired;
+    8. issue.
+
+    So the holder of the bound key can fetch the same current certificate after the token's 24 hours. This gives nothing new: only that key gets the certificate, and only while it is current. A used or expired token with a bad CSR is answered with the CSR's problem type.
+  - **Refusal reasons:** reuse of a used token is audited as `key-mismatch` or `certificate-ended`. Both answer `enrollment-token-used`. The reason `token-used` stays in the audit catalogue, because audit contracts change additively, but nothing writes it.
+  - **Revoking a robot that has only an open token** cancels the token, audits `robots.token.cancelled` and also publishes `robot.certificate.changed`. F-08's cache reloads on it, which does no harm.
+  - **`DELETE …/enrollment-token`** answers 404 `not-found` ("the robot has no open token") when there is no unused, uncancelled token. It cancels an unused token even after its expiry.
+  - **The migration has two more items than the data model lists:**
+    - the check `robot_enrollment_tokens_cancelled`: `cancelled_at` and `cancelled_by` are set together;
+    - the index `robots_site` on `(tenant_id, site_id, name)`, for the per-site list.
+  - **`enrollForTest`** takes `keys`, not `keyPair`.
+  - **`decodeEnrollmentToken`** trims surrounding whitespace before it parses, so a pasted token with a newline is accepted. F-33's field client must do the same.
+- **Accepted:** the serial-uniqueness test signs 200 certificates, not 1,000, to stay within CI's time budget (commit `e4760d3`). 200 still catch a fixed or low-entropy serial.

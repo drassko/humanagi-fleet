@@ -155,7 +155,7 @@ pnpm test                        # all TypeScript unit tests
 pnpm test:db                     # database tenancy tests, run inside the Docker network (api-test container)
 pnpm test:e2e                    # Storybook stories and component tests in both themes with axe (Vitest browser mode, Playwright); console end-to-end tests (Playwright Test)
 pnpm lint && pnpm typecheck
-buf lint && buf breaking --against '.git#branch=develop'   # in packages/proto
+buf lint && buf breaking --against '../../.git#branch=develop,subdir=packages/proto'   # in packages/proto
 uv run pytest                    # inside each Python worker
 pnpm db:migrate                  # apply db/migrations against the dev database
 ```

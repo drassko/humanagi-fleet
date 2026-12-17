@@ -187,6 +187,16 @@ describe("appends", () => {
     ]);
   });
 
+  it("records a robot actor as actor_kind 'robot' with the robot's ID (F-07)", async () => {
+    const robotId = "0b000000-0000-4000-8000-0000000000a7";
+    await db.tx(ctxA({ actor: { kind: "robot", robotId } }), (q) => {
+      q.audit(OPENED);
+      return Promise.resolve();
+    });
+    const rows = await rowsOfA();
+    expect(rows.slice(1).map((r) => [r.actor_kind, r.actor_id])).toEqual([["robot", robotId]]);
+  });
+
   it("refuses a person actor without personId before any query", async () => {
     await expect(
       db.tx(ctxA({ actor: { kind: "person" } }), () => Promise.resolve()),

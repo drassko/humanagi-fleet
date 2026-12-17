@@ -22,7 +22,7 @@ import {
   type EnrollmentToken,
 } from "@humanagi/robot-identity";
 import type { LiveBus } from "@humanagi/shared/live";
-import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db, Query } from "../db/index.js";
 import { ProblemError, type ProblemSlug } from "../plugins/problem.js";
 import { isSigner, type SignerOrMissing } from "../robots/signer.js";
@@ -158,9 +158,11 @@ async function decide(
 export function enrollmentRoutes({ db, signer, bus, ratePerMin, now }: EnrollmentRouteOptions) {
   const rateLimit = { max: ratePerMin, timeWindow: 60_000 };
 
-  function refusedLog(log: FastifyBaseLogger, reason: string, tokenId: string | null): void {
-    log.info(
-      { event: "robot.enroll.refused", reason, token_id: tokenId },
+  // The client address is the only trace of a refusal that names no tenant, and
+  // is not audited; it is Nginx's $remote_addr (trustProxy, server.ts).
+  function refusedLog(request: FastifyRequest, reason: string, tokenId: string | null): void {
+    request.log.info(
+      { event: "robot.enroll.refused", reason, token_id: tokenId, client_address: request.ip },
       "robot enrollment refused",
     );
   }
@@ -220,7 +222,7 @@ export function enrollmentRoutes({ db, signer, bus, ratePerMin, now }: Enrollmen
           token = decodeEnrollmentToken(request.body.token);
         } catch (err) {
           if (err instanceof TokenFormatError) {
-            refusedLog(request.log, err.code, null);
+            refusedLog(request, err.code, null);
             throw new ProblemError("enrollment-token-invalid");
           }
           throw err;
@@ -229,11 +231,11 @@ export function enrollmentRoutes({ db, signer, bus, ratePerMin, now }: Enrollmen
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const decision = await decide(db, request.id, token, request.body.csr, now());
           if (decision === null) {
-            refusedLog(request.log, "unknown-token", token.tokenId);
+            refusedLog(request, "unknown-token", token.tokenId);
             throw new ProblemError("enrollment-token-invalid");
           }
           if (decision.kind === "refuse") {
-            refusedLog(request.log, decision.reason, token.tokenId);
+            refusedLog(request, decision.reason, token.tokenId);
             await auditRefusal(request.id, token, decision.robotId, decision.reason);
             throw new ProblemError(PROBLEM_OF[decision.reason]);
           }

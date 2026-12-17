@@ -173,6 +173,24 @@ describe("the entry points refuse a missing tenant before any query", () => {
     ).rejects.toBeInstanceOf(TenantContextMissing);
   });
 
+  it("tx refuses a robot actor whose ID is not a UUID (F-07)", async () => {
+    let ran = false;
+    await expect(
+      db.tx(
+        {
+          tenantId: seed.A.tenantId,
+          requestId: newRequestId(),
+          actor: { kind: "robot", robotId: "Q-07" },
+        },
+        () => {
+          ran = true;
+          return Promise.resolve();
+        },
+      ),
+    ).rejects.toBeInstanceOf(TenantContextMissing);
+    expect(ran).toBe(false);
+  });
+
   it("withJobTenant refuses a job without tenant_id", async () => {
     await expect(
       withJobTenant(db, { id: "job-1", data: {} }, () => Promise.resolve()),

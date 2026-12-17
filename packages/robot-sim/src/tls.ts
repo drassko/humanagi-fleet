@@ -1,6 +1,11 @@
 // TLS 1.3 with mutual authentication for the robot link (CLAUDE.md §2 rule 13).
 import { ChannelCredentials, ServerCredentials, credentials } from "@grpc/grpc-js";
-import { createSecureContext, type PeerCertificate, type SecureContextOptions } from "node:tls";
+import {
+  checkServerIdentity,
+  createSecureContext,
+  type PeerCertificate,
+  type SecureContextOptions,
+} from "node:tls";
 import { readFileSync } from "node:fs";
 
 /** PEM files of one party: its CA chain, certificate and key. */
@@ -22,8 +27,10 @@ function read(files: TlsFiles): SecureContextOptions {
 
 /**
  * Client credentials for a robot: TLS 1.3 minimum, its client certificate, and
- * a check that the server's certificate carries serverAuth. gRPC checks the
- * hostname before calling checkServerIdentity.
+ * checks that the server's certificate names the host dialled and carries
+ * serverAuth. A checkServerIdentity callback replaces Node's default hostname
+ * check rather than adding to it (grpc-js passes it to tls.connect), so this
+ * callback runs the default check first.
  */
 export function robotCredentials(
   files: TlsFiles,
@@ -31,10 +38,11 @@ export function robotCredentials(
 ): ChannelCredentials {
   const context = createSecureContext({ minVersion: "TLSv1.3", ...read(files), ...tlsOptions });
   return credentials.createFromSecureContext(context, {
-    checkServerIdentity: (_host: string, cert: PeerCertificate) =>
-      cert.ext_key_usage?.includes(SERVER_AUTH)
+    checkServerIdentity: (host: string, cert: PeerCertificate) =>
+      checkServerIdentity(host, cert) ??
+      (cert.ext_key_usage?.includes(SERVER_AUTH)
         ? undefined
-        : new Error("the server certificate lacks serverAuth"),
+        : new Error("the server certificate lacks serverAuth")),
   });
 }
 

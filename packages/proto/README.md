@@ -21,7 +21,7 @@ Commands, run from this folder:
 ```bash
 pnpm exec buf lint
 pnpm exec buf format --diff --exit-code
-pnpm exec buf breaking --against '.git#branch=develop,subdir=packages/proto'
+pnpm exec buf breaking --against '../../.git#branch=develop,subdir=packages/proto'
 ```
 
 ## Generated code

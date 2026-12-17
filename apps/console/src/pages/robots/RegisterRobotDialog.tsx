@@ -1,7 +1,7 @@
 import { Button, Dialog, Field, Notice, Select, TextInput } from "@humanagi/design-system";
 import { useState } from "react";
 import { ApiError } from "../people-api";
-import { robotRefusalText, type Robot, type RobotModel } from "./robots-api";
+import { modelSpecsText, robotRefusalText, type Robot, type RobotModel } from "./robots-api";
 
 const ROLES = [
   { value: "inspection", label: "Inspection" },
@@ -30,6 +30,7 @@ export function RegisterRobotDialog({
 }) {
   const [name, setName] = useState("");
   const [modelId, setModelId] = useState<string | null>(null);
+  const selectedModel = models.find((m) => m.id === modelId);
   const [serial, setSerial] = useState("");
   const [role, setRole] = useState<Robot["role"] | null>(null);
   const [legacy, setLegacy] = useState("");
@@ -100,7 +101,13 @@ export function RegisterRobotDialog({
           label="Model"
           required
           {...(errors.model === undefined
-            ? { help: "Physical specs show as “To confirm” until the robot specs arrive." }
+            ? {
+                help: `Physical specs: ${
+                  selectedModel === undefined
+                    ? "shown once a model is chosen"
+                    : modelSpecsText(selectedModel)
+                }`,
+              }
             : { error: errors.model })}
         >
           <Select

@@ -21,6 +21,7 @@ function fakeSocket(bufferedAmount: number) {
     idHash: Buffer.from("a"),
     tenantId: TENANT,
     personId: "p",
+    requestId: "req-1",
     sites: new Set([SITE]),
   } as unknown as LiveSocket;
   return { socket, sent, closed };
@@ -49,7 +50,8 @@ describe("LiveHub back-pressure", () => {
 
   it("closes a socket over 1 MiB of buffered output with 4008, and sends nothing", async () => {
     const bus = new MemoryLiveBus();
-    const hub = new LiveHub(bus, log);
+    const warned: object[] = [];
+    const hub = new LiveHub(bus, { info: () => undefined, warn: (obj) => warned.push(obj) });
     hub.start();
     const s = fakeSocket(MAX_BUFFERED_BYTES + 1);
     hub.add(s.socket);
@@ -57,5 +59,8 @@ describe("LiveHub back-pressure", () => {
     await Promise.resolve();
     expect(s.sent).toEqual([]);
     expect(s.closed).toEqual([LIVE_CLOSE.tooSlow]);
+    expect(warned).toEqual([
+      { event: "live.too_slow", request_id: "req-1", tenant_id: TENANT, person_id: "p" },
+    ]);
   });
 });

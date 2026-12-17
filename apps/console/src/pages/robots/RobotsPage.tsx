@@ -130,7 +130,13 @@ export function RobotsPage() {
     {
       key: "certificate",
       header: "Certificate",
-      cell: (r) => <CertificateState state={r.certificateState} notAfter={r.notAfter} />,
+      cell: (r) => (
+        <CertificateState
+          state={r.certificateState}
+          notAfter={r.notAfter}
+          tokenExpiresAt={r.tokenExpiresAt}
+        />
+      ),
     },
     {
       key: "actions",
@@ -144,7 +150,7 @@ export function RobotsPage() {
   const error = robots.error ?? sitesQuery.error;
   const consequence =
     confirm?.kind === "revoke"
-      ? `${confirm.robot.name} cannot connect until it enrolls again with a new token. Within 60 seconds the platform stops accepting its certificate.`
+      ? `${confirm.robot.name} cannot connect until it enrolls again with a new token.`
       : `${confirm?.robot.name ?? "The robot"}'s certificate ends, an open token is cancelled, its serial number and name are freed, and it leaves ${siteName}. Its history is kept.`;
 
   return (

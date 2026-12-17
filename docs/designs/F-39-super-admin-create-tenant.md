@@ -1360,3 +1360,9 @@ Added to Phase 3 by the author on 2026-12-16, after the Phase 2 finding.
   - axe runs in the shell end-to-end spec, not in the component tests;
   - the 504 banner sits on the Tenants page, and offers recovery once the refreshed list shows the tenant awaiting its first admin.
 - **F-39 is done:** CI is green on `9a1fe75`, and the drift report has no open item for this design.
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Accepted:** `createPlatformDb` takes a fifth option, `onAfterCommitError`, which logs errors from after-commit callbacks (F-09). The broker and the provisioning command pass it, and the command builds its logger before the platform database.

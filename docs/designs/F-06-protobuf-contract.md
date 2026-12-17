@@ -462,7 +462,7 @@ The robot-to-platform direction carries `age_ms` instead of absolute times.
     *   **Until the tag `robot-proto-v1-frozen` exists,** a breaking change passes only when the commit message contains `[proto-breaking-approved]` and the same commit changes `docs/adr/0041-*.md`. A CI step checks both, and only then skips `buf breaking`. Commits go straight to `develop` in this project, so the exception lives in the commit, not in a pull-request label.
     *   **The tag is set** at the first connection of a v1 agent or the shim to a non-dev install (F-41 or F-08), or at the first customer install release (F-29), whichever comes first. Setting it, and creating its GitHub tag ruleset, is an acceptance item in all three.
     *   **After the tag,** CI runs `buf breaking` against both the previous commit and the tag, with no exceptions. A GitHub tag ruleset protects the tag from being moved or deleted.
-*   **The local developer command** in CLAUDE.md §4 becomes `buf breaking --against '.git#branch=develop'`, because work happens on `develop`. It is a convenience for developers, separate from the CI rule above.
+*   **The local developer command** *(Changed later; see "Drift report (2026-12-17)" at the end.)* in CLAUDE.md §4 becomes `buf breaking --against '.git#branch=develop'`, because work happens on `develop`. It is a convenience for developers, separate from the CI rule above.
 *   **Python job.** A new `proto-python` CI job, with a matrix of Python 3.8 and 3.10, installs `packages/proto/python` with protobuf 4.25.3 and grpcio 1.59.3, generates the code, and runs ruff, mypy and pytest.
 
 ### 7. Generated code
@@ -480,7 +480,7 @@ The robot-to-platform direction carries `age_ms` instead of absolute times.
 ### 8. The development robot CA
 
 `deploy/compose/scripts/dev-robot-ca.sh` mirrors [ADR-0027](../adr/0027-per-install-robot-ca-and-platform-keys.md), without its offline root:
-*   **The CA:** an EC P-256 key named "HumanAGI Fleet DEV robot CA, not for production". It is separate from the internal service CA in `dev-ca/` ([ADR-0030](../adr/0030-tls-on-internal-hops.md)).
+*   **The CA:** *(Changed later; see "Drift report (2026-12-17)" at the end.)* an EC P-256 key named "HumanAGI Fleet DEV robot CA, not for production". It is separate from the internal service CA in `dev-ca/` ([ADR-0030](../adr/0030-tls-on-internal-hops.md)).
 *   **`robot <tenant-id> <robot-id>`:** a robot certificate with URI SAN `urn:humanagi:tenant:<tenant_id>:robot:<robot_id>`, extended key usage `clientAuth`, valid one year.
 *   **`server <name…>`:** a server certificate whose DNS SANs are exactly the given names, with extended key usage `serverAuth`. With no names, it issues `robot-link`, `ingest`, `localhost` and IP 127.0.0.1. Robots trust one chain for everything robot-facing, and check `serverAuth` and the server's hostname; ADR-0041 amends ADR-0027 to record this.
 *   **`negatives`:** a certificate signed by another CA, one with no URI SAN, an expired one (backdated), one with only `serverAuth` usage (like today's `edge.crt`), a robot certificate presented as a server certificate, one with both usages, and one with two URI SANs.
@@ -990,7 +990,7 @@ Decisions marked "Rejected by author (RFC)" are recorded in the RFC: [Decided af
 *   **Proposed changes:**
     *   **Options:** `--out <dir>`, resolved against the current directory, defaulting to `deploy/compose/dev-robot-ca/` under the repository root.
     *   **Subcommands:**
-        *   `init`: creates `ca.pem` and `ca.key` if absent. It is idempotent.
+        *   `init`: *(Changed later; see "Drift report (2026-12-17)" at the end.)* creates `ca.pem` and `ca.key` if absent. It is idempotent.
         *   `robot <tenant-uuid> <robot-uuid>`: writes `robots/<robot-uuid>/cert.pem` and `key.pem`.
         *   `server [name…]`: writes `servers/<first-name>/cert.pem` and `key.pem`. With no names, it uses `robot-link ingest localhost` plus IP 127.0.0.1.
         *   `negatives`: writes `negatives/<case>/cert.pem` and `key.pem` for these cases:
@@ -1079,7 +1079,7 @@ Decisions marked "Rejected by author (RFC)" are recorded in the RFC: [Decided af
         | ERROR | not allowed | not allowed | not allowed | not allowed | not allowed | ACCEPTED, then COMPLETED at once (error unchanged) | matching `error_id`: ACCEPTED, then COMPLETED → IDLE; otherwise `REJECTED` / `REVISION_MISMATCH` |
 
         Cells give the answer and the state change. Every `ACCEPTED` command then completes as Technical Plan §3's acknowledgement sequence says. "Not allowed" is `REJECTED` / `NOT_ALLOWED_IN_STATE`. CHARGING, GUIDING and MAINTENANCE are reached only through scenario `setup`, where every verb except `stop_request` is not allowed.
-        *   **Defaults:** the inventory holds `fixtures/synthetic/example-mission.json`; timing follows the constructor defaults. The robot enters ERROR only through `stop_request` or `setup`.
+        *   **Defaults:** *(Changed later; see "Drift report (2026-12-17)" at the end.)* the inventory holds `fixtures/synthetic/example-mission.json`; timing follows the constructor defaults. The robot enters ERROR only through `stop_request` or `setup`.
         *   **`Hello`** declares the seven verbs with the effects of Technical Plan §3.
     *   **`clock.ts`:** the estimator of Technical Plan §5, with an injectable monotonic clock.
     *   **`dedup.ts`:** remembered final answers, kept for `ttl_ms` + 60 s.
@@ -1538,3 +1538,25 @@ The review also:
 *   **After the push:** CI run 49842439098 passed every job, including `proto`, `proto-python` (3.8 and 3.10), `node` and `repo-checks`. F-06 is set to `done` (item 27).
 
 *Drafted with EGM*
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Fixed in code:**
+  - **Hostname check.** The simulated robot's TLS client now checks the server's hostname (§8, item 24). A `checkServerIdentity` callback replaces Node's default check rather than adding to it, because grpc-js hands it to `tls.connect`. So `robotCredentials` runs `tls.checkServerIdentity` first and then the `serverAuth` check. The old comment said otherwise. A new test in `tls.test.ts` dials a name the robot-link certificate does not carry, and is refused; it fails without the fix.
+  - **Inventory over 200 files.** The robot lists the first 200 mission files by name (`listedMissions` in `nav.ts`) and sets `truncated`. A dispatch naming a file beyond them is answered `UNKNOWN_MISSION` (§2). A test in `nav.test.ts` covers this.
+  - **Battery current.** `current_ma` is positive while charging and negative otherwise, as the wire schema says.
+- **Corrected:**
+  - **Default inventory:** `SimRobot` starts with an empty inventory when none is given. The CLI supplies `fixtures/synthetic/example-mission.json`.
+  - **`runScenario` for an external robot:** `connect` returns a `RobotUnderTest` handle: `stop()`, plus the optional `close`, `blackhole`, `restart`, `editMission`, `startManualRun`, `openSecondStream` and `withholdHello`. It does not return `Promise<void>`. A step the handle cannot perform throws "the robot under test cannot …". There is also a `certs` option (`packages/robot-sim/src/scenario.ts`).
+  - **Local `buf breaking` command:** in `packages/proto`, `buf breaking --against '../../.git#branch=develop,subdir=packages/proto'`. The forms with `.git#branch=develop` cannot find the repository from that folder. CLAUDE.md §4 and the proto README now use the working form. CI is unaffected, because it runs `tools/proto_breaking_gate.py`.
+- **Accepted (F-07, recorded in its §12 and change targets 31 and 33, ADR-0042 and ADR-0043):**
+  - **`dev-robot-ca.sh` was rebuilt in F-07, not deleted:**
+    - `init` writes `root.pem`, `root.key`, `intermediate.pem`, `intermediate.key` and `chain.pem`, and replaces an F-06 `ca.pem` layout;
+    - the CAs are named "HumanAGI Fleet DEV robot root, not for production" and "… intermediate";
+    - every leaf certificate carries the intermediate;
+    - the `robot` subcommand is gone;
+    - `nginx <name>` and `api` are new.
+  - **The simulated robot's certificates come from F-07's signer core** (`packages/robot-sim/src/issue.ts`). `certs.setup.ts` runs `init`, `server` and `negatives`, then issues `…b1` and `…b2`. The CLI (`--certs --robots n`) and `runScenario` issue missing robot certificates on demand. Every path trusts `root.pem`.
+  - **The identity parser moved to `packages/robot-identity`.** `robot-sim/src/identity.ts` re-exports it. Its tests use the in-memory `makeTestCa()` negatives, and `robot-sim/src/identity.test.ts` was removed.

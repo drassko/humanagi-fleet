@@ -1135,3 +1135,15 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
   - `NGINX_ENVSUBST_FILTER=^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN)$`;
   - the `keycloak-theme` build input.
 - **Fixed in code:** the comment on platform roles in `packages/shared/src/access/capabilities.ts` now says the role is a grant in PostgreSQL (ADR-0031), not a token claim.
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected:**
+  - **The Nginx image and template:**
+    - `NGINX_ENVSUBST_FILTER` is `^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME)$`;
+    - the image sets `ENV ROBOT_HOSTNAME_NAME=robots.localhost`;
+    - the template has the robot hostname server block, `location = /v1/live`, and a 404 for `/v1/robot-enrollment` on the console hostname (F-07 change targets 29 and 30, F-09).
+  - **The `$connection_upgrade` map** is used in the production image by `/v1/live` (F-09).
+  - **The `console-image` CI job** runs `dev-robot-ca.sh init` and `dev-robot-ca.sh nginx robots.localhost` after `dev-certs.sh`, and passes `-e ROBOT_HOSTNAME_NAME=robots.localhost` to `docker run` (F-07 change target 32).

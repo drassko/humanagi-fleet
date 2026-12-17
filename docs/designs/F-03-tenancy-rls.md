@@ -184,7 +184,7 @@ These refine D-09 and D-14 without changing them. No existing ADR covers databas
 
 ### Database roles (T1, T5)
 
-Four roles, all created by the first F-03 migration with `NOLOGIN`:
+Four roles, all created by the first F-03 migration with `NOLOGIN` *(Changed later; see "Drift report (2026-12-17)" at the end.)*:
 
 | Role | Owns | May do | Logs in |
 | --- | --- | --- | --- |
@@ -1072,3 +1072,14 @@ The policy's function runs once per statement, never once per row, and the plann
   - `TenantContext` has a required `actor`, and the prelude also sets `app.actor_kind`, `app.actor_id` and `app.on_behalf_of`; `q` carries the audit write (F-05).
   - `db` exposes more non-tenant calls than `resolveTenant` and `ping`: the sign-in, session and audit definer calls, and `src/db/platform.ts` (F-04, F-05). Each is a narrow definer function that the catalog test pins.
   - There is a fifth role, `humanagi_provisioner`, with its login from `PROVISIONER_DB_PASSWORD` (F-39, ADR-0040).
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium):** there is one cross-tenant read. F-07 added the role `humanagi_robot_gateway` (no login, `USAGE` on `app`) and the `SECURITY DEFINER` function `app.robot_current_certificates()`, which only that role may execute. The function loops over every active tenant and returns its robots' current certificate fingerprints, for `robot-link`'s cache in F-08. It is a recorded relaxation of this design's rule that definer functions serve only the caller's own tenant or person (ADR-0037, "Note from F-07"). The catalog test pins it.
+- **Corrected:**
+  - **No DELETE on three tables.** `robots`, `robot_certificates` and `robot_enrollment_tokens` grant `humanagi_tenant_rw` SELECT, INSERT and UPDATE but not DELETE: robots are retired, never deleted. The cross-tenant test expects error 42501 for DELETE on them (its `NO_DELETE` set). A new table that is never deleted joins that set.
+  - **One platform table.** `app.robot_models` is a platform catalogue table with no `tenant_id` and no row-level security, and `humanagi_tenant_rw` may read it (F-07 §1).
+  - **`Query` gains `afterCommit(fn)`.** Callbacks run after COMMIT, and their errors go to the new `onAfterCommitError` option of `createDb` and `createPlatformDb` (F-09).
+  - **A third actor kind.** `TenantContext.actor` gains `{ kind: "robot"; robotId }`. `db.tx` refuses a robot ID that is not a UUID with `TenantContextMissing`, and records the robot ID as `app.actor_id` (F-07).

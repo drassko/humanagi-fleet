@@ -23,7 +23,19 @@ export interface RobotModel {
   id: string;
   code: string;
   name: string;
+  footprintM: number[] | null;
+  maxSpeedMps: number | null;
+  stepHeightM: number | null;
   specsStatus: "to_confirm" | "confirmed";
+}
+
+/** A model's physical specs in words; never 0 or blank (F-07, Technical Plan §10). */
+export function modelSpecsText(m: RobotModel): string {
+  const { footprintM: f, maxSpeedMps: v, stepHeightM: h } = m;
+  if (m.specsStatus === "to_confirm" || f === null || v === null || h === null) {
+    return "To confirm (robot specs pending)";
+  }
+  return `Footprint ${f.map((x) => x.toFixed(2)).join(" × ")} m · max speed ${v.toFixed(1)} m/s · step height ${h.toFixed(2)} m`;
 }
 
 export interface IssuedToken {

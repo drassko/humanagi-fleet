@@ -392,3 +392,22 @@ Built against baseline `c0593cd`. Where the build differs from the text above:
 ### 🔍 Assumption Lifecycle Legend:
 - `[⚠️ UNVERIFIED]`: Siloed external contract. Requires indisputable evidence to verify.
 - `[⏳ ACK]`: Acknowledged assumption. Factual evidence unavailable; risk accepted and opaque-box empirical test strictly scheduled.
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Fixed in code:** the logs carry what the design lists:
+  - refusals after the upgrade name the tenant and person once they are known;
+  - the close log has the reason;
+  - the hub's `live.too_slow` line has the request, tenant and person IDs (a test in `hub.test.ts`).
+
+  The request ID comes from the request's logger.
+- **Corrected:**
+  - `buildServer` takes `live: { bus, timings }`, not a top-level `liveBus`; the default is still the in-memory bus.
+  - Only the client-to-server messages have a TypeBox schema (`ClientMessageSchema`). The server-to-client messages are a TypeScript union (`ServerMessage`), because nothing validates outgoing messages.
+  - The console calls `GET /v1/me` after three consecutive closes before `ready` with any code that has no special meaning (1006, 1001, 1011, 4008, …), not only bare 1006.
+  - The Nginx `/v1/live` location also sets `proxy_send_timeout 1h`.
+- **Accepted:**
+  - The first robot event type, `robot.certificate.changed`, and its publishers (revoke, retire and enrollment, each inside its tenant transaction) came with F-07, not F-08 (F-07 change target 13). They stay within this design's contract: IDs only, the robot channel, published through `LiveBus` and delivered on commit.
+  - The cap of 8 sockets per session is checked first, before the session, authority and context checks (diff review round 2). So a ninth socket of an ended session closes with 4429 instead of 4401, and the console's 30 s retry recovers.

@@ -75,6 +75,20 @@ describe("mutual TLS on the robot link", () => {
     await fake.close();
   });
 
+  it("the robot refuses a server certificate that does not name the host it dialled", async () => {
+    // The robot-link certificate names robot-link, ingest, localhost and 127.0.0.1.
+    const client = new RobotLinkClient(`localhost:${port}`, robotCredentials(robotFiles()), {
+      "grpc.ssl_target_name_override": "elsewhere.invalid",
+      "grpc.default_authority": "elsewhere.invalid",
+    });
+    const before = server.transcript.length;
+    const call = client.connect();
+    const error = await new Promise<Error>((resolve) => call.on("error", resolve));
+    expect(error.message).toMatch(/UNAVAILABLE|altnames|Hostname/i);
+    expect(server.transcript.slice(before)).toEqual([]);
+    client.close();
+  });
+
   it("the server refuses a TLS 1.2 client", async () => {
     const creds = robotCredentials(files(robotFiles()), {
       minVersion: "TLSv1.2",

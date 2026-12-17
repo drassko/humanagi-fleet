@@ -8,7 +8,11 @@
  * hostname does not serve enrollment.
  */
 import type { LookupFunction } from "node:net";
-import { decodeEnrollmentToken, encodeEnrollmentToken } from "@humanagi/robot-identity";
+import {
+  decodeEnrollmentToken,
+  encodeEnrollmentToken,
+  robotIdentity,
+} from "@humanagi/robot-identity";
 import { EnrollError, enrollForTest } from "@humanagi/robot-identity/testing";
 import { expect, test, type Page } from "@playwright/test";
 import { statePath } from "./stack";
@@ -83,6 +87,11 @@ test("a robot enrolls through the robot hostname, then is revoked", async ({ pag
   // The real token enrolls.
   const result = await enrollForTest({ token: first.json.token, lookup });
   expect(result.robot.id).toBe(robot.json.id);
+  // The identity robot-link will read from the certificate (the parser robot-sim uses).
+  expect(robotIdentity(result.certificatePem)).toEqual({
+    tenantId: decoded.tenantId,
+    robotId: robot.json.id,
+  });
   const enrolled = await api<{ certificateState: string; notAfter: string }>(page, "GET", robotUrl);
   expect(enrolled.json.certificateState).toBe("valid");
   const days = (new Date(enrolled.json.notAfter).getTime() - Date.now()) / 86_400_000;
@@ -96,6 +105,19 @@ test("a robot enrolls through the robot hostname, then is revoked", async ({ pag
   });
   expect(onConsole.status).toBe(404);
 
+  // The console shows the certificate, then its revocation.
+  const expected = enrolled.json.notAfter.slice(0, 10);
+  const row = async () => {
+    await page.goto("/robots");
+    await page.getByRole("combobox", { name: "Site" }).click();
+    await page.getByRole("option", { name: `Robots ${tag}` }).click();
+    return page.getByRole("row").filter({ hasText: `Q-${tag}` });
+  };
+  const valid = await row();
+  await expect(valid).toContainText("Valid");
+  await expect(valid).toContainText(`until ${expected}`);
+
   const revoked = await api<{ certificateState: string }>(page, "POST", `${robotUrl}/revoke`);
   expect(revoked.json.certificateState).toBe("revoked");
+  await expect(await row()).toContainText("Revoked");
 });

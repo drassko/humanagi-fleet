@@ -58,6 +58,19 @@ export interface Transition {
   runEnded?: MissionResult;
 }
 
+/** At most this many mission files are listed in `MissionInventory` (F-06 §2). */
+export const INVENTORY_LIMIT = 200;
+
+/**
+ * The mission files the robot lists: the first INVENTORY_LIMIT by name. A file
+ * beyond them is not offered, so a dispatch naming it is UNKNOWN_MISSION.
+ */
+export function listedMissions(inventory: ReadonlyMap<string, MissionFile>): MissionFile[] {
+  return [...inventory.values()]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .slice(0, INVENTORY_LIMIT);
+}
+
 export interface NavContext {
   inventory: ReadonlyMap<string, MissionFile>;
   newId: () => string;
@@ -195,7 +208,10 @@ export function applyCommand(state: NavState, command: Command, ctx: NavContext)
   if (verb === CommandVerb.COMMAND_VERB_DISPATCH) {
     const name = command.dispatch?.robotMissionName ?? "";
     const file = ctx.inventory.get(name);
-    if (!file)
+    const listed =
+      file !== undefined &&
+      (ctx.inventory.size <= INVENTORY_LIMIT || listedMissions(ctx.inventory).includes(file));
+    if (!file || !listed)
       return rejected(state, RejectReason.REJECT_REASON_UNKNOWN_MISSION, `no mission file ${name}`);
     if (command.revision !== file.sha256Hex) {
       return rejected(

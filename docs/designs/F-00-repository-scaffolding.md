@@ -105,7 +105,7 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
 - [x] *(Retired in F-04; see "Drift report" at the end.)* `fixtures/synthetic/realm-dev.json` + `fixtures/synthetic/README.md` (under `deploy/compose/`; finding [8]) — realm `humanagi`, Organizations enabled, organizations `tenant-a` and `tenant-b`, one synthetic user each; user passwords are `${…}` placeholders filled from `.env` at import; README states the data is synthetic (CLAUDE.md §5.2). No credentials committed.
 - [x] `nginx/default.conf.template` — TLS 1.3 only on 443 with the dev certificate; 80 redirects to 443; `/auth/` proxied to `https://keycloak:8443` with `proxy_ssl_verify` against the internal CA and `X-Forwarded-*` headers; `/healthz` returns 200; placeholder page at `/`.
 - [x] `scripts/dev-secrets.sh` (finding [9]) — creates `.env` from `.env.example` if missing, generating values for keys marked `# secret` and copying the rest (finding [6]); secrets are 32 random alphanumeric characters only (finding [5]); on later runs **appends any keys missing from `.env`** with generated values and never changes existing ones; never prints secret values; idempotent.
-- [x] `scripts/dev-certs.sh` — dev internal CA in `deploy/compose/dev-ca/` (never mounted); `deploy/compose/certs/<service>/` holds only that service's certificate and key plus `ca.pem` (`nginx` for `localhost`, `postgres`, `keycloak`, `objectstore` by service name; `migrate` gets `ca.pem` only); each service mounts only its own folder; idempotent.
+- [x] *(Changed later; see "Drift report (2026-12-17)" at the end.)* `scripts/dev-certs.sh` — dev internal CA in `deploy/compose/dev-ca/` (never mounted); `deploy/compose/certs/<service>/` holds only that service's certificate and key plus `ca.pem` (`nginx` for `localhost`, `postgres`, `keycloak`, `objectstore` by service name; `migrate` gets `ca.pem` only); each service mounts only its own folder; idempotent.
 - [x] `scripts/check-isolation.sh` (decision (A) = a1) — from each container's network namespace: `postgres`, `objectstore`, `nginx` cannot reach the internet, `keycloak` can; `nginx` and `keycloak` refuse TLS 1.2 and answer TLS 1.3; Keycloak port 8080 closed; `objectstore` answers TLS 1.3; PostgreSQL rejects plaintext and TLS 1.2. Docker Desktop's `nginx` result and RustFS accepting TLS 1.2 are reported as KNOWN, not failed.
 - [x] `scripts/wait-healthy.sh` — polls `docker compose ps` until every long-running service is healthy; fails after 120 s naming the unhealthy service(s) and printing their last 20 log lines; if `postgres` or `keycloak` logs show an authentication failure, prints "credentials in .env do not match the existing volumes — run `pnpm dev:down -v` to reset" (finding [9]) without printing any secret.
 - [x] Root `pnpm dev` = dev-secrets → dev-certs → `docker compose pull` → `docker compose up -d` → wait-healthy (timer starts at `up`; finding [13]). `pnpm dev:down` passes extra args (e.g. `-v`). `pnpm db:migrate` = `docker compose run --rm migrate up`.
@@ -236,3 +236,21 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
   - `KC_HOSTNAME` comes from `PUBLIC_ORIGIN`, and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` is set (F-04).
   - `pnpm dev` runs pull, then build, then migrate, then db-provision, then `up -d`, then wait-healthy, then realm-provision, and the 120 s timer starts before migrate (F-02, F-03 and F-04).
   - Nginx is the built `humanagi/nginx` image serving the console, with `/v1/` proxy locations; the dev override mounts the template (F-02).
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium):** the certificate folders hold more than one service's internal certificate. F-07's `dev-robot-ca.sh` writes:
+  - `certs/nginx/robots.pem` and `robots.key`, the robot hostname's certificate from the development robot CA;
+  - `certs/api-robot-ca/`, which `api` alone mounts read-only, with the robot CA intermediate's certificate and signing key plus `root.pem`.
+
+  The robot CA itself lives in `deploy/compose/dev-robot-ca/` and is never mounted (F-07 §12, ADR-0042).
+- **Accepted:**
+  - `pnpm dev` runs `dev-robot-ca.sh init`, `nginx <ROBOT_HOSTNAME_NAME>` and `api` after `dev-certs.sh`. These need OpenSSL 3 (F-07 change target 31).
+  - Nginx has a second 443 server block for the robot hostname, chosen by SNI and serving only `/v1/robot-enrollment`. The console block adds `location = /v1/live` and a 404 for `/v1/robot-enrollment`. Compose and `.env.example` add `ROBOT_HOSTNAME`, `ROBOT_HOSTNAME_NAME`, `ROBOT_CA_DIR` and `ENROLLMENT_RATE_PER_MIN` (F-07 §5, F-09).
+  - CI:
+    - the `proto` job runs `buf format` and runs `buf breaking` through `tools/proto_breaking_gate.py`, with a second check against the `robot-proto-v1-frozen` tag once it exists;
+    - a `proto-python` job runs on Python 3.8 and 3.10;
+    - `repo-checks` runs `tools/check_live_events.py`, and the root `package.json` has `check:live` (F-06, F-09).
+  - `packages/proto/python` targets Python 3.8 and 3.10, the robots' runtime, not 3.12. This is the exception ADR-0041 records to ADR-0025.

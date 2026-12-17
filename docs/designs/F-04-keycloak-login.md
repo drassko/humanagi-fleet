@@ -378,7 +378,7 @@ A Fastify hook, after the request-ID hook, for every route whose `auth` is not `
 
 The step is one function with a cookie adapter. F-21 and F-24 add a bearer adapter that produces the same principal.
 
-**CSRF guard.** A hook on POST, PUT, PATCH and DELETE (except `/v1/auth/callback`, which checks the login cookie's state): the request must carry `Sec-Fetch-Site: same-origin`, or, if the header is absent, an `Origin` equal to `PUBLIC_ORIGIN`; the body must be `application/json` (or empty). Refusal: 403 `cross-site`. A registry test lists every state-changing route and fails if one is outside the guard and is not the exception.
+**CSRF guard.** *(Changed later; see "Drift report (2026-12-17)" at the end.)* A hook on POST, PUT, PATCH and DELETE (except `/v1/auth/callback`, which checks the login cookie's state): the request must carry `Sec-Fetch-Site: same-origin`, or, if the header is absent, an `Origin` equal to `PUBLIC_ORIGIN`; the body must be `application/json` (or empty). Refusal: 403 `cross-site`. A registry test lists every state-changing route and fails if one is outside the guard and is not the exception.
 
 **New problem types** (all `urn:humanagi:problem:<name>`, `application/problem+json` with the request ID):
 
@@ -1427,3 +1427,16 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
   `app.provision_tenant_admin` stays, but nothing calls it. This supersedes §8 steps 4–5, CUJ 2's "member with `tenant_admin`", and the note that a finished `tenant:create` reruns with a new code.
 - **Corrected:** `src/db/tenant-reads.ts` and `membershipStatus(q)` were never created. The callback's membership and grant reads are inline in `src/auth/session.ts` (`tenantFacts`), with the person ID as a parameter. Since F-31 they read `app.role_grants` rather than `app.current_grants()`.
 - **Accepted:** tenant-creation steps 2, 3 and 6 go through `app.prov_insert_tenant`, `app.prov_open_tenant_chain` and `app.prov_set_tenant_active`, and the `chainOpened` helper is gone (F-39 §1).
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium):** the CSRF guard exempts two routes:
+  - `/v1/auth/callback`;
+  - `POST /v1/robot-enrollment`, which sends no cookie and is authenticated by its enrollment token, on the robot hostname only (F-07 §5, ADR-0042).
+
+  `CSRF_EXEMPT` in `services/api/src/auth/csrf.ts` lists both, each with its reason, and its test pins them.
+- **Accepted:**
+  - **WebSocket authentication was built by F-09, not F-10.** It covers `GET /v1/live` with an Origin check. The session check is `checkSession()`, shared by the socket upgrade and its periodic re-check. Sign-in replacement, sign-out and every session end in `authenticate` also close that session's live sockets.
+  - **Site-level admin-only capabilities.** The build note saying the site-level `ADMIN_ONLY_CAPABILITIES` set is empty dates from F-04. Since F-07 it holds `robots.enroll`, so the token routes declare `mfa: true`.

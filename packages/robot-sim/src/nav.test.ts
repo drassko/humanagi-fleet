@@ -1,18 +1,23 @@
 // Every cell of the simulated nav stack's state × verb table (F-06, item 24).
 import { describe, expect, it } from "vitest";
 import { Activity, EventType, MissionResult, RejectReason, type Command } from "@humanagi/proto";
-import { applyCommand, initialState, stepRun, type NavState } from "./nav.js";
+import {
+  INVENTORY_LIMIT,
+  applyCommand,
+  initialState,
+  listedMissions,
+  stepRun,
+  type NavState,
+} from "./nav.js";
 import { missionFile } from "./robot.js";
 
-const FILE = missionFile({
-  name: "m.json",
-  content: JSON.stringify({
-    steps: [
-      { action: "navigate", node: 1 },
-      { action: "navigate", node: 2 },
-    ],
-  }),
+const FILE_CONTENT = JSON.stringify({
+  steps: [
+    { action: "navigate", node: 1 },
+    { action: "navigate", node: 2 },
+  ],
 });
+const FILE = missionFile({ name: "m.json", content: FILE_CONTENT });
 const ctx = { inventory: new Map([[FILE.name, FILE]]), newId: () => "new-error-id" };
 const RUN = "run-1";
 
@@ -214,6 +219,38 @@ describe("nav details", () => {
       kind: "rejected",
       reason: RejectReason.REJECT_REASON_REVISION_MISMATCH,
     });
+  });
+
+  it("lists the first 200 mission files by name, and refuses a dispatch of one beyond them", () => {
+    const many = new Map(
+      Array.from({ length: INVENTORY_LIMIT + 1 }, (_, i) => {
+        // Inserted in reverse name order, so insertion order and name order differ.
+        const f = missionFile({
+          name: `m${String(INVENTORY_LIMIT - i).padStart(3, "0")}.json`,
+          content: FILE_CONTENT,
+        });
+        return [f.name, f] as const;
+      }),
+    );
+    const listed = listedMissions(many).map((f) => f.name);
+    expect(listed).toHaveLength(INVENTORY_LIMIT);
+    expect(listed[0]).toBe("m000.json");
+    expect(listed.at(-1)).toBe("m199.json");
+    const idle = state(A.ACTIVITY_IDLE);
+    const dispatch = (name: string) =>
+      applyCommand(
+        idle,
+        {
+          ...(verbs["dispatch"]?.(idle) as Command),
+          revision: many.get(name)?.sha256Hex ?? "",
+          dispatch: { runId: "r", robotMissionName: name },
+        },
+        { ...ctx, inventory: many },
+      );
+    expect(dispatch("m200.json").outcome).toMatchObject({
+      reason: RejectReason.REJECT_REASON_UNKNOWN_MISSION,
+    });
+    expect(dispatch("m199.json").outcome).toMatchObject({ kind: "accepted" });
   });
 
   it("dispatch checks the inventory before the revision", () => {

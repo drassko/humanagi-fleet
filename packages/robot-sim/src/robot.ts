@@ -25,8 +25,10 @@ import { EventBuffer } from "./events.js";
 import {
   allowedVerbs,
   applyCommand,
+  INVENTORY_LIMIT,
   initialState,
   isRunning,
+  listedMissions,
   startRun,
   stepRun,
   verbOf,
@@ -629,7 +631,8 @@ export class SimRobot {
       battery: {
         socPercent: 80,
         charging: nav.activity === Activity.ACTIVITY_CHARGING,
-        currentMa: -1500,
+        // Positive while charging, negative while discharging (F-06 wire schema).
+        currentMa: nav.activity === Activity.ACTIVITY_CHARGING ? 1500 : -1500,
       },
       pose: this.pose(),
       allowedCommands: allowedVerbs(nav),
@@ -656,11 +659,11 @@ export class SimRobot {
   }
 
   private sendInventory(): void {
-    const files = [...this.inventory.values()].slice(0, 200).map((f) => ({
+    const files = listedMissions(this.inventory).map((f) => ({
       name: f.name,
       sizeBytes: BigInt(Buffer.byteLength(f.content)),
       sha256: f.sha256,
     }));
-    this.sendCurrent({ inventory: { files, truncated: this.inventory.size > 200 } });
+    this.sendCurrent({ inventory: { files, truncated: this.inventory.size > INVENTORY_LIMIT } });
   }
 }

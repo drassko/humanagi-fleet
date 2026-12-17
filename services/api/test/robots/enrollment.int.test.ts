@@ -256,9 +256,81 @@ describe("enrollment", () => {
     expect((await enroll(unknown, csr)).json()).toMatchObject({
       type: PROBLEM_TYPES["enrollment-token-invalid"].type,
     });
+    const before = logLines.length;
     const mistyped = `${unknown.slice(0, -1)}${unknown.endsWith("A") ? "B" : "A"}`;
     expect((await enroll(mistyped, csr)).statusCode).toBe(401);
     expect(await refusals()).toEqual([]);
+    // The only trace of an unaudited refusal: its reason and the client address.
+    const refused = logLines
+      .slice(before)
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l["event"] === "robot.enroll.refused");
+    expect(refused).toEqual([
+      expect.objectContaining({ reason: "bad-check", client_address: "127.0.0.1" }),
+    ]);
+  });
+
+  it("refuses a token whose tenant field names another tenant, and leaves both tokens unspent", async () => {
+    const other = await h.tenant();
+    const otherAdmin = await h.member(other, "tenant_admin");
+    const otherHeaders = await h.headers(other, otherAdmin.personId, true);
+    const model = await h.superuser.query<{ id: string }>(
+      "SELECT id FROM app.robot_models WHERE code = 'A2-W'",
+    );
+    const otherRobot = (
+      await h.inject({
+        method: "POST",
+        url: `/v1/sites/${other.siteIds[0]}/robots`,
+        headers: otherHeaders,
+        payload: {
+          name: "Q-07",
+          modelId: model.rows[0]?.id,
+          hardwareSerial: "SN-1",
+          role: "inspection",
+        },
+      })
+    ).json<{ id: string }>().id;
+    const otherToken = (
+      await h.inject({
+        method: "POST",
+        url: `/v1/sites/${other.siteIds[0]}/robots/${otherRobot}/enrollment-token`,
+        headers: otherHeaders,
+      })
+    ).json<{ token: string }>().token;
+    const mine = await issueToken();
+
+    // Another tenant's token and secret, relabelled with this tenant: row-level
+    // security finds no such token here.
+    const relabelled = encodeEnrollmentToken({
+      ...decodeEnrollmentToken(otherToken),
+      tenantId: t.tenantId,
+    });
+    const res = await enroll(relabelled, (await makeTestCsr()).csrPem);
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["enrollment-token-invalid"].type });
+    const used = await h.superuser.query<{ used: number }>(
+      "SELECT count(*)::int AS used FROM app.robot_enrollment_tokens WHERE used_at IS NOT NULL",
+    );
+    expect(used.rows[0]?.used).toBe(0);
+    expect(await h.superuser.query("SELECT 1 FROM app.robot_certificates")).toMatchObject({
+      rowCount: 0,
+    });
+    // Both tokens still enroll their own robots.
+    expect((await enroll(mine, (await makeTestCsr()).csrPem)).statusCode).toBe(200);
+    expect((await enroll(otherToken, (await makeTestCsr()).csrPem)).statusCode).toBe(200);
+  });
+
+  it("records the robot as the actor of what enrollment audits", async () => {
+    await enroll(await issueToken(), (await makeTestCsr()).csrPem);
+    await enroll(await issueToken(), "not a certificate request");
+    const rows = await h.superuser.query<{ action: string; actor_kind: string; actor_id: string }>(
+      "SELECT action, actor_kind, actor_id FROM app.audit_events WHERE tenant_id = $1 AND action IN ('robots.certificate.issued', 'robots.enrollment.refused') ORDER BY seq",
+      [t.tenantId],
+    );
+    expect(rows.rows).toEqual([
+      { action: "robots.certificate.issued", actor_kind: "robot", actor_id: robotId },
+      { action: "robots.enrollment.refused", actor_kind: "robot", actor_id: robotId },
+    ]);
   });
 
   it("issues one certificate when two requests race with one token and one key", async () => {

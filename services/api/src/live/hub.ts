@@ -17,6 +17,8 @@ export interface LiveSocket {
   idHash: Buffer;
   tenantId: string;
   personId: string;
+  /** The upgrade request's ID, for logs. */
+  requestId?: string;
   /** Sites with an authorized subscription. */
   sites: Set<string>;
 }
@@ -104,7 +106,15 @@ export class LiveHub {
   send(socket: LiveSocket, message: ServerMessage | LiveEvent): void {
     if (socket.ws.readyState !== socket.ws.OPEN) return;
     if (socket.ws.bufferedAmount > MAX_BUFFERED_BYTES) {
-      this.log.warn({ event: "live.too_slow", tenant_id: socket.tenantId }, "live socket too slow");
+      this.log.warn(
+        {
+          event: "live.too_slow",
+          request_id: socket.requestId,
+          tenant_id: socket.tenantId,
+          person_id: socket.personId,
+        },
+        "live socket too slow",
+      );
       socket.ws.close(LIVE_CLOSE.tooSlow, "too slow");
       return;
     }

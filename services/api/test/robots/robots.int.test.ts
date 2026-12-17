@@ -87,6 +87,49 @@ async function enroll(token: string) {
 }
 
 describe("robot management", () => {
+  it("publishes robot.certificate.changed only when the change commits", async () => {
+    const a = await admin();
+    const robot = (await register(a.headers)).json<{ id: string }>();
+    const token = (
+      await h.inject({
+        method: "POST",
+        url: `/v1/sites/${t.siteIds[0]}/robots/${robot.id}/enrollment-token`,
+        headers: a.headers,
+      })
+    ).json<{ token: string }>().token;
+    await enroll(token);
+    events = [];
+    // A deferred trigger fails the revoke at COMMIT, after the route has published.
+    await h.superuser.query(`
+      CREATE FUNCTION public.f07_fail_at_commit() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'failed at commit (test)'; END $$;
+      CREATE CONSTRAINT TRIGGER f07_fail_at_commit AFTER UPDATE ON app.robots
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.f07_fail_at_commit();
+    `);
+    try {
+      const failed = await h.inject({
+        method: "POST",
+        url: `/v1/sites/${t.siteIds[0]}/robots/${robot.id}/revoke`,
+        headers: a.headers,
+      });
+      expect(failed.statusCode).toBe(500);
+      expect(events).toEqual([]);
+    } finally {
+      await h.superuser.query(
+        "DROP TRIGGER f07_fail_at_commit ON app.robots; DROP FUNCTION public.f07_fail_at_commit()",
+      );
+    }
+    const revoked = await h.inject({
+      method: "POST",
+      url: `/v1/sites/${t.siteIds[0]}/robots/${robot.id}/revoke`,
+      headers: a.headers,
+    });
+    expect(revoked.statusCode).toBe(200);
+    expect(events).toEqual([
+      expect.objectContaining({ type: "robot.certificate.changed", robotId: robot.id }),
+    ]);
+  });
+
   it("lists the model catalogue with specs to confirm", async () => {
     const a = await admin();
     const res = await h.inject({ method: "GET", url: "/v1/robot-models", headers: a.headers });
@@ -134,6 +177,38 @@ describe("robot management", () => {
       modelId: t.siteIds[0],
     });
     expect(model.statusCode).toBe(400);
+  });
+
+  it("renames a robot, audited; a taken name is robot-name-taken, and no conflict names a site", async () => {
+    const a = await admin();
+    const q07 = (await register(a.headers)).json<{ id: string }>();
+    await register(a.headers, { name: "Q-08", hardwareSerial: "SN-8" }, t.siteIds[1]);
+    const url = `/v1/sites/${t.siteIds[0]}/robots/${q07.id}`;
+
+    const renamed = await h.inject({
+      method: "PATCH",
+      url,
+      headers: a.headers,
+      payload: { name: "Q-17", legacyName: "go2w-old-17" },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toMatchObject({ name: "Q-17", legacyName: "go2w-old-17" });
+    expect(await h.audits(t.tenantId, "robots.robot.updated")).toHaveLength(1);
+
+    // Q-08 sits at the other site (names ignore case): the answer says the name is taken, not where.
+    const taken = await h.inject({
+      method: "PATCH",
+      url,
+      headers: a.headers,
+      payload: { name: "q-08" },
+    });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json()).toMatchObject({ type: PROBLEM_TYPES["robot-name-taken"].type });
+    const serial = await register(a.headers, { name: "Q-09", hardwareSerial: "SN-8" });
+    expect(serial.json()).toMatchObject({ type: PROBLEM_TYPES["robot-serial-taken"].type });
+    for (const body of [taken.body, serial.body]) {
+      for (const siteId of t.siteIds) expect(body).not.toContain(siteId);
+    }
   });
 
   it("limits a site manager to their own site, and hides robots from other roles", async () => {
@@ -299,6 +374,24 @@ describe("robot management", () => {
         })
       ).statusCode,
     ).toBe(404);
+    // A retired robot is 404 on every robot and token route.
+    const base = `/v1/sites/${t.siteIds[0]}/robots/${robot.id}`;
+    for (const [method, url, payload] of [
+      ["PATCH", base, { name: "Q-77" }],
+      ["POST", `${base}/move`, { toSiteId: t.siteIds[1] }],
+      ["POST", `${base}/revoke`, undefined],
+      ["POST", `${base}/retire`, undefined],
+      ["POST", `${base}/enrollment-token`, undefined],
+      ["DELETE", `${base}/enrollment-token`, undefined],
+    ] as const) {
+      const res = await h.inject({
+        method,
+        url,
+        headers: a.headers,
+        ...(payload === undefined ? {} : { payload }),
+      });
+      expect([method, url, res.statusCode]).toEqual([method, url, 404]);
+    }
     expect((await register(a.headers)).statusCode).toBe(201);
     const ended = await h.superuser.query<{ end_reason: string }>(
       "SELECT end_reason FROM app.robot_certificates WHERE robot_id = $1",

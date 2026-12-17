@@ -603,7 +603,7 @@ The console's Users page for a site manager calls `GET /v1/sites/:siteId/people`
     - site manager: `sites.edit`, `users.invite_basic` and `users.grant_basic` at site level, beside its existing `sites.manage` and `users.manage`.
   - Tests:
     - `ADMIN_ONLY_CAPABILITIES.tenantLevel` now includes `sites.create`, `sites.delete`, `users.invite`, `users.grant`, `users.suspend` and `users.remove`, beside F-04's `sites.manage` and `users.manage`;
-    - `siteLevel` stays empty;
+    - `siteLevel` stays empty; *(Changed later; see "Drift report (2026-12-17)" at the end.)*
     - an all-sites `site_manager` grant yields no tenant-level capability.
 
 ##### 2. `packages/shared/src/access/delegation.ts`, `packages/shared/src/access/delegation.test.ts` (Create); `packages/shared/src/access/index.ts` (Modify)
@@ -1329,3 +1329,12 @@ Files to modify:
   - **`visibleGrants(siteId, personGrants)`** marks as `readOnly` every grant a site route cannot change: all-sites grants, and non-basic grants on the site itself.
   - **Repair-step audit rows.** `users.invitation.code_voided` and `users.invitation.expired` carry only `invitation_id`, and `users.invitation.discarded` uses a `person` target, because the account has no membership row.
   - **A third reissue answer.** Reissuing an invitation whose account this tenant did not create (`account_created = false`) does not call the broker. The answer carries neither `code` nor `codeWithheld`, and the console shows "No code needed".
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected (Medium):** site-level capabilities can be admin-only. F-07 added `robots.enroll`, which only the tenant admin holds at site level. So `ADMIN_ONLY_CAPABILITIES.siteLevel` is `["robots.enroll"]`, and the routes under `/v1/sites/:siteId/robots/:robotId/enrollment-token` need a recent second factor. Every other site route still needs none.
+
+  Site managers also hold `robots.manage` (F-07) and `fleet.view` (F-09). Operators, analysts and viewers hold `fleet.view`; before F-09 they held no capability. The role-to-capability source is `packages/shared/src/access/capabilities.ts`.
+- **Corrected:** "only empty sites can be deleted" now also means no active robot. `robots` has a RESTRICT key to `sites`, so a site with an active robot answers `site-in-use`. A retired robot no longer points at its site (F-07 §1).

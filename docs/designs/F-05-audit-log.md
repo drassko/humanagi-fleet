@@ -1527,3 +1527,11 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
 - **Fixed in code:**
   - A skipped anchor run, or one that fails before reading the anchor file under the lock, now reads the last anchor line outside the lock, so its summary line carries `last_success_at` as §6 says. A new test in `test/db/audit-anchor.int.test.ts` covers the skipped case.
   - The replica-session trigger test now checks DELETE and TRUNCATE as well as UPDATE, as the Phase 1 build note states.
+
+## Drift report (2026-12-17)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `fabee5f`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected:**
+  - **The `robot` actor kind** came with F-07, not F-08. Its shape is `{ kind: "robot"; robotId }`: `db.tx` writes `app.actor_id` from `robotId` and refuses a non-UUID with `TenantContextMissing`. Enrollment's audit entries name the robot as actor.
+  - **The transaction core has an `afterCommit(fn)` hook** on `Query`, for `db.tx` and `platformTx`. Callbacks run after a successful COMMIT, and their errors go to `onAfterCommitError` and are never thrown. Live events use it (F-09). The order of audit appends and the `AuditRef` sequence assignment are unchanged.

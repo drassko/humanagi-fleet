@@ -107,8 +107,10 @@ export function liveRoutes(opts: LiveRouteOptions) {
 
   async function accept(ws: WebSocket, request: FastifyRequest): Promise<void> {
     const log = request.log;
+    // Filled in as the checks learn them, so a refusal names whom it refused.
+    const ids: { tenant_id?: string; person_id?: string } = {};
     const close = (code: number, reason: string): void => {
-      log.info({ event: "live.refused", code, reason }, "live socket closed");
+      log.info({ event: "live.refused", code, reason, ...ids }, "live socket closed");
       ws.close(code, reason);
     };
     // Messages that arrive while the checks run wait; more than the queue limit is refused.
@@ -139,11 +141,14 @@ export function liveRoutes(opts: LiveRouteOptions) {
         return close(LIVE_CLOSE.unauthenticated, "session ended");
       }
       const { row } = checked;
+      ids.person_id = row.personId;
       if (row.authority !== "tenant" || row.tenantId === null) {
         return close(LIVE_CLOSE.wrongAuthority, "not a tenant session");
       }
       tenantId = row.tenantId;
       personId = row.personId;
+      ids.tenant_id = tenantId;
+      ids.person_id = personId;
       hub.identify(reservation, tenantId, personId);
       const context = (request.query as Record<string, unknown>)["context"];
       if (context !== `tenant:${tenantId}`)
@@ -152,7 +157,7 @@ export function liveRoutes(opts: LiveRouteOptions) {
       if (earlyOverflow) return close(LIVE_CLOSE.badMessage, "too many messages");
       // A logout, another sign-in, a suspension or a removal may have ended the session during the checks.
       if (reservation.cancelled) return close(LIVE_CLOSE.unauthenticated, "session ended");
-      socket = { ws, idHash, tenantId, personId, sites: new Set() };
+      socket = { ws, idHash, tenantId, personId, requestId: request.id, sites: new Set() };
       hub.add(socket);
     } finally {
       hub.release(reservation);
@@ -300,13 +305,16 @@ export function liveRoutes(opts: LiveRouteOptions) {
       pongTimer = setTimeout(() => ws.terminate(), timings.pongTimeoutMs);
     }, timings.pingMs);
 
-    ws.on("close", (code: number) => {
+    ws.on("close", (code: number, reason: Buffer) => {
       queue.length = 0;
       clearInterval(recheckTimer);
       clearInterval(pingTimer);
       if (pongTimer) clearTimeout(pongTimer);
       hub.remove(socket);
-      log.info({ event: "live.closed", code, ...logBase }, "live socket closed");
+      log.info(
+        { event: "live.closed", code, reason: reason.toString(), ...logBase },
+        "live socket closed",
+      );
     });
 
     hub.send(socket, { type: "ready" });
