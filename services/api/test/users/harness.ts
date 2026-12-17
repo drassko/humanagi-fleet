@@ -82,7 +82,9 @@ const quiet = () =>
   );
 
 export async function usersHarness(
-  extra: Partial<Pick<ServerOptions, "now" | "routes" | "users">> = {},
+  extra: Partial<
+    Pick<ServerOptions, "now" | "routes" | "users" | "robots" | "live" | "logger">
+  > = {},
 ): Promise<UsersHarness> {
   const superuser = await connect("postgres");
   const platform = await connect("humanagi_platform");

@@ -140,6 +140,12 @@ server {
         error_page 502 503 504 = @api_unavailable;
     }
 
+    # Robot enrollment is served on the robot hostname only (F-07, ADR-0042).
+    location ^~ /v1/robot-enrollment {
+        default_type application/problem+json;
+        return 404 '{"type":"urn:humanagi:problem:not-found","title":"Not found","status":404}';
+    }
+
     location @api_unavailable {
         default_type application/problem+json;
         add_header X-Request-Id $request_id always;
@@ -148,4 +154,54 @@ server {
     }
 
     include /etc/nginx/humanagi/console.conf;
+}
+
+# The robot hostname (F-07, ADR-0042): robot-facing endpoints only, with a
+# certificate from the robot CA intermediate, which robots pin in their
+# enrollment token. Chosen by SNI, so the name must be a DNS name; the console
+# block above stays the default for any other name or a bare address.
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${ROBOT_HOSTNAME_NAME};
+    access_log /var/log/nginx/access.log hf_noquery;
+
+    ssl_certificate     /etc/humanagi/tls/robots.pem;
+    ssl_certificate_key /etc/humanagi/tls/robots.key;
+    ssl_protocols       TLSv1.3;
+
+    # A server block inherits neither the resolver nor the upstream variable.
+    resolver 127.0.0.11 valid=10s;
+    set $api_upstream api:8443;
+
+    # An enrollment request is a token and a certificate request.
+    client_max_body_size 16k;
+
+    location ^~ /v1/robot-enrollment {
+        proxy_pass https://$api_upstream;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/humanagi/tls/ca.pem;
+        proxy_ssl_name api;
+        proxy_ssl_server_name on;
+        proxy_ssl_protocols TLSv1.3;
+        proxy_set_header X-Request-Id $request_id;
+        # Overwritten: the API keys the enrollment rate limit on this address.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $host:${HTTPS_PORT};
+        proxy_set_header X-Forwarded-Port ${HTTPS_PORT};
+        error_page 502 503 504 = @api_unavailable;
+    }
+
+    location / {
+        default_type application/problem+json;
+        return 404 '{"type":"urn:humanagi:problem:not-found","title":"Not found","status":404}';
+    }
+
+    location @api_unavailable {
+        default_type application/problem+json;
+        add_header X-Request-Id $request_id always;
+        add_header X-Content-Type-Options nosniff always;
+        return 503 '{"type":"urn:humanagi:problem:api-unavailable","title":"API unavailable","status":503,"detail":"The API cannot be reached. Try again shortly.","request_id":"$request_id"}';
+    }
 }

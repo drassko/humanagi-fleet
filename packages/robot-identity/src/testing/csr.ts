@@ -7,7 +7,9 @@ import * as x509 from "@peculiar/x509";
 
 type CryptoKeyPair = webcrypto.CryptoKeyPair;
 
-x509.cryptoProvider.set(webcrypto as unknown as Parameters<typeof x509.cryptoProvider.set>[0]);
+// Node's WebCrypto. Keys cross into @peculiar/x509 with `as never`: its types use the global
+// CryptoKey, which is the DOM's when a package (the console's e2e) compiles with the DOM lib.
+x509.cryptoProvider.set(webcrypto as never);
 
 export type TestKeyAlgorithm = "P-256" | "P-384" | "RSA";
 
@@ -57,7 +59,7 @@ export async function makeTestCsr(
     ]));
   const csr = await x509.Pkcs10CertificateRequestGenerator.create({
     name: opts.subject ?? "CN=test robot",
-    keys,
+    keys: keys as never,
     signingAlgorithm: algorithm.sign as webcrypto.EcdsaParams,
     extensions: [
       ...(opts.sans ? [new x509.SubjectAlternativeNameExtension(opts.sans)] : []),

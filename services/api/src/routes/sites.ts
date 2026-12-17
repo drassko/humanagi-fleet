@@ -9,6 +9,7 @@ import type { Grant } from "@humanagi/shared/access";
 import type { FastifyInstance } from "fastify";
 import type { Query } from "../db/index.js";
 import { ProblemError } from "../plugins/problem.js";
+import { decodeCursor, encodeCursor } from "./cursor.js";
 import {
   CreateSiteBody,
   DEFAULT_LIMIT,
@@ -56,29 +57,6 @@ function checkTimezone(tz: string | undefined): void {
   if (tz !== undefined && !isIanaTimezone(tz)) {
     throw new ProblemError("validation", "timezone is not an IANA time zone");
   }
-}
-
-/** Opaque site cursor: base64url of the last row's name and ID. */
-function encodeCursor(name: string, id: string): string {
-  return Buffer.from(JSON.stringify([name, id])).toString("base64url");
-}
-
-function decodeCursor(cursor: string): [string, string] {
-  try {
-    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (
-      Array.isArray(value) &&
-      value.length === 2 &&
-      typeof value[0] === "string" &&
-      typeof value[1] === "string" &&
-      /^[0-9a-f-]{36}$/i.test(value[1])
-    ) {
-      return [value[0], value[1]];
-    }
-  } catch {
-    // Answered below.
-  }
-  throw new ProblemError("validation", "cursor is not valid");
 }
 
 const pgCode = (err: unknown): unknown => (err as { code?: unknown } | null)?.code;

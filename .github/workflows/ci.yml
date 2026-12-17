@@ -58,11 +58,16 @@ jobs:
       - run: sudo apt-get install -y libnss3-tools
       - run: docker build -f deploy/compose/nginx/Dockerfile --target runtime -t humanagi/nginx:ci .
       - run: bash deploy/compose/scripts/dev-certs.sh
+      # F-07: Nginx's robot hostname certificate, from the development robot CA.
+      - run: |
+          bash deploy/compose/scripts/dev-robot-ca.sh init
+          bash deploy/compose/scripts/dev-robot-ca.sh nginx robots.localhost
       - name: Run the image alone (no api, no keycloak)
         run: |
           docker network create ci
           docker run -d --name console-image --network ci -p 127.0.0.1:8443:443 \
-            -e HTTPS_PORT=8443 -v "$PWD/deploy/compose/certs/nginx:/etc/humanagi/tls:ro" humanagi/nginx:ci
+            -e HTTPS_PORT=8443 -e ROBOT_HOSTNAME_NAME=robots.localhost \
+            -v "$PWD/deploy/compose/certs/nginx:/etc/humanagi/tls:ro" humanagi/nginx:ci
           for i in $(seq 1 30); do
             curl -fsS --cacert deploy/compose/dev-ca/ca.pem https://localhost:8443/healthz && exit 0
             sleep 1

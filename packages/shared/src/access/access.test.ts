@@ -23,6 +23,7 @@ const OTHER_SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5eff";
 /** A site manager's site-level capabilities, sorted as capabilitiesOf returns them. */
 const SITE_CAPS = [
   "fleet.view",
+  "robots.manage",
   "sites.edit",
   "sites.manage",
   "users.grant_basic",
@@ -38,6 +39,7 @@ describe("role-to-capability map", () => {
     "users.invite_basic",
     "users.grant_basic",
     "fleet.view",
+    "robots.manage",
   ];
 
   it("gives the tenant admin every tenant-level action and the site-level ones", () => {
@@ -52,7 +54,8 @@ describe("role-to-capability map", () => {
         "users.suspend",
         "users.remove",
       ],
-      siteLevel: SITE_LEVEL,
+      // F-07: only a tenant admin issues enrollment tokens.
+      siteLevel: [...SITE_LEVEL, "robots.enroll"],
     });
   });
 
@@ -302,7 +305,8 @@ describe("ADMIN_ONLY_CAPABILITIES", () => {
       "users.remove",
       "users.suspend",
     ]);
-    expect(ADMIN_ONLY_CAPABILITIES.siteLevel).toEqual([]);
+    // F-07: issuing enrollment tokens, so its routes need a second factor.
+    expect(ADMIN_ONLY_CAPABILITIES.siteLevel).toEqual(["robots.enroll"]);
   });
 
   it("gives an all-sites site manager no tenant-level capability", () => {

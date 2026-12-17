@@ -29,6 +29,25 @@ export interface Config {
   auth: AuthConfig;
   /** Users, roles and sites (F-31, Technical Plan §3, §4, §8). */
   users: UsersConfig;
+  /** Robot registration and enrollment (F-07, Technical Plan §6, §8). */
+  robots: RobotsConfig;
+}
+
+export interface RobotsConfig {
+  /** The robot hostname and port put in enrollment tokens, `name:port` (ADR-0042). */
+  hostname: string;
+  /** The robot CA intermediate and root, read by the signer only. */
+  caDir: string;
+  enrollmentRatePerMin: number;
+}
+
+/** `name:port`, or `[v6]:port`, as an enrollment token carries it (F-07, ADR-0042). */
+function robotHostname(env: Env, name: string): string {
+  const value = required(env, name);
+  if (!/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\]):[0-9]{1,5}$/.test(value)) {
+    throw new ConfigError(`${name} must be name:port, a DNS name and its HTTPS port`);
+  }
+  return value;
 }
 
 export interface UsersConfig {
@@ -287,6 +306,14 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
       maxOutstanding: intSetting(env, "INVITATION_MAX_OUTSTANDING", 500, 1),
       lockConnections: intSetting(env, "INVITATION_LOCK_CONNECTIONS", 4, 1),
       repairIntervalH: intSetting(env, "USERS_REPAIR_INTERVAL_H", 6, 1),
+    },
+    robots: {
+      hostname: robotHostname(env, "ROBOT_HOSTNAME"),
+      caDir:
+        env["ROBOT_CA_DIR"] && env["ROBOT_CA_DIR"] !== ""
+          ? env["ROBOT_CA_DIR"]
+          : "/etc/humanagi/robot-ca",
+      enrollmentRatePerMin: intSetting(env, "ENROLLMENT_RATE_PER_MIN", 30, 1),
     },
   };
 }

@@ -9,7 +9,9 @@ import type { SigningCa } from "../profile.js";
 
 type CryptoKeyPair = webcrypto.CryptoKeyPair;
 
-x509.cryptoProvider.set(webcrypto as unknown as Parameters<typeof x509.cryptoProvider.set>[0]);
+// Node's WebCrypto. Keys cross into @peculiar/x509 with `as never`: its types use the global
+// CryptoKey, which is the DOM's when a package (the console's e2e) compiles with the DOM lib.
+x509.cryptoProvider.set(webcrypto as never);
 
 const EC_P256 = { name: "ECDSA", namedCurve: "P-256" } as const;
 const SIGNING = { name: "ECDSA", hash: "SHA-256" } as const;
@@ -57,15 +59,17 @@ async function caCert(
     notBefore: new Date(now - DAY_MS),
     notAfter: new Date(now + days * DAY_MS),
     signingAlgorithm: SIGNING,
-    publicKey: keys.publicKey,
-    signingKey: issuer.keys.privateKey,
+    publicKey: keys.publicKey as never,
+    signingKey: issuer.keys.privateKey as never,
     extensions: [
       new x509.BasicConstraintsExtension(true, undefined, true),
       new x509.KeyUsagesExtension(
         x509.KeyUsageFlags.keyCertSign | x509.KeyUsageFlags.cRLSign,
         true,
       ),
-      await x509.SubjectKeyIdentifierExtension.create(keys.publicKey),
+      // Needed under the DOM lib (the console's e2e compiles this file); unnecessary under Node's alone.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+      await x509.SubjectKeyIdentifierExtension.create(keys.publicKey as never),
       ...(issuer.cert ? [await x509.AuthorityKeyIdentifierExtension.create(issuer.cert)] : []),
     ],
   });
@@ -111,8 +115,8 @@ export async function makeTestCa(): Promise<TestCa> {
         notBefore: new Date(now - DAY_MS),
         notAfter: opts.notAfter ?? new Date(now + 30 * DAY_MS),
         signingAlgorithm: SIGNING,
-        publicKey: leaf.keys.publicKey,
-        signingKey: inter.keys.privateKey,
+        publicKey: leaf.keys.publicKey as never,
+        signingKey: inter.keys.privateKey as never,
         extensions: [
           new x509.BasicConstraintsExtension(false, undefined, true),
           new x509.KeyUsagesExtension(x509.KeyUsageFlags.digitalSignature, true),

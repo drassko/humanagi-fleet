@@ -44,6 +44,24 @@ const Role = Type.Union([
   Type.Literal("viewer"),
 ]);
 const SiteOrAll = Type.Union([Uuid, Type.Null()]);
+/** F-07: a robot's role, a lowercase hex string, a UTC time, and why an enrollment was refused. */
+const RobotRole = Type.Union([Type.Literal("inspection"), Type.Literal("guide")]);
+const Hex = Type.String({ pattern: "^[0-9a-f]+$", maxLength: 64 });
+const IsoTime = Type.String({ pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$" });
+const EnrollmentRefusal = Type.Union(
+  [
+    "wrong-secret",
+    "token-expired",
+    "token-cancelled",
+    "token-used",
+    "key-mismatch",
+    "certificate-ended",
+    "robot-retired",
+    "tenant-not-active",
+    "csr-invalid",
+    "key-type-unsupported",
+  ].map((r) => Type.Literal(r)),
+);
 /** A hash of a Keycloak subject: an account with no person row is named without its ID. */
 const SubjectHash = Type.String({ pattern: "^[0-9a-f]{16}$" });
 const OUTSIDE = ["requested", "succeeded", "failed"] as const;
@@ -232,6 +250,89 @@ export const AUDIT_ACTIONS = {
         platform_seq: Digits,
         outcome: Type.Union([Type.Literal("invited"), Type.Literal("renewed")]),
       },
+      { additionalProperties: false },
+    ),
+  },
+  // F-07: robots, enrollment tokens and certificates (Technical Plan §11). The
+  // target is the robot; details hold IDs and fixed values only, never a token.
+  "robots.robot.registered": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, model_id: Uuid, role: RobotRole },
+      { additionalProperties: false },
+    ),
+  },
+  "robots.robot.updated": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        fields: Type.Array(Type.Union([Type.Literal("name"), Type.Literal("legacy_name")]), {
+          maxItems: 2,
+        }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "robots.robot.moved": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object({ from_site_id: Uuid, to_site_id: Uuid }, { additionalProperties: false }),
+  },
+  "robots.robot.retired": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, certificate_id: Type.Union([Uuid, Type.Null()]) },
+      { additionalProperties: false },
+    ),
+  },
+  "robots.token.issued": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        token_id: Uuid,
+        expires_at: IsoTime,
+        cancelled_token_id: Type.Union([Uuid, Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "robots.token.cancelled": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object({ token_id: Uuid }, { additionalProperties: false }),
+  },
+  "robots.certificate.issued": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        certificate_id: Uuid,
+        serial_hex: Hex,
+        fingerprint_sha256: Hex,
+        not_after: IsoTime,
+        token_id: Uuid,
+        superseded_certificate_id: Type.Union([Uuid, Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "robots.certificate.revoked": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      { certificate_id: Uuid, cancelled_token_id: Type.Union([Uuid, Type.Null()]) },
+      { additionalProperties: false },
+    ),
+  },
+  "robots.enrollment.refused": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      { token_id: Uuid, reason: EnrollmentRefusal },
       { additionalProperties: false },
     ),
   },

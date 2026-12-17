@@ -12,7 +12,9 @@ import { robotUri } from "./identity.js";
 
 type CryptoKey = webcrypto.CryptoKey;
 
-x509.cryptoProvider.set(webcrypto as unknown as Parameters<typeof x509.cryptoProvider.set>[0]);
+// Node's WebCrypto. Keys cross into @peculiar/x509 with `as never`: its types use the global
+// CryptoKey, which is the DOM's when a package (the console's e2e) compiles with the DOM lib.
+x509.cryptoProvider.set(webcrypto as never);
 
 const EC_P256 = { name: "ECDSA", namedCurve: "P-256" } as const;
 const SIGNING = { name: "ECDSA", hash: "SHA-256" } as const;
@@ -110,7 +112,7 @@ export async function issueRobotCertificate(input: {
     notAfter,
     signingAlgorithm: SIGNING,
     publicKey,
-    signingKey: caKey,
+    signingKey: caKey as never,
     extensions: [
       new x509.BasicConstraintsExtension(false, undefined, true),
       new x509.KeyUsagesExtension(x509.KeyUsageFlags.digitalSignature, true),

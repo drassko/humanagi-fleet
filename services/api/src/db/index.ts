@@ -27,7 +27,11 @@ export type { AuditRef, Query, TxOptions } from "./audited-tx.js";
 export type { Stage } from "../audit/actions.js";
 
 /** Who makes the change. Later items add their kinds (F-08, F-21, F-24, F-40). */
-export type Actor = { kind: "person" } | { kind: "system" };
+export type Actor =
+  | { kind: "person" }
+  | { kind: "system" }
+  // F-07: an enrolling robot, named by its record (the audit table allows `robot`).
+  | { kind: "robot"; robotId: string };
 
 export interface TenantContext {
   tenantId: string;
@@ -331,7 +335,15 @@ export function createDb(cfg: DbConfig, options: DbOptions = {}): Db {
     if (ctx.actor.kind === "person" && ctx.personId === undefined) {
       throw new TenantContextMissing("person actor without personId");
     }
-    const actorId = ctx.actor.kind === "person" ? (ctx.personId ?? "") : "";
+    if (ctx.actor.kind === "robot" && !isUuid(ctx.actor.robotId)) {
+      throw new TenantContextMissing("robot actor without a robot ID");
+    }
+    const actorId =
+      ctx.actor.kind === "person"
+        ? (ctx.personId ?? "")
+        : ctx.actor.kind === "robot"
+          ? ctx.actor.robotId
+          : "";
     return runAuditedTx(
       pool,
       {

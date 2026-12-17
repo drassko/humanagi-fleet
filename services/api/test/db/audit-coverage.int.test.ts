@@ -21,6 +21,8 @@ import { loadAuth } from "../../src/config.js";
 import { resetTenantTables, seedTwoTenants, type Seeded } from "./fixtures/synthetic/tenants.js";
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
 import { connect, dbConfig } from "./support/connections.js";
+import { makeTestCa } from "@humanagi/robot-identity/testing";
+import { robotSigner } from "../../src/robots/signer.js";
 
 let superuser: pg.Client;
 let platform: pg.Client;
@@ -102,6 +104,16 @@ async function assertAudited(route: RegisteredRoute, tenantId: string, requestId
   }
 }
 
+/** A signer over an in-memory test robot CA (F-07). */
+async function testSigner() {
+  const ca = await makeTestCa();
+  return robotSigner({
+    intermediatePem: ca.intermediatePem,
+    intermediateKeyPem: ca.signing.keyPem,
+    rootPem: ca.rootPem,
+  });
+}
+
 describe("route coverage", () => {
   it("every state-changing route has a driver that commits its declared action", async () => {
     const app = await buildServer({
@@ -110,6 +122,8 @@ describe("route coverage", () => {
       logger: quiet(),
       // F-31's invitation routes call the broker; a scripted one needs no Keycloak.
       users: { broker: new FakeBroker() },
+      // F-07: enrollment needs a robot CA; one made in memory.
+      robots: { signer: await testSigner() },
     });
     try {
       await app.ready();

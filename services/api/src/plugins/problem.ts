@@ -154,6 +154,57 @@ export const PROBLEM_TYPES = {
     title: "Tenant setup timed out",
     status: 504,
   },
+  // Robots and enrollment (F-07, Technical Plan §5; plan item 18).
+  "robot-serial-taken": {
+    type: "urn:humanagi:problem:robot-serial-taken",
+    title: "Robot serial number in use",
+    status: 409,
+  },
+  "robot-name-taken": {
+    type: "urn:humanagi:problem:robot-name-taken",
+    title: "Robot name in use",
+    status: 409,
+  },
+  "robot-retired": {
+    type: "urn:humanagi:problem:robot-retired",
+    title: "Robot retired",
+    status: 409,
+  },
+  "enrollment-token-invalid": {
+    type: "urn:humanagi:problem:enrollment-token-invalid",
+    title: "Enrollment token not valid",
+    status: 401,
+  },
+  "enrollment-token-expired": {
+    type: "urn:humanagi:problem:enrollment-token-expired",
+    title: "Enrollment token expired",
+    status: 409,
+  },
+  "enrollment-token-used": {
+    type: "urn:humanagi:problem:enrollment-token-used",
+    title: "Enrollment token already used",
+    status: 409,
+  },
+  "enrollment-token-cancelled": {
+    type: "urn:humanagi:problem:enrollment-token-cancelled",
+    title: "Enrollment token cancelled",
+    status: 409,
+  },
+  "csr-invalid": {
+    type: "urn:humanagi:problem:csr-invalid",
+    title: "Certificate request not valid",
+    status: 400,
+  },
+  "key-type-unsupported": {
+    type: "urn:humanagi:problem:key-type-unsupported",
+    title: "Key type not supported",
+    status: 400,
+  },
+  "enrollment-unavailable": {
+    type: "urn:humanagi:problem:enrollment-unavailable",
+    title: "Enrollment unavailable",
+    status: 503,
+  },
 } as const;
 
 export type ProblemSlug = keyof typeof PROBLEM_TYPES;

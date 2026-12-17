@@ -258,6 +258,9 @@ importers:
       '@axe-core/playwright':
         specifier: 'catalog:'
         version: 4.14.1(playwright-core@1.66.0)
+      '@humanagi/robot-identity':
+        specifier: workspace:*
+        version: link:../../packages/robot-identity
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.66.0
@@ -521,6 +524,9 @@ importers:
       '@fastify/websocket':
         specifier: 'catalog:'
         version: 11.3.8
+      '@humanagi/robot-identity':
+        specifier: workspace:*
+        version: link:../../packages/robot-identity
       '@humanagi/shared':
         specifier: workspace:*
         version: link:../../packages/shared

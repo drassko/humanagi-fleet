@@ -28,6 +28,7 @@ import {
   SEED,
   seedGrant,
   seedMembership,
+  seedRobot,
   seedSite,
   seedTenant,
 } from "../db/fixtures/synthetic/tenants.js";
@@ -560,6 +561,51 @@ describe("the permission matrix (§14)", () => {
     "GET /v1/platform/tenants": { ...signedIn(403), platform: 503 },
     "POST /v1/platform/tenants": { ...signedIn(403), platform: 503 },
     "POST /v1/platform/tenants/:tenantId/admins": { ...signedIn(403), platform: 503 },
+    // F-07 robots (plan item 28), on one enrolled robot at the matrix site. The
+    // matrix server has no robot CA, so token issue and enrollment answer 503.
+    "GET /v1/robot-models": { ...signedIn(200), platform: 403 },
+    "GET /v1/sites/:siteId/robots": { ...signedIn(403), tenantAdmin: 200, siteManager: 200 },
+    // The site manager registers the same name again.
+    "POST /v1/sites/:siteId/robots": { ...signedIn(403), tenantAdmin: 201, siteManager: 409 },
+    "GET /v1/sites/:siteId/robots/:robotId": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+    },
+    "PATCH /v1/sites/:siteId/robots/:robotId": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+    },
+    // The tenant admin revokes the certificate; the site manager then finds nothing to revoke.
+    "POST /v1/sites/:siteId/robots/:robotId/revoke": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 400,
+    },
+    "POST /v1/sites/:siteId/robots/:robotId/enrollment-token": {
+      ...signedIn(403),
+      tenantAdmin: 503,
+    },
+    "DELETE /v1/sites/:siteId/robots/:robotId/enrollment-token": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+    },
+    "GET /v1/robot-enrollment/ca": all(503),
+    "POST /v1/robot-enrollment": all(503),
+    // Run after the routes above: the tenant admin retires the robot; it then
+    // has no site, so the site manager and the move find nothing (404), except
+    // that the move checks the destination grant first.
+    "POST /v1/sites/:siteId/robots/:robotId/retire": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/robots/:robotId/move": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 403,
+    },
   };
 
   /** Request bodies of the routes that need one, keyed "METHOD url". */
@@ -602,7 +648,22 @@ describe("the permission matrix (§14)", () => {
       admin: { email: "admin@matrix.example.test", firstName: "Matrix", lastName: "Admin" },
       reason: null,
     },
+    get "POST /v1/sites/:siteId/robots"() {
+      return {
+        name: "Matrix robot",
+        modelId: matrixModelId,
+        hardwareSerial: "MX-1",
+        role: "guide",
+      };
+    },
+    "PATCH /v1/sites/:siteId/robots/:robotId": { legacyName: "HGI-MX" },
+    get "POST /v1/sites/:siteId/robots/:robotId/move"() {
+      return { toSiteId: matrixOtherSite };
+    },
+    "POST /v1/robot-enrollment": { token: "hfe1.matrix", csr: "matrix" },
   };
+  let matrixModelId = "";
+  let matrixOtherSite = "";
 
   it("answers every route as expected for every kind of session", async () => {
     const t = await tenant();
@@ -660,6 +721,16 @@ describe("the permission matrix (§14)", () => {
       )
     ).rows;
     const grantOf = (role: string) => grantIds.find((g) => g.role === role)?.id ?? "";
+    // F-07: one enrolled robot at the matrix site.
+    matrixOtherSite = otherSite;
+    matrixModelId =
+      (await superuser.query<{ id: string }>("SELECT id FROM app.robot_models WHERE code = 'G1'"))
+        .rows[0]?.id ?? "";
+    const matrixRobot = await db.tx(
+      { tenantId: t.tenantId, requestId: `test-robot-${t.alias}`, actor: { kind: "system" } },
+      (q) => seedRobot(q, t.tenantId, t.siteId, target.personId, "Matrix enrolled robot"),
+      SEED,
+    );
     /** The URL a route is called with: its parameters filled in per route. */
     const urlOf = (method: string, url: string) =>
       url
@@ -667,6 +738,7 @@ describe("the permission matrix (§14)", () => {
         .replace(":tenantId", t.tenantId)
         .replace(":personId", target.personId)
         .replace(":membershipId", membershipId)
+        .replace(":robotId", matrixRobot.robotId)
         .replace(
           ":grantId",
           method === "DELETE" && url.startsWith("/v1/sites/")
@@ -691,12 +763,17 @@ describe("the permission matrix (§14)", () => {
 
     // Logout ends the session, so it runs last.
     // Removing the target runs after the routes that use it; logout ends the session, so it runs last.
+    // F-07: retiring the robot, then moving it, run after the other robot routes.
     const rank = (r: { method: string; url: string }) =>
       r.url === "/v1/auth/logout"
-        ? 2
+        ? 3
         : r.method === "DELETE" && r.url === "/v1/people/:personId"
           ? 1
-          : 0;
+          : r.url.endsWith("/retire")
+            ? 1.5
+            : r.url.endsWith("/move")
+              ? 1.6
+              : 0;
     const ordered = [...routes].sort((x, y) => rank(x) - rank(y));
     const failures: string[] = [];
     for (const route of ordered) {

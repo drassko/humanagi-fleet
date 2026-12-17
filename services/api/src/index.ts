@@ -9,6 +9,7 @@ import { startSweeper, type Sweeper } from "./auth/sweeper.js";
 import { createBrokerClient } from "./provision/broker-client.js";
 import { startRepair, type RepairTimer } from "./users/repair.js";
 import { buildServer } from "./server.js";
+import { loadRobotSigner } from "./robots/signer.js";
 
 export const SERVICE_NAME = "api";
 const PORT = 8443;
@@ -35,11 +36,30 @@ export async function main(): Promise<void> {
     onWarning: (message, err) => logger.warn({ err, event: "live.bus" }, message),
   });
   await liveBus.start();
+  // Robot enrollment (F-07): a missing or mismatched robot CA is logged once;
+  // enrollment and token issue then answer 503, the rest of api runs.
+  const signer = await loadRobotSigner(config.robots.caDir);
+  if ("missing" in signer) {
+    logger.warn(
+      { event: "robots.signer_missing", reason: signer.missing },
+      "robot enrollment unavailable",
+    );
+  } else {
+    logger.info(
+      { event: "robots.signer_loaded", not_after: signer.notAfter.toISOString() },
+      "robot CA loaded",
+    );
+  }
   const app = await buildServer({
     config,
     db,
     logger,
     live: { bus: liveBus },
+    robots: {
+      signer,
+      hostname: config.robots.hostname,
+      ratePerMin: config.robots.enrollmentRatePerMin,
+    },
     users: {
       broker,
       ratePerPersonHour: config.users.ratePerPersonHour,

@@ -141,7 +141,9 @@ services:
     environment:
       HTTPS_PORT: ${HTTPS_PORT:?HTTPS_PORT is required}
       KEYCLOAK_LOGIN_RATE_PER_MIN: ${KEYCLOAK_LOGIN_RATE_PER_MIN:-30}
-      NGINX_ENVSUBST_FILTER: "^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN)$"
+      # The robot hostname (F-07, ADR-0042): Nginx's second server block, by SNI.
+      ROBOT_HOSTNAME_NAME: ${ROBOT_HOSTNAME_NAME:?ROBOT_HOSTNAME_NAME is required}
+      NGINX_ENVSUBST_FILTER: "^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME)$"
     volumes:
       - ./certs/nginx:/etc/humanagi/tls:ro
     healthcheck:
@@ -192,8 +194,15 @@ services:
       INVITATION_MAX_OUTSTANDING: ${INVITATION_MAX_OUTSTANDING:-}
       INVITATION_LOCK_CONNECTIONS: ${INVITATION_LOCK_CONNECTIONS:-}
       USERS_REPAIR_INTERVAL_H: ${USERS_REPAIR_INTERVAL_H:-}
+      # Robots (F-07): the robot hostname and port put in enrollment tokens, the
+      # robot CA the signer reads (mounted into api only, never provision-broker),
+      # and the enrollment rate per client address and minute.
+      ROBOT_HOSTNAME: ${ROBOT_HOSTNAME:?ROBOT_HOSTNAME is required}
+      ROBOT_CA_DIR: /etc/humanagi/robot-ca
+      ENROLLMENT_RATE_PER_MIN: ${ENROLLMENT_RATE_PER_MIN:-}
     volumes:
       - ./certs/api:/etc/humanagi/tls:ro
+      - ./certs/api-robot-ca:/etc/humanagi/robot-ca:ro
       # Audit anchors (F-05): copy them off the host at least daily.
       - audit-anchors:/var/lib/humanagi/audit-anchors
     healthcheck:

@@ -14,9 +14,9 @@ Simulated robots that speak the robot contract `humanagi.robot.v1` ([`packages/p
 
 ## Development certificates
 
-The tests and the CLI use certificates from the development robot CA, [`deploy/compose/scripts/dev-robot-ca.sh`](../../deploy/compose/scripts/dev-robot-ca.sh). It mirrors ADR-0027 without its offline root: one CA signs the robot client certificates (URI SAN `urn:humanagi:tenant:<tenant>:robot:<robot>`, `clientAuth`) and the robot-facing server certificates (`serverAuth`). It refuses to run on an installed system. F-07 replaces it with real enrollment.
+The tests and the CLI use the development robot CA, [`deploy/compose/scripts/dev-robot-ca.sh`](../../deploy/compose/scripts/dev-robot-ca.sh): a root and an intermediate, as ADR-0027 has (the root kept on this machine, dev only). The intermediate signs the robot-facing server certificates (`serverAuth`). Robot client certificates (URI SAN `urn:humanagi:tenant:<tenant>:robot:<robot>`, `clientAuth`) are issued as enrollment issues them, with the signer core in [`@humanagi/robot-identity`](../robot-identity/README.md) (F-07; `src/issue.ts`). Clients send their certificate with the intermediate and trust `root.pem`. The script refuses to run on an installed system.
 
-The test setup (`src/test/certs.setup.ts`) issues them into `.certs/` (git-ignored): the CA, two robots of one synthetic tenant, the server certificate and the negative cases (`wrong-ca`, `expired`, `server-only`, `no-uri-san`, `two-uri-sans`, `both-usages`). They are regenerated when missing or older than 30 days. It needs OpenSSL 3 or later.
+The test setup (`src/test/certs.setup.ts`) writes them into `.certs/` (git-ignored): the root and intermediate, the server certificate and the negative cases (`wrong-ca`, `expired`, `server-only`, `no-uri-san`, `two-uri-sans`, `both-usages`) from the script, and two robots of one synthetic tenant from the signer core. They are regenerated when missing or older than 30 days. It needs OpenSSL 3 or later.
 
 ## The CLI
 
@@ -25,9 +25,9 @@ The test setup (`src/test/certs.setup.ts`) issues them into `.certs/` (git-ignor
 pnpm --filter @humanagi/robot-sim sim -- --scenario fixtures/synthetic/mission-run.json
 
 # Robots against another RobotLink server (smoke or load), with no expectations.
-# Robot N uses the Nth directory under <certs>/robots; identities come from the certificates.
+# Robot N uses the Nth directory under <certs>/robots, issued there from <certs>/intermediate.pem if missing.
 pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --certs .certs --robots 2
-pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --cert robot.pem --key robot.key --ca ca.pem
+pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --cert robot.pem --key robot.key --ca root.pem
 ```
 
 `--duration-ms <n>` stops the robots after `n` ms; otherwise they run until Ctrl-C.

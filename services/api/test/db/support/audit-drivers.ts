@@ -3,6 +3,7 @@
 // without one fails the coverage test. Writers outside routes need no driver:
 // the commit check in db.tx covers them.
 import { randomUUID } from "node:crypto";
+import { makeTestCsr } from "@humanagi/robot-identity/testing";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import type { Seeded } from "../fixtures/synthetic/tenants.js";
 
@@ -253,4 +254,133 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
     const { id } = created.json<{ id: string }>();
     return expectStatus(h, { method: "DELETE", url: `/v1/sites/${id}`, headers }, 204);
   },
+  // F-07 robots (plan item 27). The seeded robot of tenant A (site 1) has a
+  // current certificate; the other drivers register their own robot.
+  "POST /v1/sites/:siteId/robots": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: await robotBody(h),
+      },
+      201,
+    ),
+  "PATCH /v1/sites/:siteId/robots/:robotId": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "PATCH",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${h.seed.A.robotId}`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: { legacyName: `HGI-${randomUUID().slice(0, 8)}` },
+      },
+      200,
+    ),
+  "POST /v1/sites/:siteId/robots/:robotId/move": async (h) => {
+    const robotId = await newRobot(h);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/move`,
+        headers: await h.headers(h.seed.persons.p1, true),
+        payload: { toSiteId: h.seed.A.siteIds[1] },
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/robots/:robotId/revoke": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${h.seed.A.robotId}/revoke`,
+        headers: await h.headers(h.seed.persons.p1, true),
+      },
+      200,
+    ),
+  "POST /v1/sites/:siteId/robots/:robotId/retire": async (h) => {
+    const robotId = await newRobot(h);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/retire`,
+        headers: await h.headers(h.seed.persons.p1, true),
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/robots/:robotId/enrollment-token": async (h) => {
+    const robotId = await newRobot(h);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/enrollment-token`,
+        headers: await h.headers(h.seed.persons.p1, true),
+      },
+      201,
+    );
+  },
+  "DELETE /v1/sites/:siteId/robots/:robotId/enrollment-token": async (h) => {
+    const robotId = await newRobot(h);
+    await issueToken(h, robotId);
+    return expectStatus(
+      h,
+      {
+        method: "DELETE",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/enrollment-token`,
+        headers: await h.headers(h.seed.persons.p1, true),
+      },
+      204,
+    );
+  },
+  "POST /v1/robot-enrollment": async (h) => {
+    const token = await issueToken(h, await newRobot(h));
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: "/v1/robot-enrollment",
+        payload: { token, csr: (await makeTestCsr()).csrPem },
+      },
+      200,
+    );
+  },
 };
+
+/** A register body with a fresh name and serial. */
+async function robotBody(h: DriverHarness) {
+  const models = await h.app.inject({
+    method: "GET",
+    url: "/v1/robot-models",
+    headers: await h.headers(h.seed.persons.p1, true),
+  });
+  const modelId = models.json<{ id: string }[]>()[0]?.id ?? "";
+  const tag = randomUUID().slice(0, 8);
+  return { name: `Driver robot ${tag}`, modelId, hardwareSerial: `DRV-${tag}`, role: "inspection" };
+}
+
+/** Registers a robot at tenant A's first site; returns its ID. */
+async function newRobot(h: DriverHarness): Promise<string> {
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${h.seed.A.siteIds[0]}/robots`,
+    headers: { ...(await h.headers(h.seed.persons.p1, true)), "sec-fetch-site": "same-origin" },
+    payload: await robotBody(h),
+  });
+  return res.json<{ id: string }>().id;
+}
+
+/** Issues an enrollment token for a robot at tenant A's first site. */
+async function issueToken(h: DriverHarness, robotId: string): Promise<string> {
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/enrollment-token`,
+    headers: { ...(await h.headers(h.seed.persons.p1, true)), "sec-fetch-site": "same-origin" },
+  });
+  return res.json<{ token: string }>().token;
+}

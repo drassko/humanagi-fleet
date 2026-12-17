@@ -84,7 +84,7 @@ describe("mutual TLS on the robot link", () => {
   });
 
   it("does not refuse both-usages, no-uri-san or two-uri-sans at the TLS layer (listed for F-07 and F-08)", async () => {
-    // These pass TLS; identity.test.ts covers the URI SAN rule, and F-07/F-08
+    // These pass TLS; packages/robot-identity covers the URI SAN rule, and F-08
     // decide what robot-link does with a certificate that has both usages.
     for (const name of ["both-usages", "no-uri-san", "two-uri-sans"]) {
       expect(readFileSync(`${CERTS_DIR}/negatives/${name}/cert.pem`, "utf8")).toContain(

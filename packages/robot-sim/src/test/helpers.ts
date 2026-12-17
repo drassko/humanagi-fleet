@@ -9,7 +9,7 @@ import { CERTS_DIR, ROBOT_IDS, TENANT_ID } from "./certs.setup.js";
 
 export { CERTS_DIR, ROBOT_IDS, TENANT_ID };
 export const ROBOT_ID = ROBOT_IDS[0] ?? "";
-export const CA = `${CERTS_DIR}/ca.pem`;
+export const CA = `${CERTS_DIR}/root.pem`;
 export const SERVER = {
   ca: CA,
   cert: `${CERTS_DIR}/servers/robot-link/cert.pem`,

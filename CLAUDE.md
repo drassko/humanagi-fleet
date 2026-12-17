@@ -150,7 +150,7 @@ tools/                  Repository checks run in CI (doc drift, forward-only mig
 
 ```bash
 pnpm install                     # all TypeScript workspaces
-pnpm dev                         # dev secrets + certs, pull and build images, migrate, provision database logins, docker compose up with the dev override, wait until healthy
+pnpm dev                         # dev secrets + certs and the dev robot CA (needs OpenSSL 3), pull and build images, migrate, provision database logins, docker compose up with the dev override, wait until healthy
 pnpm test                        # all TypeScript unit tests
 pnpm test:db                     # database tenancy tests, run inside the Docker network (api-test container)
 pnpm test:e2e                    # Storybook stories and component tests in both themes with axe (Vitest browser mode, Playwright); console end-to-end tests (Playwright Test)

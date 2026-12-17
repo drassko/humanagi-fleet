@@ -42,6 +42,10 @@ export const CAPABILITIES = [
   "users.grant_basic",
   // Live events and, from F-10, the fleet views (F-09; CLAUDE.md §6: every role views).
   "fleet.view",
+  // F-07: register, move, revoke and retire robots; issue enrollment tokens
+  // (tenant admins only, so admin-only by derivation and behind step-up).
+  "robots.manage",
+  "robots.enroll",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -68,6 +72,7 @@ const SITE_LEVEL = [
   "users.invite_basic",
   "users.grant_basic",
   "fleet.view",
+  "robots.manage",
 ] as const;
 
 /** Operators, analysts and viewers: view only, so far (F-09). */
@@ -88,7 +93,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<TenantRole, RoleCapabilities>> =
       "users.suspend",
       "users.remove",
     ] as const),
-    siteLevel: Object.freeze(SITE_LEVEL),
+    siteLevel: Object.freeze([...SITE_LEVEL, "robots.enroll"] as const),
   }),
   // Own sites only, basic roles only (CLAUDE.md §6, F-31 decision 9).
   site_manager: Object.freeze({

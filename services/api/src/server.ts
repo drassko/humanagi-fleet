@@ -31,6 +31,10 @@ import type { BrokerClient } from "./provision/broker-client.js";
 import { createInvitationLimit } from "./users/invitation-limit.js";
 import { sitePeopleRoutes } from "./routes/site-people.js";
 import { siteRoutes } from "./routes/sites.js";
+import { enrollmentRoutes } from "./routes/enrollment.js";
+import { robotTokenRoutes } from "./routes/robot-tokens.js";
+import { robotRoutes } from "./routes/robots.js";
+import type { SignerOrMissing } from "./robots/signer.js";
 import { LiveHub } from "./live/hub.js";
 import { liveRoutes, MAX_MESSAGE_BYTES, type LiveTimings } from "./live/route.js";
 
@@ -92,6 +96,12 @@ export interface ServerOptions {
   users?: { broker?: BrokerClient; ratePerPersonHour?: number; maxOutstanding?: number };
   /** Live events (F-09): the bus (default: in memory, for tests) and the socket timings. */
   live?: { bus?: LiveBus; timings?: Partial<LiveTimings> };
+  /**
+   * Robots and enrollment (F-07): the signer (default: missing, so enrollment and
+   * token issue answer 503 unless a test injects one), the robot hostname put in
+   * tokens, and the enrollment rate per client address and minute.
+   */
+  robots?: { signer?: SignerOrMissing; hostname?: string; ratePerMin?: number };
 }
 
 export interface Lifecycle {
@@ -116,6 +126,7 @@ export async function buildServer({
   oidc,
   users = {},
   live = {},
+  robots = {},
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -140,7 +151,9 @@ export async function buildServer({
   const app = Fastify(options as FastifyHttpOptions<Server>) as unknown as FastifyInstance;
 
   app.decorate("lifecycle", { shuttingDown: false });
-  const hub = new LiveHub(live.bus ?? new MemoryLiveBus(encodeLiveEvent), logger);
+  // One bus for the hub and the routes that publish (F-07).
+  const bus = live.bus ?? new MemoryLiveBus(encodeLiveEvent);
+  const hub = new LiveHub(bus, logger);
   hub.start();
   app.decorate("live", hub);
   // Sockets close before the server stops; the bus belongs to the caller.
@@ -207,6 +220,15 @@ export async function buildServer({
       limit: createInvitationLimit(PLATFORM_ACTIONS_PER_HOUR, now),
       logger,
     }),
+  );
+  // F-07: robots, enrollment tokens and enrollment.
+  const signer = robots.signer ?? { missing: "no robot CA configured" };
+  await app.register(robotRoutes({ bus, now }));
+  await app.register(
+    robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),
+  );
+  await app.register(
+    enrollmentRoutes({ db, signer, bus, ratePerMin: robots.ratePerMin ?? 30, now }),
   );
   // An async wrapper, so an error thrown while registering routes (such as a
   // missing config.audit) rejects buildServer instead of escaping the loader.

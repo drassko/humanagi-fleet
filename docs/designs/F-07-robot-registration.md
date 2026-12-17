@@ -884,6 +884,14 @@ Where the build differs from the plan above (kept here so this design matches th
     *   `app.robots` also has `updated_at`, kept by the existing `app.touch_updated_at()` trigger, as the other tenant tables do.
     *   Moving the identity parser in Phase 1 meant `packages/robot-sim/src/identity.ts` became a re-export and `robot-sim` gained its dependency on `@humanagi/robot-identity` now; its `identity.test.ts` moved now too (item 33 lists both under Phase 2).
     *   The OpenSSL 3 note in the CLAUDE.md commands comes with Phase 2, when `dev.sh` starts to need it.
+*   **Phase 2 (2026-12-17):**
+    *   The cursor helpers moved to a new `services/api/src/routes/cursor.ts`, not `schemas.ts`: the decoder throws a `ProblemError`, and `schemas.ts` holds only TypeBox schemas.
+    *   The robot route tests run against PostgreSQL (`services/api/test/robots/robots.int.test.ts`, `enrollment.int.test.ts`, on the F-31 users harness, which gained `robots`, `live` and `logger` options), not on `FakeDb`: the constraints, locks and races they check need the database. There is no `robots.test.ts` or `robot-tokens.test.ts`.
+    *   Nginx's robot hostname certificate comes from `dev-robot-ca.sh nginx` (the robot CA, as §8 says), not `dev-certs.sh`; `dev.sh` runs `init`, `nginx` and `api` after `dev-certs.sh`.
+    *   Revoking a robot that has an open token but no certificate cancels the token and audits `robots.token.cancelled`; with neither, revoke answers `validation`.
+    *   The console has no separate robot panel: the actions are in each row's menu (`RobotsPage.tsx`), as on the Sites and Users pages. `CertificateState` is a console component with the design system's neutral tag styling; `Tag` knows only account states.
+    *   `robot-sim` gained `src/issue.ts`, the issuer of robot certificates for its tests and CLI (signer core and the dev intermediate).
+    *   `packages/robot-identity` uses Node's WebCrypto and passes keys to `@peculiar/x509` with `as never`, so it also compiles under the console's DOM types (the stack test imports it).
 
 --------------------------------------------------------------------------------
 

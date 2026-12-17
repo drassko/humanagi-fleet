@@ -4,7 +4,7 @@ import { productionFeatures } from "./features";
 
 describe("productionFeatures", () => {
   // F-31 registered Sites and Users (CUJ 6); F-39 moved Tenants.
-  it("registers Sites, Users and Tenants, with the preview's ids, paths and capabilities", () => {
+  it("registers Sites, Robots (F-07), Users and Tenants, with their ids, paths and capabilities", () => {
     expect(
       productionFeatures.map((f) => ({
         id: f.id,
@@ -14,6 +14,7 @@ describe("productionFeatures", () => {
       })),
     ).toEqual([
       { id: "sites", path: "/sites", capability: "sites.manage", nav: "Sites" },
+      { id: "robots", path: "/robots", capability: "robots.manage", nav: "Robots" },
       { id: "users", path: "/users", capability: "users.manage", nav: "Users and roles" },
       { id: "tenants", path: "/tenants", capability: "tenants.manage", nav: "Tenants" },
     ]);

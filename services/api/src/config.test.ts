@@ -23,6 +23,7 @@ const ENV = {
   KEYCLOAK_CONSOLE_CLIENT_SECRET: "console-secret-value",
   AUTH_COOKIE_KEY: Buffer.alloc(32, 7).toString("base64url"),
   PROVISION_BROKER_URL: "https://provision-broker:8445",
+  ROBOT_HOSTNAME: "robots.localhost:8443",
 };
 const readFile = (path: string) => Buffer.from(`contents of ${path}`);
 
@@ -184,6 +185,29 @@ describe("F-31 settings", () => {
     );
     expect(() => loadConfig({ ...ENV, INVITATION_LOCK_CONNECTIONS: "0" }, readFile)).toThrow(
       "INVITATION_LOCK_CONNECTIONS",
+    );
+  });
+
+  // F-07 (plan item 19): the robot hostname, the robot CA directory and the enrollment rate.
+  it("reads the robot settings, with defaults", () => {
+    expect(loadConfig(ENV, readFile).robots).toEqual({
+      hostname: "robots.localhost:8443",
+      caDir: "/etc/humanagi/robot-ca",
+      enrollmentRatePerMin: 30,
+    });
+    const set = loadConfig(
+      { ...ENV, ROBOT_HOSTNAME: "[fd00::1]:443", ROBOT_CA_DIR: "/x", ENROLLMENT_RATE_PER_MIN: "5" },
+      readFile,
+    );
+    expect(set.robots).toEqual({ hostname: "[fd00::1]:443", caDir: "/x", enrollmentRatePerMin: 5 });
+  });
+
+  it("refuses a missing robot hostname, or one without a port", () => {
+    expect(() => loadConfig({ ...ENV, ROBOT_HOSTNAME: undefined }, readFile)).toThrow(
+      "ROBOT_HOSTNAME",
+    );
+    expect(() => loadConfig({ ...ENV, ROBOT_HOSTNAME: "robots.localhost" }, readFile)).toThrow(
+      "ROBOT_HOSTNAME",
     );
   });
 

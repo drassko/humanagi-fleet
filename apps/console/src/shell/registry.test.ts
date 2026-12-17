@@ -24,15 +24,15 @@ describe("navFor with the dev preview features", () => {
     return { ids: items.map((i) => i.id), groups: groups.map((g) => [g.label, g.itemIds]) };
   };
 
-  it("shows a tenant admin Sites, then Users under Admin; no Tenants", () => {
+  it("shows a tenant admin Sites, then Robots and Users under Admin; no Tenants", () => {
     expect(nav("tenant-admin")).toEqual({
-      ids: ["sites", "users"],
-      groups: [["Admin", ["users"]]],
+      ids: ["sites", "robots", "users"],
+      groups: [["Admin", ["robots", "users"]]],
     });
   });
 
   it("shows a site manager the same items (site-level capabilities)", () => {
-    expect(nav("site-manager").ids).toEqual(["sites", "users"]);
+    expect(nav("site-manager").ids).toEqual(["sites", "robots", "users"]);
   });
 
   it("shows the super admin only Tenants", () => {
@@ -105,6 +105,8 @@ describe("consoleCan", () => {
         "users.invite_basic",
         "users.grant_basic",
         "fleet.view",
+        // F-07: robots at their sites; issuing enrollment tokens is the tenant admin's.
+        "robots.manage",
       ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],

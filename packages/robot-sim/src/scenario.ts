@@ -15,6 +15,7 @@ import {
 } from "@humanagi/proto";
 import { SimRobot, missionFile, type MissionSource, type RobotSetup } from "./robot.js";
 import { TestLinkServer, type TranscriptEntry } from "./testing/server.js";
+import { issueRobotFiles } from "./issue.js";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const SCENARIO_SCHEMA = resolve(PACKAGE_ROOT, "fixtures/scenario.schema.json");
@@ -312,7 +313,7 @@ export async function runScenario(file: string, opts: ScenarioOptions): Promise<
   const skip = new Set(scenario.exempt?.[kind] ?? []);
 
   const server = new TestLinkServer({
-    ca: `${certs}/ca.pem`,
+    ca: `${certs}/root.pem`,
     cert: `${certs}/servers/robot-link/cert.pem`,
     key: `${certs}/servers/robot-link/key.pem`,
   });
@@ -424,9 +425,11 @@ export async function runScenario(file: string, opts: ScenarioOptions): Promise<
     await runStep(step);
   }
   if (opts.robot === "sim") {
+    // F-07: robot certificates come from the signer core; issue the scenario robot's if missing.
+    await issueRobotFiles(certs, SCENARIO_TENANT_ID, [SCENARIO_ROBOT_ID]);
     const sim = new SimRobot({
       target: `localhost:${port}`,
-      ca: `${certs}/ca.pem`,
+      ca: `${certs}/root.pem`,
       cert: `${certs}/robots/${SCENARIO_ROBOT_ID}/cert.pem`,
       key: `${certs}/robots/${SCENARIO_ROBOT_ID}/key.pem`,
       robotId: SCENARIO_ROBOT_ID,

@@ -56,7 +56,10 @@ describe("the CSRF guard (§4)", () => {
     expect(csrfRefusal(headers, ORIGIN)).toBe(why);
   });
 
-  it("exempts only the callback", () => {
-    expect(CSRF_EXEMPT.map((r) => `${r.method} ${r.url}`)).toEqual(["POST /v1/auth/callback"]);
+  it("exempts only the callback and robot enrollment (F-07)", () => {
+    expect(CSRF_EXEMPT.map((r) => `${r.method} ${r.url}`)).toEqual([
+      "POST /v1/auth/callback",
+      "POST /v1/robot-enrollment",
+    ]);
   });
 });

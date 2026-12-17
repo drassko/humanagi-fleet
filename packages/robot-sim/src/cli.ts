@@ -11,7 +11,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { robotIdentity } from "./identity.js";
 import { SimRobot } from "./robot.js";
-import { DEFAULT_CERTS, runScenario } from "./scenario.js";
+import { issueRobotFiles, simRobotId } from "./issue.js";
+import { DEFAULT_CERTS, runScenario, SCENARIO_TENANT_ID } from "./scenario.js";
 
 const EXAMPLE_MISSION = new URL("../fixtures/synthetic/example-mission.json", import.meta.url);
 
@@ -31,8 +32,18 @@ export function robotsFromCerts(dir: string, count: number): RobotFiles[] {
   return robots.slice(0, count).map((name) => ({
     cert: join(dir, "robots", name, "cert.pem"),
     key: join(dir, "robots", name, "key.pem"),
-    ca: join(dir, "ca.pem"),
+    ca: join(dir, "root.pem"),
   }));
+}
+
+/** Issues the missing robot certificates (F-07), then lists `count` of them. */
+async function robotsIssued(dir: string, count: number): Promise<RobotFiles[]> {
+  await issueRobotFiles(
+    dir,
+    SCENARIO_TENANT_ID,
+    Array.from({ length: count }, (_, i) => simRobotId(i)),
+  );
+  return robotsFromCerts(dir, count);
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -70,7 +81,7 @@ export async function main(argv: string[]): Promise<number> {
   const files: RobotFiles[] =
     values.cert && values.key && values.ca
       ? [{ cert: values.cert, key: values.key, ca: values.ca }]
-      : robotsFromCerts(resolve(values.certs ?? DEFAULT_CERTS), Number(values.robots));
+      : await robotsIssued(resolve(values.certs ?? DEFAULT_CERTS), Number(values.robots));
   const content = readFileSync(EXAMPLE_MISSION, "utf8");
   const robots = files.map((f) => {
     const id = robotIdentity(readFileSync(f.cert));

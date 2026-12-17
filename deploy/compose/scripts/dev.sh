@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# `pnpm dev`: dev secrets → dev certificates → pull and build images → migrate →
+# `pnpm dev`: dev secrets → dev certificates and robot CA → pull and build images → migrate →
 # provision database logins → start → wait until healthy → apply the Keycloak realm.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/dev-secrets.sh
 bash scripts/dev-certs.sh
+# The development robot CA (F-07): Nginx's robot hostname certificate and the
+# signer's intermediate for api. Needs OpenSSL 3 (macOS: brew install openssl@3).
+robot_hostname=$(grep '^ROBOT_HOSTNAME_NAME=' .env | cut -d= -f2)
+bash scripts/dev-robot-ca.sh init
+bash scripts/dev-robot-ca.sh nginx "$robot_hostname"
+bash scripts/dev-robot-ca.sh api
 compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 "${compose[@]}" pull --quiet --ignore-buildable
 "${compose[@]}" build api nginx console-dev

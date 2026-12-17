@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
-# Development robot CA (F-06): DEV AND CI ONLY. It mirrors ADR-0027 without its
-# offline root: one CA that signs robot client certificates and the robot-facing
-# server certificates (ADR-0041 amends ADR-0027). It is separate from the
-# internal service CA in deploy/compose/dev-ca (ADR-0030). F-07 replaces it with
-# real enrollment; delete this script then.
+# Development robot CA (F-06, F-07): DEV AND CI ONLY. It mirrors ADR-0027 with
+# a root and an intermediate kept together on this machine (production keeps
+# the root offline; F-29 owns production keys). The intermediate signs robot
+# client certificates (through enrollment, F-07) and the robot-facing server
+# certificates: robot-link, ingest and Nginx's robot hostname (ADR-0041,
+# ADR-0042). It is separate from the internal service CA in deploy/compose/dev-ca
+# (ADR-0030).
 #
 # Usage: dev-robot-ca.sh [--out <dir>] <subcommand> [args]
-#   init                          create ca.pem and ca.key if absent
-#   robot <tenant-uuid> <robot-uuid>
-#                                 robots/<robot-uuid>/cert.pem, key.pem: URI SAN
-#                                 urn:humanagi:tenant:<t>:robot:<r>, clientAuth, 1 year
-#   server [name...]              servers/<first-name>/cert.pem, key.pem: DNS SANs
-#                                 exactly the names, serverAuth. With no names:
-#                                 robot-link, ingest, localhost and IP 127.0.0.1
-#   negatives                     negatives/<case>/cert.pem, key.pem for wrong-ca,
-#                                 expired, server-only, no-uri-san, two-uri-sans,
-#                                 both-usages
-# --out defaults to deploy/compose/dev-robot-ca (git-ignored). Keys are mode 600.
+#   init                 root.pem/root.key (10 years) and intermediate.pem/.key
+#                        (3 years), chain.pem (intermediate, then root). An F-06
+#                        single-level CA (ca.pem) found in <dir> is replaced.
+#   server [name...]     servers/<first-name>/cert.pem (with the intermediate),
+#                        key.pem: DNS SANs exactly the names, serverAuth. With no
+#                        names: robot-link, ingest, localhost and IP 127.0.0.1
+#   negatives            negatives/<case>/cert.pem, key.pem for wrong-ca, expired,
+#                        server-only, no-uri-san, two-uri-sans, both-usages
+#   nginx <name>         deploy/compose/certs/nginx/robots.pem (with the
+#                        intermediate) and robots.key for DNS:<name>, Nginx's robot
+#                        hostname; reissued when the name changes
+#   api                  copies intermediate.pem, intermediate.key and root.pem
+#                        into deploy/compose/certs/api-robot-ca/ for api's signer
+# Robot certificates come from enrollment, or in tests from the signer core
+# (packages/robot-identity); this script issues none.
+# --out defaults to deploy/compose/dev-robot-ca (git-ignored, mode 700). Keys in
+# it are mode 600; keys copied into mounted folders are 644, because containers
+# run as other users than the one who owns the checkout (as dev-certs.sh does).
 set -euo pipefail
 
 say() { echo "dev-robot-ca: $*"; }
@@ -40,17 +49,20 @@ if [ "${1:-}" = "--out" ]; then
   shift 2
 fi
 cmd=${1:-}
-[ -n "$cmd" ] || die "missing subcommand (init, robot, server, negatives)"
+[ -n "$cmd" ] || die "missing subcommand (init, server, negatives, nginx, api)"
 shift
 
-ca_cert="$out/ca.pem"
-ca_key="$out/ca.key"
+root_cert="$out/root.pem"
+root_key="$out/root.key"
+ca_cert="$out/intermediate.pem"
+ca_key="$out/intermediate.key"
+chain="$out/chain.pem"
 uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # Synthetic identity used by the negative cases.
 neg_tenant=00000000-0000-4000-8000-0000000000a1
 neg_robot=00000000-0000-4000-8000-0000000000f1
 
-need_ca() { [ -f "$ca_cert" ] && [ -f "$ca_key" ] || die "no CA in $out; run init first"; }
+need_ca() { [ -f "$ca_cert" ] && [ -f "$ca_key" ] && [ -f "$root_cert" ] || die "no CA in $out; run init first"; }
 
 # new_ca <cert> <key> <common name>
 new_ca() {
@@ -59,8 +71,29 @@ new_ca() {
   chmod 600 "$2"
 }
 
+# new_root <cert> <key> <common name>: a self-signed CA, 10 years.
+new_root() {
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+    -subj "/CN=$3" -keyout "$2" -out "$1" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    2>/dev/null
+  chmod 600 "$2"
+}
+
+# new_intermediate <cert> <key> <common name>: signed by the root, 3 years, path length 0.
+new_intermediate() {
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$3" \
+    -keyout "$2" -out "$1.csr" 2>/dev/null
+  openssl x509 -req -in "$1.csr" -CA "$root_cert" -CAkey "$root_key" -CAcreateserial -days 1095 \
+    -extfile <(printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n') \
+    -out "$1" 2>/dev/null
+  rm -f "$1.csr"
+  chmod 600 "$2"
+}
+
 # issue <dir> <common name> <extensions> [<CA cert> <CA key>]
-# Writes <dir>/cert.pem and <dir>/key.pem (EC P-256), valid one year.
+# Writes <dir>/cert.pem (the certificate, then the intermediate when the
+# intermediate signed it) and <dir>/key.pem (EC P-256), valid one year.
 issue() {
   local dir=$1 cn=$2 ext=$3 signer_cert=${4:-$ca_cert} signer_key=${5:-$ca_key}
   mkdir -p "$dir"
@@ -70,6 +103,7 @@ issue() {
     -days 365 -extfile <(printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n%s\n' "$ext") \
     -out "$dir/cert.pem" 2>/dev/null
   rm -f "$dir/req.csr"
+  if [ "$signer_cert" = "$ca_cert" ]; then cat "$ca_cert" >> "$dir/cert.pem"; fi
   chmod 600 "$dir/key.pem"
 }
 
@@ -107,6 +141,7 @@ EOF
     -keyout "$dir/key.pem" -out "$work/req.csr" 2>/dev/null
   openssl ca -batch -config "$work/ca.cnf" -extensions ext -in "$work/req.csr" \
     -startdate 20200101000000Z -enddate 20200102000000Z -out "$dir/cert.pem" 2>/dev/null
+  cat "$ca_cert" >> "$dir/cert.pem"
   chmod 600 "$dir/key.pem"
   rm -rf "$work"
 }
@@ -115,18 +150,20 @@ case "$cmd" in
   init)
     mkdir -p "$out"
     chmod 700 "$out"
-    if [ ! -f "$ca_cert" ]; then
-      new_ca "$ca_cert" "$ca_key" "HumanAGI Fleet DEV robot CA, not for production"
-      say "created the development robot CA in $out (dev and CI only)."
+    if [ -f "$out/ca.pem" ]; then
+      rm -rf "$out/ca.pem" "$out/ca.key" "$out/ca.srl" "$out/robots" "$out/servers" "$out/negatives"
+      say "replaced the F-06 single-level CA in $out with a root and an intermediate."
     fi
-    ;;
-  robot)
-    need_ca
-    [ $# -eq 2 ] || die "usage: robot <tenant-uuid> <robot-uuid>"
-    [[ $1 =~ $uuid_re ]] && [[ $2 =~ $uuid_re ]] || die "tenant and robot must be lowercase UUIDs"
-    issue "$out/robots/$2" "robot $2" "extendedKeyUsage=clientAuth
-subjectAltName=$(robot_san "$1" "$2")"
-    say "issued robot $2 (tenant $1)."
+    if [ ! -f "$root_cert" ]; then
+      new_root "$root_cert" "$root_key" "HumanAGI Fleet DEV robot root, not for production"
+      rm -f "$ca_cert" "$ca_key"
+      say "created the development robot root in $out (dev and CI only)."
+    fi
+    if [ ! -f "$ca_cert" ]; then
+      new_intermediate "$ca_cert" "$ca_key" "HumanAGI Fleet DEV robot intermediate"
+      say "created the development robot intermediate."
+    fi
+    cat "$ca_cert" "$root_cert" > "$chain"
     ;;
   server)
     need_ca
@@ -162,7 +199,36 @@ subjectAltName=$san,$(robot_san "$neg_tenant" 00000000-0000-4000-8000-0000000000
 subjectAltName=$san"
     say "issued negatives: wrong-ca expired server-only no-uri-san two-uri-sans both-usages."
     ;;
+  nginx)
+    need_ca
+    [ $# -eq 1 ] || die "usage: nginx <robot hostname>"
+    [[ $1 =~ ^[A-Za-z0-9.-]+$ ]] || die "the robot hostname must be a DNS name (ADR-0042), not an address"
+    dir="$repo_root/deploy/compose/certs/nginx"
+    mkdir -p "$dir"
+    if [ -f "$dir/robots.pem" ] &&
+      openssl x509 -in "$dir/robots.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$1\$"; then
+      exit 0
+    fi
+    issue "$dir/.robots" "$1" "extendedKeyUsage=serverAuth
+subjectAltName=DNS:$1"
+    mv "$dir/.robots/cert.pem" "$dir/robots.pem"
+    mv "$dir/.robots/key.pem" "$dir/robots.key"
+    rm -rf "$dir/.robots"
+    chmod 644 "$dir/robots.key"
+    say "issued Nginx's robot hostname certificate for $1."
+    ;;
+  api)
+    need_ca
+    dir="$repo_root/deploy/compose/certs/api-robot-ca"
+    mkdir -p "$dir"
+    chmod 755 "$dir"
+    cp "$ca_cert" "$dir/intermediate.pem"
+    cp "$ca_key" "$dir/intermediate.key"
+    cp "$root_cert" "$dir/root.pem"
+    chmod 644 "$dir/intermediate.pem" "$dir/intermediate.key" "$dir/root.pem"
+    say "copied the intermediate and root to $dir for api."
+    ;;
   *)
-    die "unknown subcommand: $cmd (init, robot, server, negatives)"
+    die "unknown subcommand: $cmd (init, server, negatives, nginx, api)"
     ;;
 esac

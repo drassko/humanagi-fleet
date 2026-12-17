@@ -15,6 +15,11 @@ export const CSRF_EXEMPT: readonly { method: string; url: string; reason: string
     url: "/v1/auth/callback",
     reason: "Keycloak's form post; protected by the sealed login cookie's state",
   },
+  {
+    method: "POST",
+    url: "/v1/robot-enrollment",
+    reason: "robot enrollment: no cookie, authenticated by the token (F-07, ADR-0042)",
+  },
 ];
 
 export function isCsrfExempt(method: string, url: string): boolean {
