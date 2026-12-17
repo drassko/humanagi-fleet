@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package ingest.v1;
+
+message Pose {
+  double x  = 1;
+  double y  = 2;
+  double z  = 3;
+  double qx = 4;
+  double qy = 5;
+  double qz = 6;
+  double qw = 7;
+}
+
+message SensorDataChunk {
+  // Header fields — robot must repeat on every chunk
+  string run_id          = 1;
+  string robot_id        = 2;   // Needed for S3 path: {robot_id}/{run_id}/raw/...
+  string mission_id      = 3;
+  int32  node_id         = 4;
+  Pose   pose            = 5;
+  int64  timestamp_ms    = 6;   // When measurement was taken (Unix ms)
+  string sensor_type     = 7;   // "camera"|"microphone"|"thermal_camera"|"lidar"|"sound_imager"
+  string file_extension  = 8;   // "jpg", "wav", etc.
+  map<string, string> metadata = 9;
+
+  // Chunk payload — present on every chunk
+  bytes  chunk_data     = 10;
+  int32  chunk_index    = 11;  // 0-based sequential index
+  string chunk_checksum = 12;  // SHA-256 hex of chunk_data
+  bool   is_final       = 13;  // True on last chunk of the file
+  string run_checksum   = 14;  // SHA-256 hex of full assembled file — set on final chunk only
+
+  // Operator-facing mission name (mission JSON's `mission_name`), from the meta
+  // sidecar. OPTIONAL — empty means "no opinion" and leaves any known name
+  // intact. Present here as well as on the status stream so a mission run
+  // entirely offline still lands with a name when its uploads arrive.
+  string mission_name   = 15;
+
+  // Graph/map identity and the node's name at capture time, from the meta
+  // sidecar. OPTIONAL — empty means "no opinion", never a placeholder.
+  // See docs/api/EDGE_CHANGES_GRAPH.md §2.2 and §3.4.
+  string map_id    = 16;
+  string graph_id  = 17;
+  string node_name = 18;
+}
+
+message ChunkAck {
+  int32  chunk_index   = 1;
+  bool   success       = 2;
+  string error_message = 3;
+}
+
+service DataUploadService {
+  // Bidirectional streaming: Edge Comms Agent sends chunks, server ACKs each one.
+  // Enables per-chunk resumption across Wi-Fi drops (ADR-003).
+  rpc UploadSensorDataStream(stream SensorDataChunk) returns (stream ChunkAck);
+}

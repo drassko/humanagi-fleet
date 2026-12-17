@@ -2,7 +2,8 @@
 
 Deletes and recreates src/, runs grpc_tools.protoc with the mypy-protobuf
 plugins over ../humanagi/robot/v1/*.proto, and writes the package __init__.py
-files. Everything under src/ is generated and git-ignored.
+files and the py.typed markers. Everything under src/ is generated and
+git-ignored.
 
 Usage: uv run python generate.py
 """
@@ -46,6 +47,9 @@ def main() -> int:
         return int(code)
     for package in (SRC / "humanagi", SRC / "humanagi" / "robot", PACKAGE):
         (package / "__init__.py").touch()
+    # PEP 561 markers, so mypy accepts the package where it is installed (F-41).
+    for package in (SRC / "humanagi", PACKAGE):
+        (package / "py.typed").touch()
     print(f"generate.py: {len(protos)} files generated into {SRC.relative_to(HERE)}")
     return 0
 

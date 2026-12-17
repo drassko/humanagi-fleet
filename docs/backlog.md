@@ -402,7 +402,7 @@ Depends on: F-06, F-07, F-08, F-32. Inputs: 1, 3.
 - `RobotLink.Connect` stream: `Hello`, full `StateSnapshot` after every reconnect, `seq` per direction and connection (ADR-0041), keepalives, reconnect with backoff, roaming between access points and Wi-Fi ↔ 4G/5G.
 - Commands: expired commands never applied, repeated IDs ignored, acks accepted / rejected-with-reason / completed (rule 4).
 - If robots in the field run the old agent: the migration path agreed in ADR-0041 is tested end to end.
-- Starts from the shim's v1 modules (`edge/shim/src/humanagi_shim/`: core, clock, store, inventory, link, events, gate), which pass F-06's conformance scenarios in F-41.
+- Starts from the shim's v1 modules (`edge/shim/src/humanagi_shim/`: clock, store, inventory, link, events, gate, health, identity), which pass F-06's conformance scenarios in F-41.
 
 ### F-42 Field cutover of the shim — Full — todo
 Implements: Robot edge agent and robot link; ADR-0041 (amended by F-41).

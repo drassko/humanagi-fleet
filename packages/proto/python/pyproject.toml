@@ -8,9 +8,16 @@ description = "Generated Python code for humanagi.robot.v1"
 requires-python = ">=3.8"
 dependencies = ["protobuf>=4.25.3,<5", "grpcio>=1.59.3,<1.60"]
 
-[tool.uv]
-# Code is generated into src/ (git-ignored) by generate.py; no build backend.
-package = false
+[build-system]
+# Built as the humanagi-robot-proto wheel, which the robot-side shim
+# (edge/shim, F-41) and later the agent (F-33) install. Code is generated into
+# src/ (git-ignored) by generate.py, so it is declared as build artifacts.
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/humanagi"]
+artifacts = ["src/humanagi/**"]
 
 [dependency-groups]
 robot = ["protobuf==4.25.3", "grpcio==1.59.3"]

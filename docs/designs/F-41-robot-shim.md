@@ -842,7 +842,7 @@ The work is done in three phases. Each phase is committed separately after the a
       - "- Out of scope: retiring the shim's translation layer, which happens on each robot when the robot software rework (F-32, F-33) reaches it."
     - **F-33:**
       - "F-41 uses this client" becomes "F-42 uses this client, for the shim".
-      - It gains the line: "- Starts from the shim's v1 modules (`edge/shim/src/humanagi_shim/`: core, clock, store, inventory, link, events, gate), which pass F-06's conformance scenarios in F-41."
+      - It gains the line: "- Starts from the shim's v1 modules (`edge/shim/src/humanagi_shim/`: clock, store, inventory, link, events, gate, health, identity), which pass F-06's conformance scenarios in F-41."
     - **The build-order note at the top of the file:** "F-41 follows F-07" stays, and "F-42 follows F-33" is added.
 *   **Rationale:** item IDs are permanent, so the field work gets a new ID.
 
@@ -1141,6 +1141,26 @@ The work is done in three phases. Each phase is committed separately after the a
 - `SimRobot` still passes every scenario in full.
 - `/egm:egm-drift-report` on `docs/designs/` finds no drift for this design.
 - The ADR-0041 amendment, the ADR-0025 note, the backlog changes and the CLAUDE.md lines are merged.
+
+## Build notes
+
+### Phase 2 (2026-12-17)
+
+- **`core.py` is not a v1 module.** It joins the two layers, reading the agent's `NavigationStatus` through `mapper.py`, so it imports `navigation.v1`. The v1 modules that F-33 starts from are clock, store, inventory, link, events, gate, health and identity. `test_v1_modules_import_no_navigation_v1_types` checks them. The F-33 backlog line was corrected to match.
+- **The store has its own lock.** The loopback server checks the pinned secret outside `Core`'s lock, and SQLite runs on one shared connection. So every statement runs under a lock inside `Store`.
+- **Events from before a boot.** An event derived from a status older than the robot's uptime, or at the agent's 7-day clamp, is stored with the boot marker `previous`. It is then sent with `age_ms = 0` and `from_previous_boot = true`. Otherwise an event's monotonic time is set back by the status's age, so `age_ms` on the wire equals the status's age.
+- **State after a late `CommandResult`.** When an agent's `CommandResult` arrives after the status that completes the command, for example a stop whose latch is already reported, the shim sends the acks and then the `StateSnapshot` again. This keeps the order event, ack, then state.
+- **The CommandChannel reader** hands `CommandResult`s to `Core` as they arrive, on its own thread. The writer drains the queue for the agent, and sends a `Tick` when 2 s pass without a command.
+- **The log catalogue** also has `shim.stopping`, `link.unknown_body`, `agent.sync_ignored` and `shim.error`.
+- **Ruff.** The pinned ruff 0.17.7 includes the pyupgrade rules by default. All modules use `from __future__ import annotations`, so modern annotation syntax is safe on Python 3.8. No type alias is evaluated at runtime.
+- **Tests.**
+  - `tests/` and `tests/unit/` are packages, so the shared fixtures import relatively.
+  - 48 unit tests pass on Python 3.8.20, 3.10.22 and 3.12.
+  - `mypy src tests` passes under `strict` on all three.
+- **Gate:**
+  - `edge/shim`: ruff, ruff format, mypy and pytest on Python 3.8 and 3.10;
+  - `packages/proto/python`: still passes its CI steps as a package (ruff, mypy, 37 tests);
+  - the repository: `pnpm lint`, `typecheck` and `test`.
 
 ## Review history
 
