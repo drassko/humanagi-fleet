@@ -195,15 +195,28 @@ describe("robot management", () => {
     expect(renamed.json()).toMatchObject({ name: "Q-17", legacyName: "go2w-old-17" });
     expect(await h.audits(t.tenantId, "robots.robot.updated")).toHaveLength(1);
 
-    // Q-08 sits at the other site (names ignore case): the answer says the name is taken, not where.
+    // Q-08 sits at the other site (names are trimmed and ignore case): the answer says the name is taken, not where.
     const taken = await h.inject({
       method: "PATCH",
       url,
       headers: a.headers,
-      payload: { name: "q-08" },
+      payload: { name: " q-08 " },
     });
     expect(taken.statusCode).toBe(409);
     expect(taken.json()).toMatchObject({ type: PROBLEM_TYPES["robot-name-taken"].type });
+    const blank = await h.inject({
+      method: "PATCH",
+      url,
+      headers: a.headers,
+      payload: { name: "   " },
+    });
+    expect(blank.statusCode).toBe(400);
+    const spaced = await register(a.headers, {
+      name: "  Q-18 ",
+      hardwareSerial: "SN-18",
+      legacyName: " go2w-18 ",
+    });
+    expect(spaced.json()).toMatchObject({ name: "Q-18", legacyName: "go2w-18" });
     const serial = await register(a.headers, { name: "Q-09", hardwareSerial: "SN-8" });
     expect(serial.json()).toMatchObject({ type: PROBLEM_TYPES["robot-serial-taken"].type });
     for (const body of [taken.body, serial.body]) {

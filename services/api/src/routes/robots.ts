@@ -67,6 +67,17 @@ async function certificateChanged(
   );
 }
 
+/**
+ * A robot's name or legacy name without surrounding whitespace, so " Q-08 " is
+ * the same name as "Q-08" (the unique index compares lower(name)); a name of
+ * only whitespace is refused.
+ */
+function trimmedName(value: string, field: "name" | "legacyName"): string {
+  const trimmed = value.trim();
+  if (trimmed === "") throw new ProblemError("validation", `${field} is empty`);
+  return trimmed;
+}
+
 export function robotRoutes({ bus, now }: RobotRouteOptions) {
   return (app: FastifyInstance) => {
     const r = app.withTypeProvider<TypeBoxTypeProvider>();
@@ -158,6 +169,9 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
         const { siteId } = request.params;
         const b = request.body;
         const personId = personOf(request);
+        const name = trimmedName(b.name, "name");
+        const legacyName =
+          b.legacyName === undefined ? null : trimmedName(b.legacyName, "legacyName");
         try {
           const robot = await request.tenantTx(async (q) => {
             const model = await q.query("SELECT id FROM app.robot_models WHERE id = $1", [
@@ -168,7 +182,7 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
             const rows = await q.query<{ id: string }>(
               `INSERT INTO app.robots (tenant_id, site_id, name, model_id, hardware_serial, role, legacy_name, created_by)
                VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-              [siteId, b.name, b.modelId, b.hardwareSerial, b.role, b.legacyName ?? null, personId],
+              [siteId, name, b.modelId, b.hardwareSerial, b.role, legacyName, personId],
             );
             const id = rows[0]?.id;
             if (id === undefined) throw new Error("robot insert returned no row");
@@ -221,6 +235,11 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
       async (request) => {
         const { siteId, robotId } = request.params;
         const b = request.body;
+        const name = b.name === undefined ? null : trimmedName(b.name, "name");
+        const legacyName =
+          b.legacyName === undefined || b.legacyName === null
+            ? b.legacyName
+            : trimmedName(b.legacyName, "legacyName");
         try {
           return await request.tenantTx(async (q) => {
             await robotAtSite(q, siteId, robotId, true);
@@ -229,7 +248,7 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
                  name = coalesce($2, name),
                  legacy_name = CASE WHEN $3::boolean THEN $4 ELSE legacy_name END
                WHERE id = $1`,
-              [robotId, b.name ?? null, b.legacyName !== undefined, b.legacyName ?? null],
+              [robotId, name, legacyName !== undefined, legacyName ?? null],
             );
             const fields: ("name" | "legacy_name")[] = [];
             if (b.name !== undefined) fields.push("name");

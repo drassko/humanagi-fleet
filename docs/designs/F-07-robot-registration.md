@@ -918,6 +918,7 @@ Where the build differs from the plan above (kept here so this design matches th
     - `robot.certificate.changed` not delivered when the revoke fails at COMMIT (a deferred test trigger), and delivered once it commits.
   - New enrollment test: a token whose tenant field names another tenant is refused with `enrollment-token-invalid`, issues nothing, and leaves both tenants' tokens usable.
   - The stack test checks the issued certificate with `robotIdentity`, and checks "Valid … until <date>" and then "Revoked" on the Robots page.
+  - Names are trimmed. Register and rename remove the surrounding whitespace from `name` and `legacyName`, so " Q-08 " conflicts with "Q-08", as the serial key already ignores whitespace; a name of only whitespace is refused with 400 `validation`. The unique index stays on `lower(name)`. This was found during the fix pass, not by the drift report.
 - **Corrected (as built):**
   - **Enrollment decides in this order** (`decide` in `routes/enrollment.ts`):
     1. wrong secret;
