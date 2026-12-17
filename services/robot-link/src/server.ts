@@ -93,7 +93,7 @@ export class LinkServer implements CacheListener {
 
   // CacheListener --------------------------------------------------------------
 
-  revalidate(): void {
+  revalidate(reason?: "loaded" | "failed" | "stale"): void {
     for (const c of [...this.connections.values()]) {
       const refusal = this.deps.cache.check(
         c.identity.tenantId,
@@ -102,7 +102,20 @@ export class LinkServer implements CacheListener {
       );
       if (refusal) {
         c.close(refusal, status.UNAUTHENTICATED, "certificate no longer accepted");
+        continue;
       }
+      // After a successful load, a robot moved to another site (F-07 keeps its
+      // certificate) takes its presence and events there (F-08 §5).
+      if (reason !== "loaded") continue;
+      const site = this.deps.cache.entry(c.identity.tenantId, c.identity.robotId)?.siteId;
+      if (site === undefined || site === c.siteId) continue;
+      const from = c.siteId;
+      c.moveTo(site);
+      c.log.info(
+        { event: "robot_link.site_changed", from_site_id: from, site_id: site },
+        "robot moved",
+      );
+      this.deps.presence.moved(c.target, from);
     }
   }
 

@@ -137,6 +137,8 @@ export interface DueCommand {
   robotId: string;
   commandId: string;
   expiresAt: Date;
+  /** The command's correlation ID: the request ID of its expiry. */
+  correlationId: string;
 }
 
 export async function dueCommands(client: DedicatedClient): Promise<DueCommand[]> {
@@ -145,12 +147,14 @@ export async function dueCommands(client: DedicatedClient): Promise<DueCommand[]
     out_robot_id: string;
     out_id: string;
     out_expires_at: Date;
+    out_correlation_id: string;
   }>("SELECT * FROM app.robot_link_due_commands()");
   return rows.map((r) => ({
     tenantId: r.out_tenant_id,
     robotId: r.out_robot_id,
     commandId: r.out_id,
     expiresAt: r.out_expires_at,
+    correlationId: r.out_correlation_id,
   }));
 }
 

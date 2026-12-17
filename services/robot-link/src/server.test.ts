@@ -37,6 +37,9 @@ class RecordingPresence implements PresenceSink {
   disconnected(target: PresenceTarget): void {
     this.calls.push({ kind: "disconnected", target });
   }
+  moved(target: PresenceTarget, fromSiteId: string): void {
+    this.calls.push({ kind: `moved:${fromSiteId}`, target });
+  }
   kinds(robotId: string): string[] {
     return this.calls.filter((c) => c.target.robotId === robotId).map((c) => c.kind);
   }
@@ -158,6 +161,24 @@ describe("LinkServer", () => {
     cache.reloadSoon();
     await until(() => presence.kinds(ROBOT_IDS[0]).includes("disconnected"));
     expect(server.connectionCount()).toBe(0);
+  });
+
+  it("moves a connected robot's presence and events to its new site after a reload (§5)", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port, presence, cache } = await start();
+    await robot(port, ROBOT_IDS[0]).start();
+    await until(() => server.connection(TENANT_ID, ROBOT_IDS[0])?.ready === true);
+    const other = "5e000000-0000-4000-8000-0000000000ff";
+    rows = [{ ...rowFor(ROBOT_IDS[0], ROBOT_IDS[0]), siteId: other }];
+    cache.reloadSoon();
+    await until(() => presence.kinds(ROBOT_IDS[0]).includes(`moved:${SITE_ID}`));
+    const conn = server.connection(TENANT_ID, ROBOT_IDS[0]);
+    expect(conn?.siteId).toBe(other);
+    expect(conn?.isOpen).toBe(true);
+    const moved = presence.calls.find((c) => c.kind === `moved:${SITE_ID}`);
+    expect(moved?.target.siteId).toBe(other);
+    // Later presence writes go to the new site.
+    await until(() => presence.calls.some((c) => c.kind === "renew" && c.target.siteId === other));
   });
 
   it("closes every stream with UNAVAILABLE on a graceful stop", async () => {

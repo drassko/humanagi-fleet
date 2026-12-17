@@ -10,9 +10,12 @@ import { createHash } from "node:crypto";
 import { Writable } from "node:stream";
 import { Command } from "@humanagi/proto";
 import { createLogger } from "@humanagi/shared";
+import { MemoryLiveBus, type LiveEvent } from "@humanagi/shared/live";
+import { encodeLiveEvent } from "@humanagi/shared/live/schema";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../server.js";
+import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
 import { canonicalJson } from "./commands.js";
 
@@ -24,6 +27,7 @@ const URL = `/v1/sites/${SITE}/robots/${ROBOT}/commands`;
 const NOW = new Date("2026-12-17T10:00:00Z");
 
 let app: FastifyInstance;
+let bus: MemoryLiveBus;
 let db: FakeDb;
 let tenantId: string;
 let sql: { text: string; params: unknown[] }[];
@@ -42,9 +46,11 @@ beforeEach(async () => {
     return [];
   };
   tenantId = db.addTenant("Tenant (synthetic)").tenantId;
+  bus = new MemoryLiveBus(encodeLiveEvent);
   app = await buildServer({
     config: { nodeEnv: "production", auth: TEST_AUTH },
     db,
+    live: { bus },
     logger: createLogger("api", new Writable({ write: (_c, _e, cb) => cb() })),
     now: () => NOW,
   });
@@ -182,6 +188,41 @@ describe("POST commands", () => {
     expect(inserted()).toBeUndefined();
     const other = await post({ ...body, ttlMs: 5_000 });
     expect(other.statusCode).toBe(409);
+  });
+});
+
+describe("POST commands, failures", () => {
+  it("answers 404 for a robot that is not in the site, storing nothing", async () => {
+    db.onQuery = (text, params) => {
+      if (text.includes("app.current_grants()")) return undefined;
+      sql.push({ text, params });
+      if (text.includes("FROM app.robots")) return []; // not in this site, or retired
+      return [];
+    };
+    const res = await post({ commandId: CMD, verb: "stop_request" });
+    expect(res.statusCode).toBe(404);
+    expect(inserted()).toBeUndefined();
+  });
+
+  it("answers 503 command-not-queued when the transaction fails, with nothing published", async () => {
+    const events: LiveEvent[] = [];
+    bus.subscribe(
+      (e) => events.push(e),
+      () => undefined,
+    );
+    db.onQuery = (text, params) => {
+      if (text.includes("app.current_grants()")) return undefined;
+      sql.push({ text, params });
+      if (text.includes("INSERT INTO app.commands"))
+        throw Object.assign(new Error("could not serialize access"), { code: "40001" });
+      if (text.includes("FROM app.robots")) return [{ id: ROBOT }];
+      return [];
+    };
+    const res = await post({ commandId: CMD, verb: "stop_request" });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["command-not-queued"].type });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(events).toEqual([]);
   });
 });
 

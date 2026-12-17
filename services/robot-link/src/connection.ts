@@ -74,7 +74,7 @@ export class Connection {
   constructor(
     readonly call: ServerDuplexStream<Envelope, Envelope>,
     readonly identity: PeerIdentity,
-    readonly siteId: string,
+    private site: string,
     private readonly deps: ConnectionDeps,
   ) {
     this.log = deps.log.child({
@@ -82,6 +82,16 @@ export class Connection {
       tenant_id: identity.tenantId,
       robot_id: identity.robotId,
     });
+  }
+
+  /** The robot's site, as the certificate list last gave it (F-08 §5). */
+  get siteId(): string {
+    return this.site;
+  }
+
+  /** A reload found the robot at another site: its presence and events follow it. */
+  moveTo(siteId: string): void {
+    this.site = siteId;
   }
 
   get target(): PresenceTarget {

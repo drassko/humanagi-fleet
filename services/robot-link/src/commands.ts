@@ -34,6 +34,8 @@ import type { Stats } from "./stats.js";
 export const EXPIRY_GRACE_MS = 5_000;
 export const CLOCK_RETRY_MS = 1_000;
 export const SWEEP_MS = 1_500;
+/** At most this many commands are tracked for the ack latency at once. */
+const MAX_TRACKED = 10_000;
 
 export interface CommandPathDeps {
   repo: Repo;
@@ -84,6 +86,10 @@ export class CommandPath {
   /** Each robot's answers are written one at a time, in the order they arrived. */
   private readonly answering = new Map<string, Promise<void>>();
   private readonly retries = new Set<NodeJS.Timeout>();
+  /** When each command was last sent, for the ack latency (§12); cleared on its answer. */
+  private readonly sentAt = new Map<string, number>();
+  /** Ack latencies of this stats period, in ms. */
+  private latencies: number[] = [];
   readonly buffer: AnswerBuffer;
   private readonly now: () => number;
 
@@ -133,6 +139,7 @@ export class CommandPath {
       conn.sentCommands.add(c.commandId);
       conn.correlations.set(c.commandId, c.correlationId);
       conn.send({ command });
+      if (this.sentAt.size < MAX_TRACKED) this.sentAt.set(c.commandId, this.now());
       this.deps.stats.inc("commands.sent");
       conn.log.info(
         {
@@ -166,6 +173,11 @@ export class CommandPath {
 
   private async answerNow(conn: Connection, ack: CommandAck): Promise<void> {
     const { tenantId, robotId } = conn.identity;
+    const sent = this.sentAt.get(ack.commandId);
+    if (sent !== undefined) {
+      this.sentAt.delete(ack.commandId);
+      if (this.latencies.length < MAX_TRACKED) this.latencies.push(this.now() - sent);
+    }
     const correlationId = conn.correlations.get(ack.commandId);
     const log = conn.log.child({ command_id: ack.commandId, correlation_id: correlationId });
     if (
@@ -274,7 +286,8 @@ export class CommandPath {
         q,
       );
     });
-    this.deps.stats.inc(moved ? `commands.${m.to}` : "answers.unchanged");
+    // Commands by verb and final state (§12), e.g. commands.stop_request.completed.
+    this.deps.stats.inc(moved ? `commands.${moved.verb}.${m.to}` : "answers.unchanged");
   }
 
   /**
@@ -312,19 +325,34 @@ export class CommandPath {
     }
   }
 
+  /**
+   * The 99th-percentile time from sending a command to the robot's first
+   * answer, over the answers since the last call, in ms; null with none. The
+   * stats line takes it once a period, which starts the next period.
+   */
+  takeAckLatencyP99(): number | null {
+    const all = this.latencies.sort((a, b) => a - b);
+    this.latencies = [];
+    if (all.length === 0) return null;
+    return all[Math.min(all.length - 1, Math.ceil(all.length * 0.99) - 1)] ?? null;
+  }
+
   private async expire(d: DueCommand): Promise<void> {
+    this.sentAt.delete(d.commandId);
     try {
       await this.write({
         tenantId: d.tenantId,
         robotId: d.robotId,
         commandId: d.commandId,
         to: "expired",
-        requestId: `robot-link:expiry:${d.commandId}`,
+        // The command's correlation ID, as for every state move (§7).
+        requestId: d.correlationId,
       });
       this.deps.log.info(
         {
           event: "robot_link.command.expired",
           command_id: d.commandId,
+          correlation_id: d.correlationId,
           robot_id: d.robotId,
           tenant_id: d.tenantId,
         },

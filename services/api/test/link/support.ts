@@ -205,6 +205,8 @@ export interface Operator {
     body: Record<string, unknown>,
   ): Promise<{ status: number; body: Record<string, unknown>; correlationId: string }>;
   state(robot: LinkRobot): Promise<Record<string, unknown>>;
+  /** Another console session for the same person: its own 30-a-minute command budget. */
+  another(): Promise<Operator>;
 }
 
 /**
@@ -217,6 +219,11 @@ export async function operator(c: Clients, fleet: Fleet): Promise<Operator> {
     (q) => seedGrant(q, fleet.tenantId, fleet.personId, "operator", fleet.siteId),
     SEED,
   );
+  return session(c, fleet);
+}
+
+/** A console session row for the fleet's person, written directly. */
+async function session(c: Clients, fleet: Fleet): Promise<Operator> {
   const cookie = randomUUID();
   const now = new Date();
   await c.db.sessionCreate({
@@ -259,6 +266,7 @@ export async function operator(c: Clients, fleet: Fleet): Promise<Operator> {
       if (res.status !== 200) throw new Error(`state read answered ${res.status}`);
       return (await res.json()) as Record<string, unknown>;
     },
+    another: () => session(c, fleet),
   };
 }
 
@@ -279,9 +287,14 @@ export async function commandAudit(
   superuser: pg.Client,
   tenantId: string,
   commandId: string,
-): Promise<{ stage: string; actor_kind: string; correlates: boolean }[]> {
-  const r = await superuser.query<{ stage: string; actor_kind: string; correlates: boolean }>(
-    `SELECT e.stage, e.actor_kind,
+): Promise<{ stage: string; actor_kind: string; correlates: boolean; request_id: string }[]> {
+  const r = await superuser.query<{
+    stage: string;
+    actor_kind: string;
+    correlates: boolean;
+    request_id: string;
+  }>(
+    `SELECT e.stage, e.actor_kind, e.request_id,
        e.correlates_seq IS NOT NULL AND e.correlates_seq = (
          SELECT r.seq FROM app.audit_events r WHERE r.tenant_id = e.tenant_id
            AND r.action = e.action AND r.stage = 'requested' AND r.details->>'command_id' = $2

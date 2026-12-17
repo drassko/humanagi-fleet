@@ -97,6 +97,43 @@ describe("an operator stops a robot (CUJ 2), then resets it (F-06 CUJ 5)", () =>
     expect(Date.now() - t0).toBeLessThan(1_000);
   });
 
+  // Goal 3's measure (NFR-03): from api committing a command to the robot's
+  // answer being written, under 1 s at the 99th percentile of 100 commands,
+  // with one rerun allowed on a shared CI runner. The rate limit is 30 a minute
+  // per session, so four fresh sessions send 25 each.
+  it("answers 100 commands under 1 s at the 99th percentile", { retry: 1 }, async () => {
+    const r = robot(1); // latched in error by the test above: a stop is accepted at once
+    // Fresh sessions: `op`'s own budget stays for the tests that follow.
+    const sessions = [
+      await op.another(),
+      await op.another(),
+      await op.another(),
+      await op.another(),
+    ];
+    const ids: string[] = [];
+    for (let i = 0; i < 100; i++) {
+      const s = sessions[i % sessions.length];
+      if (!s) throw new Error("no session");
+      const res = await s.post(r, { verb: "stop_request" });
+      expect(res.status).toBe(202);
+      ids.push(res.body["commandId"] as string);
+    }
+    await until(async () => {
+      const n = await c.superuser.query<{ n: string }>(
+        "SELECT count(*)::text AS n FROM app.commands WHERE id = ANY($1::uuid[]) AND answered_at IS NOT NULL",
+        [ids],
+      );
+      return n.rows[0]?.n === "100";
+    }, 30_000);
+    const lat = await c.superuser.query<{ ms: number }>(
+      `SELECT extract(epoch FROM answered_at - created_at) * 1000 AS ms
+         FROM app.commands WHERE id = ANY($1::uuid[]) ORDER BY 1`,
+      [ids],
+    );
+    const p99 = Number(lat.rows[98]?.ms);
+    expect(p99).toBeLessThan(1_000);
+  });
+
   it("rejects a reset naming another error, and accepts one naming the latched error", async () => {
     const r = robot(0);
     const wrong = await op.post(r, {
@@ -174,6 +211,8 @@ describe("a command for an offline robot (CUJ 3)", () => {
       ["requested", "person"],
       ["expired", "system"],
     ]);
+    // The expiry's request ID is the command's correlation ID, as for every move (§7).
+    expect(audit[1]?.request_id).toBe(res.correlationId);
     // Never sent, even after the robot comes back.
     await sim.start();
     await until(async () => (await onlineRobots(c.superuser, [r.robotId])).has(r.robotId), 10_000);

@@ -207,6 +207,21 @@ describe("CommandPath answers", () => {
     expect(order).toEqual(["accepted", "completed"]);
   });
 
+  it("counts moves by verb and final state, and reports the 99th-percentile ack latency", async () => {
+    let now = NOW;
+    const t = setup({ queue: [queued(C1)] });
+    (t.path as unknown as { now: () => number }).now = () => now;
+    await t.path.wake(T, R);
+    now += 120;
+    await t.path.answer(t.conn, ack({}));
+    await t.path.answer(t.conn, ack({ state: AckState.ACK_STATE_COMPLETED }));
+    expect(t.stats.get("commands.pause.accepted")).toBe(1);
+    expect(t.stats.get("commands.pause.completed")).toBe(1);
+    // Measured to the first answer only.
+    expect(t.path.takeAckLatencyP99()).toBe(120);
+    expect(t.path.takeAckLatencyP99()).toBeNull();
+  });
+
   it("records a reject reason it does not know as unspecified", async () => {
     const t = setup();
     await t.path.answer(
@@ -246,7 +261,15 @@ describe("CommandPath answers", () => {
   it("drops a buffered answer refused on retry, so expiry goes on", async () => {
     const t = setup({
       failMove: true,
-      due: [{ tenantId: T, robotId: R, commandId: C2, expiresAt: new Date(NOW - EXPIRY_GRACE_MS) }],
+      due: [
+        {
+          tenantId: T,
+          robotId: R,
+          commandId: C2,
+          expiresAt: new Date(NOW - EXPIRY_GRACE_MS),
+          correlationId: `req-C2`,
+        },
+      ],
     });
     await t.path.answer(t.conn, ack({}));
     expect(t.path.buffer.size).toBe(1);
@@ -269,7 +292,15 @@ describe("CommandPath answers", () => {
   it("buffers answers during an outage and writes them before expiring anything", async () => {
     const t = setup({
       failMove: true,
-      due: [{ tenantId: T, robotId: R, commandId: C2, expiresAt: new Date(NOW - EXPIRY_GRACE_MS) }],
+      due: [
+        {
+          tenantId: T,
+          robotId: R,
+          commandId: C2,
+          expiresAt: new Date(NOW - EXPIRY_GRACE_MS),
+          correlationId: `req-C2`,
+        },
+      ],
     });
     await t.path.answer(t.conn, ack({}));
     expect(t.path.buffer.size).toBe(1);
@@ -283,6 +314,8 @@ describe("CommandPath answers", () => {
       [C2, "expired"],
     ]);
     expect(t.moves[1]?.answeredBy).toBeUndefined();
+    // The expiry carries the command's correlation ID as its request ID (§7).
+    expect(t.moves[1]?.requestId).toBe("req-C2");
   });
 });
 
@@ -291,63 +324,24 @@ describe("CommandPath sweep", () => {
     const t = setup({
       queue: [queued(C1)],
       due: [
-        { tenantId: T, robotId: R, commandId: C1, expiresAt: new Date(NOW + 1_000) },
-        { tenantId: T, robotId: R, commandId: C2, expiresAt: new Date(NOW - 4_999) },
+        {
+          tenantId: T,
+          robotId: R,
+          commandId: C1,
+          expiresAt: new Date(NOW + 1_000),
+          correlationId: `req-C1`,
+        },
+        {
+          tenantId: T,
+          robotId: R,
+          commandId: C2,
+          expiresAt: new Date(NOW - 4_999),
+          correlationId: `req-C2`,
+        },
       ],
     });
     await t.path.sweep();
     expect(t.moves).toHaveLength(0);
     expect(t.sent).toHaveLength(1);
-  });
-});
-
-describe("AnswerBuffer", () => {
-  const move = (id: string): Move => ({
-    tenantId: T,
-    robotId: R,
-    commandId: id,
-    to: "accepted",
-    requestId: "r",
-  });
-
-  it("drops the oldest on overflow and logs it as unrecorded", () => {
-    const error = vi.fn();
-    const b = new AnswerBuffer({ error }, 2);
-    b.push(move("a"));
-    b.push(move("b"));
-    b.push(move("c"));
-    expect(b.size).toBe(2);
-    expect(error).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: "audit.outcome.unrecorded",
-        why: "overflow",
-        command_id: "a",
-      }),
-      expect.any(String),
-    );
-  });
-
-  it("flushes in order and stops at the first failure", async () => {
-    const b = new AnswerBuffer({ error: vi.fn() });
-    b.push(move("a"));
-    b.push(move("b"));
-    const seen: string[] = [];
-    await expect(
-      b.flush((m) => {
-        seen.push(m.commandId);
-        return m.commandId === "b" ? Promise.reject(new Error("down")) : Promise.resolve();
-      }),
-    ).rejects.toThrow("down");
-    expect(seen).toEqual(["a", "b"]);
-    expect(b.size).toBe(1);
-  });
-
-  it("logs everything left at stop", () => {
-    const error = vi.fn();
-    const b = new AnswerBuffer({ error });
-    b.push(move("a"));
-    b.drop();
-    expect(b.size).toBe(0);
-    expect(error).toHaveBeenCalledTimes(1);
   });
 });

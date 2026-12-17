@@ -190,7 +190,7 @@ Each goal names how it is measured; every measure has a test in §14.
      - a stack test at 200 robots and 5 Hz, in which published pose events stay within the notification budget.
 5. **Position history is stored once a second.**
    - One telemetry sample per connected robot per second: pose, battery, activity, and the new link type and signal when the robot sends them.
-   - Hypertable with 1-day chunks, compression after 7 days (subject to spike A) and 12-month retention.
+   - Hypertable with 1-day chunks; after spike A, no compression and 90-day retention (§4).
    - **Measure:** a writer unit test with a fixed clock, and the telemetry stack test (190–210 rows a second at 200 robots).
 6. **The platform handles a whole install reconnecting at once.**
    - 200 simulated robots reconnect together, as after a `robot-link` restart.
@@ -398,12 +398,12 @@ Every moved path in `services/api/src` stays as a one-line re-export, so no impo
 - `PgLiveBus(conn, {onWarning, applicationName, channels})`. `applicationName` defaults to today's `humanagi-api-live`, and `channels` to every channel in `LIVE_CHANNELS`.
 - `openDedicatedClient(conn, {applicationName})`: one connection outside the pool, for `robot-link`'s certificate loader. It returns a client the caller passes back to the package's functions, and it reconnects on the next call after a failure. Errors are wrapped in `DbError`, which carries the SQLSTATE (or none), so the cache can classify them.
 
-**New in the package, for `robot-link`** (`src/robot-link.ts`, `robotLink` namespace):
-- `writePresence(core, tenantId, change, {bus, siteId})` writes presence and publishes `robot.state` through `bus.publish(event, q)` in the same transaction.
-- `writeTelemetry(core, tenantId, rows)` (build phase 4).
+**New in the package, for `robot-link`** (`src/robot-link.ts`, exported from the package's index):
+- `writePresence(core, tenantId, change, {bus?, requestId})` writes presence (the change carries the robot's site) and, given a bus, publishes `robot.state` through `bus.publish(event, q)` in the same transaction.
+- `writeTelemetry(core, tenantId, rows, {requestId})` (build phase 4): one insert per call; it returns the rows sent.
 
 Both are tenant transactions with the fixed reason "robot telemetry and presence", passed as `auditExempt` inside the package.
-- `certificateList(client)` and `resetPresence(client)` call the definer functions in §4 on the dedicated client.
+- `certificateList(client)`, `resetPresence(client)`, `dueCommands(client)` (build phase 3) and `pruneTelemetry(client)` (build phase 4) call the definer functions in §4 on the dedicated client; `notificationQueueUsage(client)` reads `pg_notification_queue_usage()` for the stats line.
 
 Command reads, answers and site lookups are ordinary data access. They run through `core.tx` in `services/robot-link/src/repo.ts`.
 
@@ -416,7 +416,7 @@ Command reads, answers and site lookups are ordinary data access. They run throu
 
 ### 4. Database
 
-New migrations, forward-only (dbmate), in order: `20261220100000_robot_link_core.sql`, `20261220200000_robot_commands.sql`, `20261220300000_telemetry_samples.sql`.
+New migrations, forward-only (dbmate), in order: `20261220100000_robot_link_core.sql`, `20261220200000_robot_commands.sql`, `20261220300000_telemetry_samples.sql`, and `20261220400000_due_commands_correlation.sql` (a drift fix: the due-commands list gains the correlation ID).
 
 **Roles** (in `robot_link_core`):
 - `humanagi_robot_link_rw`, NOLOGIN: the tenant role for `robot-link`. It has:
@@ -470,7 +470,7 @@ Indexes: `(tenant_id, robot_id, created_at DESC)` for reads, and a partial index
 **`app.telemetry_samples`** (tenant-owned, RLS, insert-only; build phase 4): a hypertable on `time`.
 - **Columns:** `tenant_id`, `robot_id`, `time`, `frame` (`map`, `geo`, `unknown`), `x_m`, `y_m`, `heading_rad`, `map_version`, `confidence`, `latitude_deg`, `longitude_deg`, `accuracy_m`, `battery_percent`, `activity`, `link_type`, `signal_percent`.
 - **Unique key:** `(tenant_id, robot_id, time)`.
-- **Policies:** 1-day chunks; compression after 7 days, segmented by `tenant_id, robot_id`; retention 12 months.
+- **Policies:** 1-day chunks. Spike A (build notes, phase 1) found that TimescaleDB refuses compression under RLS and runs no jobs for a NOLOGIN owner, so there is no compression and no job: `app.robot_link_prune_telemetry()`, called by `robot-link` at start-up and every 24 h, drops chunks older than 90 days.
 - **Grants:** `humanagi_tenant_rw` gets SELECT, and `humanagi_robot_link_rw` INSERT.
 - **Storage at 200 robots:** 17.3 million rows a day at about 175 bytes, so about 3 GB a day, or 1.1 TB a year uncompressed. TimescaleDB compression typically reduces this by 10× or more (about 110 GB a year).
 - **Spike A** (build phase 1) checks two things, as a tenant role under RLS:
@@ -488,7 +488,7 @@ The change is one-way: once a new stage is written, the old CHECK cannot return.
 **SECURITY DEFINER functions.** Each is owned by the schema owner, has `SET search_path = pg_catalog, app, pg_temp`, and is granted to `humanagi_robot_link` only. Tenant tables use FORCE RLS, so each function loops over tenants, setting and restoring `app.tenant_id` for each, as `app.robot_current_certificates()` does.
 - `app.robot_link_certificates()`: the rows of `app.robot_current_certificates()` plus each robot's `site_id`. F-07's function is left unchanged.
 - `app.robot_link_reset_presence()`: sets `connected = false` on every presence row, in every tenant. Runs at start-up.
-- `app.robot_link_due_commands()` (build phase 3): `(tenant_id, robot_id, id, expires_at)` for commands in state `queued`, in active tenants. It is bounded by commands issued in the last 65 s (the 60 s maximum time-to-live plus the 5 s expiry grace).
+- `app.robot_link_due_commands()` (build phase 3): `(tenant_id, robot_id, id, expires_at, correlation_id)` for commands in state `queued`, in active tenants. It is bounded by construction: a command leaves `queued` when the robot answers or 5 s after it expires, so at most the commands of the last 65 s (the 60 s maximum time-to-live plus the 5 s expiry grace) are listed. The correlation ID is the request ID of the expiry (§7).
 
 ### 5. The certificate cache and identity
 
@@ -496,8 +496,8 @@ The change is one-way: once a new stage is written, the old CHECK cannot return.
 - Loads `app.robot_link_certificates()` into a map keyed by `(tenant, robot)`, holding `{fingerprint, notAfter, siteId}`. It runs on its own dedicated database connection, never the pool, so a busy pool cannot starve it.
 - Reloads every 30 s. A failed load is retried after 5 s. A `robot.certificate.changed` event triggers a reload, debounced by 200 ms.
 - After each successful load:
-  - every open connection whose `(tenant, robot, fingerprint)` is no longer in the list is closed with reason `certificate_not_current`;
-  - each robot's site is updated, so a moved robot's events go to its new site;
+  - every open connection whose `(tenant, robot, fingerprint)` is no longer in the list is closed with reason `not_current` (§12's refusal reasons);
+  - each robot's site is updated, so a moved robot's events go to its new site: presence is rewritten with the new site and `robot.state` is published there, and the old site gets a `robot.state` too, so its consoles drop the robot;
   - the reconnect set is reset to the robots connected now.
 - **The reconnect set:** every fingerprint that has been connected at any time since the last successful load.
 - **Failure classes:**
@@ -506,7 +506,7 @@ The change is one-way: once a new stage is written, the old CHECK cannot return.
 - **Stale** (no successful load for over 60 s):
   - only fingerprints in the reconnect set may connect;
   - `robot_link.cache.stale` is logged at error level once, then every minute, with the age;
-  - at 15 minutes of staleness, every connection closes with reason `cache_stale_ceiling`, and all are refused until a load succeeds.
+  - at 15 minutes of staleness, every connection closes with reason `cache_stale`, and all are refused until a load succeeds.
 - **Cold start:** the cache is empty and refuses every robot until its first successful load.
 - **Each connection** has a timer at its certificate's `notAfter`, which closes it whether or not the cache is fresh.
 - **Why not ask `api` whether the database is reachable** (a reachability check, to tell a full outage from a partial one): it would need an internal port, a certificate and an isolation probe, the costs for which an internal call from `api` was rejected (Alternatives). The fail-closed classes and the dedicated loader connection cover the partial outages `robot-link` causes itself.
@@ -568,8 +568,8 @@ The change is one-way: once a new stage is written, the old CHECK cannot return.
 1. `api` stamps `issued_at` from `Date.now()` and builds the v1 `Command`.
 2. One tenant transaction then:
    - looks up an existing row with that `commandId`, and answers as above if one exists;
-   - otherwise inserts the `app.commands` row (state `queued`);
-   - writes the `requested` audit row: action `robots.command.issued`, target the robot, details `command_id`, `verb`, `ttl_ms`;
+   - otherwise writes the `requested` audit row: action `robots.command.issued`, target the robot, details `command_id`, `verb`, `ttl_ms`;
+   - then inserts the `app.commands` row (state `queued`) with that row's number as `requested_seq`, through `q.afterAudit` in `@humanagi/db`, which runs after the audit appends and before COMMIT (the number is known only once the row is appended);
    - publishes `robot.command.queued` with `tenantId`, `siteId`, `robotId` and `commandId`.
 3. A primary-key violation, from a simultaneous duplicate, rolls back the whole transaction, including its `requested` row. `api` then reads the stored row and answers as for a repeat.
 - There is no `succeeded` row for commands: the robot's answers close the request.
@@ -592,6 +592,7 @@ The change is one-way: once a new stage is written, the old CHECK cannot return.
 | `queued` | `accepted`, `rejected` | the same | `robot` |
 | `queued` | `expired` | `expired` | `system` |
 | `expired` | `accepted`, `rejected`, `completed` | the same (a late answer) | `robot` |
+| `queued` | `completed` | `completed` (a robot replaying its remembered final answer, R5, whose `accepted` the platform never recorded) | `robot` |
 | `accepted` | `completed` | `completed` | `robot` |
 | `rejected`, `completed` | none (final) | | |
 
@@ -666,7 +667,7 @@ In `humanagi/robot/v1/state.proto`, `StateSnapshot` gains `LinkInfo link = 15`. 
     - `robot-server.pem` and `robot-server.key`, the server certificate and key from the dev robot CA (`dev-robot-ca.sh robot-link`, names `robot-link` and the robot hostname's name);
     - `robot-chain.pem`, the robot CA chain, for client verification;
   - PostgreSQL with `sslmode=verify-full` against the internal CA (ADR-0030);
-  - `depends_on: postgres` (healthy) and `migrate` (completed);
+  - `depends_on: postgres` (healthy). Like `api`, it does not depend on `migrate`: migrations run only as an explicit step (F-03, T6), `pnpm dev` in dev and `humanagi upgrade` on installs, which migrates before it restarts the services;
   - a Compose `healthcheck` that runs `node /app/services/robot-link/healthcheck.mjs`, as `api` does. It reads `/tmp/ready`, which `robot-link` writes with its cache state and age, and is unhealthy while the cache is cold or failed closed. No TLS probe is made, so no refusal is logged;
   - `restart: unless-stopped`.
 - `robot-link` has no other port, so ADR-0030's internal-port rule needs nothing more.
@@ -811,8 +812,8 @@ Commands through the shim stay covered by F-41's conformance run against `TestLi
 | A partial outage: `robot-link` cannot reach PostgreSQL but `api` can | Revocations commit but go unseen for up to 15 minutes | Login and permission errors fail closed; the loader has its own connection; the stale alert starts at 60 s; the ceiling is 15 minutes | Accepted (ADR-0045) |
 | A restart during an outage | The whole fleet stays disconnected until the database returns | Documented; nothing is stored on disk | Accepted |
 | `robot-link` restarts during an outage with answers buffered | Answers to commands that have also expired never reach the audit log | Logged as `audit.outcome.unrecorded`; answers to unexpired commands are recovered by the re-offer (R5) | Accepted |
-| Spike A fails: no compression under RLS | Telemetry storage of about 3 GB a day at 200 robots | Retention cut to 90 days; disk need recorded for F-29 | Open until spike A |
-| Spike B: grpc-js rejects 10 s client pings, or 200 streams need more than one core | Robots disconnected with `ENHANCE_YOUR_CALM`, or CPU-bound | Ping and keepalive options set explicitly; measured in spike B | Open until spike B |
+| Spike A fails: no compression under RLS | Telemetry storage of about 3 GB a day at 200 robots | Retention cut to 90 days; disk need recorded for F-29 | Settled: spike A failed, so no compression and 90-day retention (build notes, phase 1) |
+| Spike B: grpc-js rejects 10 s client pings, or 200 streams need more than one core | Robots disconnected with `ENHANCE_YOUR_CALM`, or CPU-bound | Ping and keepalive options set explicitly; measured in spike B | Settled: spike B passed, 0.04 of a core (build notes, phase 1) |
 | NOTIFY load from poses | A stalled listener fills PostgreSQL's queue, and every notification fails | Poses on their own channel, which `robot-link` does not listen to; 1 Hz default; install-wide budget of 400 a second; queue usage reported and warned on | Reduced |
 | Robot locations on a NOTIFY channel | Any database login that can `LISTEN` could read poses of every tenant | Only `api` and `robot-link` log in with network access to PostgreSQL; `api`'s fan-out filters by tenant and site (F-09) | Accepted |
 | Pose fan-out to every console on a site | Bandwidth on slow console links | 1 Hz default; F-10 adds per-page subscriptions | Accepted until F-10 |
@@ -1099,12 +1100,12 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
 
 #### 16. `services/robot-link/src/` (Create, Delete)
 
-*   **Files (Create):** `main.ts`, `config.ts`, `server.ts`, `certs/cache.ts`, `certs/identity.ts`, `connection.ts`, `registry.ts`, `presence.ts`, `repo.ts`, `ready.ts`, `stats.ts`, with a test beside each, and `services/robot-link/healthcheck.mjs`.
+*   **Files (Create):** `main.ts`, `config.ts`, `server.ts`, `certs/cache.ts`, `certs/identity.ts`, `connection.ts`, `presence.ts`, `repo.ts`, `ready.ts`, `stats.ts`, with a test beside each, and `services/robot-link/healthcheck.mjs`. The one-stream-per-robot registry is a map in `server.ts`, not a `registry.ts` (build notes, phase 2).
 *   **Files (Delete):** `src/index.ts` and `src/index.test.ts`, the skeleton.
 *   **Proposed Changes:**
     - **`config.ts`:**
-      - **required**, failing start-up when missing: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `TLS_DIR` (which holds `ca.pem`, `robot-server.pem`, `robot-server.key` and `robot-chain.pem`);
-      - **defaulted:** `ROBOT_POSE_EVENT_HZ` (1, allowed 1–5), `ROBOT_POSE_NOTIFY_BUDGET` (400, allowed 50–400) and `LOG_LEVEL` (`info`);
+      - **required**, failing start-up when missing: `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `TLS_DIR` (which holds `ca.pem`, `robot-server.pem`, `robot-server.key` and `robot-chain.pem`);
+      - **defaulted:** `DB_PORT` (5432), `ROBOT_POSE_EVENT_HZ` (1, allowed 1–5), `ROBOT_POSE_NOTIFY_BUDGET` (400, allowed 50–400) and `LOG_LEVEL` (`info`);
       - a value out of range fails start-up.
     - **`server.ts`:** the gRPC server on 8443 with the `./tls` credentials and `LINK_KEEPALIVE`.
     - **`certs/cache.ts` and `certs/identity.ts`:** §5, on the dedicated client.
@@ -1114,10 +1115,9 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
     - **`ready.ts` and `healthcheck.mjs`:** the readiness file, and the Compose health check that reads it.
     - **`stats.ts`:** §12.
     - **`main.ts`:** the wiring, and `resetPresence` at start-up. On SIGTERM it:
-      1. stops accepting streams;
+      1. stops accepting streams and closes the open ones with `UNAVAILABLE`, so no answer arrives after the flush;
       2. flushes the answer buffer, logging what remains as `audit.outcome.unrecorded`;
-      3. closes the streams with `UNAVAILABLE`;
-      4. exits within 8 s, under Compose's default 10 s stop grace period.
+      3. exits within 8 s, under Compose's default 10 s stop grace period.
 
 #### 17. `services/robot-link/package.json` (Modify), `services/robot-link/tsconfig.json` (Modify), `services/robot-link/vitest.config.ts` (Create), `services/robot-link/test/setup/certs.ts` (Create), `services/robot-link/Dockerfile` (Create), `.gitignore` (Modify), `packages/proto/package.json` (Modify)
 
@@ -1141,7 +1141,7 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
     - the live-event type `robot.state` (IDs only);
     - the JSON Schema regenerated with `UPDATE_SCHEMAS=1`.
 
-#### 19. `services/api/src/routes/robots.ts` (Modify), `services/api/src/routes/robot-schemas.ts` (Modify), `services/api/src/routes/robots.test.ts` (Modify), `services/api/test/db/support/audit-drivers.ts` (Modify), `services/api/openapi/v1.json` (Modify)
+#### 19. `services/api/src/routes/robots.ts` (Modify), `services/api/src/routes/robot-schemas.ts` (Modify), `services/api/test/robots/robots.int.test.ts` (Modify, in build phase 4), `services/api/test/db/support/audit-drivers.ts` (Modify), `services/api/openapi/v1.json` (Modify)
 
 *   **Proposed Changes:**
     - `GET /v1/sites/{siteId}/robots/{robotId}/state` (§8):
@@ -1171,12 +1171,12 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
 
 #### 22. `services/api/test/link/` (Create), `services/api/vitest.link.config.ts` (Create), `services/api/package.json` (Modify), `services/api/Dockerfile` (Modify), `services/api/test/db/fixtures/synthetic/tenants.ts` (Modify), root `package.json` (Modify)
 
-*   **Files:** `services/api/test/link/support.ts`, `connect.test.ts`, `revoke.test.ts`, `state-latency.test.ts`, `storm.test.ts` and `shim-fixture.test.ts`.
+*   **Files:** `services/api/test/link/support.ts`, `connect.link.test.ts` (which also measures the state latency), `revoke.link.test.ts`, `storm.link.test.ts` and `shim-fixture.link.test.ts`.
 *   **Proposed Changes:**
     - **`support.ts`:**
       - seeds with `seedTwoTenants` and the new `seedRobotWithCertificate` (in `tenants.ts`), which stores a real certificate's fingerprint and PEM;
       - issues certificates with `issueRobotCertificate` against the mounted dev robot CA;
-      - creates sessions with `createSession`;
+      - writes console sessions directly with `db.sessionCreate`, as the audit-coverage drivers do, and calls `api` at `https://api:8443` with them;
       - drives `SimRobot`s against `robot-link:8443`;
       - controls the stack through the Docker CLI.
     - **The tests:** build phase 2's stack tests (§14), and `shim-fixture.test.ts` (§14).
@@ -1195,12 +1195,12 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
       4. runs `shim-real-link.test.ts` with `SHIM_PYTHON` and `SHIM_REAL_LINK_CERTS` set;
     - the existing `compose-stack` job starts `robot-link` and runs `check-isolation.sh` with the new probes. The new job does not run it again.
 
-#### 24. `services/api/test/db/robot-presence.int.test.ts` (Create), `services/api/test/db/cross-tenant.int.test.ts` (Modify), `services/api/test/db/fail-closed.int.test.ts` (Modify), `services/api/test/db/catalog.int.test.ts` (Modify), `services/api/test/db/functions.int.test.ts` (Modify), `services/api/test/db/support/connections.ts` (Modify), `services/api/test/db/fixtures/synthetic/tenants.ts` (Modify), `deploy/compose/docker-compose.yml` (Modify, the `api-test` environment)
+#### 24. `services/api/test/db/robot-link-db.int.test.ts` (Create), `services/api/test/db/cross-tenant.int.test.ts` (Modify), `services/api/test/db/fail-closed.int.test.ts` (Modify), `services/api/test/db/catalog.int.test.ts` (Modify), `services/api/test/db/support/connections.ts` (Modify), `services/api/test/db/fixtures/synthetic/tenants.ts` (Modify), `deploy/compose/docker-compose.yml` (Modify, the `api-test` environment)
 
 *   **Proposed Changes:**
-    - **`robot-presence.int.test.ts`:** RLS and cross-tenant tests for presence.
+    - **`robot-link-db.int.test.ts`:** RLS and cross-tenant tests for presence, as `robot-link`'s real login, and the definer functions: they work across tenants and refuse other roles.
     - **`cross-tenant.int.test.ts`:** a per-table rule map, with key columns, `NO_UPDATE` and `NO_DELETE`. `robot_presence` goes in `NO_UPDATE` and `NO_DELETE`, because `humanagi_tenant_rw` only reads it.
-    - **`tenants.ts`:** `seedTwoTenants` seeds a presence row per tenant, and gains a builder for it.
+    - **`tenants.ts`:** a builder for presence, and `seedPresence`, which writes a presence row per seeded tenant as the superuser (only `robot-link`'s role may write presence); the cross-tenant test calls it after `seedTwoTenants`.
     - **`fail-closed.int.test.ts`:** presence is included in its tenant-table loop. SELECT inside the tenant role without a tenant set raises P0001, as for the other tables.
     - **`catalog.int.test.ts`:**
       - the tenant-policy check allows the policies of the three new tables to name `humanagi_robot_link_rw` as well;
@@ -1208,7 +1208,6 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
       - their memberships and role settings;
       - exact grants on presence;
       - the definer functions' grants and `search_path`.
-    - **`functions.int.test.ts`:** the definer functions work across tenants and refuse other roles.
     - **`connections.ts`:** `humanagi_robot_link`.
     - **The `api-test` environment:** `ROBOT_LINK_DB_PASSWORD`.
 
@@ -1274,11 +1273,11 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
 
 #### 31. Tests
 
-*   **Files (Create):** `services/api/test/db/commands.int.test.ts`; `services/api/test/link/commands.test.ts`, `correlation.test.ts`, `restart.test.ts` and `outage.test.ts`.
+*   **Files (Create):** `services/api/test/db/commands.int.test.ts`; `services/api/test/link/commands.link.test.ts`, `correlation.link.test.ts`, `restart.link.test.ts` and `outage.link.test.ts`.
 *   **Files (Modify):** `services/api/test/db/audit-write.int.test.ts`, `services/api/test/db/cross-tenant.int.test.ts`, `services/api/test/db/catalog.int.test.ts` and `services/api/test/db/fixtures/synthetic/tenants.ts`.
 *   **Proposed Changes:**
     - RLS and cross-tenant tests for commands;
-    - a builder for commands, and a command row per tenant in `seedTwoTenants`;
+    - a builder for commands, and `seedCommands`, a queued command per seeded tenant, called by the cross-tenant test (a command needs a `requested_seq`, which the other tests need not set);
     - `commands` in `NO_UPDATE` and `NO_DELETE`, because `humanagi_tenant_rw` has SELECT and INSERT only;
     - the grants on commands and on the due-commands function, in `catalog.int.test.ts`;
     - `audit-write.int.test.ts`: each of `accepted`, `rejected`, `completed` and `expired` is written with actor `robot` or `system`, and passes the chain verifier;
@@ -1324,11 +1323,11 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
 
 #### 37. Tests and the state read
 
-*   **Files (Create):** `services/api/test/db/telemetry.int.test.ts` and `services/api/test/link/telemetry.test.ts`.
-*   **Files (Modify):** `services/api/test/db/cross-tenant.int.test.ts`, `services/api/test/db/catalog.int.test.ts`, `services/api/test/db/fixtures/synthetic/tenants.ts`, `services/api/src/routes/robots.ts` and `services/api/src/routes/robots.test.ts`.
+*   **Files (Create):** `services/api/test/db/telemetry.int.test.ts`, `services/api/test/link/telemetry.link.test.ts` and `services/api/test/link/scale.link.test.ts` (Goals 4 and 5 at 200 robots).
+*   **Files (Modify):** `services/api/test/db/cross-tenant.int.test.ts`, `services/api/test/db/catalog.int.test.ts`, `services/api/test/db/fixtures/synthetic/tenants.ts`, `services/api/test/db/fail-closed.int.test.ts`, `services/api/src/routes/robots.ts` and `services/api/test/robots/robots.int.test.ts`.
 *   **Proposed Changes:**
     - RLS and cross-tenant tests for telemetry;
-    - a builder, and a telemetry row per tenant in `seedTwoTenants`;
+    - a builder, and `seedTelemetry`, a sample per seeded tenant, called by the cross-tenant and fail-closed tests;
     - `telemetry_samples` in `NO_UPDATE` and `NO_DELETE`;
     - its grants and the hypertable's policies;
     - the state read returns the latest telemetry sample's pose;
@@ -1508,6 +1507,33 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
   - the shim's tests (53), its conformance scenarios (14) and the shim against the real `robot-link`;
   - `check-isolation.sh`;
   - `check:docs`, `check:workspaces`, `check:live`, the migration checks and the `tools/` tests.
+
+### Drift fixes (2026-12-17)
+
+`/egm:egm-drift-report` on this design, at `3657b05`, found 16 differences (1 High, 5 Medium, 10 Low). All are resolved: code changes where the code was short of the design, design corrections where the design was out of date.
+
+- **A moved robot's site (High).** A connection kept the site it opened with, so after an F-07 move (which keeps the certificate) presence and events went to the old site until the robot reconnected. After each successful load, `LinkServer.revalidate("loaded")` now compares each stream's site with the cache. On a change, `robot_link.site_changed` is logged, presence is rewritten with the new site and `robot.state` is published there, and the old site gets a `robot.state` as well. Tested in `server.test.ts` and `presence.test.ts`.
+- **The expiry's request ID.** `app.robot_link_due_commands()` gains `correlation_id` (migration `20261220400000_due_commands_correlation.sql`, which drops and recreates the function with its grants). The expiry is written with the command's correlation ID as its request ID, as every other move is. Tested in unit, database and link tests.
+- **The stats line** reports commands by verb and final state (`commands.<verb>.<state>`), and `ack_latency_p99_ms`: the time from a command's send to the robot's first answer, over the stats period.
+- **The Goal measures at full size.**
+  - `commands.link.test.ts` sends 100 commands through four sessions (the rate limit is 30 a minute per session) and checks that the 99th percentile of commit-to-answer time is under 1 s, with one retry.
+  - A new `scale.link.test.ts` runs 200 robots at 5 Hz. Pose events stay within the 400-a-second budget at about 200 a second, and telemetry lands at 190–210 rows a second.
+- **The command API's `404` and `503`** are tested; the `503` test also checks that no `robot.command.queued` event is published.
+- **`depends_on: migrate`** is a design correction, not a code change. `migrate` is a `tools`-profile step that runs only explicitly (F-03, T6); depending on it would make every `docker compose up` migrate, which T6 forbids. `api` follows the same rule. §11 now says so.
+- **Low items:**
+  - `mission_result` in the audit details is a closed list of the v1 names, tested in `entry.test.ts`;
+  - `ready.test.ts` (with the Compose health check), `stats.test.ts` and `answer-buffer.test.ts` exist; the buffer's tests moved out of `commands.test.ts`;
+  - `shim-real-link.test.ts` shows why it skipped, as a test that runs only when its variables are missing (vitest hides console output from a file whose tests all skip).
+- **Design corrections:**
+  - the close reasons `not_current` and `cache_stale` (§5);
+  - the queueing order through `q.afterAudit`, and the `queued` → `completed` move (§7), already recorded in the phase 3 notes;
+  - the shutdown order (target 16), stream close before the flush, so no answer arrives after it;
+  - `DB_PORT` defaulted;
+  - the test file names and the seeding helpers (targets 19, 22, 24, 31 and 37);
+  - `@humanagi/db`'s robot-link functions (§3);
+  - telemetry's policies after spike A (Goal 5, §4);
+  - the Risks table's spike statuses;
+  - the design index.
 
 ## Review history
 

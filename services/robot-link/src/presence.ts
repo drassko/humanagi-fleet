@@ -24,6 +24,8 @@ export interface PresenceSink {
   snapshot(c: PresenceTarget, state: StateSnapshot): void;
   renew(c: PresenceTarget): void;
   disconnected(c: PresenceTarget): void;
+  /** The robot moved to `c.siteId` while connected (F-08 §5). */
+  moved(c: PresenceTarget, fromSiteId: string): void;
 }
 
 /** The lease: a robot counts as online until this long after its last renewal. */
@@ -122,6 +124,30 @@ export class DbPresence implements PresenceSink {
   renew(c: PresenceTarget): void {
     const at = this.now();
     this.write(c, { lastSeenAt: at, onlineUntil: new Date(at.getTime() + LEASE_MS) }, false);
+  }
+
+  /**
+   * Rewrites presence with the new site and publishes `robot.state` there, in
+   * one transaction; the old site gets a best-effort `robot.state` too, so its
+   * consoles reload and drop the robot.
+   */
+  moved(c: PresenceTarget, fromSiteId: string): void {
+    this.write(c, {}, true);
+    this.bus
+      .publish({
+        v: 1,
+        type: "robot.state",
+        tenantId: c.tenantId,
+        siteId: fromSiteId,
+        robotId: c.robotId,
+        at: this.now().toISOString(),
+      })
+      .catch((err: unknown) =>
+        this.log.warn(
+          { event: "robot_link.presence.dropped", robot_id: c.robotId, tenant_id: c.tenantId, err },
+          "robot.state for the old site not published",
+        ),
+      );
   }
 
   disconnected(c: PresenceTarget): void {

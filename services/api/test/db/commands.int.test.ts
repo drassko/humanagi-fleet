@@ -311,6 +311,7 @@ describe("the due list", () => {
     expect(due.find((d) => d.commandId === b.id)).toMatchObject({
       tenantId: seed.B.tenantId,
       robotId: seed.B.robotId,
+      correlationId: "req-synthetic",
     });
   });
 

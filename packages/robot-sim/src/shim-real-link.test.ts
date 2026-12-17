@@ -40,6 +40,16 @@ function presence(robotId: string): string {
     .trim();
 }
 
+// The reason for a skip, shown in the run's output (vitest hides console output
+// from a file whose tests all skip), so a CI change that drops the variables is
+// noticed (F-08 §14).
+it.runIf(!python || !out)(
+  "is not run here: set SHIM_PYTHON and SHIM_REAL_LINK_CERTS (CI's robot-link-stack job does)",
+  () => {
+    console.warn("shim-real-link: skipped, SHIM_PYTHON or SHIM_REAL_LINK_CERTS is unset");
+  },
+);
+
 describe.skipIf(!python || !out)("the shim against the real robot-link", () => {
   it("is admitted, and its presence is recorded", async () => {
     if (!python || !out) return;

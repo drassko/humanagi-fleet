@@ -122,4 +122,16 @@ describe("DbPresence", () => {
     expect(exempt).toEqual(["robot telemetry and presence"]);
     expect(LEASE_MS).toBe(60_000);
   });
+
+  it("writes a move to the new site and tells both sites (F-08 §5)", async () => {
+    const { p, sql, bus } = presence();
+    const newSite = "5e000000-0000-4000-8000-000000000002";
+    p.moved({ ...target, siteId: newSite }, target.siteId);
+    await vi.waitFor(() => expect(sql).toHaveLength(1));
+    expect(sql[0]).toContain("site_id");
+    const sites = (bus.publish.mock.calls as unknown as [{ siteId: string }][]).map(
+      ([e]) => e.siteId,
+    );
+    expect(sites.sort()).toEqual([target.siteId, newSite].sort());
+  });
 });

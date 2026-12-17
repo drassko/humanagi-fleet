@@ -188,6 +188,7 @@ async function main(): Promise<void> {
   stats.start(log, () => ({
     connected: link.connectionCount(),
     answers_buffered: commands.buffer.size,
+    ack_latency_p99_ms: commands.takeAckLatencyP99(),
     notify_queue_usage: queueUsage,
     cache_state: cache.state(),
     cache_age_ms: cache.ageMs(),

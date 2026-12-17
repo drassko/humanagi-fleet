@@ -61,6 +61,18 @@ describe("checkEntry", () => {
         details: { ...details, reject_reason: "not a reason" },
       }),
     ).toThrow(AuditEntryInvalid);
+    // mission_result is a closed list of the v1 names too.
+    const completed = (mission_result: string) => () =>
+      checkEntry({
+        action: "robots.command.issued",
+        stage: "completed",
+        correlatesSeq: 7n,
+        target,
+        details: { ...details, mission_result },
+      });
+    expect(completed("done")).not.toThrow();
+    expect(completed("failed_navigation")).not.toThrow();
+    expect(completed("exploded")).toThrow(AuditEntryInvalid);
   });
 
   it("refuses an unknown action", () => {

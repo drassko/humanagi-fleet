@@ -50,6 +50,7 @@ function open() {
     snapshot: vi.fn(),
     renew: vi.fn(),
     disconnected: vi.fn(),
+    moved: vi.fn(),
   };
   const stats = new Stats();
   const ends: string[] = [];
@@ -196,7 +197,13 @@ describe("Connection", () => {
       { tenantId: T, robotId: R, fingerprint: "ab", notAfter: new Date(Date.now() + 10_000) },
       "s",
       {
-        presence: { connected: vi.fn(), snapshot: vi.fn(), renew: vi.fn(), disconnected: vi.fn() },
+        presence: {
+          connected: vi.fn(),
+          snapshot: vi.fn(),
+          renew: vi.fn(),
+          disconnected: vi.fn(),
+          moved: vi.fn(),
+        },
         stats: new Stats(),
         log,
         helloTimeoutMs: 60_000,

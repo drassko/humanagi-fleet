@@ -104,7 +104,21 @@ const RejectReasonName = Type.Union(
     "unspecified",
   ].map((r) => Type.Literal(r)),
 );
-const MissionResultName = Type.String({ pattern: "^[a-z_]{1,32}$" });
+// The v1 MissionResult names (packages/proto, common.proto), lower-cased, as
+// robot-link records them; a value a newer robot adds is left out, not stored.
+const MissionResultName = Type.Union(
+  [
+    "unspecified",
+    "done",
+    "done_charging",
+    "done_charge_failed",
+    "cancelled",
+    "failed_prepare",
+    "failed_relocate",
+    "failed_navigation",
+    "failed_finish",
+  ].map((r) => Type.Literal(r)),
+);
 const Invitation = Type.Object(
   {
     invitation_id: Uuid,
