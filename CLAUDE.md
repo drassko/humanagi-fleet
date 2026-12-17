@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0043 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0043 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -120,6 +120,7 @@ workers/
 edge/
   agent/                Robot-side edge agent (Jetson, Ubuntu, ROS 2, Unitree SDK2) — evolves the existing gRPC Edge Comms Agent
   drivers/              Sensor driver containers (one per sensor model)
+  shim/                 Robot-side shim for today's Edge Comms Agent (F-41); its translation layer is retired robot by robot after the robot software rework, and its v1 modules move into the agent (F-33)
 packages/
   proto/                humanagi.robot.v1 protobuf (Envelope, RobotLink, Ingest), generated TS + Python
   design-system/        tokens (generated from docs), Tailwind theme on hf- names, shadcn/ui components on Base UI, Storybook
@@ -144,7 +145,7 @@ docs/
 tools/                  Repository checks run in CI (doc drift, forward-only migrations, workspace tests) — ADR-0025
 ```
 
-**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv` (exception, ADR-0041: `packages/proto/python` targets Python 3.8 and 3.10, the robots' runtime); `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright Test for the console's end-to-end tests, while story tests run in Vitest browser mode with Playwright as its provider; ESLint + Stylelint + Prettier; Ruff + mypy.
+**Tooling** (ADR-0025): Node.js 24 LTS with pnpm 10 workspaces and a pnpm catalog for shared versions; TypeScript 6.0 strict mode everywhere (7.0 waits for typescript-eslint support); dbmate for forward-only SQL migrations; Python 3.12 with `uv` (exception, ADR-0041: `packages/proto/python` and `edge/shim` target Python 3.8 and 3.10, the robots' runtime); `buf` for protobuf lint, generation and breaking-change checks; Vitest for TypeScript tests; pytest for Python; Playwright Test for the console's end-to-end tests, while story tests run in Vitest browser mode with Playwright as its provider; ESLint + Stylelint + Prettier; Ruff + mypy.
 
 **Commands** (targets to implement when scaffolding; keep these names):
 

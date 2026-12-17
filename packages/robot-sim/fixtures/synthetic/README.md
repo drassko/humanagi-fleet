@@ -4,3 +4,7 @@ Everything in this folder is **synthetic** (CLAUDE.md §5.2, fixture policy): ma
 
 - `example-mission.json`: a mission file in the shape the robot web app writes (`mission_id`, `mission_name`, `home_node`, `steps` of `navigate` and `measure`), with 3 navigate steps and 3 measure steps.
 - `*.json` scenarios: each plays the platform side of RobotLink against one robot and lists the messages the robot must, or must not, send. Their format is `../scenario.schema.json`. `@humanagi/robot-sim` runs every scenario against `SimRobot`; the robot-side shim (F-41) runs the same files.
+
+## Exemptions
+
+A scenario's `exempt` field lists, for an agent kind, the step and expectation IDs that `runScenario` skips for it. `AGENT_KIND_SHIM` exemptions, and their reasons, are listed in each scenario's description and in [`docs/designs/F-41-robot-shim.md`](../../../../docs/designs/F-41-robot-shim.md) (Technical Plan §11). `SimRobot` runs as `AGENT_KIND_SIMULATOR`, which has no exemptions.

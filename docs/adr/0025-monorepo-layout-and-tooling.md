@@ -5,7 +5,7 @@
 - **Decision log:** D-25 (Architecture Design Document)
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
-- **Amended by:** ADR-0043 (`packages/robot-identity` joins the layout)
+- **Amended by:** ADR-0043 (`packages/robot-identity` joins the layout); F-41 (`edge/shim/` joins the layout; see the note below)
 
 ## Context
 
@@ -77,6 +77,11 @@ With `enable_ip_masquerade: "false"` on the `edge` network, Docker removes the N
 - Node 24 is supported until April 2028; Node 22 would have ended in April 2027.
 - Every new workspace must define a `test` script and at least one test, or CI fails.
 - dbmate files always carry an empty `-- migrate:down` section; CI rejects a non-empty one.
+
+## Note from F-41 (2026-12-17)
+
+- The layout gains `edge/shim/`: the robot-side shim for today's Edge Comms Agent ([ADR-0041](0041-robot-protocol-v1-and-robot-side-shim.md), amended by F-41).
+- The Python exception that ADR-0041 item 13 records for `packages/proto/python` also covers `edge/shim`. Both target Python 3.8 and 3.10, the robots' runtimes, instead of Python 3.12.
 
 ## Revisit when
 

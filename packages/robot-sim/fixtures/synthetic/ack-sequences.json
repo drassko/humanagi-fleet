@@ -1,7 +1,7 @@
 {
   "$schema": "../scenario.schema.json",
   "name": "acknowledgement sequence per verb",
-  "description": "Every verb is answered ACCEPTED, then COMPLETED: pause, resume and skip POI at once; end mission when the robot is idle again; dispatch when its run ends (here cancelled by end mission); stop request when the error is latched; reset when it is cleared.",
+  "description": "Every verb is answered ACCEPTED, then COMPLETED: pause, resume and skip POI at once; end mission when the robot is idle again; dispatch when its run ends (here cancelled by end mission); stop request when the error is latched; reset when it is cleared. The shim exempts pause, resume and skip: today's agent cannot carry them.",
   "setup": {
     "inventory": [
       {
@@ -248,5 +248,20 @@
         "ack.state": "ACK_STATE_COMPLETED"
       }
     }
-  ]
+  ],
+  "exempt": {
+    "AGENT_KIND_SHIM": [
+      "pause",
+      "resume",
+      "skip",
+      "pause-accepted",
+      "pause-completed",
+      "paused",
+      "resume-accepted",
+      "resume-completed",
+      "skip-accepted",
+      "skipped",
+      "skip-completed"
+    ]
+  }
 }

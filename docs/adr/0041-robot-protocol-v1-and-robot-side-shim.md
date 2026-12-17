@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Amends:** ADR-0027 (server certificates from the robot CA; the enrollment signer's constraints), ADR-0006 (default time-to-live per command type)
+- **Amended by:** F-41 (2026-12-17; see the amendment below)
 
 ## Context
 
@@ -123,6 +124,28 @@ The enrollment signer (F-07) ignores every extension a CSR requests: robot certi
 ## Amends ADR-0006
 
 The default time-to-live per command type, which ADR-0006 left as follow-up work: 10 s, and 30 s for dispatch.
+
+## Amendment from F-41 (2026-12-17)
+
+The design of F-41 ([`docs/designs/F-41-robot-shim.md`](../designs/F-41-robot-shim.md)) amends this record. Nothing above is rewritten.
+
+1. **The premise about today's agent is corrected.**
+   - The Context says the agent's `NavigationService` "is a gRPC server that the platform dials". In fact the agent dials the gateway (`API_GATEWAY_ADDR`), and its inbound server is off by default (`PLATFORM_SERVER_ENABLED=false`, `docs/inputs/edge-comms-agent/SOURCE.md`).
+   - Option B (an adapter inside `robot-link`) stays rejected. It would put a second protocol into `robot-link`, the service that terminates robot connections and issues commands.
+2. **Item 10 is made concrete.**
+   - The shim stands in for the pilot's gateway on `127.0.0.1:50060`. Only two lines of the agent's `agent.env` change: `API_GATEWAY_ADDR` and `TLS_CA_CERT`.
+   - The shim serves the agent's `CommandChannel` and `UpdateStatus`, and dials `robot-link` in v1.
+   - It accepts dispatch, end mission, stop request and reset, mapped to `start_mission`, `cancel_mission`, `emergency_stop` and `clear_error`. Pause, resume, skip POI, maintenance and manual runs are not offered, because the agent's protocol cannot carry them.
+3. **Item 10's exception for the Go2-W no longer applies.** The Go2-W will get the reworked agent (F-32, F-33). So the shim's translation layer is retired robot by robot, on both robots, when the rework reaches each robot. Its v1 modules move into the reworked agent.
+4. **Item 13's exception extends to `edge/shim`.** The shim targets Python 3.8 and 3.10, the robots' runtimes, with protobuf 4.25.3 and grpcio 1.59.3.
+5. **The work is split.**
+   - F-41 builds the shim and proves it in CI.
+   - A new item, F-42, moves the field robots over:
+     - installation;
+     - enrollment with F-33's client;
+     - the cutover runbook.
+   - F-42, not F-41, sets the freeze tag `robot-proto-v1-frozen` at the first real connection, if F-08 or F-29 has not set it already.
+6. **TLS 1.3 on the loopback hop.** A spike on 2026-12-17 found that a grpcio 1.59.3 server for Python cannot refuse a TLS 1.2 client, while the agent's grpcio 1.59.3 client negotiates TLS 1.3 with it. The shim listens on `127.0.0.1` only, and a CI test proves that the agent's real client negotiates TLS 1.3.
 
 ## Revisit when
 

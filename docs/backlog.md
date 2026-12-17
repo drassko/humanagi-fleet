@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-40 sits in M10).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-42 follows F-33, F-40 sits in M10).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -154,16 +154,13 @@ Depends on: F-03, F-04, F-05, F-06, F-09. Inputs: 4 (not blocking; RobotModel va
 - The simulated robot and tests use platform-issued certificates; the F-06 development CA is limited to dev and CI fixtures.
 - The enrollment signer ignores requested extensions; robot certificates get `clientAuth` only and exactly one URI SAN (ADR-0041).
 
-### F-41 Robot-side shim for today's agent — Full — approved
-Implements: Robot edge agent and robot link; D-03, D-04, D-06, D-29; ADR-0041 (compatibility runs on the robot, not in `robot-link`).
+### F-41 Robot-side shim for today's agent — Full — building
+Implements: Robot edge agent and robot link; D-03, D-04, D-06, D-29; ADR-0041 (amended by F-41). Design: [`docs/designs/F-41-robot-shim.md`](designs/F-41-robot-shim.md).
 Depends on: F-06, F-07. Inputs: 1, 2.
-- A shim on the robot, beside today's Edge Comms Agent, that enrols through F-07 with its own client certificate and dials `RobotLink.Connect`; it translates `navigation.v1` to `humanagi.robot.v1`.
-- Creates `error_id`s for latched errors; builds the mission inventory (names, sizes, SHA-256); deduplicates command IDs and persists them across restarts (R5); probes the clock by round trip; maps the nav stack's run ID to the platform's `run_id`.
-- Passes F-06's conformance scenarios (`packages/robot-sim/fixtures/synthetic/`) through the shim and the legacy agent, tested against `TestLinkServer` first.
+- A shim on the robot, beside today's agent, that stands in for the pilot's gateway on loopback and dials `RobotLink.Connect` in v1; it translates `navigation.v1` to `humanagi.robot.v1` for dispatch, end mission, stop request and reset.
+- Creates `error_id`s; builds the mission inventory (names, sizes, SHA-256); deduplicates command IDs and persists them across restarts (R5); probes the clock by round trip; maps the nav stack's run ID to the platform's `run_id`; keeps a 24-hour event buffer (R9).
+- Passes F-06's conformance scenarios through the shim and the agent's real code, against `TestLinkServer`, apart from the exemptions in the design.
 - Runs on Python 3.8 (Go2-W) and 3.10 (A2-W) with protobuf 4.25.3 and grpcio 1.59.3.
-- Retired robot by robot, each when it has made no legacy connection for 30 days; on the Go2-W it stays until the robot is retired.
-- Enrolls with F-33's enrollment client, or carries a minimal one if F-41 ships first (F-07 provides only a test client).
-- If this item makes the first connection of a v1 agent or the shim to a non-dev install, set the tag `robot-proto-v1-frozen` and create its GitHub tag ruleset (ADR-0041).
 
 ### F-09 Live events and WebSocket — Lite — done
 Implements: System architecture (live events); D-11.
@@ -400,11 +397,22 @@ Depends on: F-00. Inputs: 1, 3.
 Implements: Robot edge agent and robot link; UC-22; D-03, D-04, D-06; ADR-0027, ADR-0041.
 Depends on: F-06, F-07, F-08, F-32. Inputs: 1, 3.
 - The agent generates its key and CSR on the robot and enrolls with a one-time token; renews with its current certificate before expiry.
-- The enrollment client follows F-07's contract (ADR-0042): the token's pin is checked against the fetched robot CA before enrolling; the on-robot file layout, ownership for the agent's service user, and atomic replacement of the key and certificate are defined here. F-41 uses this client.
+- The enrollment client follows F-07's contract (ADR-0042): the token's pin is checked against the fetched robot CA before enrolling; the on-robot file layout, ownership for the agent's service user, and atomic replacement of the key and certificate are defined here. F-42 uses this client, for the shim.
 - The platform endpoint for renewal with the current key: a CSR signed with the current key over a server nonce, accepted only while that key's certificate is current (ADR-0027 amendment).
 - `RobotLink.Connect` stream: `Hello`, full `StateSnapshot` after every reconnect, `seq` per direction and connection (ADR-0041), keepalives, reconnect with backoff, roaming between access points and Wi-Fi ↔ 4G/5G.
 - Commands: expired commands never applied, repeated IDs ignored, acks accepted / rejected-with-reason / completed (rule 4).
 - If robots in the field run the old agent: the migration path agreed in ADR-0041 is tested end to end.
+- Starts from the shim's v1 modules (`edge/shim/src/humanagi_shim/`: core, clock, store, inventory, link, events, gate), which pass F-06's conformance scenarios in F-41.
+
+### F-42 Field cutover of the shim — Full — todo
+Implements: Robot edge agent and robot link; ADR-0041 (amended by F-41).
+Depends on: F-08, F-10, F-29, F-33, F-41. Inputs: 1, 3, 13.
+- An inventory of each robot's agent build, nav build and Python, checked against the copy the shim was built for.
+- The shim's `install.sh`, systemd unit, offline packaging, `status` and `reset-pin` commands; the robot secret pinned at install; the disk runbook.
+- Enrollment of each robot with F-33's client, into the shim's certificate folder (`cert.pem`, `key.pem`, `root.pem`).
+- The cutover runbook: the two `agent.env` lines, the data on the robot at cutover (the journal, queued captures, run lineage) and the rollback.
+- The first real connection; the tag `robot-proto-v1-frozen` and its GitHub tag ruleset, if not yet set (ADR-0041).
+- Out of scope: retiring the shim's translation layer, which happens on each robot when the robot software rework (F-32, F-33) reaches it.
 
 ### F-34 Upload queue — Full — todo
 Implements: Inspection missions, upload and data integrity (robot side); NFR-07; D-05.

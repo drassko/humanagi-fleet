@@ -1,7 +1,7 @@
 {
   "$schema": "../scenario.schema.json",
   "name": "reject reasons and their order (R1)",
-  "description": "One command per reject reason the simulator can give, plus commands that fail two checks: the earlier check in R1's order wins. ROBOT_ERROR is not produced by the simulator; CLOCK_UNKNOWN is covered by clock-unknown-reoffer.",
+  "description": "One command per reject reason the simulator can give, plus commands that fail two checks: the earlier check in R1's order wins. ROBOT_ERROR is not produced by the simulator; CLOCK_UNKNOWN is covered by clock-unknown-reoffer. The shim exempts expired and not-allowed: both send pause, which the shim rejects as unsupported first.",
   "setup": {
     "inventory": [
       {
@@ -207,5 +207,8 @@
         "ack.rejectReason": "REJECT_REASON_UNKNOWN_MISSION"
       }
     }
-  ]
+  ],
+  "exempt": {
+    "AGENT_KIND_SHIM": ["expired", "not-allowed"]
+  }
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../scenario.schema.json",
   "name": "mission run",
-  "description": "A dispatched robot mission file runs its waypoints, sends its events and completes with MISSION_RESULT_DONE.",
+  "description": "A dispatched robot mission file runs its waypoints, sends its events and completes with MISSION_RESULT_DONE. The shim exempts the capture events: today's agent reports none.",
   "setup": {
     "inventory": [
       {
@@ -139,5 +139,8 @@
         "state.missionResult": "MISSION_RESULT_DONE"
       }
     }
-  ]
+  ],
+  "exempt": {
+    "AGENT_KIND_SHIM": ["captured-1", "captured-2", "captured-3"]
+  }
 }

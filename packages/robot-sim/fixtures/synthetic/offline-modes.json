@@ -1,7 +1,7 @@
 {
   "$schema": "../scenario.schema.json",
   "name": "offline modes",
-  "description": "A clean close, a short stall that keepalives ride out, and a restart. After each reconnect the robot starts again with Hello at seq 1.",
+  "description": "A clean close, a short stall that keepalives ride out, and a restart. After each reconnect the robot starts again with Hello at seq 1. The shim exempts hello-3, which expects the simulator's agent kind.",
   "setup": {
     "inventory": [
       {
@@ -82,5 +82,8 @@
       "within_ms": 6000
     }
   ],
+  "exempt": {
+    "AGENT_KIND_SHIM": ["hello-3"]
+  },
   "settle_ms": 5000
 }
