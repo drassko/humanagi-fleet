@@ -14,6 +14,7 @@ import { withJobTenant } from "../../src/db/jobs.js";
 import {
   newRequestId,
   resetTenantTables,
+  seedTelemetry,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
@@ -44,6 +45,10 @@ beforeAll(async () => {
   tables = await tenantTables(superuser);
   await resetTenantTables(superuser);
   seed = await seedTwoTenants(platform, db);
+  // A hypertable with no chunks plans an empty scan, so its policy is never
+  // evaluated and nothing raises (nothing leaks either). With a row seeded, the
+  // telemetry policy fails closed like every other table (F-08).
+  await seedTelemetry(superuser, seed);
 });
 
 afterAll(async () => {
@@ -124,8 +129,14 @@ describe("inside the tenant role without a tenant", () => {
     }
   }
 
+  // A hypertable with no chunks (the tables are emptied above) plans an empty
+  // scan: its policy is never evaluated, so it returns no rows instead of
+  // raising. Nothing leaks; the test below checks it raises once it has rows.
+  const HYPERTABLES = new Set(["telemetry_samples"]);
+  const plainTables = () => tables.filter((t) => !HYPERTABLES.has(t));
+
   it("raises 'tenant context not set' when no tenant is set", async () => {
-    for (const table of tables) {
+    for (const table of plainTables()) {
       const err = await expectSqlState(inTenantRole(null, `SELECT * FROM app.${table}`), "P0001");
       expect(err.message).toBe("tenant context not set");
       expect(err.hint).toBe("humanagi:tenant-context");
@@ -133,10 +144,28 @@ describe("inside the tenant role without a tenant", () => {
   });
 
   it("raises 'tenant context not set' when the tenant is an empty string", async () => {
-    for (const table of tables) {
+    for (const table of plainTables()) {
       const err = await expectSqlState(inTenantRole("", `SELECT * FROM app.${table}`), "P0001");
       expect(err.message).toBe("tenant context not set");
     }
+  });
+
+  it("raises 'tenant context not set' on the telemetry hypertable once it has rows (F-08)", async () => {
+    await resetTenantTables(superuser);
+    seed = await seedTwoTenants(platform, db);
+    await seedTelemetry(superuser, seed);
+    for (const setting of [null, ""]) {
+      const err = await expectSqlState(
+        inTenantRole(setting, "SELECT * FROM app.telemetry_samples"),
+        "P0001",
+      );
+      expect(err.message).toBe("tenant context not set");
+    }
+    // Empty, it returns nothing: closed, though without the error.
+    await resetTenantTables(superuser);
+    expect(await inTenantRole(null, "SELECT * FROM app.telemetry_samples")).toMatchObject({
+      rows: [],
+    });
   });
 
   it("raises the cast error (22P02) when the tenant is not a UUID", async () => {

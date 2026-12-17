@@ -9,9 +9,36 @@
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { LiveEventInvalid } from "./bus.js";
-import { LIVE_CHANNELS, LIVE_EVENT_MAX_BYTES, type LiveEvent } from "./events.js";
+import { LIVE_CHANNELS, LIVE_EVENT_MAX_BYTES, TYPE_CHANNELS, type LiveEvent } from "./events.js";
 
 const Uuid = Type.String({ format: "uuid" });
+const Closed = { additionalProperties: false } as const;
+
+/** F-08: the position on a robot.pose event. */
+const PoseSchema = Type.Union([
+  Type.Object(
+    {
+      frame: Type.Literal("map"),
+      x: Type.Number(),
+      y: Type.Number(),
+      heading: Type.Number(),
+      mapVersion: Type.Integer({ minimum: 0 }),
+      confidence: Type.Number({ minimum: 0, maximum: 1 }),
+    },
+    Closed,
+  ),
+  Type.Object(
+    {
+      frame: Type.Literal("geo"),
+      lat: Type.Number({ minimum: -90, maximum: 90 }),
+      lon: Type.Number({ minimum: -180, maximum: 180 }),
+      heading: Type.Number(),
+      accuracy: Type.Number({ minimum: 0 }),
+    },
+    Closed,
+  ),
+  Type.Object({ frame: Type.Literal("unknown") }, Closed),
+]);
 
 export const LiveEventSchema = Type.Object(
   {
@@ -23,6 +50,7 @@ export const LiveEventSchema = Type.Object(
       Type.Literal("robot.state"),
       Type.Literal("robot.command.queued"),
       Type.Literal("robot.command.changed"),
+      Type.Literal("robot.pose"),
     ]),
     tenantId: Uuid,
     siteId: Uuid,
@@ -30,6 +58,8 @@ export const LiveEventSchema = Type.Object(
     missionRunId: Type.Optional(Uuid),
     alarmId: Type.Optional(Uuid),
     commandId: Type.Optional(Uuid),
+    pose: Type.Optional(PoseSchema),
+    ageMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 4_294_967_295 })),
     at: Type.String({ format: "date-time" }),
   },
   {
@@ -53,6 +83,11 @@ export function encodeLiveEvent(event: LiveEvent): string {
     throw new LiveEventInvalid("event does not match the live-event schema");
   if (event.commandId !== undefined && !event.type.startsWith("robot.command."))
     throw new LiveEventInvalid("commandId is for robot.command.* events only");
+  const isPose = event.type === "robot.pose";
+  if (!isPose && (event.pose !== undefined || event.ageMs !== undefined))
+    throw new LiveEventInvalid("pose and ageMs are for robot.pose events only");
+  if (isPose && (event.pose === undefined || event.robotId === undefined))
+    throw new LiveEventInvalid("robot.pose needs robotId and pose");
   const payload = JSON.stringify(event);
   if (Buffer.byteLength(payload) > LIVE_EVENT_MAX_BYTES) {
     throw new LiveEventInvalid(`live event over ${LIVE_EVENT_MAX_BYTES} bytes`);
@@ -79,10 +114,12 @@ export function liveWireContract(): object {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     title: "humanagi live event v1 (F-09)",
     description:
-      "Generated from packages/shared/src/live/schema.ts; do not edit. A live event carries IDs only and at most " +
-      `${LIVE_EVENT_MAX_BYTES} bytes of JSON. Publish it on the channel of its family (the part of type before the first dot).`,
+      "Generated from packages/shared/src/live/schema.ts; do not edit. A live event carries IDs only (robot.pose also " +
+      `carries the pose) and at most ${LIVE_EVENT_MAX_BYTES} bytes of JSON. Publish it on the channel in typeChannels ` +
+      "for its type, else on the channel of its family (the part of type before the first dot).",
     maxBytes: LIVE_EVENT_MAX_BYTES,
     channels: LIVE_CHANNELS,
+    typeChannels: TYPE_CHANNELS,
     ...schema,
   };
 }

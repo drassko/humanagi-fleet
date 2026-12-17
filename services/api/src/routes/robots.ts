@@ -10,6 +10,7 @@ import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { canAtSite } from "@humanagi/shared/access";
 import type { LiveBus } from "@humanagi/shared/live";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Static } from "typebox";
 import type { Query } from "../db/index.js";
 import { ProblemError } from "../plugins/problem.js";
 import {
@@ -22,6 +23,7 @@ import {
   robotById,
   robotState,
   toRobot,
+  type RobotStateRow,
 } from "../robots/store.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
 import {
@@ -30,6 +32,7 @@ import {
   RobotListSchema,
   RobotModelListSchema,
   RobotParams,
+  RobotPoseSchema,
   RobotSchema,
   RobotStateSchema,
   UpdateRobotBody,
@@ -80,6 +83,33 @@ function trimmedName(value: string, field: "name" | "legacyName"): string {
   const trimmed = value.trim();
   if (trimmed === "") throw new ProblemError("validation", `${field} is empty`);
   return trimmed;
+}
+
+/** The latest sample's pose for the state read; null when there is none. */
+function poseOf(s: RobotStateRow): Static<typeof RobotPoseSchema> | null {
+  if (s.pose_at === null || s.frame === null) return null;
+  const at = s.pose_at.toISOString();
+  const n = (v: number | null): number => v ?? 0;
+  if (s.frame === "map")
+    return {
+      at,
+      frame: "map",
+      x: n(s.x_m),
+      y: n(s.y_m),
+      heading: n(s.heading_rad),
+      mapVersion: Number(s.map_version ?? 0),
+      confidence: n(s.confidence),
+    };
+  if (s.frame === "geo")
+    return {
+      at,
+      frame: "geo",
+      lat: n(s.latitude_deg),
+      lon: n(s.longitude_deg),
+      heading: n(s.heading_rad),
+      accuracy: n(s.accuracy_m),
+    };
+  return { at, frame: "unknown" };
 }
 
 export function robotRoutes({ bus, now }: RobotRouteOptions) {
@@ -247,7 +277,7 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
             errorSince: s.error_since?.toISOString() ?? null,
             batteryPercent: s.battery_percent,
             link: { type: s.link_type, signalPercent: s.signal_percent },
-            pose: null,
+            pose: poseOf(s),
           };
         }),
     );

@@ -5,6 +5,8 @@ import {
   Activity,
   AckState,
   Battery,
+  LinkInfo,
+  LinkType,
   ChunkAck,
   ChunkRejectReason,
   ChunkState,
@@ -67,6 +69,11 @@ function example<T>(codec: Codec<T>, value: T): Example {
 
 export const HELLO_ENVELOPE_JSON = new URL(
   "../fixtures/synthetic/hello-envelope.json",
+  import.meta.url,
+);
+/** A StateSnapshot encoded before LinkInfo (field 15) existed (F-08). */
+export const STATE_WITHOUT_LINK_BIN = new URL(
+  "../fixtures/synthetic/state-snapshot-v1-without-link.bin",
   import.meta.url,
 );
 export const HELLO_ENVELOPE_BIN = new URL(
@@ -135,6 +142,7 @@ const state: StateSnapshot = {
   maintenanceReason: "",
   manualRun: false,
   ageMs: 0,
+  link: { type: LinkType.LINK_TYPE_WIFI, signalPercent: 80 },
 };
 const event: Event = {
   eventId: "2f3e4d5c-6b7a-4980-8b1c-2d3e4f5a6b7c",
@@ -181,6 +189,7 @@ export const EXAMPLES: Record<string, Example> = {
   MissionProgress: example(MissionProgress, progress),
   ErrorInfo: example(ErrorInfo, errorInfo),
   Battery: example(Battery, battery),
+  LinkInfo: example(LinkInfo, { type: LinkType.LINK_TYPE_CELLULAR_4G, signalPercent: 55 }),
   Pose: example(Pose, pose),
   MapFramePosition: example(MapFramePosition, mapFrame),
   GeoPosition: example(GeoPosition, geographic),

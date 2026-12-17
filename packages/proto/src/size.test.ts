@@ -10,6 +10,7 @@ import {
   Envelope,
   ErrorReason,
   EventType,
+  LinkType,
   MissionResult,
   RejectReason,
   type Command,
@@ -87,6 +88,7 @@ const bodies: Record<string, Partial<Envelope>> = {
       maintenanceReason: text(256),
       manualRun: true,
       ageMs: MAX_UINT32,
+      link: { type: LinkType.LINK_TYPE_CELLULAR_5G, signalPercent: MAX_UINT32 },
     },
   },
   pose: {

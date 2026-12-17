@@ -9,7 +9,7 @@ import { status, type ServerDuplexStream } from "@grpc/grpc-js";
 import type { CommandAck, Envelope, Pose } from "@humanagi/proto";
 import type { Logger } from "@humanagi/shared";
 import type { PeerIdentity } from "./certs/identity.js";
-import type { PresenceSink, PresenceTarget } from "./presence.js";
+import { snapshotFields, type PresenceSink, type PresenceTarget } from "./presence.js";
 import type { Stats } from "./stats.js";
 
 export const HELLO_TIMEOUT_MS = 5_000;
@@ -22,6 +22,14 @@ export function bodyOf(envelope: Envelope): string {
     if (!HEADER_FIELDS.has(k) && v !== undefined) return k;
   }
   return "unknown";
+}
+
+/** The snapshot fields a telemetry sample carries forward. */
+export interface Carried {
+  batteryPercent: number | null;
+  activity: string | null;
+  linkType: string | null;
+  signalPercent: number | null;
 }
 
 export interface ConnectionDeps {
@@ -42,7 +50,11 @@ export class Connection {
   readonly id = randomUUID();
   readonly openedAt = Date.now();
   ready = false;
+  /** The latest pose (from a Pose or a StateSnapshot), and when it arrived (ms since the epoch). */
   latestPose: Pose | undefined;
+  latestPoseAt = 0;
+  /** The last StateSnapshot's fields that telemetry carries forward (F-08 §9). */
+  carried: Carried = { batteryPercent: null, activity: null, linkType: null, signalPercent: null };
   /** Commands sent on this stream; each is sent once per stream (F-08 §7). */
   readonly sentCommands = new Set<string>();
   /** Each sent command's correlation ID, for the logs and its audit rows. */
@@ -79,6 +91,11 @@ export class Connection {
       robotId: this.identity.robotId,
       siteId: this.siteId,
     };
+  }
+
+  private posed(pose: Pose): void {
+    this.latestPose = pose;
+    this.latestPoseAt = (this.deps.now?.() ?? new Date()).getTime();
   }
 
   get isOpen(): boolean {
@@ -202,10 +219,18 @@ export class Connection {
     }
     if (envelope.state) {
       this.deps.presence.snapshot(this.target, envelope.state);
+      const f = snapshotFields(envelope.state);
+      this.carried = {
+        batteryPercent: f.batteryPercent ?? null,
+        activity: f.activity ?? null,
+        linkType: f.linkType ?? null,
+        signalPercent: f.signalPercent ?? null,
+      };
+      if (envelope.state.pose) this.posed(envelope.state.pose);
       return;
     }
     if (envelope.pose) {
-      this.latestPose = envelope.pose;
+      this.posed(envelope.pose);
       return;
     }
     if (envelope.ack) {

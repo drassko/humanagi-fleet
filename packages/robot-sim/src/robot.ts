@@ -12,6 +12,7 @@ import {
   CommandVerb,
   ErrorReason,
   EventType,
+  LinkType,
   MissionResult,
   RejectReason,
   RobotLinkClient,
@@ -641,6 +642,8 @@ export class SimRobot {
         nav.activity === Activity.ACTIVITY_MAINTENANCE ? "Scheduled maintenance" : "",
       manualRun: nav.manualRun && isRunning(nav),
       ageMs: 0,
+      // F-08: a fixed Wi-Fi link, so the platform's link path is exercised.
+      link: { type: LinkType.LINK_TYPE_WIFI, signalPercent: 80 },
     };
   }
 

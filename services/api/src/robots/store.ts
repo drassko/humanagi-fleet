@@ -191,6 +191,18 @@ export interface RobotStateRow {
   battery_percent: number | null;
   link_type: string | null;
   signal_percent: number | null;
+  /** The latest telemetry sample (F-08 build phase 4); null when there is none. */
+  pose_at: Date | null;
+  frame: "map" | "geo" | "unknown" | null;
+  x_m: number | null;
+  y_m: number | null;
+  heading_rad: number | null;
+  /** bigint: node-postgres returns it as a string. */
+  map_version: string | null;
+  confidence: number | null;
+  latitude_deg: number | null;
+  longitude_deg: number | null;
+  accuracy_m: number | null;
 }
 
 /**
@@ -208,9 +220,18 @@ export async function robotState(
        coalesce(p.connected AND p.online_until > now(), false) AS online,
        p.last_seen_at, p.activity, coalesce(p.paused, false) AS paused, p.run_id,
        coalesce(p.manual_run, false) AS manual_run, p.mission_result, p.error_id, p.error_since,
-       p.battery_percent, p.link_type, p.signal_percent
+       p.battery_percent, p.link_type, p.signal_percent,
+       t.time AS pose_at, t.frame, t.x_m, t.y_m, t.heading_rad, t.map_version, t.confidence,
+       t.latitude_deg, t.longitude_deg, t.accuracy_m
      FROM app.robots r
      LEFT JOIN app.robot_presence p ON p.tenant_id = r.tenant_id AND p.robot_id = r.id
+     LEFT JOIN LATERAL (
+       SELECT s.time, s.frame, s.x_m, s.y_m, s.heading_rad, s.map_version, s.confidence,
+         s.latitude_deg, s.longitude_deg, s.accuracy_m
+       FROM app.telemetry_samples s
+       WHERE s.tenant_id = r.tenant_id AND s.robot_id = r.id
+       ORDER BY s.time DESC LIMIT 1
+     ) t ON true
      WHERE r.id = $1 AND r.site_id = $2`,
     [robotId, siteId],
   );

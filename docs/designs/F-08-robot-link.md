@@ -1467,6 +1467,48 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
   - `check:docs`, `check:workspaces`, `check:live`, the migration checks and the `tools/` tests.
   - Intermittent: one full `test:db` run failed F-07's "refuses a used token with a different key, audited". It passed alone three times, and in the next full run.
 
+### Build phase 4 (2026-12-17)
+
+- **The telemetry table follows spike A's fallbacks.** `app.telemetry_samples` is a hypertable with 1-day chunks, and has no compression and no TimescaleDB jobs. `app.robot_link_prune_telemetry()` drops chunks older than 90 days; `robot-link` calls it at start-up and every 24 h.
+  - **`map_version` is `bigint`,** checked to 0–2³²−1, because it is a `uint32` on the wire. An `integer` column would have failed a tenant's whole insert for one large version.
+  - **CHECKs tie each frame to its coordinates:** a map row has x and y, a geographic row has latitude and longitude, and an unknown row has neither.
+- **`writeTelemetry`** inserts a tenant's rows in one statement, with one array parameter per column.
+  - It uses `ON CONFLICT DO NOTHING` without a named target: a named target needs SELECT on its columns, and `robot-link`'s role may only insert. The table's one unique key is (tenant, robot, time).
+  - For the same reason there is no `RETURNING`, so the counter is `telemetry.sent`, the rows sent, not the rows inserted.
+- **A pose with a non-finite or out-of-range value is treated as unknown,** in telemetry and in events. One bad pose would otherwise fail the tenant's insert (the CHECKs) or the event (the live schema). Confidence is clamped to 0–1.
+- **The sampler and the publisher.**
+  - **Where poses come from:** a pose arriving in a `StateSnapshot` counts as well as a `Pose` message. Each connection keeps its latest pose with its receive time, and the last snapshot's battery, activity and link.
+  - **Overlap:** a sampler tick that finds the previous one still writing is skipped and counted.
+  - **Fairness:** the publisher starts each tick one robot further on, so a short budget does not always skip the same robots.
+  - **The age of a pose event:** the time since it arrived plus the robot's own `age_ms`.
+- **Presence records the link** (`link_type`, `signal_percent`) from `StateSnapshot.link`. An unset or unknown type is stored as unknown, and the signal is clamped to 0–100.
+- **`robot_link.stats`** reports `notify_queue_usage`, polled at start-up and every 60 s. A warning is logged above 0.1.
+- **The state read** returns the latest sample's pose, with `at`, the time the robot took it. The pose has the same shape as a `robot.pose` event's.
+- **Protocol.**
+  - `LinkInfo` and `LinkType` are in `state.proto`.
+  - **Compatibility fixture:** `fixtures/synthetic/state-snapshot-v1-without-link.bin` was encoded by code generated from the `.proto` files at the previous commit, so it is a snapshot from software that predates the field. The TypeScript and Python tests decode it.
+  - `buf breaking` passes against `develop`.
+- **The fail-closed test and the hypertable.** With no chunks, TimescaleDB plans an empty scan, so the policy's `current_tenant()` is never evaluated: a query without a tenant returns no rows instead of raising. Nothing leaks.
+  - The test that empties every table checks plain tables as before.
+  - A new test seeds a telemetry row and checks that the hypertable raises without a tenant and with an empty one.
+- **The second CI failure of phase 3.** On a fresh checkout, `uv sync` builds the shim's editable `humanagi-robot-proto` before `generate.py` creates `src/humanagi`. hatchling then wrote no path entry, and the shim harness failed with "No module named 'humanagi'". A long-lived local environment hid it.
+  - `dev-mode-dirs = ["src"]` in `packages/proto/python/pyproject.toml` makes the editable install point at `src/` whether or not the code exists yet.
+  - Reproduced, and the fix verified, in a fresh worktree.
+- **The backlog.** The object-storage part of F-08's internal-TLS line is marked not applicable, and the freeze-tag line points to F-42. `packages/proto/README.md` already named F-42 (phase 1).
+- **Measured locally:**
+  - 5 poses a second gave one telemetry row a second, with the carried battery, activity and link;
+  - `robot.pose` reached an api-side subscriber about once a second, aged under 2 s;
+  - during the 2-minute PostgreSQL stop, telemetry and pose events were dropped and counted, and resumed afterwards.
+- **Gate:**
+  - `pnpm lint`, `typecheck` and `test` in every workspace (`proto` 87, `robot-sim` 124, `shared` 91, `packages/db` 42, `robot-link` 93, `api` 427);
+  - `pnpm test:db`: 462 tests;
+  - `pnpm test:link`: 18 tests;
+  - `buf lint`, `buf format` and `buf breaking`;
+  - the Python proto tests: 39;
+  - the shim's tests (53), its conformance scenarios (14) and the shim against the real `robot-link`;
+  - `check-isolation.sh`;
+  - `check:docs`, `check:workspaces`, `check:live`, the migration checks and the `tools/` tests.
+
 ## Review history
 
 Review reports are kept, git-ignored, at the repository root.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Activity, MissionResult, type StateSnapshot } from "@humanagi/proto";
+import { Activity, LinkType, MissionResult, type StateSnapshot } from "@humanagi/proto";
 import type { CoreDb } from "@humanagi/db";
 import { createLogger } from "@humanagi/shared";
 import { DbPresence, LEASE_MS, snapshotFields } from "./presence.js";
@@ -22,6 +22,7 @@ const snapshot = (over: Partial<StateSnapshot> = {}): StateSnapshot => ({
   maintenanceReason: "",
   manualRun: false,
   ageMs: 0,
+  link: undefined,
   ...over,
 });
 
@@ -35,6 +36,23 @@ describe("snapshotFields", () => {
       missionResult: null,
       errorId: null,
       batteryPercent: 82,
+      linkType: null,
+      signalPercent: null,
+    });
+  });
+
+  it("maps the robot's link; an unknown link type is stored as unknown (F-08 §10)", () => {
+    expect(
+      snapshotFields(
+        snapshot({ link: { type: LinkType.LINK_TYPE_CELLULAR_4G, signalPercent: 55 } }),
+      ),
+    ).toMatchObject({ linkType: "cellular_4g", signalPercent: 55 });
+    expect(
+      snapshotFields(snapshot({ link: { type: LinkType.LINK_TYPE_WIFI, signalPercent: 4000 } })),
+    ).toMatchObject({ linkType: "wifi", signalPercent: 100 });
+    expect(snapshotFields(snapshot({ link: { type: 99 as LinkType } }))).toMatchObject({
+      linkType: null,
+      signalPercent: null,
     });
   });
 

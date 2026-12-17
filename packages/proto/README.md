@@ -174,6 +174,8 @@ Every body F-06 defines stays under 64 KiB, below AWS IoT Core's 128 KB MQTT mes
 | Stop, skip and event reasons, `Event.node_name`, `StateSnapshot.maintenance_reason` | 256 bytes |
 | `agent_version`, `nav_build`, `robot_model_code`, `graph_id`, every ID | 64 bytes |
 
+`StateSnapshot.link` (F-08, field 15) adds at most 10 bytes on the wire: `LinkInfo` holds an enum and one `uint32`. A robot that does not know its link leaves it unset; a snapshot from software that predates the field decodes with `link` unset (`fixtures/synthetic/state-snapshot-v1-without-link.bin`).
+
 With more than 200 mission files, the robot sends the first 200 and sets `MissionInventory.truncated`; a dispatch naming a file beyond them is answered `UNKNOWN_MISSION`. Protobuf cannot enforce string limits, so they are checked by a test that encodes every message at these maximums. A body owned by a later item must state its own bound.
 
 ## Uploads

@@ -180,8 +180,8 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 - A test proves the correlation ID of a command request reaches `robot-link`'s logs for that command.
 - Commands are audited with `runOutsideEffect` (F-05 design, Technical Plan §6): a `requested` row before the command is sent, and the robot's answer correlated to it; a reviewed migration (`-- audit-reviewed:` marker) widens the audit `stage` CHECK with `accepted`, `rejected` and `completed`.
 - Telemetry (pose, battery, activity, link type) stored in the `TelemetrySample` hypertable at 1 Hz for trail replay (F-14).
-- Internal TLS (ADR-0030) for `robot-link`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
-- If this item makes the first connection of a v1 agent or the shim to a non-dev install, set the tag `robot-proto-v1-frozen` and create its GitHub tag ruleset (ADR-0041).
+- Internal TLS (ADR-0030) for `robot-link`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full`, verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports. The object-storage part does not apply: `robot-link` stores no files and has no object-storage client (F-08 design, Non-Goals).
+- The protocol freeze tag `robot-proto-v1-frozen` is F-42's, not F-08's: F-08 makes no connection to a non-dev install, because that needs F-29 and field robots arrive with F-42 (ADR-0041; F-08 design, Non-Goals).
 
 ## M3 — Fleet in the console
 

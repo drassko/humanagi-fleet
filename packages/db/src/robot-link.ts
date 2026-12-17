@@ -1,8 +1,8 @@
 /**
  * robot-link's database access that cannot go through an ordinary audited
  * transaction (F-08 §3, ADR-0044):
- * - presence (and, in build phase 4, telemetry) is written without an audit
- *   row, through named methods with one fixed reason; no caller passes its own;
+ * - presence and telemetry are written without an audit row, through named
+ *   methods with one fixed reason; no caller passes its own;
  * - the cross-tenant definer functions are called on a dedicated connection,
  *   outside the pool, so a busy pool cannot starve the certificate list.
  */
@@ -117,6 +117,20 @@ export async function resetPresence(client: DedicatedClient): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
+/** Drops telemetry chunks older than 90 days (F-08 §4, spike A). Returns the chunks dropped. */
+export async function pruneTelemetry(client: DedicatedClient): Promise<number> {
+  const rows = await client.query<{ n: number }>("SELECT app.robot_link_prune_telemetry() AS n");
+  return rows[0]?.n ?? 0;
+}
+
+/** How full PostgreSQL's NOTIFY queue is, from 0 to 1 (F-08 §12: reported in robot_link.stats). */
+export async function notificationQueueUsage(client: DedicatedClient): Promise<number> {
+  const rows = await client.query<{ usage: number }>(
+    "SELECT pg_notification_queue_usage() AS usage",
+  );
+  return Number(rows[0]?.usage ?? 0);
+}
+
 /** A queued command, across tenants (app.robot_link_due_commands()). */
 export interface DueCommand {
   tenantId: string;
@@ -229,6 +243,85 @@ export async function writePresence(
             q,
           );
         }
+      },
+      { auditExempt: UNAUDITED },
+    );
+  } catch (err) {
+    throw wrap(err);
+  }
+}
+
+/** One telemetry sample (F-08 §9): a pose, with the last state's fields carried forward. */
+export interface TelemetryRow {
+  robotId: string;
+  /** When the robot took the pose: receive time minus its age. */
+  time: Date;
+  frame: "map" | "geo" | "unknown";
+  xM?: number;
+  yM?: number;
+  headingRad?: number;
+  mapVersion?: number;
+  confidence?: number;
+  latitudeDeg?: number;
+  longitudeDeg?: number;
+  accuracyM?: number;
+  batteryPercent?: number | null;
+  activity?: string | null;
+  linkType?: string | null;
+  signalPercent?: number | null;
+}
+
+// One array parameter per column, so the SQL text is fixed whatever the row count.
+// ON CONFLICT names no target: a named target needs SELECT on its columns, and
+// robot-link's role may only insert. The table's one unique key is
+// (tenant_id, robot_id, time), so only a duplicate sample is ignored.
+const TELEMETRY_SQL = `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m,
+    heading_rad, map_version, confidence, latitude_deg, longitude_deg, accuracy_m,
+    battery_percent, activity, link_type, signal_percent)
+  SELECT $1, * FROM unnest($2::uuid[], $3::timestamptz[], $4::text[], $5::real[], $6::real[],
+    $7::real[], $8::bigint[], $9::real[], $10::double precision[], $11::double precision[],
+    $12::real[], $13::smallint[], $14::text[], $15::text[], $16::smallint[])
+  ON CONFLICT DO NOTHING`;
+
+/**
+ * Inserts a tenant's samples in one statement (F-08 §9). A duplicate
+ * (robot, time) is ignored. Returns the number of rows sent: robot-link's role
+ * may insert but not read telemetry, so the statement has no RETURNING. Runs in
+ * robot-link's tenant role, with the fixed reason instead of an audit row.
+ */
+export async function writeTelemetry(
+  core: CoreDb,
+  tenantId: string,
+  rows: readonly TelemetryRow[],
+  options: { requestId: string },
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  const col = <T>(f: (r: TelemetryRow) => T | undefined | null): (T | null)[] =>
+    rows.map((r) => f(r) ?? null);
+  const values = [
+    tenantId,
+    col((r) => r.robotId),
+    col((r) => r.time),
+    col((r) => r.frame),
+    col((r) => r.xM),
+    col((r) => r.yM),
+    col((r) => r.headingRad),
+    col((r) => r.mapVersion),
+    col((r) => r.confidence),
+    col((r) => r.latitudeDeg),
+    col((r) => r.longitudeDeg),
+    col((r) => r.accuracyM),
+    col((r) => r.batteryPercent),
+    col((r) => r.activity),
+    col((r) => r.linkType),
+    col((r) => r.signalPercent),
+  ];
+  try {
+    return await core.tx(
+      { tenantId, requestId: options.requestId, actor: { kind: "system" } },
+      async (q) => {
+        await q.query(TELEMETRY_SQL, values);
+        return rows.length;
       },
       { auditExempt: UNAUDITED },
     );

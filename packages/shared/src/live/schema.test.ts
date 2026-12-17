@@ -59,10 +59,44 @@ describe("live event schema", () => {
     ).toThrow();
   });
 
+  it("carries robot.pose with its pose and age, on its own channel (F-08)", () => {
+    const robotId = "0b000000-0000-4000-8000-000000000001";
+    const map: LiveEvent = {
+      ...EVENT,
+      type: "robot.pose",
+      robotId,
+      pose: { frame: "map", x: 12.5, y: -3.25, heading: 1.57, mapVersion: 3, confidence: 0.9 },
+      ageMs: 120,
+    };
+    const geo: LiveEvent = {
+      ...map,
+      pose: { frame: "geo", lat: 41.9981, lon: 21.4254, heading: 0, accuracy: 2.5 },
+    };
+    const unknown: LiveEvent = { ...map, pose: { frame: "unknown" } };
+    for (const e of [map, geo, unknown]) {
+      expect(decodeLiveEvent(encodeLiveEvent(e))).toEqual(e);
+      expect(parseLiveEventClient(JSON.parse(encodeLiveEvent(e)))).toEqual(e);
+    }
+    expect(channelOf("robot.pose")).toBe("hf_live_pose");
+    expect(channelOf("robot.state")).toBe("hf_live_robot");
+    // A pose belongs to robot.pose only; robot.pose needs its robot and pose.
+    expect(() => encodeLiveEvent({ ...EVENT, pose: { frame: "unknown" } })).toThrow();
+    expect(() => encodeLiveEvent({ ...EVENT, ageMs: 1 })).toThrow();
+    expect(() => encodeLiveEvent({ ...map, pose: undefined } as unknown as LiveEvent)).toThrow();
+    expect(() =>
+      encodeLiveEvent({ ...map, pose: { frame: "map", x: 1 } } as unknown as LiveEvent),
+    ).toThrow();
+    expect(() =>
+      encodeLiveEvent({ ...geo, pose: { ...geo.pose, lat: 91 } } as LiveEvent),
+    ).toThrow();
+    // The console drops a malformed pose and keeps the event.
+    expect(parseLiveEventClient({ ...map, pose: { frame: "map", x: "1" } })?.pose).toBeUndefined();
+  });
+
   it("refuses unknown fields, bad IDs and unknown types", () => {
     expect(() => encodeLiveEvent({ ...EVENT, extra: 1 } as LiveEvent)).toThrow();
     expect(() => encodeLiveEvent({ ...EVENT, siteId: "x" })).toThrow();
-    expect(decodeLiveEvent(JSON.stringify({ ...EVENT, type: "robot.pose" }))).toBeNull();
+    expect(decodeLiveEvent(JSON.stringify({ ...EVENT, type: "robot.later" }))).toBeNull();
     expect(decodeLiveEvent("{not json")).toBeNull();
     expect(decodeLiveEvent("x".repeat(2000))).toBeNull();
   });
@@ -70,7 +104,7 @@ describe("live event schema", () => {
   it("agrees with the browser-safe check on valid and invalid events", () => {
     expect(checkLiveEvent(EVENT)).toBe(encodeLiveEvent(EVENT));
     expect(() => checkLiveEvent({ ...EVENT, tenantId: "x" })).toThrow();
-    expect(parseLiveEventClient({ ...EVENT, type: "robot.pose" })?.type).toBe("robot.pose");
+    expect(parseLiveEventClient({ ...EVENT, type: "robot.later" })?.type).toBe("robot.later");
     expect(parseLiveEventClient({ ...EVENT, v: 2 })).toBeNull();
   });
 

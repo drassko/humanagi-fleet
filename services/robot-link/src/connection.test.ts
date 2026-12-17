@@ -3,7 +3,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerDuplexStream } from "@grpc/grpc-js";
-import type { Envelope } from "@humanagi/proto";
+import { Activity, LinkType, type Envelope } from "@humanagi/proto";
 import { createLogger } from "@humanagi/shared";
 import { bodyOf, Connection } from "./connection.js";
 import type { PresenceSink } from "./presence.js";
@@ -98,6 +98,46 @@ describe("Connection", () => {
     expect(connected).toHaveBeenCalledTimes(1);
     expect(call.written.map((e) => e.clockSample?.echoT0Ms)).toEqual([42n, 43n]);
     expect(call.written.map((e) => e.seq)).toEqual([1n, 2n]);
+  });
+
+  it("keeps the latest pose and the snapshot fields telemetry carries forward (F-08 §9)", () => {
+    const { call, conn } = open();
+    const hello = {
+      agentVersion: "x",
+      agentKind: 0,
+      navBuild: "",
+      robotModelCode: "",
+      supportedCommands: [],
+    };
+    call.emit("data", env(1, { hello }));
+    vi.setSystemTime(new Date(5_000));
+    call.emit(
+      "data",
+      env(2, {
+        state: {
+          activity: Activity.ACTIVITY_INSPECTING,
+          battery: { socPercent: 64.4, charging: false, currentMa: 0 },
+          link: { type: LinkType.LINK_TYPE_WIFI, signalPercent: 80 },
+          pose: { unknown: {}, ageMs: 0 },
+        } as unknown as Envelope["state"],
+      }),
+    );
+    expect(conn.carried).toEqual({
+      batteryPercent: 64,
+      activity: "inspecting",
+      linkType: "wifi",
+      signalPercent: 80,
+    });
+    expect(conn.latestPose).toEqual({ unknown: {}, ageMs: 0 });
+    expect(conn.latestPoseAt).toBe(5_000);
+    vi.setSystemTime(new Date(6_000));
+    const pose = {
+      mapFrame: { xM: 1, yM: 2, headingRad: 0, mapVersion: 1, confidence: 1 },
+      ageMs: 0,
+    };
+    call.emit("data", env(3, { pose }));
+    expect(conn.latestPose).toEqual(pose);
+    expect(conn.latestPoseAt).toBe(6_000);
   });
 
   it("closes a stream whose message names another robot", () => {

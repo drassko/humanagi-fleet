@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EXAMPLES, HELLO_ENVELOPE_BIN, helloEnvelope } from "./examples.js";
-import { AgentKind, Envelope } from "./index.js";
+import { EXAMPLES, HELLO_ENVELOPE_BIN, STATE_WITHOUT_LINK_BIN, helloEnvelope } from "./examples.js";
+import { AgentKind, Envelope, StateSnapshot } from "./index.js";
 
 const PROTO_DIR = new URL("../humanagi/robot/v1/", import.meta.url);
 
@@ -53,5 +53,16 @@ describe("the shared Hello fixture", () => {
       true,
     );
     expect(new Uint8Array(readFileSync(HELLO_ENVELOPE_BIN))).toEqual(bytes);
+  });
+});
+
+// F-08: LinkInfo (StateSnapshot field 15) is additive within v1 (rule 18).
+describe("a StateSnapshot from a robot that predates LinkInfo", () => {
+  it("decodes with link unset, every other field intact", () => {
+    // Encoded by the code generated from the .proto files before field 15.
+    const decoded = StateSnapshot.decode(new Uint8Array(readFileSync(STATE_WITHOUT_LINK_BIN)));
+    expect(decoded.link).toBeUndefined();
+    const expected = EXAMPLES["StateSnapshot"]?.value as StateSnapshot;
+    expect({ ...decoded, link: undefined }).toEqual({ ...expected, link: undefined });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CoreDb, TenantContext } from "./core.js";
 import type { Query, TxOptions } from "./audited-tx.js";
-import { DbError, writePresence } from "./robot-link.js";
+import { DbError, writePresence, writeTelemetry } from "./robot-link.js";
 
 const TENANT = "7e000000-0000-4000-8000-000000000001";
 const ROBOT = "0b000000-0000-4000-8000-000000000001";
@@ -89,6 +89,31 @@ describe("writePresence", () => {
       siteId: SITE,
       robotId: ROBOT,
     });
+  });
+});
+
+describe("writeTelemetry", () => {
+  it("inserts every row in one statement, with the fixed exempt reason", async () => {
+    const { core, calls } = recordingCore();
+    await writeTelemetry(
+      core,
+      TENANT,
+      [
+        { robotId: ROBOT, time: new Date(0), frame: "map", xM: 1, yM: 2 },
+        { robotId: ROBOT, time: new Date(1000), frame: "unknown" },
+      ],
+      { requestId: "robot-link:sampler" },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.options?.auditExempt).toBe("robot telemetry and presence");
+    expect(calls[0]?.sql).toHaveLength(1);
+    expect(calls[0]?.sql[0]).toContain("ON CONFLICT DO NOTHING");
+  });
+
+  it("writes nothing for no rows", async () => {
+    const { core, calls } = recordingCore();
+    expect(await writeTelemetry(core, TENANT, [], { requestId: "r" })).toBe(0);
+    expect(calls).toHaveLength(0);
   });
 });
 

@@ -433,3 +433,61 @@ describe("robot management", () => {
     expect(blocked.json()).toMatchObject({ type: PROBLEM_TYPES["site-in-use"].type });
   });
 });
+
+// F-08 §8: the state read, from presence and the latest telemetry sample.
+describe("the state read", () => {
+  it("reports a robot robot-link has never seen as offline, with no pose", async () => {
+    const a = await admin();
+    const robotId = (await register(a.headers)).json<{ id: string }>().id;
+    const res = await h.inject({
+      method: "GET",
+      url: `/v1/sites/${t.siteIds[0]}/robots/${robotId}/state`,
+      headers: a.headers,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ online: false, link: { type: null }, pose: null });
+  });
+
+  it("returns presence, the link and the latest telemetry sample's pose", async () => {
+    const a = await admin();
+    const robotId = (await register(a.headers)).json<{ id: string }>().id;
+    await h.superuser.query(
+      `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until,
+         activity, battery_percent, link_type, signal_percent)
+       VALUES ($1, $2, $3, true, now() + interval '1 minute', 'inspecting', 81, 'wifi', 80)`,
+      [t.tenantId, robotId, t.siteIds[0]],
+    );
+    // Synthetic samples: the later one wins.
+    for (const [time, x] of [
+      ["2026-12-17T10:00:00Z", 1],
+      ["2026-12-17T10:00:01Z", 2.5],
+    ] as const) {
+      await h.superuser.query(
+        `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m, heading_rad,
+           map_version, confidence)
+         VALUES ($1, $2, $3, 'map', $4, -2, 0.5, 3, 0.75)`,
+        [t.tenantId, robotId, time, x],
+      );
+    }
+    const res = await h.inject({
+      method: "GET",
+      url: `/v1/sites/${t.siteIds[0]}/robots/${robotId}/state`,
+      headers: a.headers,
+    });
+    expect(res.json()).toMatchObject({
+      online: true,
+      activity: "inspecting",
+      batteryPercent: 81,
+      link: { type: "wifi", signalPercent: 80 },
+      pose: {
+        at: "2026-12-17T10:00:01.000Z",
+        frame: "map",
+        x: 2.5,
+        y: -2,
+        heading: 0.5,
+        mapVersion: 3,
+        confidence: 0.75,
+      },
+    });
+  });
+});

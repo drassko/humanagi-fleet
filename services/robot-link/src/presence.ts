@@ -5,7 +5,7 @@
  * (no event), and on close. Failed writes are counted and dropped: presence is
  * rebuilt from the next snapshot (R9: the StateSnapshot is the authority).
  */
-import { Activity, MissionResult, type StateSnapshot } from "@humanagi/proto";
+import { Activity, LinkType, MissionResult, type StateSnapshot } from "@humanagi/proto";
 import type { CoreDb, PresenceChange } from "@humanagi/db";
 import { writePresence } from "@humanagi/db";
 import type { LiveBus } from "@humanagi/shared/live";
@@ -53,6 +53,21 @@ export function snapshotFields(s: StateSnapshot): Omit<PresenceChange, "robotId"
     errorId: s.error?.errorId ? s.error.errorId : null,
     batteryPercent:
       s.battery === undefined ? null : Math.max(0, Math.min(100, Math.round(s.battery.socPercent))),
+    ...linkFields(s),
+  };
+}
+
+/** The robot's link (F-08 §10): unset or unknown values are stored as unknown (null). */
+function linkFields(s: StateSnapshot): { linkType: string | null; signalPercent: number | null } {
+  const typeName = s.link === undefined ? undefined : LinkType[s.link.type];
+  const linkType =
+    s.link === undefined || s.link.type === LinkType.LINK_TYPE_UNSPECIFIED || typeName === undefined
+      ? null
+      : lower(typeName, "LINK_TYPE_");
+  const signal = s.link?.signalPercent;
+  return {
+    linkType,
+    signalPercent: signal === undefined ? null : Math.min(100, Math.max(0, Math.round(signal))),
   };
 }
 

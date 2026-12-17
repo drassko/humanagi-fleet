@@ -4,8 +4,10 @@
  * console imports this). The strict schema is in `./schema.ts`, server only.
  *
  * A live event carries IDs only; large data stays in tables and the console
- * fetches it over REST. Events are best-effort: the console reloads on
- * reconnect, and nothing durable depends on an event arriving.
+ * fetches it over REST. The one exception is `robot.pose` (F-08 §9), which
+ * carries the pose itself, so maps move without a read per position. Events
+ * are best-effort: the console reloads on reconnect, and nothing durable
+ * depends on an event arriving.
  */
 
 /** Every event type. Later items add types; existing ones never change meaning. */
@@ -19,6 +21,8 @@ export const LIVE_EVENT_TYPES = [
   // command's state moved; both carry robotId and commandId.
   "robot.command.queued",
   "robot.command.changed",
+  // F-08: a robot's latest position; carries robotId, pose and ageMs (on hf_live_pose).
+  "robot.pose",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
@@ -26,12 +30,23 @@ export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 export const LIVE_FAMILIES = ["robot", "mission", "guide", "alarm", "test"] as const;
 export type LiveFamily = (typeof LIVE_FAMILIES)[number];
 
-export const LIVE_CHANNELS: Readonly<Record<LiveFamily, string>> = Object.freeze({
+/**
+ * The PostgreSQL channels: one per family, plus `pose` (F-08), which keeps the
+ * high-rate `robot.pose` stream apart from the robot family, so a listener
+ * that needs robot events only (robot-link) does not receive every pose.
+ */
+export const LIVE_CHANNELS: Readonly<Record<LiveFamily | "pose", string>> = Object.freeze({
   robot: "hf_live_robot",
   mission: "hf_live_mission",
   guide: "hf_live_guide",
   alarm: "hf_live_alarm",
   test: "hf_live_test",
+  pose: "hf_live_pose",
+});
+
+/** Types published on a channel other than their family's (F-08). */
+export const TYPE_CHANNELS: Readonly<Partial<Record<LiveEventType, string>>> = Object.freeze({
+  "robot.pose": LIVE_CHANNELS.pose,
 });
 
 /** The encoded size limit; PostgreSQL's NOTIFY allows 8,000 bytes. */
@@ -47,17 +62,28 @@ export interface LiveEvent {
   alarmId?: string;
   /** F-08: the command, on robot.command.* events only. */
   commandId?: string;
+  /** F-08: the position, on robot.pose events only. */
+  pose?: LivePose;
+  /** F-08: how old the position was when the robot sent it, in ms; robot.pose only. */
+  ageMs?: number;
   /** ISO 8601 time the event was published. */
   at: string;
 }
+
+/** A robot's position on a `robot.pose` event: map frame (metres, radians), geographic, or unknown. */
+export type LivePose =
+  | { frame: "map"; x: number; y: number; heading: number; mapVersion: number; confidence: number }
+  | { frame: "geo"; lat: number; lon: number; heading: number; accuracy: number }
+  | { frame: "unknown" };
 
 /** The family of an event type: the part before the first dot. */
 export function familyOf(type: LiveEventType): LiveFamily {
   return type.slice(0, type.indexOf(".")) as LiveFamily;
 }
 
+/** The channel of an event type: its override, else its family's channel. */
 export function channelOf(type: LiveEventType): string {
-  return LIVE_CHANNELS[familyOf(type)];
+  return TYPE_CHANNELS[type] ?? LIVE_CHANNELS[familyOf(type)];
 }
 
 /** WebSocket close codes of `GET /v1/live` (F-09). */
@@ -102,6 +128,8 @@ export function parseLiveEventClient(
     return null;
   const optional = (key: "robotId" | "missionRunId" | "alarmId" | "commandId") =>
     isUuidString(e[key]) ? { [key]: e[key] } : {};
+  const pose = clientPose(e["pose"]);
+  const ageMs = e["ageMs"];
   return {
     v: 1,
     type: e["type"],
@@ -112,5 +140,38 @@ export function parseLiveEventClient(
     ...optional("missionRunId"),
     ...optional("alarmId"),
     ...optional("commandId"),
+    ...(pose ? { pose } : {}),
+    ...(typeof ageMs === "number" && Number.isFinite(ageMs) && ageMs >= 0 ? { ageMs } : {}),
   };
+}
+
+const finite = (...values: unknown[]): boolean =>
+  values.every((v) => typeof v === "number" && Number.isFinite(v));
+
+/** A pose as the console accepts it, or undefined when it is not one. */
+function clientPose(value: unknown): LivePose | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const p = value as Record<string, unknown>;
+  if (p["frame"] === "unknown") return { frame: "unknown" };
+  if (
+    p["frame"] === "map" &&
+    finite(p["x"], p["y"], p["heading"], p["mapVersion"], p["confidence"])
+  )
+    return {
+      frame: "map",
+      x: p["x"] as number,
+      y: p["y"] as number,
+      heading: p["heading"] as number,
+      mapVersion: p["mapVersion"] as number,
+      confidence: p["confidence"] as number,
+    };
+  if (p["frame"] === "geo" && finite(p["lat"], p["lon"], p["heading"], p["accuracy"]))
+    return {
+      frame: "geo",
+      lat: p["lat"] as number,
+      lon: p["lon"] as number,
+      heading: p["heading"] as number,
+      accuracy: p["accuracy"] as number,
+    };
+  return undefined;
 }

@@ -1,14 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "humanagi live event v1 (F-09)",
-  "description": "Generated from packages/shared/src/live/schema.ts; do not edit. A live event carries IDs only and at most 1024 bytes of JSON. Publish it on the channel of its family (the part of type before the first dot).",
+  "description": "Generated from packages/shared/src/live/schema.ts; do not edit. A live event carries IDs only (robot.pose also carries the pose) and at most 1024 bytes of JSON. Publish it on the channel in typeChannels for its type, else on the channel of its family (the part of type before the first dot).",
   "maxBytes": 1024,
   "channels": {
     "robot": "hf_live_robot",
     "mission": "hf_live_mission",
     "guide": "hf_live_guide",
     "alarm": "hf_live_alarm",
-    "test": "hf_live_test"
+    "test": "hf_live_test",
+    "pose": "hf_live_pose"
+  },
+  "typeChannels": {
+    "robot.pose": "hf_live_pose"
   },
   "type": "object",
   "required": ["v", "type", "tenantId", "siteId", "at"],
@@ -38,6 +42,10 @@
         {
           "type": "string",
           "const": "robot.command.changed"
+        },
+        {
+          "type": "string",
+          "const": "robot.pose"
         }
       ]
     },
@@ -64,6 +72,83 @@
     "commandId": {
       "type": "string",
       "format": "uuid"
+    },
+    "pose": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["frame", "x", "y", "heading", "mapVersion", "confidence"],
+          "properties": {
+            "frame": {
+              "type": "string",
+              "const": "map"
+            },
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "heading": {
+              "type": "number"
+            },
+            "mapVersion": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["frame", "lat", "lon", "heading", "accuracy"],
+          "properties": {
+            "frame": {
+              "type": "string",
+              "const": "geo"
+            },
+            "lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "lon": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "heading": {
+              "type": "number"
+            },
+            "accuracy": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["frame"],
+          "properties": {
+            "frame": {
+              "type": "string",
+              "const": "unknown"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ageMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
     },
     "at": {
       "type": "string",

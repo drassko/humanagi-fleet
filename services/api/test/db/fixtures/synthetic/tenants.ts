@@ -286,7 +286,25 @@ export const rowBuilders: Record<
     sql: COMMAND_INSERT,
     params: [tenantId, randomUUID(), tenantOf(seed, tenantId).robotId, seed.persons.p1],
   }),
+  // F-08: robot-link inserts telemetry; api's tenant role only reads it, so this
+  // INSERT is refused for any tenant (42501), as the test expects.
+  telemetry_samples: (seed, tenantId) => ({
+    sql: `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame) VALUES ($1, $2, now(), 'unknown')`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId],
+  }),
 };
+
+/** One synthetic telemetry sample per seeded robot (F-08), written as the superuser. */
+export async function seedTelemetry(superuser: pg.Client, seed: Seeded): Promise<void> {
+  for (const t of [seed.A, seed.B]) {
+    await superuser.query(
+      `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m, heading_rad,
+         map_version, confidence)
+       VALUES ($1, $2, now(), 'map', 1, 2, 0, 1, 0.9)`,
+      [t.tenantId, t.robotId],
+    );
+  }
+}
 
 /** A queued synthetic pause command: $1 tenant, $2 command ID, $3 robot, $4 issued by. */
 const COMMAND_INSERT = `INSERT INTO app.commands (tenant_id, id, robot_id, verb, payload, issued_at,

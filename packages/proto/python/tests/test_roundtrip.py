@@ -96,7 +96,9 @@ def examples() -> list[Message]:
             battery=battery,
             pose=pose,
             allowed_commands=[common_pb2.COMMAND_VERB_RESET],
+            link=state_pb2.LinkInfo(type=state_pb2.LINK_TYPE_WIFI, signal_percent=80),
         ),
+        state_pb2.LinkInfo(type=state_pb2.LINK_TYPE_CELLULAR_4G, signal_percent=55),
         state_pb2.MissionRef(robot_mission=mission_file),
         progress,
         error,
@@ -187,6 +189,18 @@ def test_fixture_bin_equals_fixture_json() -> None:
     assert decoded.hello.agent_kind == common_pb2.AGENT_KIND_SIMULATOR
     assert len(decoded.hello.supported_commands) == 7
     assert decoded.sent_at.ToMilliseconds() == expected.sent_at.ToMilliseconds()
+
+
+def test_state_snapshot_without_link_decodes() -> None:
+    """F-08: a snapshot from a robot that predates LinkInfo (field 15) decodes, link unset."""
+    decoded = state_pb2.StateSnapshot()
+    decoded.ParseFromString((FIXTURES / "state-snapshot-v1-without-link.bin").read_bytes())
+    assert not decoded.HasField("link")
+    assert decoded.activity == state_pb2.ACTIVITY_ERROR
+    assert decoded.run_id == RUN_ID
+    assert list(decoded.allowed_commands) == [common_pb2.COMMAND_VERB_RESET]
+    link = state_pb2.LinkInfo()
+    assert not link.HasField("signal_percent")
 
 
 def test_sha256_bytes_and_hex() -> None:

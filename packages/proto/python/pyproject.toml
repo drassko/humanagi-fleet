@@ -19,6 +19,12 @@ build-backend = "hatchling.build"
 packages = ["src/humanagi"]
 artifacts = ["src/humanagi/**"]
 
+# An editable install (edge/shim's) points at src/ whether or not the code is
+# generated yet: on a fresh checkout `uv sync` runs before generate.py, and
+# without this the editable install found no package and added no path.
+[tool.hatch.build]
+dev-mode-dirs = ["src"]
+
 [dependency-groups]
 robot = ["protobuf==4.25.3", "grpcio==1.59.3"]
 # setuptools<70: grpcio-tools 1.59 imports pkg_resources.

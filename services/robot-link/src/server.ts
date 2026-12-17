@@ -61,6 +61,11 @@ export class LinkServer implements CacheListener {
     return this.connections.get(robotKey(tenantId, robotId));
   }
 
+  /** Every current connection (the telemetry sampler and pose publisher read their poses). */
+  allConnections(): IterableIterator<Connection> {
+    return this.connections.values();
+  }
+
   connectionCount(): number {
     return this.connections.size;
   }

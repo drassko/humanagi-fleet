@@ -115,6 +115,39 @@ export const EnrollResultSchema = Type.Object(
  * robot-link wrote them. Revisions for commands come from here: `runId` for
  * pause, resume, skip POI and end mission; `errorId` for reset.
  */
+/**
+ * A robot's position (F-08 §9): in the map frame (metres, radians), geographic
+ * (WGS 84 degrees, metres), or unknown; `at` is when the robot took it. The
+ * same shape as a `robot.pose` live event's pose.
+ */
+const Closed = { additionalProperties: false } as const;
+export const RobotPoseSchema = Type.Union([
+  Type.Object(
+    {
+      at: Timestamp,
+      frame: Type.Literal("map"),
+      x: Type.Number(),
+      y: Type.Number(),
+      heading: Type.Number(),
+      mapVersion: Type.Integer({ minimum: 0 }),
+      confidence: Type.Number({ minimum: 0, maximum: 1 }),
+    },
+    Closed,
+  ),
+  Type.Object(
+    {
+      at: Timestamp,
+      frame: Type.Literal("geo"),
+      lat: Type.Number({ minimum: -90, maximum: 90 }),
+      lon: Type.Number({ minimum: -180, maximum: 180 }),
+      heading: Type.Number(),
+      accuracy: Type.Number({ minimum: 0 }),
+    },
+    Closed,
+  ),
+  Type.Object({ at: Timestamp, frame: Type.Literal("unknown") }, Closed),
+]);
+
 export const RobotStateSchema = Type.Object(
   {
     online: Type.Boolean(),
@@ -134,8 +167,8 @@ export const RobotStateSchema = Type.Object(
       },
       { additionalProperties: false },
     ),
-    /** The latest telemetry sample's pose; null until telemetry is stored (F-08 build phase 4). */
-    pose: Type.Null(),
+    /** The latest telemetry sample's pose, with the time it was taken; null when there is none. */
+    pose: Type.Union([RobotPoseSchema, Type.Null()]),
   },
   { additionalProperties: false },
 );

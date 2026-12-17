@@ -12,6 +12,7 @@ import {
   SEED,
   seedCommands,
   seedPresence,
+  seedTelemetry,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
@@ -44,13 +45,14 @@ beforeEach(async () => {
   seed = await seedTwoTenants(platform, db);
   await seedPresence(superuser, seed);
   await seedCommands(superuser, seed);
+  await seedTelemetry(superuser, seed);
 });
 
 /**
  * The column that identifies a row within a tenant: `id`, except for tables
- * keyed by (tenant_id, robot_id) (F-08: one presence row per robot).
+ * keyed by robot (F-08: one presence row per robot; telemetry by robot and time).
  */
-const KEY: Record<string, string> = { robot_presence: "robot_id" };
+const KEY: Record<string, string> = { robot_presence: "robot_id", telemetry_samples: "robot_id" };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
 /** One row key of `table` that belongs to `tenantId`, read as the superuser. */
@@ -75,6 +77,7 @@ const NO_DELETE = new Set([
   "robot_enrollment_tokens",
   "robot_presence",
   "commands",
+  "telemetry_samples",
 ]);
 
 /**
@@ -82,7 +85,7 @@ const NO_DELETE = new Set([
  * writes presence and moves command states). An UPDATE on them is refused
  * outright (42501).
  */
-const NO_UPDATE = new Set(["robot_presence", "commands"]);
+const NO_UPDATE = new Set(["robot_presence", "commands", "telemetry_samples"]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {
   return db.tx(

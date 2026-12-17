@@ -10,7 +10,8 @@ import "humanagi/robot/v1/routes.proto";
 
 // The robot's full state. Sent after every reconnect (R2) and whenever it
 // changes. After a reconnect it is the authority over buffered events (R9).
-// Connectivity is derived by the platform, so it is not here.
+// Online or offline is derived by the platform, so it is not here; `link`
+// describes the robot's own network link.
 message StateSnapshot {
   Activity activity = 1;
   // The current or last run. The platform creates it in DispatchCommand; for a
@@ -36,6 +37,23 @@ message StateSnapshot {
   // How old the state was when sent, in milliseconds on the robot's monotonic
   // clock. 0 for a live state.
   uint32 age_ms = 14;
+  // The robot's network link (F-08). Unset means unknown.
+  LinkInfo link = 15;
+}
+
+// The robot's network link, as the robot sees it (F-08).
+message LinkInfo {
+  LinkType type = 1;
+  // Signal strength, 0 to 100. Unset means unknown.
+  optional uint32 signal_percent = 2;
+}
+
+enum LinkType {
+  LINK_TYPE_UNSPECIFIED = 0;
+  LINK_TYPE_WIFI = 1;
+  LINK_TYPE_CELLULAR_4G = 2;
+  LINK_TYPE_CELLULAR_5G = 3;
+  LINK_TYPE_ETHERNET = 4;
 }
 
 // What the current run executes.
