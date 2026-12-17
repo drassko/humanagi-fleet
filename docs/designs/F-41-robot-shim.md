@@ -1204,7 +1204,7 @@ A drift check of this design against the Phase 1–3 code found 13 differences. 
   - **Queue names.** `Core.take_outbox()` and `Core.take_for_agent()`, not `outbox()` and `to_agent()`.
   - **Test files.** Unit tests are in `test_core.py` (the core, including the order of event, ack, then state), `test_modules.py` (store, clock, inventory, events, gate, logs, and the v1 import check), `test_certs.py` (identity and loopback certificates, built in the test rather than taken from `.certs/negatives`) and `test_loopback.py`. Integration tests are in `test_agent_through_shim.py` and `test_link_tls.py`.
   - **The conformance adapter** is the function `startShimRobot(options)` in `shim.ts`, which returns the `RobotUnderTest`; the text's `ShimRobot` means it. The harness's `start` operation carries the certificate directory and the mission files.
-- **Gate:** on Python 3.8 and 3.10, ruff, mypy strict, 53 unit tests and 13 integration tests; all 14 conformance scenarios, three runs in a row.
+- **Gate:** on Python 3.8 and 3.10, ruff, mypy strict, 53 unit tests and 14 integration tests; all 14 conformance scenarios, three runs in a row. On Linux grpcio binds `127.0.0.1` as `::ffff:127.0.0.1` in `/proc/net/tcp6`, so `test_loopback_only` decodes IPv4-mapped addresses (`test_kernel_addresses_decode`).
 
 ## Review history
 

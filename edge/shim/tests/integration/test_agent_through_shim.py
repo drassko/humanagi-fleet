@@ -7,6 +7,7 @@ same harness from packages/robot-sim (shim-conformance.test.ts).
 
 from __future__ import annotations
 
+import ipaddress
 import subprocess
 import sys
 import time
@@ -40,6 +41,27 @@ def test_gateway_link_up(rig: Rig) -> None:
     pytest.fail("the agent never logged 'gateway link up'")
 
 
+def kernel_address(hex_address: str) -> str:
+    """An address as /proc/net/tcp{,6} prints it: 32-bit words, each little-endian.
+
+    An IPv4-mapped IPv6 address (::ffff:127.0.0.1, how grpcio binds 127.0.0.1 on
+    Linux) is given as its IPv4 address.
+    """
+    raw = b"".join(
+        bytes.fromhex(hex_address[i : i + 8])[::-1] for i in range(0, len(hex_address), 8)
+    )
+    if len(raw) == 4:
+        return str(ipaddress.IPv4Address(raw))
+    v6 = ipaddress.IPv6Address(raw)
+    return str(v6.ipv4_mapped) if v6.ipv4_mapped else str(v6)
+
+
+def test_kernel_addresses_decode() -> None:
+    assert kernel_address("0100007F") == "127.0.0.1"
+    assert kernel_address("0000000000000000FFFF00000100007F") == "127.0.0.1"
+    assert kernel_address("00000000000000000000000000000000") == "::"
+
+
 def listening_addresses(port: int) -> set[str]:
     """The local addresses with a TCP socket listening on `port`."""
     if sys.platform.startswith("linux"):
@@ -54,11 +76,7 @@ def listening_addresses(port: int) -> set[str]:
                 address, hex_port = local.split(":")
                 if state == "0A" and int(hex_port, 16) == port:  # 0A: LISTEN
                     found.add(address)
-        # Little-endian hex: 0100007F is 127.0.0.1.
-        return {
-            ".".join(str(int(a[i : i + 2], 16)) for i in (6, 4, 2, 0)) if len(a) == 8 else a
-            for a in found
-        }
+        return {kernel_address(a) for a in found}
     out = subprocess.run(
         ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fn"],
         capture_output=True,
