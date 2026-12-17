@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-07 ([`docs/designs/F-07-robot-registration.md`](../designs/F-07-robot-registration.md), Technical Plan §4, §5, §8)
 - **Amends:** ADR-0027 (the enrollment flow)
+- **Amended by:** F-08 (2026-12-17; see the amendment below)
 
 ## Context
 
@@ -80,6 +81,17 @@ Robots enroll on a **robot hostname**, a second `server` block in Nginx on port 
 
 - Sites cannot add a hosts entry or DNS name: a separate port (Option E).
 - The robot-facing gRPC services need their own names or ports.
+
+## Amendment from F-08 (2026-12-17)
+
+The design of F-08 ([`docs/designs/F-08-robot-link.md`](../designs/F-08-robot-link.md), §11) amends this record. It uses the trigger this record names under "Revisit when": gRPC services need their own names or ports. Nothing above is rewritten.
+
+1. **`robot-link` has its own port on the robot hostname.**
+   - Robots reach `robot-link` on port 8443 of the robot hostname, published by the `robot-link` container. Nginx keeps 443 for enrollment and the console.
+   - `robot-link` ends mutual TLS itself, so it reads the robot's client certificate directly (rule 13).
+2. **A new network, `robot-edge`.** The published port sits on a new Compose network, `robot-edge` (bridge, IP masquerade off, like `edge`). `robot-link` accepts connections from robots and has no route out.
+3. **The dev port is configurable.** In dev, Nginx already publishes 8443 (`HTTPS_PORT`), so `robot-link` is published on `ROBOT_LINK_PORT` (default 9443). Installs set 8443.
+4. **Passthrough on 443 was rejected.** An Nginx `stream` passthrough would need a separate name, PROXY protocol for every listener and `real_ip` for the rate limits, and grpc-js has no PROXY-protocol support (F-08, Alternatives).
 
 ## References
 

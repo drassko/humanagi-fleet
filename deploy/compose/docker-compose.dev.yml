@@ -18,17 +18,20 @@ services:
     volumes:
       - ../../services/api/src:/app/src:ro
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+      - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
       - ../../packages/robot-identity/src:/app/node_modules/@humanagi/robot-identity/src:ro
 
   provision:
     volumes:
       - ../../services/api/src:/app/src:ro
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+      - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
 
   provision-broker:
     volumes:
       - ../../services/api/src:/app/src:ro
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+      - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
 
   api:
     environment:
@@ -36,11 +39,12 @@ services:
       # The end-to-end tests sign in many times a minute (F-04, Technical Plan §14).
       AUTH_RATE_LIMIT_PER_MIN: "600"
     # tsx watch reloads on changes under src/. It does not watch node_modules,
-    # so after editing packages/shared or packages/robot-identity, restart api.
+    # so after editing packages/shared, packages/db or packages/robot-identity, restart api.
     command: ["node_modules/.bin/tsx", "watch", "src/index.ts"]
     volumes:
       - ../../services/api/src:/app/src:ro
       - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+      - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
 
   # Plain Nginx with the configuration mounted from the repository: an edit needs
   # only `docker compose restart nginx`. Its own tag, so it never replaces the

@@ -168,7 +168,7 @@ Depends on: F-03, F-04. Inputs: none.
 - LISTEN/NOTIFY behind one internal publisher interface; WebSocket subscriptions filtered by tenant and site; the console reloads state on reconnect.
 - The publisher interface is the only way services publish or subscribe; tests run the same suite against an in-memory implementation, proving the phase 2 broker can replace LISTEN/NOTIFY without changing callers (rule 19, D-11).
 
-### F-08 robot-link service — Full — approved
+### F-08 robot-link service — Full — building
 Implements: UC-22; Robot edge agent and robot link; NFR-02, NFR-03; D-03, D-06.
 Depends on: F-06, F-07, F-09. Inputs: 1.
 - Accepts only robots with valid certificates, only messages for that robot.

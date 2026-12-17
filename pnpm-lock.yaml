@@ -307,6 +307,31 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/db:
+    dependencies:
+      '@humanagi/shared':
+        specifier: workspace:*
+        version: link:../shared
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
+      typebox:
+        specifier: 'catalog:'
+        version: 1.4.9
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/design-system:
     dependencies:
       '@base-ui/react':
@@ -524,6 +549,9 @@ importers:
       '@fastify/websocket':
         specifier: 'catalog:'
         version: 11.3.8
+      '@humanagi/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@humanagi/robot-identity':
         specifier: workspace:*
         version: link:../../packages/robot-identity

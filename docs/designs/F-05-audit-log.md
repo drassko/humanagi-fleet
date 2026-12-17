@@ -3,6 +3,7 @@
 - **Author:** Dragan Stankovski
 - **Status:** Done (built in four phases; CI green 2026-12-14). Approved after EGM review stages 5–9 were resolved (2026-12-14; Stage 7 ended at its five-round cap, and Stage 9 was concluded after two rounds by the author, with remaining detail decided during the build and recorded in the build notes)
 - **Date:** 2026-12-14
+- **Amended by F-08 (2026-12-17):** robot answers close a command's `requested` row as `accepted`, `rejected`, `completed` or `expired` (no `succeeded` row for robot commands), and the correlation CHECK covers every outcome stage ([ADR-0035 amendment](../adr/0035-audit-hash-chain.md), [F-08 §7](F-08-robot-link.md)). The entry point moves to `@humanagi/db` ([ADR-0044](../adr/0044-shared-database-package.md)).
 - **Backlog item:** F-05 (milestone M1; designed in the full workflow of CLAUDE.md §5.1: brainstorm, draft, multi-stage review)
 - **Implements:** CLAUDE.md §2 rule 16 (every command, configuration change, credential change and support access goes to the append-only, hash-chained audit log); [Architecture Design Document](../architecture/architecture-design.md) Table 8 "Security controls" (the Audit row) and NFR-14 (tamper-evident audit log, at least 12 months); [ADR-0035](../adr/0035-audit-hash-chain.md) (reserved; written in this item).
 - **Background:** [`RFC-m1-identity-tenancy.md`](RFC-m1-identity-tenancy.md) (the "Audit chain (F-05)" findings and decision 16), and the F-05 brainstorm held with the author on 2026-12-14, whose decisions are recorded in this document.

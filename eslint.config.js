@@ -5,10 +5,10 @@ import globals from "globals";
 import betterTailwind from "eslint-plugin-better-tailwindcss";
 import tseslint from "typescript-eslint";
 
-// One entry point to PostgreSQL (F-03, ADR-0037).
+// One entry point to PostgreSQL (F-03, ADR-0037; @humanagi/db since F-08, ADR-0044).
 const PG_PATHS = [
-  { name: "pg", message: "Use services/api/src/db (ADR-0037)." },
-  { name: "pg-pool", message: "Use services/api/src/db (ADR-0037)." },
+  { name: "pg", message: "Use @humanagi/db (ADR-0037, ADR-0044)." },
+  { name: "pg-pool", message: "Use @humanagi/db (ADR-0037, ADR-0044)." },
 ];
 const BROWSER_SAFE =
   "@humanagi/shared/access is imported by the browser: no Node modules, pino or TypeBox (F-02).";
@@ -70,14 +70,15 @@ const RESERVED_CLASS = { pattern: "-hf-(?:status|sev)-", message: RESERVED_COLOU
 // the audit functions and the actor settings appear in SQL nowhere else.
 const AUDIT_SQL =
   "/\\b(platform_)?audit_(append|record_status|open_tenant_chain)\\b|set_config\\('app\\./";
-const AUDIT_SQL_MESSAGE = "Audit writes go through services/api/src/db (F-05).";
+const AUDIT_SQL_MESSAGE = "Audit writes go through @humanagi/db (F-05, ADR-0044).";
 const AUDIT_SQL_LITERAL = [
   { selector: `Literal[value=${AUDIT_SQL}]`, message: AUDIT_SQL_MESSAGE },
   { selector: `TemplateElement[value.raw=${AUDIT_SQL}]`, message: AUDIT_SQL_MESSAGE },
 ];
 const AUDIT_EXEMPT = {
   selector: "Property[key.name='auditExempt']",
-  message: "auditExempt is only for the anchor runner, the verifier and test fixtures (F-05).",
+  message:
+    "auditExempt is only for the anchor runner, the verifier, test fixtures and @humanagi/db's named writers (F-05, ADR-0044).",
 };
 
 export default tseslint.config(
@@ -118,7 +119,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["services/api/src/db/**/*.ts", "services/api/test/**/*.ts"],
+    files: ["services/api/src/db/**/*.ts", "services/api/test/**/*.ts", "packages/db/src/**/*.ts"],
     rules: { "no-restricted-imports": "off" },
   },
   // The access contract is imported by the browser (F-02): no Node modules, no
@@ -229,9 +230,42 @@ export default tseslint.config(
     },
   },
   {
-    files: ["services/api/src/audit/**/*.ts"],
+    files: ["services/api/src/audit/**/*.ts", "packages/db/src/audit/**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...COLOUR_LITERAL, RESERVED_LITERAL, ...AUDIT_SQL_LITERAL],
+    },
+  },
+  // @humanagi/db (F-08, ADR-0044): only its entry point and its named exempt
+  // writers may hold the audit SQL and auditExempt.
+  {
+    files: ["packages/db/src/**/*.ts"],
+    ignores: [
+      "packages/db/src/audit/**",
+      "packages/db/src/core.ts",
+      "packages/db/src/audited-tx.ts",
+      "packages/db/src/robot-link.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...COLOUR_LITERAL,
+        RESERVED_LITERAL,
+        ...AUDIT_SQL_LITERAL,
+        AUDIT_EXEMPT,
+      ],
+    },
+  },
+  // robot-link (F-08): never its own auditExempt or audit SQL (ADR-0044).
+  {
+    files: ["services/robot-link/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...COLOUR_LITERAL,
+        RESERVED_LITERAL,
+        ...AUDIT_SQL_LITERAL,
+        AUDIT_EXEMPT,
+      ],
     },
   },
   {

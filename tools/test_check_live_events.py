@@ -50,7 +50,7 @@ def test_notify_statement_fails(tmp_path: Path) -> None:
 
 
 def test_the_live_bus_itself_is_allowed(tmp_path: Path) -> None:
-    write(tmp_path, "services/api/src/db/live-pg.ts", 'await c.query(`LISTEN ${ch}`); q.query("SELECT pg_notify($1)");\n')
+    write(tmp_path, "packages/db/src/live-pg.ts", 'await c.query(`LISTEN ${ch}`); q.query("SELECT pg_notify($1)");\n')
     assert run(tmp_path).returncode == 0
 
 

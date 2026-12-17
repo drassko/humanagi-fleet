@@ -4,7 +4,7 @@
 The publisher interface (`LiveBus`, `@humanagi/shared/live`) is the only way
 services publish or subscribe to live events (ADR-0011, CLAUDE.md §2 rule 19),
 so a phase 2 broker can replace LISTEN/NOTIFY without changing callers. Only
-`services/api/src/db/live-pg.ts` may send `pg_notify`, `NOTIFY` or `LISTEN`.
+`packages/db/src/live-pg.ts` (@humanagi/db, ADR-0044; moved there by F-08) may send `pg_notify`, `NOTIFY` or `LISTEN`.
 
 The check looks inside string and template literals only, after removing
 comments, so prose ("LISTEN/NOTIFY") and code such as `app.listen` or
@@ -20,7 +20,7 @@ import re
 import sys
 from pathlib import Path
 
-ALLOWED = {"services/api/src/db/live-pg.ts"}
+ALLOWED = {"packages/db/src/live-pg.ts"}
 SKIP_DIRS = {"node_modules", "dist", "gen", "coverage", ".git", "test", "e2e", "storybook-static"}
 PATTERNS = [
     re.compile(r"pg_notify\s*\(", re.IGNORECASE),

@@ -1,6 +1,6 @@
 # @humanagi/api
 
-The Fastify API (TypeScript): REST `/v1`, and later the WebSocket, the Worker API and the Data API `/data/v1`. Tenant data is reached only through `db.tx` in [`src/db`](src/db) (ADR-0037, [`docs/designs/F-03-tenancy-rls.md`](../../docs/designs/F-03-tenancy-rls.md)).
+The Fastify API (TypeScript): REST `/v1`, and later the WebSocket, the Worker API and the Data API `/data/v1`. Tenant data is reached only through `db.tx`, built in [`src/db`](src/db) on the shared entry point in [`@humanagi/db`](../../packages/db) (ADR-0037, [ADR-0044](../../docs/adr/0044-shared-database-package.md), [`docs/designs/F-03-tenancy-rls.md`](../../docs/designs/F-03-tenancy-rls.md)). The moved files in `src/db` and `src/audit` re-export the package.
 
 ```bash
 pnpm --filter @humanagi/api test       # unit tests
@@ -75,7 +75,7 @@ Design: [`docs/designs/F-31-users-roles-sites.md`](../../docs/designs/F-31-users
 
 Live events tell the console that something changed; the console then fetches the data over REST. They carry IDs only (ADR-0011) and are best-effort: the console reloads a site's data whenever its subscription is (re)established, so nothing depends on an event arriving.
 
-**Publishing.** Every service publishes and subscribes through the `LiveBus` interface (`@humanagi/shared/live`); `tools/check_live_events.py` (CI, `pnpm check:live`) keeps `NOTIFY` and `LISTEN` out of every file but `src/db/live-pg.ts`.
+**Publishing.** Every service publishes and subscribes through the `LiveBus` interface (`@humanagi/shared/live`); `tools/check_live_events.py` (CI, `pnpm check:live`) keeps `NOTIFY` and `LISTEN` out of every file but `packages/db/src/live-pg.ts` (re-exported by `src/db/live-pg.ts`).
 
 - Publish inside the data change's own transaction (`bus.publish(event, q)`): the event is sent only if the transaction commits, and only if its `tenantId` is the transaction's tenant (`LiveTenantMismatch` otherwise).
 - Identical events in one transaction may arrive once; order holds only within one transaction or one publisher.
@@ -127,7 +127,7 @@ Every command, configuration change, credential change made through the platform
 
 A state-changing route that writes nothing to tenant tables (for example a logout) may declare `audit: "none"`, but only if it is listed with a reason in [`src/audit/no-audit-routes.ts`](src/audit/no-audit-routes.ts). The list is reviewed like code; a route that writes must audit, and the commit check refuses it otherwise.
 
-`auditExempt` (the third argument of `db.tx`) is allowed only in `src/audit/` (status bookkeeping by the anchor runner and the verifier) and in test fixtures; lint refuses it anywhere else. Lint also keeps the audit SQL functions and `set_config('app.` out of every module outside `src/db/`.
+`auditExempt` (the third argument of `db.tx`) is allowed only in `src/audit/` (status bookkeeping by the anchor runner and the verifier), in test fixtures, and in `@humanagi/db`'s named methods for robot telemetry and presence (ADR-0044); lint refuses it anywhere else, including in `services/robot-link`. Lint also keeps the audit SQL functions and `set_config('app.` out of every module outside `src/db/` and the package's `core.ts` and `audited-tx.ts`.
 
 ### Changes outside the database
 

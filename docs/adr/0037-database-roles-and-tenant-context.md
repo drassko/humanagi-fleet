@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
-- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below)
 
 ## Context
 
@@ -166,6 +166,21 @@ F-07 ([`docs/designs/F-07-robot-registration.md`](../designs/F-07-robot-registra
 - **An exception:** `app.robot_models` is a platform catalogue with no tenant data and no row-level security, which `humanagi_tenant_rw` may only read.
 - **Enrollment** runs under row-level security for the tenant named in the token; it needs no cross-tenant lookup.
 - **No DELETE** on `app.robots`, `app.robot_certificates` and `app.robot_enrollment_tokens`: they are history.
+
+## Note from F-08 (2026-12-17)
+
+- **The one entry point moves to a shared package.** It now lives in `packages/db` (`@humanagi/db`), as this record's "Revisit when" foresaw ([ADR-0044](0044-shared-database-package.md)). The tenant role is a parameter of the entry point.
+- **Two new roles:**
+  - `humanagi_robot_link_rw`, NOLOGIN: `robot-link`'s tenant role, with access only to commands, robot presence and telemetry, and `app.audit_append`.
+  - `humanagi_robot_link`: the login `robot-link` uses. It holds `humanagi_robot_gateway` (INHERIT) and `humanagi_robot_link_rw` (INHERIT FALSE, SET TRUE).
+- **Three new tenant tables name `humanagi_robot_link_rw` in their policies:** `app.robot_presence`, `app.commands` and `app.telemetry_samples`. They also name `humanagi_tenant_rw` and `humanagi_owner`, as the others do.
+- **Cross-tenant definer functions** are owned by the schema owner and granted only to `humanagi_robot_link`:
+  - `app.robot_link_certificates()`;
+  - `app.robot_link_reset_presence()`;
+  - `app.robot_link_due_commands()`;
+  - `app.robot_link_prune_telemetry()`.
+
+  Each loops over tenants, setting `app.tenant_id` for each.
 
 ## References
 

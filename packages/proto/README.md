@@ -95,7 +95,7 @@ Every v1 robot follows these rules. The simulated robot (`packages/robot-sim`) f
 | reset | the error is cleared |
 | pause, resume, skip POI | immediately |
 
-**The platform side** (F-08 builds it): the default time-to-live is 10 s, and 30 s for dispatch. `issued_at` is stamped by `api` from the install host's wall clock, which NTP adjusts by slewing only after boot. A command is offered again only until it expires, keeping its `command_id`, `issued_at` and `ttl_ms`. `robot-link` sends commands only after it has answered the connection's first `ClockProbe`. The console shows "not confirmed" when no acknowledgement arrives within the time-to-live plus 5 s.
+**The platform side** (F-08's `robot-link` and `api` build it; [`docs/designs/F-08-robot-link.md`](../../docs/designs/F-08-robot-link.md)): the default time-to-live is 10 s, and 30 s for dispatch. `issued_at` is stamped by `api` from the install host's wall clock, which NTP adjusts by slewing only after boot. A command is offered again only until it expires, keeping its `command_id`, `issued_at` and `ttl_ms`. `robot-link` sends commands only after it has answered the connection's first `ClockProbe`. The console shows "not confirmed" when no acknowledgement arrives within the time-to-live plus 5 s.
 
 ## Time
 
@@ -187,7 +187,7 @@ With more than 200 mission files, the robot sends the first 200 and sets `Missio
 ## The freeze rule
 
 - **Until the tag `robot-proto-v1-frozen` exists,** a breaking change passes CI only when one commit both contains `[proto-breaking-approved]` in its message and changes `docs/adr/0041-*.md`. The CI gate (`tools/proto_breaking_gate.py`) checks both, and only then skips `buf breaking`.
-- **The tag is set** at the first connection of a v1 agent or the shim to a non-dev install (F-41 or F-08), or at the first customer install release (F-29), whichever comes first. A GitHub tag ruleset protects it.
+- **The tag is set** at the first connection of a v1 agent or the shim to a non-dev install (F-42, the field cutover of the shim; ADR-0041), or at the first customer install release (F-29), whichever comes first. A GitHub tag ruleset protects it.
 - **After the tag,** CI runs `buf breaking` against both the previous commit and the tag, with no exceptions. A breaking change then needs a new major version, `humanagi.robot.v2` (CLAUDE.md §2 rule 18).
 
 ## Do not

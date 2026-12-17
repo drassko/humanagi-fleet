@@ -129,7 +129,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-16 | Robot control isolation | ROS 2 unreachable from any network | Dual-interface robot; edge agent as sole bridge |
 | NFR-17 | Crash-safe processing | Jobs survive restarts | pg-boss jobs, idempotent workers, retries, dead-letter |
 | NFR-18 | Export delivery to customer storage | ≤ 15 min after a run is analyzed (to confirm) | Export jobs queued at analysis completion; parallel uploads; retries for 24 h |
-| NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | One current certificate per robot, reloaded by `robot-link` and `ingest` at least every 30 s (F-07, ADR-0027 amendment); OAuth tokens revoked in Keycloak |
+| NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | One current certificate per robot, reloaded by `robot-link` and `ingest` at least every 30 s (F-07, ADR-0027 amendment); during a database outage, connected robots stay connected within the limits of ADR-0045; OAuth tokens revoked in Keycloak |
 | NFR-20 | Data API responsiveness | p95 < 500 ms per page (to confirm) | Cursor paging on indexed columns; continuous aggregates; rate limits per credential |
 | NFR-21 | Map change reaches robots | ≤ 1 min after publishing, for online robots | Bundle pushed over the Robot Link config channel; robot acknowledgement shown in the console |
 | NFR-22 | Auto route planning | ≤ 5 s for a route of 100 POIs; ≤ 1 s to re-plan an edited leg (to confirm) | Planning engine on its own high-priority worker queue; route graph and cost grid cached per map version |
@@ -219,14 +219,14 @@ Every connection is opened from the less trusted side towards the platform, and 
 
 | From | To | Allowed | Everything else |
 | --- | --- | --- | --- |
-| Robot edge agent | `robot-link`, `ingest` | gRPC over mutual TLS on two fixed ports | Blocked |
+| Robot edge agent | `robot-link`, `ingest` | gRPC over mutual TLS on two fixed ports; `robot-link` on 8443 of the robot hostname, published on its own network `robot-edge` (ADR-0042, F-08 amendment) | Blocked |
 | Browsers, workers, integrations | `nginx` | HTTPS 443 | Blocked |
 | Platform services | PostgreSQL, object storage | Internal Docker network only | Blocked; data ports never published |
 | Workers | Internet | None by default (optional model downloads through a proxy) | Blocked |
 | Platform | Robots | **Nothing**: no inbound path to robots exists | — |
 | `exporter` | Customer storage endpoints, webhook URLs, cloud sign-in endpoints; SMTP relay | Outbound HTTPS 443 to configured hosts; SMTP 587 to the configured relay | Blocked |
 | `keycloak` | Tenants' identity providers; SMTP relay | HTTPS 443 and LDAPS 636 to configured hosts; SMTP 587 to the configured relay | Blocked |
-| `api`, `robot-link`, `ingest`, data services, `nginx` | Anything outside the platform | **Nothing**: internal-only Docker networks | — |
+| `api`, `robot-link`, `ingest`, data services, `nginx` | Anything outside the platform | **Nothing**: internal-only Docker networks; the published networks (`edge` for `nginx`, `robot-edge` for `robot-link`) have IP masquerade off | — |
 | `provision-broker` | `keycloak` and `postgres` only (its own internal network, shared with `api`, `keycloak` and `postgres`) | HTTPS to Keycloak's admin API; PostgreSQL as `humanagi_provisioner`; it answers only `api`'s client certificate (F-39, ADR-0040) | Blocked |
 
 *Table 8 - Security controls*
@@ -726,9 +726,10 @@ About thirty core entities cover both robot roles, maps and customer integration
 | PlatformGrant | person, role (super admin); created only by the bootstrap command (ADR-0031) | Platform |
 | ConsoleSession | session ID hash, person, authority (platform or tenant), tenant and organization alias, Keycloak session ID, second-factor time, deadlines; verified claims only, no tokens (ADR-0039) | Platform |
 | PersonSettings | person, theme, nav collapsed | Platform |
-| Robot | display name, model, serial, role (inspection or guide), activity status, connectivity, last seen, current certificate, legacy name, retired | Site |
+| Robot | display name, model, serial, role (inspection or guide), current certificate, legacy name, retired | Site |
 | RobotModel | code (GO2-W, A2-W, G1…), footprint, max speed, step height, energy profile (to confirm, input 4), product image | Platform catalogue |
 | RobotCertificate | serial, fingerprint, validity, issued for token; ended (superseded, revoked or retired), by whom; at most one current per robot | Robot |
+| RobotPresence | connected, online lease, last seen, activity, paused, run, error, battery, link type and signal; written by `robot-link` (F-08) | Robot |
 | EnrollmentToken | secret hash, expiry, issued by, cancelled, used, bound public key | Robot |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
 | SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |

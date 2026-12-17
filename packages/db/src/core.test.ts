@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstKeyword } from "./index.js";
+import { firstKeyword } from "./audited-tx.js";
 
 describe("firstKeyword (the statement guard)", () => {
   it.each([

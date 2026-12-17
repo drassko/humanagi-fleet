@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-05 (the decision was taken in the M0/M1 brainstorm, decision 16 in [`docs/designs/RFC-m1-identity-tenancy.md`](../designs/RFC-m1-identity-tenancy.md))
 - **Amends:** CLAUDE.md §2 rule 16 and the design document's Table 8 Audit row (credential changes inside Keycloak are recorded by Keycloak's event store)
+- **Amended by:** F-08 (2026-12-17; see the amendment below)
 
 ## Context
 
@@ -114,6 +115,20 @@ One chain per tenant plus one platform chain, written only by the database, anch
 - A PostgreSQL major upgrade changes jsonb printing (a new hash version).
 - ADR-0027's key handling allows signing anchors, or customers ask for automatic off-host copies.
 - Erasure of a typed `reason` is required (a digest under a new hash version).
+
+## Amendment from F-08 (2026-12-17)
+
+The design of F-08 ([`docs/designs/F-08-robot-link.md`](../designs/F-08-robot-link.md), §4 and §7) amends this record. Nothing above is rewritten.
+
+1. **Robot answers are closing stages.**
+   - A robot command is audited by F-05 §6's rule. The command row and a `requested` row commit together. The robot's answers then close the request as `accepted`, `rejected` or `completed`, and a command that expired unconfirmed closes as `expired`.
+   - There is no `succeeded` row for robot commands.
+2. **The stage set widens.**
+   - The stage CHECK gains `accepted`, `rejected`, `completed` and `expired`.
+   - The correlation CHECK requires `correlates_seq` for every outcome stage: `succeeded`, `failed` and the four new ones.
+   - The change is one-way. The verifier needs no change, because it hashes the stage as text.
+3. **Several outcome rows per request.** A request may have more than one closing row, for example `accepted` then `completed`, or `expired` then a late `accepted`. The one-outcome index stays unique per stage.
+4. **Actors.** `robot-link` writes the robot's answers as actor `robot` and `expired` as actor `system`, with no person.
 
 ## References
 

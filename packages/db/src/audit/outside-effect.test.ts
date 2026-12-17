@@ -5,7 +5,8 @@
  * in test/db/outside-effect.int.test.ts against PostgreSQL.
  */
 import { describe, expect, it } from "vitest";
-import type { AuditEntry, Query } from "../db/index.js";
+import type { Query } from "../audited-tx.js";
+import type { AuditEntry } from "./entry.js";
 import { OutcomeUnrecorded, runOutsideEffect, type TxRunner } from "./outside-effect.js";
 
 const EFFECT = { action: "users.invitation.created" as const, target: { kind: "membership" } };

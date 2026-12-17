@@ -1,7 +1,7 @@
 # F-08 robot-link service
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
+*   **Status:** Building (build phase 1 done). Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
 *   **Date:** 2026-12-17
 *   **Backlog item:** F-08 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1348,6 +1348,36 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
 - `check-isolation.sh` passes with the new probes.
 - `/egm:egm-drift-report` on this design reports no drift that the build notes do not record.
 - The copy of the architecture document on claude.ai has the same edits (a manual step for the author).
+
+## Build notes
+
+### Build phase 1 (2026-12-17)
+
+- **Spike A, TimescaleDB 2.32.3 (`timescale/timescaledb-ha:pg17.12-ts2.32.3`), failed on both points.** Run in a throwaway database with throwaway roles, all dropped afterwards.
+  - Compression is refused on any table with row-level security: "columnstore cannot be used on table with row security".
+  - Background jobs need a LOGIN owner: "Hypertable owner must have LOGIN permission to run background tasks".
+  - Inserts and reads under RLS, as a tenant role with the tenant set, work on the hypertable. A row for another tenant is refused.
+  - A SECURITY DEFINER function owned by a NOLOGIN role can call `public.drop_chunks(...)` (the extension lives in `public`, so the call is schema-qualified). Called by another role, it dropped the expected chunks.
+  - **So target 32 takes both fallbacks:**
+    - no compression policy;
+    - retention of 90 days (about 270 GB at 200 robots, recorded for F-29);
+    - `drop_chunks` through a definer function, `app.robot_link_prune_telemetry()`, which `robot-link` calls at start-up and every 24 h until F-20's worker takes it over.
+- **Spike B, grpc-js 1.14.7, passed.** 200 `SimRobot` streams at 5 Hz, with 10 s client keepalive pings, against a server with keepalive every 10 s and a 5 s timeout, ran for 5 minutes:
+  - about 1,040 messages a second;
+  - no disconnects;
+  - no `ENHANCE_YOUR_CALM`;
+  - 0.04 of a core.
+
+  The test server's memory grew to 377 MB, because `TestLinkServer` keeps a transcript of every message; `robot-link` keeps none. The keepalive values `TestLinkServer` and `SimRobot` use today are the values `LINK_KEEPALIVE` will hold (target 15).
+- **`@humanagi/db`.** The files moved with `git mv`, so their history follows them.
+  - `createCoreDb` returns `tx`, `pool`, `poolConfig` and `close`, declared as function-typed properties, so `api` can destructure them under the `unbound-method` lint rule.
+  - `connectionSettings` and `txPrelude` are exported for services that need them. `txPrelude` refuses a role name that is not a plain identifier.
+  - `PgLiveBus` takes optional `applicationName` and `channels`. A channel not in `LIVE_CHANNELS` is refused, because channel names reach a `LISTEN` statement.
+  - `api` keeps `TX_PRELUDE` as a string constant, its own `createDb`, and re-exports at every moved path.
+- **Gate:**
+  - `pnpm lint`, `typecheck` and `test` pass in every workspace (`packages/db` 35 tests, `api` 414);
+  - `pnpm test:db` passes all 403 database tests in the rebuilt `api-test` image, so the image packs the new package;
+  - `check:docs`, `check:workspaces`, `check:live`, and the `tools/` tests.
 
 ## Review history
 

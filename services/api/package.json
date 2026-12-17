@@ -33,6 +33,7 @@
     "@fastify/swagger": "catalog:",
     "@fastify/type-provider-typebox": "catalog:",
     "@fastify/websocket": "catalog:",
+    "@humanagi/db": "workspace:*",
     "@humanagi/robot-identity": "workspace:*",
     "@humanagi/shared": "workspace:*",
     "fastify": "catalog:",
