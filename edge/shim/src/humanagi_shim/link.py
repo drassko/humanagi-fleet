@@ -207,7 +207,7 @@ class Link:
             self._primary = stream
         self._core.reset_clock()
         self._core.on_link(True)
-        self._log.event("link.connected")
+        self._log.event("link.connected", reason="agent ready")
         reason = "closed"
         try:
             self._opening(stream)

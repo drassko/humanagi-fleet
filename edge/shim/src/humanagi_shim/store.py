@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS runs (
   run_id TEXT NOT NULL,
   file_name TEXT,
   command_id TEXT,
+  ttl_ms INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -84,6 +85,7 @@ class Run:
     run_id: str
     file_name: str | None
     command_id: str | None
+    ttl_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,7 @@ class Store:
         now_wall = self._wall()
         self._x("DELETE FROM commands WHERE created_at < ?", (now_wall - BACKSTOP_MS,))
         self._x("DELETE FROM runs WHERE created_at < ?", (now_wall - BACKSTOP_MS,))
+        self._x("DELETE FROM events WHERE created_at < ?", (now_wall - BACKSTOP_MS,))
         self._x(
             "UPDATE commands SET boot_id = ?, received_mono_ms = ? WHERE boot_id <> ?",
             (self.boot_id, self._mono(), self.boot_id),
@@ -169,24 +172,31 @@ class Store:
     # --- runs ---------------------------------------------------------------
 
     def add_run(
-        self, nav_run_id: str, run_id: str, file_name: str | None, command_id: str | None
+        self,
+        nav_run_id: str,
+        run_id: str,
+        file_name: str | None,
+        command_id: str | None,
+        ttl_ms: int = 0,
     ) -> None:
+        """`ttl_ms` is the dispatch's own time-to-live, kept for its COMPLETED answer (R5)."""
         self._x(
-            """INSERT OR REPLACE INTO runs (nav_run_id, run_id, file_name, command_id, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (nav_run_id, run_id, file_name, command_id, self._wall()),
+            """INSERT OR REPLACE INTO runs
+                 (nav_run_id, run_id, file_name, command_id, ttl_ms, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (nav_run_id, run_id, file_name, command_id, ttl_ms, self._wall()),
         )
 
     def run(self, nav_run_id: str) -> Run | None:
         row = self._one(
-            "SELECT nav_run_id, run_id, file_name, command_id FROM runs WHERE nav_run_id = ?",
+            "SELECT nav_run_id, run_id, file_name, command_id, ttl_ms FROM runs WHERE nav_run_id = ?",
             (nav_run_id,),
         )
         return Run(*row) if row else None
 
     def newest_run(self) -> Run | None:
         row = self._one(
-            "SELECT nav_run_id, run_id, file_name, command_id FROM runs "
+            "SELECT nav_run_id, run_id, file_name, command_id, ttl_ms FROM runs "
             "ORDER BY created_at DESC, rowid DESC LIMIT 1"
         )
         return Run(*row) if row else None

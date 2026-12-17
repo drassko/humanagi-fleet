@@ -117,15 +117,17 @@ def now_timestamp() -> timestamp_pb2.Timestamp:
     return ts
 
 
-def serve(certs: Path, port: int) -> tuple[grpc.Server, FakeLink]:
+def serve(certs: Path, port: int, server_dir: Path | None = None) -> tuple[grpc.Server, FakeLink]:
+    """`server_dir` holds the server's cert.pem and key.pem; robot-link's by default."""
+    server_dir = server_dir or certs / "servers" / "robot-link"
     link = FakeLink()
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
     robot_link_pb2_grpc.add_RobotLinkServicer_to_server(link, server)
     creds = grpc.ssl_server_credentials(
         [
             (
-                (certs / "servers" / "robot-link" / "key.pem").read_bytes(),
-                (certs / "servers" / "robot-link" / "cert.pem").read_bytes(),
+                (server_dir / "key.pem").read_bytes(),
+                (server_dir / "cert.pem").read_bytes(),
             )
         ],
         root_certificates=(certs / "root.pem").read_bytes(),

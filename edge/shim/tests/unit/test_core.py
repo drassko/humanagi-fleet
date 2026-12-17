@@ -105,6 +105,8 @@ def test_a_dispatched_mission_runs_to_the_end_in_order(h: Harness) -> None:
     state = next(p for k, p in end if k == "state")
     assert state.activity == state_pb2.ACTIVITY_IDLE
     assert state.mission_result == common_pb2.MISSION_RESULT_DONE
+    # Idle with a result: the state names the run the result belongs to.
+    assert state.run_id == RUN and state.mission.robot_mission.name == "inspection-a.json"
 
 
 def test_a_result_held_over_from_an_earlier_run_is_not_reported_again(h: Harness) -> None:
@@ -315,3 +317,65 @@ def test_events_sent_shortly_before_a_link_drop_are_sent_again(h: Harness) -> No
     h.core.link_ready()
     again = [p[1] for k, p in h.drain() if k == "event"]
     assert [e.type for e in again] == [E.EVENT_TYPE_MISSION_STARTED]
+
+
+def test_a_link_opened_on_the_stored_status_never_carries_the_old_error_id(
+    tmp_path: Path,
+) -> None:
+    first = make_harness(tmp_path)
+    online(first)
+    first.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=20))
+    old = [p for k, p in first.drain() if k == "state"][-1].error.error_id
+    first.store.close()
+    second = make_harness(tmp_path, boot_id="boot-2", clocks=first.clocks)
+    second.core.on_agent(True)
+    # The link may open on the stored live status, before any fresh status.
+    assert second.core.ready_to_link()
+    second.core.on_link(True)
+    snap, _ = second.core.opening()
+    assert snap.error.error_id and snap.error.error_id != old
+    second.core.link_ready()
+    order = kinds(second.drain())
+    cleared = order.index("event:EVENT_TYPE_ERROR_CLEARED")
+    assert order[cleared + 1] == "event:EVENT_TYPE_ERROR_RAISED"
+    accept_clock(second)
+    stale = command("r1", "reset", float(second.clocks.wall), revision=old, person="p")
+    second.core.on_command(stale, second.clocks.mono)
+    assert acks(second.drain())[0].reject_reason == R.REJECT_REASON_REVISION_MISMATCH
+    # The fresh status that follows does not rotate the error_id again.
+    second.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=21))
+    assert second.core.opening()[0].error.error_id == snap.error.error_id
+
+
+def test_replayed_events_go_ahead_of_anything_queued_since_the_link_came_up(h: Harness) -> None:
+    h.core.on_agent(True)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=30))
+    h.core.on_link(True)
+    h.core.opening()
+    h.core.on_status(status(state=S.EMERGENCY_STOP, battery_soc=50, timestamp=31))
+    h.core.link_ready()
+    order = kinds(h.drain())
+    assert order[0] == "event:EVENT_TYPE_ERROR_RAISED" and "state" in order[1:]
+
+
+def test_the_dispatch_keeps_its_own_time_to_live_for_its_completed_answer(h: Harness) -> None:
+    online(h)
+    dispatch(h)
+    h.core.take_for_agent(0)
+    h.core.on_command_result(nav.CommandResult(request_id="c1", success=True, run_id="nav-1"))
+    run = h.store.run("nav-1")
+    assert run is not None and run.ttl_ms == 30_000
+
+
+def test_the_seven_day_backstop_also_removes_old_events(tmp_path: Path) -> None:
+    import sqlite3
+
+    first = make_harness(tmp_path)
+    online(first)
+    first.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=40))
+    first.store.close()
+    first.clocks.wall += 8 * 24 * 3600 * 1000
+    second = make_harness(tmp_path, boot_id="boot-2", clocks=first.clocks)
+    second.store.close()
+    with sqlite3.connect(tmp_path / "state.db") as db:
+        assert db.execute("SELECT count(*) FROM events").fetchone()[0] == 0

@@ -7,8 +7,10 @@ same harness from packages/robot-sim (shim-conformance.test.ts).
 
 from __future__ import annotations
 
-import socket
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 from humanagi.robot.v1 import commands_pb2, events_pb2, state_pb2
@@ -38,23 +40,38 @@ def test_gateway_link_up(rig: Rig) -> None:
     pytest.fail("the agent never logged 'gateway link up'")
 
 
+def listening_addresses(port: int) -> set[str]:
+    """The local addresses with a TCP socket listening on `port`."""
+    if sys.platform.startswith("linux"):
+        found = set()
+        for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+            try:
+                lines = Path(table).read_text().splitlines()[1:]
+            except FileNotFoundError:
+                continue
+            for line in lines:
+                local, state = line.split()[1], line.split()[3]
+                address, hex_port = local.split(":")
+                if state == "0A" and int(hex_port, 16) == port:  # 0A: LISTEN
+                    found.add(address)
+        # Little-endian hex: 0100007F is 127.0.0.1.
+        return {
+            ".".join(str(int(a[i : i + 2], 16)) for i in (6, 4, 2, 0)) if len(a) == 8 else a
+            for a in found
+        }
+    out = subprocess.run(
+        ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fn"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    return {line[1:].rsplit(":", 1)[0] for line in out.splitlines() if line.startswith("n")}
+
+
 def test_loopback_only(rig: Rig) -> None:
-    """The shim listens on 127.0.0.1 only (G1, rule 1)."""
+    """The shim's listening sockets are all on 127.0.0.1 (G1, rule 1)."""
     shim_port = int((rig.work / "ports").read_text().split()[0])
-    addresses = {
-        info[4][0]
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-        if not str(info[4][0]).startswith("127.")
-    }
-    with socket.socket() as s:
-        s.settimeout(1)
-        assert s.connect_ex(("127.0.0.1", shim_port)) == 0
-    if not addresses:
-        pytest.skip("no address other than loopback on this machine")
-    for address in addresses:
-        with socket.socket() as s:
-            s.settimeout(1)
-            assert s.connect_ex((str(address), shim_port)) != 0, f"reachable on {address}"
+    assert listening_addresses(shim_port) == {"127.0.0.1"}
 
 
 def test_opening_order_and_identity(rig: Rig) -> None:

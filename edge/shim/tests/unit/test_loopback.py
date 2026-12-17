@@ -96,3 +96,35 @@ def test_r5_periods_restart_after_a_reboot(tmp_path: Path) -> None:
     rebooted = Store(tmp_path / "s.db", "boot-b", mono=lambda: 5, wall=lambda: 10**12)
     rebooted.start_up()
     assert rebooted.remembered("c2") == b"ack2"
+
+
+def test_a_new_channel_replacing_a_live_one_is_handled_as_a_drop(
+    gateway: tuple[Harness, nav_grpc.NavigationServiceStub],
+) -> None:
+    from humanagi.robot.v1 import commands_pb2
+
+    from .test_core import acks, dispatch, online
+
+    h, stub = gateway
+    hold_first, hold_second = threading.Event(), threading.Event()
+
+    def requests(hold: threading.Event) -> Iterator[nav.RobotMessage]:
+        yield nav.RobotMessage(hello=nav.Hello(robot_id="HGI-TEST", agent_version="9.9"))
+        hold.wait(10)
+
+    first = stub.CommandChannel(requests(hold_first), metadata=meta(SECRET))
+    next(first)
+    online(h)
+    dispatch(h)
+    assert h.core._slot == "c1"
+    second = stub.CommandChannel(requests(hold_second), metadata=meta(SECRET))
+    next(second)
+    answer = acks(h.drain())[0]
+    assert answer.reject_reason == commands_pb2.REJECT_REASON_ROBOT_ERROR
+    assert h.core._slot is None and h.core.agent_connected
+    events = [line for line in h.logs() if line["event"] == "agent.disconnected"]
+    assert events and "agent_version" in events[0]
+    hold_first.set()
+    hold_second.set()
+    first.cancel()
+    second.cancel()

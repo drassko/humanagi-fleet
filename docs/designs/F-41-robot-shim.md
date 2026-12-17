@@ -323,7 +323,7 @@ F-42 installs the shim. F-41 defines what is installed:
   - The first `CommandChannel` or `UpdateStatus` call stores the SHA-256 of its `x-robot-secret` value (the pinned secret). Later calls must match it, or get `UNAUTHENTICATED` and a log line, never the secret.
   - `x-api-key` is ignored: it is a shared pilot key and proves nothing.
   - The pilot authenticated the agent the same way, pinning the secret at first contact (`ROBOT_ONBOARDING.md` §1). F-42 replaces this first-use pin with a pin taken at install (Risks).
-- **One agent at a time:** a second `CommandChannel` replaces the first, which is closed.
+- **One agent at a time:** a second `CommandChannel` replaces the first, which is closed. The replacement is handled as a drop of the first channel: its pending commands are answered `ROBOT_ERROR`, the command slot is freed, and it is a gap.
 - **Headers:** the `CommandChannel` handler sends its response headers as soon as it has read the agent's `Hello`, before any upstream connection, because the agent waits for them (`command_channel.py`, `initial_metadata()`).
 
 ### 4. The link to `robot-link`
@@ -434,7 +434,7 @@ F-42 installs the shim. F-41 defines what is installed:
 **Live and replayed statuses:**
 - A status whose `age_ms` is under 10 s is live. It updates the current state that the gate and `StateSnapshot` use.
 - A status whose `age_ms` is 10 s or more is replayed: the agent replaying its journal after the shim was down. It produces events, but never changes the current state. This is the pilot gateway's rule ("A status older than the gateway's live threshold updates run records only", `navigation_service.proto`, `age_ms`).
-- The newest live status is also kept in the store, with its wall-clock receive time. After a restart, the shim uses it as the current state while it is under 10 s old, so it can connect without waiting for the agent's next status.
+- The newest live status is also kept in the store, with its wall-clock receive time. After a restart, the shim uses it as the current state while it is under 10 s old, so it can connect without waiting for the agent's next status. A gap that no fresh status has settled yet is settled on this stored status when the link opens, before the `StateSnapshot`: if the robot was latched, the old error is cleared and a new `error_id` raised. So the `error_id` from before a gap is never reported or accepted.
 
 **Run IDs:**
 - The nav stack's run ID comes from `CommandResult.run_id` ("StartMission only: the run the nav stack created").
@@ -513,8 +513,8 @@ SQLite at `STATE_DB`, written with `synchronous=FULL`. The kernel's `boot_id` is
 | Table | Columns | Purpose |
 | --- | --- | --- |
 | `commands` | `command_id` (key), `ttl_ms`, `answer` (the latest ack), `boot_id`, `received_mono_ms`, `created_at` | R5 across restarts |
-| `runs` | `nav_run_id` (key), `run_id`, `file_name`, `command_id`, `created_at` | run attribution; `COMPLETED` for a dispatch after a restart |
-| `events` | `event_id` (key), `body`, `boot_id`, `mono_ms`, `sent` (wall-clock ms, or null), `created_at` | the 24-hour buffer (R9) |
+| `runs` | `nav_run_id` (key), `run_id`, `file_name`, `command_id`, `ttl_ms` (the dispatch's own), `created_at` | run attribution; `COMPLETED` for a dispatch after a restart, remembered for the dispatch's own time-to-live |
+| `events` | `event_id` (key), `body`, `boot_id`, `mono_ms`, `sent` (wall-clock ms, or null), `created_at` | the 24-hour buffer (R9); rows older than 7 days go at start-up, as for `commands` and `runs` |
 | `meta` | `key`, `value`: the pinned secret's SHA-256; the last `error_id`; the newest live status with its receive time | the pin; `ERROR_CLEARED` after a gap; current state right after a restart |
 
 **Rules:**
@@ -633,9 +633,9 @@ Each exemption's reason is added to its scenario's `description`. `SimRobot` sti
 
 **Python integration tests** (`edge/shim/tests/integration/`) cover only what no scenario covers. They run against `fake_link.py`, a Python stand-in for `robot-link` built on the generated v1 stubs. It records messages, sends commands or clock samples on request, and uses `.certs/servers/robot-link/cert.pem`, `key.pem` and `.certs/root.pem`, as `TestLinkServer` does in `scenario.ts`:
 - `test_tls13`: a relay between the agent and the shim reads the first record from the shim. That record must be a handshake (type `0x16`) holding a ServerHello (handshake type `0x02`) whose extensions contain `00 2b 00 02 03 04` (`supported_versions`: TLS 1.3); otherwise the test fails;
-- `test_identity`: `.certs/negatives/no-uri-san` and `two-uri-sans` are refused, and a URI SAN with a robot ID that is not a UUID is refused;
-- `test_link_tls`: the link refuses `robot-link` certificates from `.certs/negatives/wrong-ca` and `expired`, and a server certificate whose name does not match;
-- `test_loopback_only`: the shim's listening sockets are all on `127.0.0.1`;
+- `test_identity`: no URI SAN and two URI SANs are refused, and a URI SAN with a robot ID that is not a UUID is refused (built as unit tests in `test_certs.py`; see Build notes);
+- `test_link_tls`: the link refuses a server certificate from another CA, an expired one, and one whose name does not match, each otherwise identical to a good certificate that it accepts (`test_link_tls.py`, with throwaway CAs; see Build notes);
+- `test_loopback_only`: the shim's listening sockets are all on `127.0.0.1` (read from `/proc/net/tcp` on Linux, `lsof` on macOS);
 - `test_gateway_link_up`: the agent logs "gateway link up";
 - `test_new_error_id_after_restart` and `test_new_error_id_after_agent_drop` (G4);
 - `test_agent_gone` (CUJ 7);
@@ -1184,6 +1184,27 @@ The work is done in three phases. Each phase is committed separately after the a
 - **Gate:**
   - **The `edge-shim` job's steps, run locally on Python 3.8 and 3.10:** ruff, mypy strict on `src` and `tests`, 48 unit tests, 9 integration tests, and all 14 conformance scenarios through the agent's real code, with the agent running on that Python.
   - **The repository:** `pnpm lint`, `typecheck` and `test`; robot-sim 123 tests, with the 14 shim scenarios skipped there because `SHIM_PYTHON` is not set; `check:docs`; `check:workspaces`.
+
+### Drift fixes (2026-12-17)
+
+A drift check of this design against the Phase 1–3 code found 13 differences. The code was changed where the design was right, and the design where the code was.
+
+- **Code changed:**
+  - **The old `error_id` after a gap.** The link could open on the stored live status and report, or accept a reset naming, the `error_id` from before the gap until the agent's next status. The agent sends a status only on a change or every 5 s, so the gap is now settled when the link opens (§6, `Core._settle_gap`), not by waiting for a status. Waiting delayed the link by up to 5 s and broke `offline-modes`, whose `close` step is a gap for the shim. Unit test: `test_a_link_opened_on_the_stored_status_never_carries_the_old_error_id`; removing the settle step fails it.
+  - **A replaced `CommandChannel`** is handled as a drop of the old channel (§3). Commands the old writer took were already pending, so they are answered `ROBOT_ERROR`. Unit test: `test_a_new_channel_replacing_a_live_one_is_handled_as_a_drop`.
+  - **The run ID with a result.** The nav stack clears `run_id` as it sets the result, so an idle `StateSnapshot` with a result now names the newest run and its mission file.
+  - **R2 order.** `link_ready` puts the replayed events ahead of anything queued since the link came up.
+  - **The dispatch's `COMPLETED` answer** is remembered for the dispatch's own time-to-live (`runs.ttl_ms`), not a fixed 30 s.
+  - **The 7-day backstop** also removes old `events` rows.
+  - **Log fields** as in §9: `agent.disconnected` carries `agent_version`, and `link.connected` carries `reason` (`agent ready`).
+  - **`test_link_tls`** was missing. robot-sim's `.certs/negatives/wrong-ca` and `expired` are client certificates without the `robot-link` name, so they would fail on the name and prove nothing about the CA or expiry checks. Signing an expired server certificate with the development CA would need its key. The test makes throwaway CAs instead, so each bad certificate differs from the good one in one way only.
+  - **`test_loopback_only`** reads the listening sockets instead of probing the machine's other addresses, so it no longer skips on a machine without one.
+- **Design corrected to match the code:**
+  - **Module split.** `mapper.py` holds the pure mapping functions. The tracker (previous and live status, run attribution, events, `error_id`), the command slot, pending commands and the mapping of the agent's answers are in `core.py`, under its one lock. `gate.py` holds R1's checks, expiry and the verb of a command. Targets 17 and 18 describe the same work split differently.
+  - **Queue names.** `Core.take_outbox()` and `Core.take_for_agent()`, not `outbox()` and `to_agent()`.
+  - **Test files.** Unit tests are in `test_core.py` (the core, including the order of event, ack, then state), `test_modules.py` (store, clock, inventory, events, gate, logs, and the v1 import check), `test_certs.py` (identity and loopback certificates, built in the test rather than taken from `.certs/negatives`) and `test_loopback.py`. Integration tests are in `test_agent_through_shim.py` and `test_link_tls.py`.
+  - **The conformance adapter** is the function `startShimRobot(options)` in `shim.ts`, which returns the `RobotUnderTest`; the text's `ShimRobot` means it. The harness's `start` operation carries the certificate directory and the mission files.
+- **Gate:** on Python 3.8 and 3.10, ruff, mypy strict, 53 unit tests and 13 integration tests; all 14 conformance scenarios, three runs in a row.
 
 ## Review history
 

@@ -161,11 +161,17 @@ class Gateway(nav_grpc.NavigationServiceServicer):
             return
         # The agent waits for the headers before it goes on (command_channel.py).
         context.send_initial_metadata(())
+        version = first.hello.agent_version if first.HasField("hello") else ""
         with self._stream_lock:
+            replaced = self._core.agent_connected
             self._stream_id += 1
             mine = self._stream_id
-        version = first.hello.agent_version if first.HasField("hello") else ""
-        self._core.on_agent(True, version)
+            if replaced:
+                # A new channel replaces a live one: the old one is handled as a
+                # drop, so its pending commands are answered and the slot is freed.
+                self._core.on_agent(False)
+                self._log.event("agent.disconnected", agent_version=self._core.agent_version)
+            self._core.on_agent(True, version)
         self._log.event("agent.connected", agent_version=version)
         done = threading.Event()
 
@@ -193,9 +199,12 @@ class Gateway(nav_grpc.NavigationServiceServicer):
                     yield self._core.tick()
                 yield from commands
         finally:
-            if mine == self._stream_id:
-                self._core.on_agent(False)
-                self._log.event("agent.disconnected")
+            with self._stream_lock:
+                last = mine == self._stream_id
+                if last:
+                    self._core.on_agent(False)
+            if last:
+                self._log.event("agent.disconnected", agent_version=self._core.agent_version)
 
 
 def serve(core: Core, store: Store, log: EventLog, cert_dir: Path, address: str) -> grpc.Server:

@@ -200,15 +200,20 @@ class Core:
     def opening(self) -> tuple[state_pb2.StateSnapshot, missions_pb2.MissionInventory]:
         """The StateSnapshot and MissionInventory that follow Hello and ClockProbe (R2)."""
         with self._lock:
+            self._settle_gap()
             self._inventory.scan()
             snap = self._snapshot()
             self._last_state = mapper.without_pose(snap)
             return snap, self._inventory_msg()
 
     def link_ready(self) -> None:
-        """After the opening: the unsent events are replayed (R9)."""
+        """After the opening: the unsent events are replayed (R9), ahead of
+        anything queued since the link came up."""
         with self._lock:
+            queued = list(self._q.outbox)
+            self._q.outbox.clear()
             self._flush_events()
+            self._q.outbox.extend(queued)
 
     def event_sent(self, eid: str) -> None:
         with self._lock:
@@ -432,6 +437,35 @@ class Core:
 
     # --- helpers (called with the lock held) ---------------------------------
 
+    def _settle_gap(self) -> None:
+        """A gap not yet settled by a fresh status is settled on the stored one.
+
+        The link may open on the stored live status (under 10 s old). The
+        error_id from before the gap is never reported or accepted: if the robot
+        was latched, the old error is cleared and a new one raised before the
+        StateSnapshot, as the next status would do (Technical Plan §6). The
+        events are replayed after the opening (R9).
+        """
+        if not self._gap or self._live is None:
+            return
+        self._gap = False
+        ns = self._live
+        latched_now = mapper.is_latched(ns)
+        latched_before = self._prev is not None and mapper.is_latched(self._prev)
+        if self._error_id and (latched_now or latched_before):
+            self._store_error_event(E.EVENT_TYPE_ERROR_CLEARED, ns)
+            self._set_error(None)
+        if latched_now:
+            self._set_error(str(uuid.uuid4()))
+            self._store_error_event(E.EVENT_TYPE_ERROR_RAISED, ns, mapper.cut(ns.error_message))
+
+    def _store_error_event(self, kind: int, ns: nav.NavigationStatus, reason: str = "") -> None:
+        eid = event_id(self.robot_id, kind, int(ns.timestamp), self._error_id or "")
+        self._events.add(
+            events_pb2.Event(event_id=eid, type=kind, reason=reason),  # type: ignore[arg-type]
+            0,
+        )
+
     def _set_error(self, error_id: str | None) -> None:
         self._error_id = error_id
         if error_id:
@@ -442,7 +476,11 @@ class Core:
     def _bind_run(self, nav_run_id: str, p: Pending) -> None:
         if self._store.run(nav_run_id) is None:
             self._store.add_run(
-                nav_run_id, p.run_id, p.cmd.dispatch.robot_mission_name, p.cmd.command_id
+                nav_run_id,
+                p.run_id,
+                p.cmd.dispatch.robot_mission_name,
+                p.cmd.command_id,
+                p.cmd.ttl_ms,
             )
 
     def _platform_run(self, nav_run_id: str) -> str:
@@ -468,7 +506,7 @@ class Core:
         if run is None or not run.command_id:
             return
         stored = self._store.remembered(run.command_id)
-        ttl = 30_000
+        ttl = run.ttl_ms
         if stored is not None:
             previous = commands_pb2.CommandAck.FromString(stored)
             if previous.state == R.ACK_STATE_COMPLETED:
@@ -546,7 +584,13 @@ class Core:
 
     def _snapshot(self) -> state_pb2.StateSnapshot:
         ns = self._live if self._live is not None else nav.NavigationStatus()
-        run = self._store.run(ns.run_id) if ns.run_id else None
+        if ns.run_id:
+            run = self._store.run(ns.run_id)
+        elif ns.mission_result:
+            # Idle with a result: the result belongs to the newest run.
+            run = self._store.newest_run()
+        else:
+            run = None
         mission: missions_pb2.RobotMissionFile | None = None
         if run is not None and run.file_name:
             listed = self._inventory.listed(run.file_name)
