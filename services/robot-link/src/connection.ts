@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { status, type ServerDuplexStream } from "@grpc/grpc-js";
-import type { Envelope, Pose } from "@humanagi/proto";
+import type { CommandAck, Envelope, Pose } from "@humanagi/proto";
 import type { Logger } from "@humanagi/shared";
 import type { PeerIdentity } from "./certs/identity.js";
 import type { PresenceSink, PresenceTarget } from "./presence.js";
@@ -32,6 +32,10 @@ export interface ConnectionDeps {
   now?: () => Date;
   /** Called once when the stream ends, for whatever reason. */
   onEnd: (c: Connection, reason: string) => void;
+  /** Called once when the stream becomes ready: queued commands may be sent (F-08 §7). */
+  onReady?: (c: Connection) => void;
+  /** Called with each CommandAck from the robot. */
+  onAck?: (c: Connection, ack: CommandAck) => void;
 }
 
 export class Connection {
@@ -39,6 +43,10 @@ export class Connection {
   readonly openedAt = Date.now();
   ready = false;
   latestPose: Pose | undefined;
+  /** Commands sent on this stream; each is sent once per stream (F-08 §7). */
+  readonly sentCommands = new Set<string>();
+  /** Each sent command's correlation ID, for the logs and its audit rows. */
+  readonly correlations = new Map<string, string>();
   private open = true;
   /** The reason given to close(); the call's own error event must not replace it. */
   private closing: string | undefined;
@@ -188,6 +196,7 @@ export class Connection {
       if (!this.ready) {
         this.ready = true;
         this.deps.presence.connected(this.target);
+        this.deps.onReady?.(this);
       }
       return;
     }
@@ -199,9 +208,13 @@ export class Connection {
       this.latestPose = envelope.pose;
       return;
     }
-    if (envelope.event || envelope.inventory || envelope.ack) {
+    if (envelope.ack) {
+      this.deps.onAck?.(this, envelope.ack);
+      return;
+    }
+    if (envelope.event || envelope.inventory) {
       // Counted only: events and the inventory are not stored or published (R9;
-      // F-08 Non-Goals). Command answers are handled from build phase 3.
+      // F-08 Non-Goals).
       return;
     }
     // A body robot-link does not handle, or an unknown one: logged once per stream (R11).

@@ -107,6 +107,8 @@ describe("consoleCan", () => {
         "fleet.view",
         // F-07: robots at their sites; issuing enrollment tokens is the tenant admin's.
         "robots.manage",
+        // F-08: commands to robots at their sites.
+        "robots.command",
       ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],
@@ -115,7 +117,8 @@ describe("consoleCan", () => {
         "site-manager-all": [siteLevel, []],
         "two-grants": [siteLevel, []],
         // F-09: every tenant role views its sites.
-        operator: [["fleet.view"], []],
+        // F-08: operators also command robots.
+        operator: [["fleet.view", "robots.command"], []],
         analyst: [["fleet.view"], []],
         viewer: [["fleet.view"], []],
       };

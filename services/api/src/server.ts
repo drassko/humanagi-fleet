@@ -33,6 +33,7 @@ import { sitePeopleRoutes } from "./routes/site-people.js";
 import { siteRoutes } from "./routes/sites.js";
 import { enrollmentRoutes } from "./routes/enrollment.js";
 import { robotTokenRoutes } from "./routes/robot-tokens.js";
+import { commandRoutes } from "./routes/commands.js";
 import { robotRoutes } from "./routes/robots.js";
 import type { SignerOrMissing } from "./robots/signer.js";
 import { LiveHub } from "./live/hub.js";
@@ -224,6 +225,7 @@ export async function buildServer({
   // F-07: robots, enrollment tokens and enrollment.
   const signer = robots.signer ?? { missing: "no robot CA configured" };
   await app.register(robotRoutes({ bus, now }));
+  await app.register(commandRoutes({ bus, now }));
   await app.register(
     robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),
   );

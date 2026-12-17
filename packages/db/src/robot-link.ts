@@ -117,6 +117,29 @@ export async function resetPresence(client: DedicatedClient): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
+/** A queued command, across tenants (app.robot_link_due_commands()). */
+export interface DueCommand {
+  tenantId: string;
+  robotId: string;
+  commandId: string;
+  expiresAt: Date;
+}
+
+export async function dueCommands(client: DedicatedClient): Promise<DueCommand[]> {
+  const rows = await client.query<{
+    out_tenant_id: string;
+    out_robot_id: string;
+    out_id: string;
+    out_expires_at: Date;
+  }>("SELECT * FROM app.robot_link_due_commands()");
+  return rows.map((r) => ({
+    tenantId: r.out_tenant_id,
+    robotId: r.out_robot_id,
+    commandId: r.out_id,
+    expiresAt: r.out_expires_at,
+  }));
+}
+
 /** The presence columns robot-link may set; undefined leaves a column unchanged. */
 export interface PresenceChange {
   robotId: string;

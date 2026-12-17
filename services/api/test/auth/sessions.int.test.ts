@@ -599,6 +599,27 @@ describe("the permission matrix (§14)", () => {
       siteManager: 200,
       viewer: 200,
     },
+    // F-08 commands: robots.command is held by the tenant admin and the site
+    // manager (and the operator) at the robot's site. The POST runs first: the
+    // tenant admin queues the command (202), the site manager repeats the same
+    // request and gets the stored command (200).
+    "POST /v1/sites/:siteId/robots/:robotId/commands": {
+      ...signedIn(403),
+      tenantAdmin: 202,
+      siteManager: 200,
+    },
+    "GET /v1/sites/:siteId/robots/:robotId/commands": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "GET /v1/sites/:siteId/robots/:robotId/commands/:commandId": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
     "GET /v1/robot-enrollment/ca": all(503),
     "POST /v1/robot-enrollment": all(503),
     // Run after the routes above: the tenant admin retires the robot; it then
@@ -616,6 +637,7 @@ describe("the permission matrix (§14)", () => {
     },
   };
 
+  const MATRIX_COMMAND = "6f0b9a0c-0000-4000-8000-0000000000c1";
   /** Request bodies of the routes that need one, keyed "METHOD url". */
   let targetEmail = "";
   const PAYLOADS: Record<string, unknown> = {
@@ -669,6 +691,10 @@ describe("the permission matrix (§14)", () => {
       return { toSiteId: matrixOtherSite };
     },
     "POST /v1/robot-enrollment": { token: "hfe1.matrix", csr: "matrix" },
+    "POST /v1/sites/:siteId/robots/:robotId/commands": {
+      commandId: MATRIX_COMMAND,
+      verb: "stop_request",
+    },
   };
   let matrixModelId = "";
   let matrixOtherSite = "";
@@ -747,6 +773,7 @@ describe("the permission matrix (§14)", () => {
         .replace(":personId", target.personId)
         .replace(":membershipId", membershipId)
         .replace(":robotId", matrixRobot.robotId)
+        .replace(":commandId", MATRIX_COMMAND)
         .replace(
           ":grantId",
           method === "DELETE" && url.startsWith("/v1/sites/")
@@ -772,16 +799,19 @@ describe("the permission matrix (§14)", () => {
     // Logout ends the session, so it runs last.
     // Removing the target runs after the routes that use it; logout ends the session, so it runs last.
     // F-07: retiring the robot, then moving it, run after the other robot routes.
+    // F-08: queueing the command runs first, so the command reads find it.
     const rank = (r: { method: string; url: string }) =>
-      r.url === "/v1/auth/logout"
-        ? 3
-        : r.method === "DELETE" && r.url === "/v1/people/:personId"
-          ? 1
-          : r.url.endsWith("/retire")
-            ? 1.5
-            : r.url.endsWith("/move")
-              ? 1.6
-              : 0;
+      r.method === "POST" && r.url.endsWith("/commands")
+        ? -1
+        : r.url === "/v1/auth/logout"
+          ? 3
+          : r.method === "DELETE" && r.url === "/v1/people/:personId"
+            ? 1
+            : r.url.endsWith("/retire")
+              ? 1.5
+              : r.url.endsWith("/move")
+                ? 1.6
+                : 0;
     const ordered = [...routes].sort((x, y) => rank(x) - rank(y));
     const failures: string[] = [];
     for (const route of ordered) {

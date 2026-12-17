@@ -10,6 +10,7 @@ import {
   resetTenantTables,
   rowBuilders,
   SEED,
+  seedCommands,
   seedPresence,
   seedTwoTenants,
   type Seeded,
@@ -42,6 +43,7 @@ beforeEach(async () => {
   await resetTenantTables(superuser);
   seed = await seedTwoTenants(platform, db);
   await seedPresence(superuser, seed);
+  await seedCommands(superuser, seed);
 });
 
 /**
@@ -72,13 +74,15 @@ const NO_DELETE = new Set([
   "robot_certificates",
   "robot_enrollment_tokens",
   "robot_presence",
+  "commands",
 ]);
 
 /**
  * Tenant tables api's tenant role may read but not update (F-08: robot-link
- * writes presence). An UPDATE on them is refused outright (42501).
+ * writes presence and moves command states). An UPDATE on them is refused
+ * outright (42501).
  */
-const NO_UPDATE = new Set(["robot_presence"]);
+const NO_UPDATE = new Set(["robot_presence", "commands"]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {
   return db.tx(

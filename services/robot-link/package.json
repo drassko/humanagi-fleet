@@ -5,7 +5,8 @@
   "type": "module",
   "main": "./src/main.ts",
   "exports": {
-    ".": "./src/main.ts"
+    ".": "./src/main.ts",
+    "./repo": "./src/repo.ts"
   },
   "scripts": {
     "start": "node --import tsx src/main.ts",

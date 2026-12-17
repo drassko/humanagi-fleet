@@ -555,6 +555,9 @@ importers:
       '@humanagi/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@humanagi/proto':
+        specifier: workspace:*
+        version: link:../../packages/proto
       '@humanagi/robot-identity':
         specifier: workspace:*
         version: link:../../packages/robot-identity
@@ -583,6 +586,9 @@ importers:
         specifier: 'catalog:'
         version: 8.14.1
     devDependencies:
+      '@humanagi/robot-link':
+        specifier: workspace:*
+        version: link:../robot-link
       '@humanagi/robot-sim':
         specifier: workspace:*
         version: link:../../packages/robot-sim

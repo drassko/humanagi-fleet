@@ -45,6 +45,20 @@ describe("live event schema", () => {
     expect(channelOf("robot.state")).toBe("hf_live_robot");
   });
 
+  it("carries robot.command.* with its command, and commandId on nothing else (F-08)", () => {
+    const event: LiveEvent = {
+      ...EVENT,
+      type: "robot.command.queued",
+      robotId: "0b000000-0000-4000-8000-000000000001",
+      commandId: "c0000000-0000-4000-8000-000000000001",
+    };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("robot.command.changed")).toBe("hf_live_robot");
+    expect(() =>
+      encodeLiveEvent({ ...EVENT, commandId: "c0000000-0000-4000-8000-000000000001" }),
+    ).toThrow();
+  });
+
   it("refuses unknown fields, bad IDs and unknown types", () => {
     expect(() => encodeLiveEvent({ ...EVENT, extra: 1 } as LiveEvent)).toThrow();
     expect(() => encodeLiveEvent({ ...EVENT, siteId: "x" })).toThrow();

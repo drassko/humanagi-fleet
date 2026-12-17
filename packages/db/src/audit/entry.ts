@@ -4,7 +4,7 @@
  * programming error: `AuditEntryInvalid`, answered as a 500.
  */
 import { Value } from "typebox/value";
-import { actionSpec, type AuditAction, type Stage } from "./actions.js";
+import { actionSpec, OUTCOME_STAGES, type AuditAction, type Stage } from "./actions.js";
 
 export interface AuditEntry {
   action: AuditAction;
@@ -69,7 +69,7 @@ export function checkEntry(entry: AuditEntry): CheckedEntry {
   if (entry.reason !== undefined && [...entry.reason].length > REASON_MAX_CHARS) {
     throw new AuditEntryInvalid(`Reason is longer than ${REASON_MAX_CHARS} characters`);
   }
-  const needsRequest = stage === "succeeded" || stage === "failed";
+  const needsRequest = (OUTCOME_STAGES as readonly string[]).includes(stage);
   if (needsRequest !== (entry.correlatesSeq !== undefined)) {
     throw new AuditEntryInvalid(
       needsRequest

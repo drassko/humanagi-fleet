@@ -281,7 +281,25 @@ export const rowBuilders: Record<
     sql: `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id) VALUES ($1, $2, $3)`,
     params: [tenantId, tenantOf(seed, tenantId).robotId, tenantOf(seed, tenantId).siteIds[0]],
   }),
+  // F-08: api queues commands (INSERT and SELECT only; no UPDATE or DELETE).
+  commands: (seed, tenantId) => ({
+    sql: COMMAND_INSERT,
+    params: [tenantId, randomUUID(), tenantOf(seed, tenantId).robotId, seed.persons.p1],
+  }),
 };
+
+/** A queued synthetic pause command: $1 tenant, $2 command ID, $3 robot, $4 issued by. */
+const COMMAND_INSERT = `INSERT INTO app.commands (tenant_id, id, robot_id, verb, payload, issued_at,
+    ttl_ms, expires_at, requested_seq, request_hash, issued_by, correlation_id)
+  VALUES ($1, $2, $3, 'pause', '\\x0a00'::bytea, now(), 10000, now() + interval '10 seconds', 1,
+    ${RANDOM_32}, $4, 'synthetic') RETURNING id`;
+
+/** One queued command per seeded robot (F-08), written as the superuser. */
+export async function seedCommands(superuser: pg.Client, seed: Seeded): Promise<void> {
+  for (const t of [seed.A, seed.B]) {
+    await superuser.query(COMMAND_INSERT, [t.tenantId, randomUUID(), t.robotId, seed.persons.p1]);
+  }
+}
 
 /**
  * Presence rows for the seeded robots (F-08), written as the superuser: only

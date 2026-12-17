@@ -139,3 +139,88 @@ export const RobotStateSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+// F-08 (§7): commands to a robot. A change here is a contract change (rule 18).
+export const CommandVerbSchema = Type.Union([
+  Type.Literal("dispatch"),
+  Type.Literal("pause"),
+  Type.Literal("resume"),
+  Type.Literal("skip_poi"),
+  Type.Literal("end_mission"),
+  Type.Literal("stop_request"),
+  Type.Literal("reset"),
+]);
+
+export const CommandStateSchema = Type.Union([
+  Type.Literal("queued"),
+  Type.Literal("accepted"),
+  Type.Literal("rejected"),
+  Type.Literal("completed"),
+  Type.Literal("expired"),
+]);
+
+export const CommandBody = Type.Object(
+  {
+    /** Chosen by the client; repeating a request with the same ID returns the stored command. */
+    commandId: Uuid,
+    verb: CommandVerbSchema,
+    /** Default 10 000, or 30 000 for dispatch. */
+    ttlMs: Type.Optional(Type.Integer({ minimum: 1_000, maximum: 60_000 })),
+    /**
+     * What the command applies to: the run ID for pause, resume, skip POI and
+     * end mission; the latched error ID for reset; the mission file's SHA-256
+     * for dispatch; none for a stop request.
+     */
+    revision: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    dispatch: Type.Optional(
+      Type.Object(
+        { missionName: Type.String({ minLength: 1, maxLength: 255 }), runId: Uuid },
+        { additionalProperties: false },
+      ),
+    ),
+    skipPoi: Type.Optional(
+      Type.Object(
+        {
+          poiId: Type.String({ minLength: 1, maxLength: 64 }),
+          reason: Type.String({ maxLength: 256 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    stopRequest: Type.Optional(
+      Type.Object({ reason: Type.String({ maxLength: 256 }) }, { additionalProperties: false }),
+    ),
+    /** Rule 7: the operator confirms the area is safe. */
+    reset: Type.Optional(
+      Type.Object({ areaConfirmedSafe: Type.Literal(true) }, { additionalProperties: false }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export const CommandSchema = Type.Object(
+  {
+    commandId: Uuid,
+    robotId: Uuid,
+    verb: CommandVerbSchema,
+    state: CommandStateSchema,
+    revision: Type.String(),
+    ttlMs: Type.Integer(),
+    issuedAt: Timestamp,
+    expiresAt: Timestamp,
+    rejectReason: Type.Union([Type.String(), Type.Null()]),
+    missionResult: Type.Union([Type.String(), Type.Null()]),
+    answeredAt: Type.Union([Timestamp, Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
+export const CommandListSchema = Type.Object(
+  { items: Type.Array(CommandSchema), nextCursor: Type.Union([Type.String(), Type.Null()]) },
+  { additionalProperties: false },
+);
+
+export const CommandParams = Type.Object(
+  { siteId: Uuid, robotId: Uuid, commandId: Uuid },
+  { additionalProperties: false },
+);

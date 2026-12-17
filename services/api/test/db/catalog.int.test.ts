@@ -404,7 +404,7 @@ describe("catalog and roles", () => {
     expect(role.rows[0]?.privileges).toEqual([]);
   });
 
-  // F-08: robot-link's presence table and its two cross-tenant functions.
+  // F-08: robot-link's presence and command tables and its cross-tenant functions.
   it("grants on app.robot_presence are exactly the designed ones", async () => {
     const result = await superuser.query<{ grant: string }>(
       `SELECT r.rolname || ':' || a.privilege_type AS grant
@@ -416,6 +416,21 @@ describe("catalog and roles", () => {
       "humanagi_robot_link_rw:INSERT",
       "humanagi_robot_link_rw:SELECT",
       "humanagi_robot_link_rw:UPDATE",
+      "humanagi_tenant_rw:SELECT",
+    ]);
+  });
+
+  it("grants on app.commands are exactly the designed ones (no UPDATE for api, no DELETE)", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.oid = 'app.commands'::regclass AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "humanagi_robot_link_rw:SELECT",
+      "humanagi_robot_link_rw:UPDATE",
+      "humanagi_tenant_rw:INSERT",
       "humanagi_tenant_rw:SELECT",
     ]);
   });
@@ -439,6 +454,12 @@ describe("catalog and roles", () => {
     expect(result.rows).toEqual([
       {
         proname: "robot_link_certificates",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_robot_link"],
+      },
+      {
+        proname: "robot_link_due_commands",
         prosecdef: true,
         search_path: true,
         grantees: ["humanagi_robot_link"],

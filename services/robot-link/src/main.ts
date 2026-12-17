@@ -7,6 +7,7 @@
 import {
   certificateList,
   createCoreDb,
+  dueCommands,
   openDedicatedClient,
   PgLiveBus,
   resetPresence,
@@ -14,9 +15,11 @@ import {
 import { linkServerCredentials } from "@humanagi/robot-identity/tls";
 import { createLogger } from "@humanagi/shared";
 import { CertificateCache } from "./certs/cache.js";
+import { CommandPath } from "./commands.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { DbPresence } from "./presence.js";
 import { startReadiness } from "./ready.js";
+import { Repo } from "./repo.js";
 import { LinkServer } from "./server.js";
 import { Stats } from "./stats.js";
 
@@ -64,30 +67,52 @@ async function main(): Promise<void> {
   }
 
   const cache = new CertificateCache({ load: () => certificateList(certificates), log });
-  const server = new LinkServer({
+  // The server is created below; the command path asks it for a robot's stream.
+  const holder: { server?: LinkServer } = {};
+  const commands = new CommandPath({
+    repo: new Repo(core),
+    bus,
+    stats,
+    log,
+    connection: (tenantId, robotId) => holder.server?.connection(tenantId, robotId),
+    siteOf: (tenantId, robotId) => cache.entry(tenantId, robotId)?.siteId,
+    due: () => dueCommands(certificates),
+  });
+  const link = new LinkServer({
     credentials: linkServerCredentials(config.tls),
     cache,
     presence: new DbPresence(core, bus, stats, log),
     stats,
     log,
+    commands: {
+      ready: (c) => void commands.wake(c.identity.tenantId, c.identity.robotId),
+      ack: (c, ack) => void commands.answer(c, ack),
+    },
   });
+  holder.server = link;
 
   await bus.start();
   bus.subscribe(
     (event) => {
       if (event.type === "robot.certificate.changed") cache.reloadSoon();
+      // api's wake-up (F-08 §7): deliver that robot's queued commands now.
+      if (event.type === "robot.command.queued" && event.robotId) {
+        void commands.wake(event.tenantId, event.robotId);
+      }
     },
     () => cache.reloadSoon(),
   );
   await cache.start();
-  const port = await server.listen(config.listenPort);
+  const port = await link.listen(config.listenPort);
+  commands.start();
   const stopReadiness = startReadiness(config.readyFile, () => ({
     state: cache.state(),
     ageMs: cache.ageMs(),
-    connected: server.connectionCount(),
+    connected: link.connectionCount(),
   }));
   stats.start(log, () => ({
-    connected: server.connectionCount(),
+    connected: link.connectionCount(),
+    answers_buffered: commands.buffer.size,
     cache_state: cache.state(),
     cache_age_ms: cache.ageMs(),
   }));
@@ -101,7 +126,10 @@ async function main(): Promise<void> {
     const deadline = setTimeout(() => process.exit(1), STOP_DEADLINE_MS);
     deadline.unref();
     void (async () => {
-      await server.close();
+      await link.close();
+      // Buffered answers get one last chance; what remains is logged as unrecorded.
+      await commands.drain();
+      commands.stop();
       cache.stop();
       stats.stop();
       stopReadiness();

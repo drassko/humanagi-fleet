@@ -15,6 +15,10 @@ export const LIVE_EVENT_TYPES = [
   "robot.certificate.changed",
   // F-08: a robot's presence or state changed (connected, activity, run, error, battery, link); carries robotId.
   "robot.state",
+  // F-08: a command was queued for a robot (robot-link's wake-up), and a
+  // command's state moved; both carry robotId and commandId.
+  "robot.command.queued",
+  "robot.command.changed",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
@@ -41,6 +45,8 @@ export interface LiveEvent {
   robotId?: string;
   missionRunId?: string;
   alarmId?: string;
+  /** F-08: the command, on robot.command.* events only. */
+  commandId?: string;
   /** ISO 8601 time the event was published. */
   at: string;
 }
@@ -94,7 +100,7 @@ export function parseLiveEventClient(
   if (e["v"] !== 1 || typeof e["type"] !== "string" || !e["type"].includes(".")) return null;
   if (!isUuidString(e["tenantId"]) || !isUuidString(e["siteId"]) || typeof e["at"] !== "string")
     return null;
-  const optional = (key: "robotId" | "missionRunId" | "alarmId") =>
+  const optional = (key: "robotId" | "missionRunId" | "alarmId" | "commandId") =>
     isUuidString(e[key]) ? { [key]: e[key] } : {};
   return {
     v: 1,
@@ -105,5 +111,6 @@ export function parseLiveEventClient(
     ...optional("robotId"),
     ...optional("missionRunId"),
     ...optional("alarmId"),
+    ...optional("commandId"),
   };
 }

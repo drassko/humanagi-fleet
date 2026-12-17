@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { Grant } from "@humanagi/shared/access";
 import type { AuthConfig } from "../config.js";
 import type { AuditEntry, Query, SessionRow, Settings } from "../db/index.js";
+import type { AuditTail } from "../db/audited-tx.js";
 import type { ServerDb } from "../server.js";
 import { IdpUnavailable, TokenInvalid, type IdClaims, type Oidc } from "../auth/oidc.js";
 import { hashSessionId } from "../auth/session.js";
@@ -72,6 +73,7 @@ export class FakeDb implements ServerDb {
   ): Promise<T> {
     const key = `${ctx.tenantId}/${ctx.personId ?? ""}`;
     const afterCommit: (() => void)[] = [];
+    const afterAudit: ((tail: AuditTail) => Promise<void>)[] = [];
     const q: Query = {
       query: <R extends object>(sql: string, params: unknown[] = []): Promise<R[]> => {
         const answered = this.onQuery?.(sql, params);
@@ -105,9 +107,18 @@ export class FakeDb implements ServerDb {
       afterCommit: (fn) => {
         afterCommit.push(fn);
       },
+      afterAudit: (fn) => {
+        afterAudit.push(fn);
+      },
     };
-    // As runAuditedTx: callbacks run once fn resolves (the commit), never if it throws.
+    // As runAuditedTx: afterAudit callbacks run once fn resolves, before the
+    // commit; afterCommit callbacks after it; neither if fn throws.
     const value = await fn(q);
+    const tail: AuditTail = {
+      query: (sql, params) => q.query(sql, params),
+      seqOf: (ref) => ref.seq,
+    };
+    for (const callback of afterAudit) await callback(tail);
     for (const callback of afterCommit) callback();
     return value;
   }

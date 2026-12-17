@@ -32,6 +32,19 @@ export interface Query {
    * from `fn` is reported to `onAfterCommitError` and never thrown (F-09).
    */
   afterCommit(fn: () => void): void;
+  /**
+   * Runs `fn` after the queued audit rows are appended and before COMMIT, in
+   * the same transaction, with each row's sequence number readable through
+   * `seqOf` (F-08: a command row records its `requested` row). An error from
+   * `fn` rolls the whole transaction back, audit rows included.
+   */
+  afterAudit(fn: (tail: AuditTail) => Promise<void>): void;
+}
+
+/** What an afterAudit callback may do: queries, and read the appended rows' numbers. */
+export interface AuditTail {
+  query<R extends object = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<R[]>;
+  seqOf(ref: AuditRef): bigint;
 }
 
 export interface TxOptions {
@@ -120,19 +133,24 @@ export async function runAuditedTx<T>(
   let open = true;
   const queued: { entry: CheckedEntry; ref: Ref }[] = [];
   const afterCommit: (() => void)[] = [];
+  const afterAudit: ((tail: AuditTail) => Promise<void>)[] = [];
+  let tailOpen = false;
+  async function guarded<R extends object>(sql: string, params?: unknown[]): Promise<R[]> {
+    if (TRANSACTION_CONTROL.has(firstKeyword(sql))) {
+      throw new TransactionControlRefused(
+        "Transaction control belongs to db.tx; handler code cannot run it",
+      );
+    }
+    // The extended protocol refuses more than one statement per call, so a
+    // statement cannot hide a COMMIT behind a semicolon.
+    const config = { text: sql, values: params ?? [], queryMode: "extended" } as pg.QueryConfig;
+    const result = await client.query<R>(config);
+    return result.rows;
+  }
   const q: Query = {
     async query<R extends object>(sql: string, params?: unknown[]): Promise<R[]> {
       if (!open) throw new Error("Query used after its transaction ended");
-      if (TRANSACTION_CONTROL.has(firstKeyword(sql))) {
-        throw new TransactionControlRefused(
-          "Transaction control belongs to db.tx; handler code cannot run it",
-        );
-      }
-      // The extended protocol refuses more than one statement per call, so a
-      // statement cannot hide a COMMIT behind a semicolon.
-      const config = { text: sql, values: params ?? [], queryMode: "extended" } as pg.QueryConfig;
-      const result = await client.query<R>(config);
-      return result.rows;
+      return guarded<R>(sql, params);
     },
     audit(entry: AuditEntry): AuditRef {
       if (!open) throw new Error("Query used after its transaction ended");
@@ -143,6 +161,10 @@ export async function runAuditedTx<T>(
     afterCommit(fn: () => void): void {
       if (!open) throw new Error("Query used after its transaction ended");
       afterCommit.push(fn);
+    },
+    afterAudit(fn: (tail: AuditTail) => Promise<void>): void {
+      if (!open) throw new Error("Query used after its transaction ended");
+      afterAudit.push(fn);
     },
   };
 
@@ -169,6 +191,28 @@ export async function runAuditedTx<T>(
         seqs.push(await spec.append(client, entry));
       } catch (err) {
         throw new AuditWriteFailed("The audit entry could not be written", { cause: err });
+      }
+    }
+
+    if (afterAudit.length > 0) {
+      const seqByRef = new Map<AuditRef, bigint>();
+      queued.forEach(({ ref }, i) => seqByRef.set(ref, seqs[i] ?? 0n));
+      tailOpen = true;
+      const tail: AuditTail = {
+        query: <R extends object>(sql: string, params?: unknown[]) => {
+          if (!tailOpen) throw new Error("AuditTail used after its callback ended");
+          return guarded<R>(sql, params);
+        },
+        seqOf: (ref) => {
+          const seq = seqByRef.get(ref);
+          if (seq === undefined) throw new Error("seqOf: not an entry of this transaction");
+          return seq;
+        },
+      };
+      try {
+        for (const callback of afterAudit) await callback(tail);
+      } finally {
+        tailOpen = false;
       }
     }
 

@@ -4852,6 +4852,932 @@
         }
       }
     },
+    "/v1/sites/{siteId}/robots/{robotId}/commands": {
+      "post": {
+        "summary": "Send a command to a robot (dispatch, pause, resume, skip POI, end mission, stop request, reset)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "commandId",
+                  "verb"
+                ],
+                "properties": {
+                  "commandId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "verb": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "dispatch"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "pause"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "resume"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "skip_poi"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "end_mission"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "stop_request"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "reset"
+                        ]
+                      }
+                    ]
+                  },
+                  "ttlMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 60000
+                  },
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "dispatch": {
+                    "type": "object",
+                    "required": [
+                      "missionName",
+                      "runId"
+                    ],
+                    "properties": {
+                      "missionName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      "runId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "skipPoi": {
+                    "type": "object",
+                    "required": [
+                      "poiId",
+                      "reason"
+                    ],
+                    "properties": {
+                      "poiId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "stopRequest": {
+                    "type": "object",
+                    "required": [
+                      "reason"
+                    ],
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "reset": {
+                    "type": "object",
+                    "required": [
+                      "areaConfirmedSafe"
+                    ],
+                    "properties": {
+                      "areaConfirmedSafe": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "robotId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "commandId",
+                    "robotId",
+                    "verb",
+                    "state",
+                    "revision",
+                    "ttlMs",
+                    "issuedAt",
+                    "expiresAt",
+                    "rejectReason",
+                    "missionResult",
+                    "answeredAt"
+                  ],
+                  "properties": {
+                    "commandId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "robotId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "verb": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "dispatch"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "pause"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "resume"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "skip_poi"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "end_mission"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "stop_request"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "reset"
+                          ]
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "queued"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "rejected"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "completed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "ttlMs": {
+                      "type": "integer"
+                    },
+                    "issuedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "rejectReason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "missionResult": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "answeredAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "commandId",
+                    "robotId",
+                    "verb",
+                    "state",
+                    "revision",
+                    "ttlMs",
+                    "issuedAt",
+                    "expiresAt",
+                    "rejectReason",
+                    "missionResult",
+                    "answeredAt"
+                  ],
+                  "properties": {
+                    "commandId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "robotId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "verb": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "dispatch"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "pause"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "resume"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "skip_poi"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "end_mission"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "stop_request"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "reset"
+                          ]
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "queued"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "rejected"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "completed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "ttlMs": {
+                      "type": "integer"
+                    },
+                    "issuedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "rejectReason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "missionResult": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "answeredAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "A robot's commands, newest first",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "robotId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "commandId",
+                          "robotId",
+                          "verb",
+                          "state",
+                          "revision",
+                          "ttlMs",
+                          "issuedAt",
+                          "expiresAt",
+                          "rejectReason",
+                          "missionResult",
+                          "answeredAt"
+                        ],
+                        "properties": {
+                          "commandId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "robotId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "verb": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "dispatch"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "pause"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "resume"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "skip_poi"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "end_mission"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "stop_request"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "reset"
+                                ]
+                              }
+                            ]
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "queued"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "accepted"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "rejected"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "completed"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "expired"
+                                ]
+                              }
+                            ]
+                          },
+                          "revision": {
+                            "type": "string"
+                          },
+                          "ttlMs": {
+                            "type": "integer"
+                          },
+                          "issuedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "rejectReason": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "missionResult": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "answeredAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/robots/{robotId}/commands/{commandId}": {
+      "get": {
+        "summary": "One command and its state",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "robotId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "commandId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "commandId",
+                    "robotId",
+                    "verb",
+                    "state",
+                    "revision",
+                    "ttlMs",
+                    "issuedAt",
+                    "expiresAt",
+                    "rejectReason",
+                    "missionResult",
+                    "answeredAt"
+                  ],
+                  "properties": {
+                    "commandId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "robotId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "verb": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "dispatch"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "pause"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "resume"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "skip_poi"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "end_mission"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "stop_request"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "reset"
+                          ]
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "queued"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "rejected"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "completed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "ttlMs": {
+                      "type": "integer"
+                    },
+                    "issuedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "rejectReason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "missionResult": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "answeredAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sites/{siteId}/robots/{robotId}/enrollment-token": {
       "post": {
         "summary": "Issue a one-time enrollment token (returned once; valid 24 hours)",

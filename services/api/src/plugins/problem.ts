@@ -71,6 +71,17 @@ export const PROBLEM_TYPES = {
     status: 409,
   },
   "site-in-use": { type: "urn:humanagi:problem:site-in-use", title: "Site in use", status: 409 },
+  // Robot commands (F-08 §7).
+  "command-not-queued": {
+    type: "urn:humanagi:problem:command-not-queued",
+    title: "Command not queued",
+    status: 503,
+  },
+  "command-id-conflict": {
+    type: "urn:humanagi:problem:command-id-conflict",
+    title: "Command ID already used for another request",
+    status: 409,
+  },
   "name-taken": { type: "urn:humanagi:problem:name-taken", title: "Name taken", status: 409 },
   "already-member": {
     type: "urn:humanagi:problem:already-member",

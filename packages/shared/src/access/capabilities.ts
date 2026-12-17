@@ -46,6 +46,9 @@ export const CAPABILITIES = [
   // (tenant admins only, so admin-only by derivation and behind step-up).
   "robots.manage",
   "robots.enroll",
+  // F-08: send commands to robots (CLAUDE.md §6: dispatch, pause, stop): tenant
+  // admins, site managers and operators, at the robot's site.
+  "robots.command",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -73,9 +76,16 @@ const SITE_LEVEL = [
   "users.grant_basic",
   "fleet.view",
   "robots.manage",
+  "robots.command",
 ] as const;
 
-/** Operators, analysts and viewers: view only, so far (F-09). */
+/** Operators: view, and command robots at their sites (F-08). */
+const OPERATOR: RoleCapabilities = Object.freeze({
+  tenantLevel: Object.freeze([]),
+  siteLevel: Object.freeze(["fleet.view", "robots.command"] as const),
+});
+
+/** Analysts and viewers: view only, so far (F-09). */
 const VIEW_ONLY: RoleCapabilities = Object.freeze({
   tenantLevel: Object.freeze([]),
   siteLevel: Object.freeze(["fleet.view"] as const),
@@ -100,7 +110,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<TenantRole, RoleCapabilities>> =
     tenantLevel: Object.freeze([]),
     siteLevel: Object.freeze(SITE_LEVEL),
   }),
-  operator: VIEW_ONLY,
+  operator: OPERATOR,
   analyst: VIEW_ONLY,
   viewer: VIEW_ONLY,
 });

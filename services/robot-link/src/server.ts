@@ -7,6 +7,7 @@ import { Server, ServerCredentials, status, type ServerDuplexStream } from "@grp
 import { RobotLinkService, type Envelope } from "@humanagi/proto";
 import { LINK_KEEPALIVE } from "@humanagi/robot-identity/tls";
 import type { Logger } from "@humanagi/shared";
+import type { CommandAck } from "@humanagi/proto";
 import type { CacheListener, CertificateCache } from "./certs/cache.js";
 import { BadIdentity, peerIdentity } from "./certs/identity.js";
 import { Connection } from "./connection.js";
@@ -23,6 +24,8 @@ export interface LinkServerDeps {
   renewMs?: number;
   /** Server options over the shared keepalive values (tests shorten them). */
   serverOptions?: Record<string, number>;
+  /** The command path (F-08 §7): told when a stream is ready and of each answer. */
+  commands?: { ready(c: Connection): void; ack(c: Connection, ack: CommandAck): void };
 }
 
 const robotKey = (tenantId: string, robotId: string): string => `${tenantId}/${robotId}`;
@@ -153,6 +156,12 @@ export class LinkServer implements CacheListener {
         ? {}
         : { helloTimeoutMs: this.deps.helloTimeoutMs }),
       onEnd: (c, reason) => this.onEnd(c, reason),
+      ...(this.deps.commands
+        ? {
+            onReady: (c: Connection) => this.deps.commands?.ready(c),
+            onAck: (c: Connection, ack: CommandAck) => this.deps.commands?.ack(c, ack),
+          }
+        : {}),
     });
     // R10: the new stream registers first, then the old one is closed.
     const k = robotKey(identity.tenantId, identity.robotId);

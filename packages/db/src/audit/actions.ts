@@ -6,7 +6,28 @@
  */
 import { Type, type Static, type TObject } from "typebox";
 
-export const STAGES = ["done", "requested", "succeeded", "failed"] as const;
+export const STAGES = [
+  "done",
+  "requested",
+  "succeeded",
+  "failed",
+  // F-08: a robot's answers, and a command that expired unconfirmed, close a
+  // command's `requested` row (ADR-0035 amendment).
+  "accepted",
+  "rejected",
+  "completed",
+  "expired",
+] as const;
+
+/** The stages that close a `requested` row and carry its sequence number. */
+export const OUTCOME_STAGES = [
+  "succeeded",
+  "failed",
+  "accepted",
+  "rejected",
+  "completed",
+  "expired",
+] as const;
 export type Stage = (typeof STAGES)[number];
 
 export interface ActionSpec {
@@ -65,6 +86,25 @@ const EnrollmentRefusal = Type.Union(
 /** A hash of a Keycloak subject: an account with no person row is named without its ID. */
 const SubjectHash = Type.String({ pattern: "^[0-9a-f]{16}$" });
 const OUTSIDE = ["requested", "succeeded", "failed"] as const;
+/** F-08: the seven v1 verbs, and the v1 reject reasons and mission results, as stored names. */
+const Verb = Type.Union(
+  ["dispatch", "pause", "resume", "skip_poi", "end_mission", "stop_request", "reset"].map((v) =>
+    Type.Literal(v),
+  ),
+);
+const RejectReasonName = Type.Union(
+  [
+    "expired",
+    "unsupported",
+    "not_allowed_in_state",
+    "revision_mismatch",
+    "unknown_mission",
+    "invalid",
+    "robot_error",
+    "unspecified",
+  ].map((r) => Type.Literal(r)),
+);
+const MissionResultName = Type.String({ pattern: "^[a-z_]{1,32}$" });
 const Invitation = Type.Object(
   {
     invitation_id: Uuid,
@@ -333,6 +373,22 @@ export const AUDIT_ACTIONS = {
     stages: ["done"],
     details: Type.Object(
       { token_id: Uuid, reason: EnrollmentRefusal },
+      { additionalProperties: false },
+    ),
+  },
+  // F-08 (§7): a command to a robot. `requested` is written with the command
+  // row; the robot's answers and the expiry close it.
+  "robots.command.issued": {
+    targetKind: "robot",
+    stages: ["requested", "accepted", "rejected", "completed", "expired"],
+    details: Type.Object(
+      {
+        command_id: Uuid,
+        verb: Verb,
+        ttl_ms: Type.Integer({ minimum: 1, maximum: 60_000 }),
+        reject_reason: Type.Optional(RejectReasonName),
+        mission_result: Type.Optional(MissionResultName),
+      },
       { additionalProperties: false },
     ),
   },

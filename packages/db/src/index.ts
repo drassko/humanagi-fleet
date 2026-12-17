@@ -14,6 +14,7 @@ export {
   runAuditedTx,
   type AuditedTxSpec,
   type AuditRef,
+  type AuditTail,
   type Query,
   type TxOptions,
 } from "./audited-tx.js";
@@ -34,6 +35,7 @@ export {
   actionSpec,
   AUDIT_ACTIONS,
   isAuditAction,
+  OUTCOME_STAGES,
   STAGES,
   withTestActions,
   type ActionSpec,
@@ -60,6 +62,8 @@ export { LiveTenantMismatch, PgLiveBus, type PgLiveBusOptions } from "./live-pg.
 export {
   certificateList,
   DbError,
+  dueCommands,
+  type DueCommand,
   openDedicatedClient,
   resetPresence,
   writePresence,

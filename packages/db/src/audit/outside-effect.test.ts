@@ -30,6 +30,7 @@ function fakeRunner(failFrom = Infinity) {
         return { seq };
       },
       afterCommit: () => undefined,
+      afterAudit: () => undefined,
     };
     const value = await fn(q);
     if (txs.length >= failFrom) throw new Error("commit failed");

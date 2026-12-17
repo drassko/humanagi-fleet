@@ -1426,6 +1426,47 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
   - `check-isolation.sh`;
   - `check:docs`, `check:workspaces`, `check:live`, and the migration checks.
 
+### Build phase 3 (2026-12-17)
+
+- **Queueing needs the `requested` row's number before COMMIT.** A command row records `requested_seq`, but `runAuditedTx` appends audit rows only after the handler returns.
+  - `@humanagi/db` gained `q.afterAudit(fn)`: the callback runs after the appends and before COMMIT, with `tail.query` and `tail.seqOf(ref)`.
+  - api's POST writes the `requested` row, then inserts the command in `afterAudit`, in the one transaction §7 asks for. A failed insert rolls back both, tested.
+- **State moves.**
+  - `completed` may follow `queued` directly as well as `accepted` and `expired`. A robot replaying its remembered final answer (R5) can send `completed` for a command whose `accepted` the platform never recorded.
+  - An answer to an expired command still moves it on (§7).
+- **Answers are written one at a time per robot, in arrival order.** The first stack run found `accepted` and `completed` written concurrently: `completed` committed first, and the late `accepted` then matched no row.
+- **A move that matches no row rolls its transaction back.** An UPDATE that waited on a row another answer had changed has locked the row. That assigns a transaction ID, and the commit check took it for a change without an audit entry (`AuditMissing`). `Repo.move` now throws a private sentinel when nothing moved and returns `undefined`, so a duplicate answer writes nothing. A database test sends two identical answers at once.
+- **Which failed answers are buffered.**
+  - An answer is dropped as refused, and logged as `audit.outcome.unrecorded` with `why: "refused"`, only when the same write would fail again:
+    - SQLSTATE classes 22, 23 or 42;
+    - the entry errors from `@humanagi/db`.
+  - Every other failure is buffered: an unresolvable or refused host, a pool timeout, 57P01, 57P03, or a commit with an unknown outcome.
+  - The outage test caught a first version that used `isRetryableDbError`. That function does not count `ENOTFOUND` (a stopped PostgreSQL container) as retryable, so the buffered answer was lost.
+  - A refused answer no longer blocks the buffer, so expiry goes on.
+- **An unknown reject reason** from a newer robot is recorded as `unspecified`.
+- **The rate limit** is per console session, 30 a minute, as §29 says. The key is the session cookie's SHA-256, never the cookie itself; a request without a cookie is keyed by its address. Tested: a second session at the same address keeps its own budget.
+- **Tests.**
+  - `services/api/test/db/commands.int.test.ts` exercises `robot-link`'s real `Repo`, through a `./repo` export of `@humanagi/robot-link` (a dev dependency of `api`), as `robot-link`'s own login.
+  - Commands are seeded per tenant by `seedCommands`, which `cross-tenant.int.test.ts` calls, not by `seedTwoTenants`. A command needs a `requested_seq`, and the other database tests need none.
+  - The link tests follow phase 2's naming: `commands.link.test.ts`, `correlation.link.test.ts`, `restart.link.test.ts` and `outage.link.test.ts`.
+  - Commands go through the real `api` container at `https://api:8443`, as an operator with a session row written directly.
+  - CUJ 6 queues its 3 commands while `robot-link` is stopped, then starts it. A robot answering a re-offer from memory (F-06's CUJ 4) cannot be produced through `api`, because the platform never loses an answer it was sent. It stays covered by F-06's tests against `TestLinkServer`.
+  - The outage test stops PostgreSQL for `LINK_OUTAGE_MS` (default 120 s), so a dispatched run ends during the outage.
+- **The phase 2 CI failure.** `robot-link-test` runs as root, so the shim fixture's files were root-owned, and on Linux the host-side shim test could not read `key.pem`. `pnpm test:link` now passes `LINK_OUT_OWNER=$(id -u):$(id -g)`, and the fixture sets the files' owner to it, so the key keeps mode 0600. Docker Desktop hid this locally.
+- **Measured locally:**
+  - stop request to the robot's answer, through `api`: under 1 s;
+  - a 1 s command for an absent robot: expired about 6 s after the request, never sent;
+  - CUJ 6: 200 robots back and the 3 commands completed, in 4.3 s;
+  - the 2-minute outage: robots stayed connected, the buffered `completed` was written with its audit row, and nothing was logged as unrecorded.
+- **Gate:**
+  - `pnpm lint`, `typecheck` and `test` in every workspace (`robot-link` 79, `packages/db` 40, `shared` 90, `api` 427);
+  - `pnpm test:db`: 445 tests;
+  - `pnpm test:link`: 15 tests;
+  - the shim test;
+  - `check-isolation.sh`;
+  - `check:docs`, `check:workspaces`, `check:live`, the migration checks and the `tools/` tests.
+  - Intermittent: one full `test:db` run failed F-07's "refuses a used token with a different key, audited". It passed alone three times, and in the next full run.
+
 ## Review history
 
 Review reports are kept, git-ignored, at the repository root.

@@ -21,12 +21,15 @@ export const LiveEventSchema = Type.Object(
       Type.Literal("test.ping"),
       Type.Literal("robot.certificate.changed"),
       Type.Literal("robot.state"),
+      Type.Literal("robot.command.queued"),
+      Type.Literal("robot.command.changed"),
     ]),
     tenantId: Uuid,
     siteId: Uuid,
     robotId: Type.Optional(Uuid),
     missionRunId: Type.Optional(Uuid),
     alarmId: Type.Optional(Uuid),
+    commandId: Type.Optional(Uuid),
     at: Type.String({ format: "date-time" }),
   },
   {
@@ -48,6 +51,8 @@ void sameShape;
 export function encodeLiveEvent(event: LiveEvent): string {
   if (!Value.Check(LiveEventSchema, event))
     throw new LiveEventInvalid("event does not match the live-event schema");
+  if (event.commandId !== undefined && !event.type.startsWith("robot.command."))
+    throw new LiveEventInvalid("commandId is for robot.command.* events only");
   const payload = JSON.stringify(event);
   if (Buffer.byteLength(payload) > LIVE_EVENT_MAX_BYTES) {
     throw new LiveEventInvalid(`live event over ${LIVE_EVENT_MAX_BYTES} bytes`);

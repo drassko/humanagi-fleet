@@ -23,6 +23,7 @@ const OTHER_SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5eff";
 /** A site manager's site-level capabilities, sorted as capabilitiesOf returns them. */
 const SITE_CAPS = [
   "fleet.view",
+  "robots.command",
   "robots.manage",
   "sites.edit",
   "sites.manage",
@@ -40,6 +41,7 @@ describe("role-to-capability map", () => {
     "users.grant_basic",
     "fleet.view",
     "robots.manage",
+    "robots.command",
   ];
 
   it("gives the tenant admin every tenant-level action and the site-level ones", () => {
@@ -63,7 +65,14 @@ describe("role-to-capability map", () => {
     expect(ROLE_CAPABILITIES.site_manager).toEqual({ tenantLevel: [], siteLevel: SITE_LEVEL });
   });
 
-  it.each(["operator", "analyst", "viewer"] as const)("gives %s fleet.view only (F-09)", (role) => {
+  it("gives operators fleet.view and robots.command (F-08)", () => {
+    expect(ROLE_CAPABILITIES.operator).toEqual({
+      tenantLevel: [],
+      siteLevel: ["fleet.view", "robots.command"],
+    });
+  });
+
+  it.each(["analyst", "viewer"] as const)("gives %s fleet.view only (F-09)", (role) => {
     expect(ROLE_CAPABILITIES[role]).toEqual({ tenantLevel: [], siteLevel: ["fleet.view"] });
   });
 
@@ -139,8 +148,18 @@ describe("grant checks", () => {
     expect(canAtSite(admin, "sites.manage", OTHER_SITE)).toBe(true);
   });
 
-  it("gives operators, analysts and viewers nothing but fleet.view at their sites", () => {
-    for (const role of ["operator", "analyst", "viewer"] as const) {
+  it("gives operators only robots.command beyond fleet.view, at their sites (F-08)", () => {
+    const grants: Grant[] = [{ role: "operator", siteId: SITE_A }];
+    expect(canAtSite(grants, "robots.command", SITE_A)).toBe(true);
+    expect(canAtSite(grants, "robots.command", SITE_B)).toBe(false);
+    expect(canTenantWide(grants, "robots.command")).toBe(false);
+    for (const c of CAPABILITIES.filter((n) => n !== "fleet.view" && n !== "robots.command")) {
+      expect(canAnywhere(grants, c)).toBe(false);
+    }
+  });
+
+  it("gives analysts and viewers nothing but fleet.view at their sites", () => {
+    for (const role of ["analyst", "viewer"] as const) {
       const grants: Grant[] = [{ role, siteId: null }];
       expect(canAtSite(grants, "fleet.view", SITE_A)).toBe(true);
       expect(canTenantWide(grants, "fleet.view")).toBe(false);

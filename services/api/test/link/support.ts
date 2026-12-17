@@ -4,19 +4,21 @@
 // signer core and the dev robot CA's intermediate, then stored as each robot's
 // current certificate; the Docker socket controls the stack.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type pg from "pg";
 import { issueRobotCertificate } from "@humanagi/robot-identity";
 import { makeTestCsr } from "@humanagi/robot-identity/testing";
-import { SimRobot } from "@humanagi/robot-sim";
+import { SimRobot, type SimRobotOptions } from "@humanagi/robot-sim";
 import { PgLiveBus } from "@humanagi/db";
 import type { LiveEvent } from "@humanagi/shared/live";
+import { hashSessionId } from "../../src/auth/session.js";
 import { createDb, type Db } from "../../src/db/index.js";
 import {
   SEED,
+  seedGrant,
   seedMembership,
   seedPerson,
   seedRobotWithCertificate,
@@ -26,6 +28,8 @@ import {
 import { connect, dbConfig } from "../db/support/connections.js";
 
 export const ROBOT_LINK = process.env["ROBOT_LINK_TARGET"] ?? "robot-link:8443";
+/** api on the internal network: commands go through it, as the console's do (F-08 §14). */
+const API = process.env["API_TARGET"] ?? "https://api:8443";
 const CA_DIR = process.env["ROBOT_CA_DIR"] ?? "/etc/humanagi/robot-ca";
 const PROJECT = process.env["COMPOSE_PROJECT"] ?? "humanagi";
 
@@ -168,17 +172,141 @@ export async function certificatesChanged(r: LinkRobot | undefined): Promise<voi
 }
 
 /** A SimRobot dialling the real robot-link. */
-export function simRobot(r: LinkRobot, opts: { positionHz?: number } = {}): SimRobot {
+export function simRobot(
+  r: LinkRobot,
+  opts: Partial<Pick<SimRobotOptions, "positionHz" | "inventory" | "waypointMs" | "setup">> = {},
+): SimRobot {
   return new SimRobot({
     target: ROBOT_LINK,
     serverName: "robot-link",
     ...r.files,
     robotId: r.robotId,
     tenantId: r.tenantId,
-    positionHz: opts.positionHz ?? 0,
+    positionHz: 0,
     reconnectMinMs: 500,
     log: () => undefined,
+    ...opts,
   });
+}
+
+// --- commands through api (build phase 3) -----------------------------------
+
+export interface CommandRow {
+  state: string;
+  reject_reason: string | null;
+  mission_result: string | null;
+  correlation_id: string;
+}
+
+export interface Operator {
+  /** POSTs a command; returns the status, the body and the correlation ID sent. */
+  post(
+    robot: LinkRobot,
+    body: Record<string, unknown>,
+  ): Promise<{ status: number; body: Record<string, unknown>; correlationId: string }>;
+  state(robot: LinkRobot): Promise<Record<string, unknown>>;
+}
+
+/**
+ * An operator at the fleet's site with a console session written directly
+ * (as audit-coverage's drivers do), calling the real api container.
+ */
+export async function operator(c: Clients, fleet: Fleet): Promise<Operator> {
+  await c.db.tx(
+    { tenantId: fleet.tenantId, requestId: randomUUID(), actor: { kind: "system" } },
+    (q) => seedGrant(q, fleet.tenantId, fleet.personId, "operator", fleet.siteId),
+    SEED,
+  );
+  const cookie = randomUUID();
+  const now = new Date();
+  await c.db.sessionCreate({
+    idHash: hashSessionId(cookie),
+    personId: fleet.personId,
+    authority: "tenant",
+    tenantId: fleet.tenantId,
+    orgAlias: "link-org",
+    kcSid: randomUUID(),
+    stepUpAt: null,
+    now,
+    expiresAt: new Date(now.getTime() + 3_600_000),
+  });
+  const headers = {
+    cookie: `__Host-hf_session=${cookie}`,
+    "x-hf-context": `tenant:${fleet.tenantId}`,
+    "sec-fetch-site": "same-origin",
+  };
+  const base = (r: LinkRobot) => `${API}/v1/sites/${r.siteId}/robots/${r.robotId}`;
+  return {
+    async post(robot, body) {
+      const correlationId = `link-${randomUUID()}`;
+      const res = await fetch(`${base(robot)}/commands`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          "x-correlation-id": correlationId,
+        },
+        body: JSON.stringify({ commandId: randomUUID(), ...body }),
+      });
+      return {
+        status: res.status,
+        body: (await res.json()) as Record<string, unknown>,
+        correlationId,
+      };
+    },
+    async state(robot) {
+      const res = await fetch(`${base(robot)}/state`, { headers });
+      if (res.status !== 200) throw new Error(`state read answered ${res.status}`);
+      return (await res.json()) as Record<string, unknown>;
+    },
+  };
+}
+
+/** A command's row, read as the superuser. */
+export async function commandRow(
+  superuser: pg.Client,
+  id: string,
+): Promise<CommandRow | undefined> {
+  const r = await superuser.query<CommandRow>(
+    "SELECT state, reject_reason, mission_result, correlation_id FROM app.commands WHERE id = $1",
+    [id],
+  );
+  return r.rows[0];
+}
+
+/** The command's audit rows: stage, actor kind and correlation to the requested row. */
+export async function commandAudit(
+  superuser: pg.Client,
+  tenantId: string,
+  commandId: string,
+): Promise<{ stage: string; actor_kind: string; correlates: boolean }[]> {
+  const r = await superuser.query<{ stage: string; actor_kind: string; correlates: boolean }>(
+    `SELECT e.stage, e.actor_kind,
+       e.correlates_seq IS NOT NULL AND e.correlates_seq = (
+         SELECT r.seq FROM app.audit_events r WHERE r.tenant_id = e.tenant_id
+           AND r.action = e.action AND r.stage = 'requested' AND r.details->>'command_id' = $2
+       ) AS correlates
+     FROM app.audit_events e
+     WHERE e.tenant_id = $1 AND e.action = 'robots.command.issued' AND e.details->>'command_id' = $2
+     ORDER BY e.seq`,
+    [tenantId, commandId],
+  );
+  return r.rows;
+}
+
+/**
+ * A synthetic mission file for SimRobot (fixture policy: protocol content, no
+ * physics): `nodes` navigate steps, each taking the robot's `waypointMs`.
+ */
+export function syntheticMission(
+  name: string,
+  nodes: number,
+): { name: string; content: string; sha256: string } {
+  const content = JSON.stringify({
+    synthetic: true,
+    steps: Array.from({ length: nodes }, (_, i) => ({ action: "navigate", node: i + 1 })),
+  });
+  return { name, content, sha256: createHash("sha256").update(content).digest("hex") };
 }
 
 /** Robot IDs whose presence row says connected and online now. */
@@ -210,9 +338,11 @@ export async function liveEvents(): Promise<{
 
 // The Docker socket (tools profile only; ADR-0045's test-only exception).
 
-function containerOf(service: string): string {
+/** The service's container; `stopped` includes stopped ones (to start them again). */
+function containerOf(service: string, stopped = false): string {
   const id = execFileSync("docker", [
     "ps",
+    ...(stopped ? ["-a"] : []),
     "-q",
     "--filter",
     `label=com.docker.compose.project=${PROJECT}`,
@@ -227,7 +357,7 @@ function containerOf(service: string): string {
 }
 
 export function docker(action: "restart" | "stop" | "start", service: string): void {
-  execFileSync("docker", [action, containerOf(service)], { stdio: "pipe" });
+  execFileSync("docker", [action, containerOf(service, action === "start")], { stdio: "pipe" });
 }
 
 /** robot-link's log lines since `sinceIso`, parsed. */

@@ -3,6 +3,7 @@ export {
   actionSpec,
   AUDIT_ACTIONS,
   isAuditAction,
+  OUTCOME_STAGES,
   STAGES,
   withTestActions,
   type ActionSpec,

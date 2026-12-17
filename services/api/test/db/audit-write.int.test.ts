@@ -3,7 +3,11 @@
 // commit check (no change without an entry) and the statement guard.
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { Writable } from "node:stream";
+import { createLogger } from "@humanagi/shared";
 import { withTestActions, type AuditAction } from "../../src/audit/actions.js";
+import { runVerifier } from "../../src/audit/verify.js";
 import {
   createDb,
   type AuditRef,
@@ -209,6 +213,88 @@ describe("appends", () => {
       expect(() => ref.seq).toThrow("before its transaction committed");
       return Promise.resolve();
     });
+  });
+});
+
+// F-08 build phase 3: the robot's answers and the expiry sweep, as outcome
+// stages correlated to the command's requested row, verify with the chain.
+describe("command outcome stages (F-08)", () => {
+  it("writes accepted, rejected, completed and expired as robot or system, and the chain verifies", async () => {
+    const robotId = seed.A.robotId;
+    const outcomes = [
+      { stage: "accepted", actor: { kind: "robot", robotId } },
+      {
+        stage: "rejected",
+        actor: { kind: "robot", robotId },
+        reject_reason: "not_allowed_in_state",
+      },
+      { stage: "completed", actor: { kind: "robot", robotId }, mission_result: "done" },
+      { stage: "expired", actor: { kind: "system" } },
+    ] as const;
+    for (const o of outcomes) {
+      const commandId = randomUUID();
+      const details = { command_id: commandId, verb: "pause", ttl_ms: 10_000 };
+      let requested: AuditRef | undefined;
+      await db.tx(ctxA({ actor: { kind: "person" }, personId: seed.persons.p1 }), (q) => {
+        requested = q.audit({
+          action: "robots.command.issued",
+          stage: "requested",
+          target: { kind: "robot", id: robotId },
+          details,
+        });
+        return Promise.resolve();
+      });
+      const seq = requested?.seq;
+      if (seq === undefined) throw new Error("no requested row");
+      await db.tx(ctxA({ actor: o.actor }), (q) => {
+        q.audit({
+          action: "robots.command.issued",
+          stage: o.stage,
+          correlatesSeq: seq,
+          target: { kind: "robot", id: robotId },
+          details: {
+            ...details,
+            ...("reject_reason" in o ? { reject_reason: o.reject_reason } : {}),
+            ...("mission_result" in o ? { mission_result: o.mission_result } : {}),
+          },
+        });
+        return Promise.resolve();
+      });
+    }
+    const r = await superuser.query<{ stage: string; actor_kind: string; correlated: boolean }>(
+      `SELECT stage, actor_kind, correlates_seq IS NOT NULL AS correlated FROM app.audit_events
+       WHERE tenant_id = $1 AND action = 'robots.command.issued' AND stage <> 'requested' ORDER BY seq`,
+      [seed.A.tenantId],
+    );
+    expect(r.rows).toEqual([
+      { stage: "accepted", actor_kind: "robot", correlated: true },
+      { stage: "rejected", actor_kind: "robot", correlated: true },
+      { stage: "completed", actor_kind: "robot", correlated: true },
+      { stage: "expired", actor_kind: "system", correlated: true },
+    ]);
+    const code = await runVerifier({
+      db,
+      logger: createLogger("verify", new Writable({ write: (_c, _e, cb) => cb() })),
+      lockKey: `test-${randomUUID()}`,
+      out: () => undefined,
+      pollMs: 10,
+      maxWaitMs: 100,
+    });
+    expect(code).toBe(0);
+  });
+
+  it("refuses an outcome stage without the requested row it answers", async () => {
+    await expect(
+      db.tx(ctxA({ actor: { kind: "system" } }), (q) => {
+        q.audit({
+          action: "robots.command.issued",
+          stage: "expired",
+          target: { kind: "robot", id: seed.A.robotId },
+          details: { command_id: randomUUID(), verb: "pause", ttl_ms: 10_000 },
+        });
+        return Promise.resolve();
+      }),
+    ).rejects.toThrow();
   });
 });
 

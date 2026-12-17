@@ -4,6 +4,7 @@ export {
   runAuditedTx,
   type AuditedTxSpec,
   type AuditRef,
+  type AuditTail,
   type Query,
   type TxOptions,
 } from "@humanagi/db";

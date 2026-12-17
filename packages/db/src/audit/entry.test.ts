@@ -27,6 +27,42 @@ describe("checkEntry", () => {
     ).toEqual({});
   });
 
+  it("takes a robot's answers as outcomes of a command's requested row (F-08)", () => {
+    const target = { kind: "robot", id: "0b000000-0000-4000-8000-000000000001" };
+    const details = {
+      command_id: "c0000000-0000-4000-8000-000000000001",
+      verb: "stop_request",
+      ttl_ms: 10_000,
+    };
+    for (const stage of ["accepted", "rejected", "completed", "expired"] as const) {
+      expect(() => checkEntry({ action: "robots.command.issued", stage, target, details })).toThrow(
+        AuditEntryInvalid,
+      );
+      expect(
+        checkEntry({ action: "robots.command.issued", stage, correlatesSeq: 7n, target, details })
+          .correlatesSeq,
+      ).toBe(7n);
+    }
+    expect(() =>
+      checkEntry({
+        action: "robots.command.issued",
+        stage: "succeeded",
+        correlatesSeq: 7n,
+        target,
+        details,
+      }),
+    ).toThrow(AuditEntryInvalid);
+    expect(() =>
+      checkEntry({
+        action: "robots.command.issued",
+        stage: "rejected",
+        correlatesSeq: 7n,
+        target,
+        details: { ...details, reject_reason: "not a reason" },
+      }),
+    ).toThrow(AuditEntryInvalid);
+  });
+
   it("refuses an unknown action", () => {
     expect(() =>
       checkEntry({ action: "site.updated" as AuditAction, target: { kind: "site" } }),

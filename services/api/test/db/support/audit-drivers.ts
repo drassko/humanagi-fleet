@@ -291,6 +291,18 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-08 commands (build phase 3): the operator p2 queues a stop request.
+  "POST /v1/sites/:siteId/robots/:robotId/commands": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${h.seed.A.robotId}/commands`,
+        headers: await h.headers(h.seed.persons.p1),
+        payload: { commandId: randomUUID(), verb: "stop_request" },
+      },
+      202,
+    ),
   "POST /v1/sites/:siteId/robots/:robotId/revoke": async (h) =>
     expectStatus(
       h,

@@ -426,6 +426,8 @@ services:
       ROBOT_CA_DIR: /etc/humanagi/robot-ca
       COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-humanagi}
       LINK_OUT_DIR: /out
+      # The host user that reads /out (uid:gid): the files are written as root.
+      LINK_OUT_OWNER: ${LINK_OUT_OWNER:-}
       LINK_STORM_ROBOTS: ${LINK_STORM_ROBOTS:-200}
     volumes:
       - ./certs/robot-link-test:/etc/humanagi/tls:ro

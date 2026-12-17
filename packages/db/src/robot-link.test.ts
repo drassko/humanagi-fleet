@@ -23,6 +23,7 @@ function recordingCore(): {
         },
         audit: () => ({ seq: 0n }),
         afterCommit: () => undefined,
+        afterAudit: () => undefined,
       };
       return fn(q);
     },

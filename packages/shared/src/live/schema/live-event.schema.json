@@ -30,6 +30,14 @@
         {
           "type": "string",
           "const": "robot.state"
+        },
+        {
+          "type": "string",
+          "const": "robot.command.queued"
+        },
+        {
+          "type": "string",
+          "const": "robot.command.changed"
         }
       ]
     },
@@ -50,6 +58,10 @@
       "format": "uuid"
     },
     "alarmId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "commandId": {
       "type": "string",
       "format": "uuid"
     },
