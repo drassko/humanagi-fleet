@@ -143,7 +143,7 @@ Depends on: F-00. Inputs: 1, 2, 3.
 - `buf breaking` runs in CI.
 - A simulated robot (CLI) connects over mTLS, sends Hello, StateSnapshot, Pose and Events, and answers commands; it can simulate offline periods.
 
-### F-07 Robot registration and certificates — Full — todo
+### F-07 Robot registration and certificates — Full — approved
 Implements: UC-18 (register robots); Security controls (Robot identity); Data model (Robot, RobotModel); D-03, D-18; ADR-0027 (enrollment token + CSR, URI SAN identity, revocation cache ≤ 60 s and stream close, expiry warnings).
 Depends on: F-03, F-04, F-05, F-06. Inputs: 4 (not blocking; RobotModel values marked "to confirm" until it arrives).
 **Stub until F-28:** no licence limit on robot count is enforced; F-28 adds the check at registration.
