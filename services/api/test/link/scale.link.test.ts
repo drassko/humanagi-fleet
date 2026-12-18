@@ -68,7 +68,11 @@ describe(`${COUNT} robots at 5 Hz`, () => {
     expect(rate).toBeGreaterThanOrEqual(COUNT * 0.95);
     expect(rate).toBeLessThanOrEqual(COUNT * 1.05);
 
-    // Telemetry: rows sampled inside the window.
+    // Telemetry: rows sampled inside the window. robot-link writes each second's
+    // samples on its next 1 s tick, timestamped with the pose's time, so the
+    // window's last second lands up to a tick after it ends: wait two ticks
+    // before counting (the count was 9 of 10 seconds when it ran at once).
+    await sleep(2_000);
     const rows = await c.superuser.query<{ n: string }>(
       `SELECT count(*)::text AS n FROM app.telemetry_samples
        WHERE tenant_id = $1 AND time >= $2 AND time < $2 + make_interval(secs => $3)`,

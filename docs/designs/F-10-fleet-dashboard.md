@@ -1311,6 +1311,8 @@ Built as planned (targets 21–22), with these choices and deviations:
   - the latency spec measures five changes on screen 02 too (each within 5 s).
 - **The design text** that still promised a silhouette until input 11 (Non-Goals, Technical Plan §10, Risks, two build notes) now names the robot images and the open permission.
 - **CI:** `telemetry.link.test.ts` failed twice in CI, and once locally before build phase 6, waiting 20 s for a new robot right after the outage test. After a 2-minute outage robot-link's event listener reconnects with up to 30 s of backoff, and only then reloads the certificate list that names the new robot (ADR-0045). The test now waits up to 60 s.
+- **CI, F-08's scale test:** it counted exactly 180 telemetry rows a second against a floor of 190, twice in CI and once locally. robot-link writes each second's samples on its next 1 s tick, timestamped with the pose's time, and the test counted the moment its 10 s window ended, so the window's last second was usually not yet written. It now waits two ticks before counting.
+- **CI, the shim's conformance scenarios:** `mission-run.json` and `event-replay-after-restart.json` each missed their MISSION_STARTED event once on a CI runner, passed on a re-run, and never failed in six local runs. This predates F-10 (once in F-08's drift fixes). The cause is not yet found.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
