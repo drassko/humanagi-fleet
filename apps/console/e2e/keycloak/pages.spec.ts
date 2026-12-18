@@ -187,6 +187,10 @@ for (const theme of THEMES) {
       await page.fill("#otp", await freshOtp(p.tenantAdmin));
       await page.click("#kc-login");
       await completeKeycloakSignIn(page, p.tenantAdmin);
+      // The sign-in returns as soon as Keycloak is left; let the console finish
+      // loading its landing page (Fleet, F-10), so nothing of it is still in
+      // flight when the logout page opens.
+      await expect(page.getByRole("heading", { level: 1, name: "Fleet" })).toBeVisible();
 
       // With Keycloak's session open, its logout asks for confirmation (§5).
       const origin = new URL(info.project.use.baseURL ?? "").origin;

@@ -4,11 +4,13 @@
  * CPU slowed 4x, set before navigation. A new browser context per run; one
  * warm-up run discarded; the median of five measured runs must be under
  * 3,000 ms. Measured from navigation start to the later of Largest Contentful
- * Paint and the shell-ready mark. /v1/me is answered by the test without
- * network delay, which skips one 5 ms round trip; the results say so.
+ * Paint and the shell-ready mark. /v1/me and the fleet read (F-10: Fleet is
+ * the landing page) are answered by the test without network delay, which
+ * skips their 5 ms round trips; the results say so.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { answerFleetApi } from "../support/fleet";
 import { answerMe, expect, test } from "../support/me";
 
 const RUNS = 5;
@@ -41,10 +43,12 @@ test("first load: median of five runs under 3,000 ms", async ({ browser, baseURL
     });
     await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    // F-10: the operator lands on Fleet; its read and live socket are answered by the test.
+    await answerFleetApi(page);
     await answerMe(page, "operator");
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Fleet" })).toBeVisible();
     const run = await page.evaluate(async () => {
       const mark = "hf:shell-ready";
       while (performance.getEntriesByName(mark).length === 0) {
@@ -77,7 +81,7 @@ test("first load: median of five runs under 3,000 ms", async ({ browser, baseURL
   const median = sorted[Math.floor(sorted.length / 2)] ?? Number.POSITIVE_INFINITY;
   const results = {
     profile: { latencyMs: 5, throughputBytesPerSecond: 12_500_000, cpuSlowdown: 4 },
-    note: "/v1/me answered by the test without network delay (one 5 ms round trip skipped)",
+    note: "/v1/me and /v1/fleet answered by the test without network delay (their 5 ms round trips skipped)",
     budgetMs: BUDGET_MS,
     medianMs: median,
     runs,
