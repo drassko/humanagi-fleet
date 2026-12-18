@@ -564,6 +564,10 @@ describe("the permission matrix (§14)", () => {
     // F-07 robots (plan item 28), on one enrolled robot at the matrix site. The
     // matrix server has no robot CA, so token issue and enrollment answer 503.
     "GET /v1/robot-models": { ...signedIn(200), platform: 403 },
+    // F-10: the fleet read computes the person's fleet.view sites from their
+    // grants; every tenant role holds it somewhere. A suspended member has no
+    // grants in effect.
+    "GET /v1/fleet": { ...signedIn(200), platform: 403, suspended: 403 },
     "GET /v1/sites/:siteId/robots": { ...signedIn(403), tenantAdmin: 200, siteManager: 200 },
     // The site manager registers the same name again.
     "POST /v1/sites/:siteId/robots": { ...signedIn(403), tenantAdmin: 201, siteManager: 409 },

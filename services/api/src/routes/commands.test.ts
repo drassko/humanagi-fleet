@@ -121,6 +121,33 @@ describe("POST commands", () => {
     expect(command.reset?.confirmedAt).toEqual(NOW);
   });
 
+  it("copies the named error's reason and time from presence into the reset's audit details (F-10 §6)", async () => {
+    const since = new Date("2026-12-17T09:58:00Z");
+    let presence: Record<string, unknown> = {
+      error_id: "e-1",
+      error_reason: "stop_request",
+      error_since: since,
+    };
+    const base = db.onQuery;
+    db.onQuery = (text, params) =>
+      text.includes("FROM app.robot_presence") ? [presence] : base?.(text, params);
+    const reset = (commandId: string) =>
+      post({ commandId, verb: "reset", revision: "e-1", reset: { areaConfirmedSafe: true } });
+    expect((await reset(CMD)).statusCode).toBe(202);
+    expect(db.audits?.[0]?.details).toEqual({
+      command_id: CMD,
+      verb: "reset",
+      ttl_ms: 10_000,
+      error_reason: "stop_request",
+      error_since: since.toISOString(),
+    });
+    // The robot now holds a different error: nothing is copied (the robot will refuse it).
+    presence = { error_id: "e-2", error_reason: "other", error_since: since };
+    const other = "c0000000-0000-4000-8000-000000000002";
+    expect((await reset(other)).statusCode).toBe(202);
+    expect(db.audits?.[1]?.details).toEqual({ command_id: other, verb: "reset", ttl_ms: 10_000 });
+  });
+
   it("gives a dispatch 30 s by default", async () => {
     const res = await post({
       commandId: CMD,

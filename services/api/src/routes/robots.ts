@@ -4,7 +4,8 @@
  * site. `robots.manage` is held by tenant admins and site managers at their
  * sites. Every handler loads the robot by ID and site in the same transaction
  * (`robotAtSite`), so a person never reaches a robot of another site.
- * F-08 adds the state read (`fleet.view`; design F-08 §8).
+ * F-08 adds the state read (`fleet.view`; design F-08 §8); F-10 adds presence v2
+ * and the latest commands to it (F-10 Technical Plan §3.2).
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { canAtSite } from "@humanagi/shared/access";
@@ -21,7 +22,10 @@ import {
   pgCode,
   robotAtSite,
   robotById,
+  latestCommands,
   robotState,
+  serverTime,
+  toPresence,
   toRobot,
   type RobotStateRow,
 } from "../robots/store.js";
@@ -264,20 +268,16 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
       },
       (request) =>
         request.tenantTx(async (q) => {
-          const s = await robotState(q, request.params.siteId, request.params.robotId);
+          const { siteId, robotId } = request.params;
+          const s = await robotState(q, siteId, robotId);
           return {
+            ...toPresence(s),
+            serverTime: (await serverTime(q)).toISOString(),
             online: s.online,
-            lastSeenAt: s.last_seen_at?.toISOString() ?? null,
-            activity: s.activity,
-            paused: s.paused,
-            runId: s.run_id,
-            manualRun: s.manual_run,
             missionResult: s.mission_result,
-            errorId: s.error_id,
-            errorSince: s.error_since?.toISOString() ?? null,
-            batteryPercent: s.battery_percent,
-            link: { type: s.link_type, signalPercent: s.signal_percent },
+            errorMessage: s.error_message,
             pose: poseOf(s),
+            latestCommands: await latestCommands(q, robotId),
           };
         }),
     );

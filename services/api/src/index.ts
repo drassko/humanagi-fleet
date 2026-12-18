@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { createLogger } from "@humanagi/shared";
 import { loadConfig } from "./config.js";
 import { PgLiveBus } from "./db/live-pg.js";
+import { API_LIVE_CHANNELS } from "./live/channels.js";
 import { createDb } from "./db/index.js";
 import { startAnchorRunner, type AnchorRunner } from "./audit/anchor-runner.js";
 import { startSweeper, type Sweeper } from "./auth/sweeper.js";
@@ -32,7 +33,9 @@ export async function main(): Promise<void> {
     timeoutMs: config.users.brokerTimeoutMs,
   });
   // Live events (F-09): LISTEN/NOTIFY on dedicated connections as humanagi_api.
+  // Every channel but positions, until F-14 (F-10 Technical Plan §4).
   const liveBus = new PgLiveBus(config.db, {
+    channels: API_LIVE_CHANNELS,
     onWarning: (message, err) => logger.warn({ err, event: "live.bus" }, message),
   });
   await liveBus.start();

@@ -119,6 +119,18 @@ const MissionResultName = Type.Union(
     "failed_finish",
   ].map((r) => Type.Literal(r)),
 );
+// F-10: the latched error a reset clears, copied from presence by api. The v1
+// ErrorReason names, lower-cased; a value a newer robot adds is left out.
+const ErrorReasonName = Type.Union(
+  [
+    "stop_request",
+    "position_lost",
+    "recovery_failed",
+    "nav_link_failure",
+    "internal_check_failed",
+    "other",
+  ].map((r) => Type.Literal(r)),
+);
 const Invitation = Type.Object(
   {
     invitation_id: Uuid,
@@ -402,6 +414,10 @@ export const AUDIT_ACTIONS = {
         ttl_ms: Type.Integer({ minimum: 1, maximum: 60_000 }),
         reject_reason: Type.Optional(RejectReasonName),
         mission_result: Type.Optional(MissionResultName),
+        // F-10 (Technical Plan §6): on a reset's `requested` row, the reason and
+        // time of the error it names, read from presence in the same transaction.
+        error_reason: Type.Optional(ErrorReasonName),
+        error_since: Type.Optional(IsoTime),
       },
       { additionalProperties: false },
     ),

@@ -3,6 +3,7 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved
 *   **Date:** 2026-12-13
+*   **Amended by F-10 (2026-12-18):** StopButton is built by F-10, not F-18, because F-10's command bar needs it; F-10 also adds ProgressBar ([F-10](F-10-fleet-dashboard.md), Technical Plan §10).
 *   **Backlog item:** F-01 (milestone M0; EGM Full mode: designed through the full Elephant-Goldfish workflow of brainstorm, draft and multi-stage review, CLAUDE.md §5.1)
 *   **Implements:** CLAUDE.md §20 (UI design system); `docs/design-system/` (tokens, component styles, guidelines); decision D-07 ([ADR-0007](../adr/0007-console-react-vite.md)); rules 21–23.
 *   **Background:** [`RFC-m1-identity-tenancy.md`](RFC-m1-identity-tenancy.md) (M0/M1 brainstorm). Decisions are cited at their source documents (see Inherited decisions), not at the RFC.

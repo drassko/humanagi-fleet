@@ -148,31 +148,6 @@ export const RobotPoseSchema = Type.Union([
   Type.Object({ at: Timestamp, frame: Type.Literal("unknown") }, Closed),
 ]);
 
-export const RobotStateSchema = Type.Object(
-  {
-    online: Type.Boolean(),
-    lastSeenAt: Type.Union([Timestamp, Type.Null()]),
-    activity: Type.Union([Type.String(), Type.Null()]),
-    paused: Type.Boolean(),
-    runId: Type.Union([Uuid, Type.Null()]),
-    manualRun: Type.Boolean(),
-    missionResult: Type.Union([Type.String(), Type.Null()]),
-    errorId: Type.Union([Type.String(), Type.Null()]),
-    errorSince: Type.Union([Timestamp, Type.Null()]),
-    batteryPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
-    link: Type.Object(
-      {
-        type: Type.Union([Type.String(), Type.Null()]),
-        signalPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
-      },
-      { additionalProperties: false },
-    ),
-    /** The latest telemetry sample's pose, with the time it was taken; null when there is none. */
-    pose: Type.Union([RobotPoseSchema, Type.Null()]),
-  },
-  { additionalProperties: false },
-);
-
 // F-08 (§7): commands to a robot. A change here is a contract change (rule 18).
 export const CommandVerbSchema = Type.Union([
   Type.Literal("dispatch"),
@@ -248,6 +223,15 @@ export const CommandSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const LatestCommandSchema = Type.Object(
+  {
+    ...CommandSchema.properties,
+    /** The issuer's display name; null when they are no longer a member. */
+    issuedBy: Type.Union([Type.String(), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
 export const CommandListSchema = Type.Object(
   { items: Type.Array(CommandSchema), nextCursor: Type.Union([Type.String(), Type.Null()]) },
   { additionalProperties: false },
@@ -255,5 +239,146 @@ export const CommandListSchema = Type.Object(
 
 export const CommandParams = Type.Object(
   { siteId: Uuid, robotId: Uuid, commandId: Uuid },
+  { additionalProperties: false },
+);
+
+// F-10 (Technical Plan §2): presence v2. Null means "not reported", which the
+// console treats as unknown; it is not the same as an empty list.
+const NullableString = Type.Union([Type.String(), Type.Null()]);
+const NullableBoolean = Type.Union([Type.Boolean(), Type.Null()]);
+
+export const SupportedCommandSchema = Type.Object(
+  {
+    verb: Type.String(),
+    /** The effect the robot declares, lower-case v1 name; null when unspecified or unknown. */
+    effect: NullableString,
+  },
+  { additionalProperties: false },
+);
+
+export const ProgressSchema = Type.Object(
+  { reached: Type.Integer({ minimum: 0 }), total: Type.Integer({ minimum: 0 }) },
+  { additionalProperties: false },
+);
+
+/** The presence v2 fields both reads return. */
+const presenceV2 = {
+  connected: Type.Boolean(),
+  /** The lease end; the robot counts as online while connected and before it (server clock). */
+  onlineUntil: Type.Union([Timestamp, Type.Null()]),
+  connectedAt: Type.Union([Timestamp, Type.Null()]),
+  /** The last snapshot-driven change; a lease renewal does not move it. */
+  stateChangedAt: Type.Union([Timestamp, Type.Null()]),
+  supportedCommands: Type.Union([Type.Array(SupportedCommandSchema), Type.Null()]),
+  allowedCommands: Type.Union([Type.Array(Type.String()), Type.Null()]),
+  errorReason: NullableString,
+  errorResetRequired: NullableBoolean,
+  maintenanceReason: NullableString,
+  charging: NullableBoolean,
+  missionName: NullableString,
+  progress: Type.Union([ProgressSchema, Type.Null()]),
+};
+
+export const RobotStateSchema = Type.Object(
+  {
+    ...presenceV2,
+    /** The database's clock when the read ran, for the console's lease timer. */
+    serverTime: Timestamp,
+    /** The robot's own text; shown as plain text, never logged. */
+    errorMessage: NullableString,
+    online: Type.Boolean(),
+    lastSeenAt: Type.Union([Timestamp, Type.Null()]),
+    activity: Type.Union([Type.String(), Type.Null()]),
+    paused: Type.Boolean(),
+    runId: Type.Union([Uuid, Type.Null()]),
+    manualRun: Type.Boolean(),
+    missionResult: Type.Union([Type.String(), Type.Null()]),
+    errorId: Type.Union([Type.String(), Type.Null()]),
+    errorSince: Type.Union([Timestamp, Type.Null()]),
+    batteryPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+    link: Type.Object(
+      {
+        type: Type.Union([Type.String(), Type.Null()]),
+        signalPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+    /** The latest telemetry sample's pose, with the time it was taken; null when there is none. */
+    pose: Type.Union([RobotPoseSchema, Type.Null()]),
+    /** The latest command of each verb F-10 offers (F-10 Technical Plan §3.2). */
+    latestCommands: Type.Object(
+      {
+        stopRequest: Type.Union([LatestCommandSchema, Type.Null()]),
+        endMission: Type.Union([LatestCommandSchema, Type.Null()]),
+        reset: Type.Union([LatestCommandSchema, Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+
+// F-10 (Technical Plan §3.1): the fleet read.
+export const FleetQuery = Type.Object(
+  { siteId: Type.Optional(Uuid), robotId: Type.Optional(Uuid) },
+  { additionalProperties: false },
+);
+
+export const FleetStopSchema = Type.Object(
+  {
+    commandId: Uuid,
+    state: CommandStateSchema,
+    issuedAt: Timestamp,
+    expiresAt: Timestamp,
+    /** The issuer's display name; null when they are no longer a member. */
+    issuedBy: NullableString,
+  },
+  { additionalProperties: false },
+);
+
+export const FleetRobotSchema = Type.Object(
+  {
+    id: Uuid,
+    name: Type.String(),
+    siteId: Uuid,
+    role: Type.Union([Type.Literal("inspection"), Type.Literal("guide")]),
+    model: Type.Object(
+      { code: Type.String(), name: Type.String() },
+      { additionalProperties: false },
+    ),
+    ...presenceV2,
+    lastSeenAt: Type.Union([Timestamp, Type.Null()]),
+    activity: NullableString,
+    paused: Type.Boolean(),
+    runId: Type.Union([Uuid, Type.Null()]),
+    manualRun: Type.Boolean(),
+    errorId: NullableString,
+    errorSince: Type.Union([Timestamp, Type.Null()]),
+    batteryPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+    link: Type.Object(
+      {
+        type: NullableString,
+        signalPercent: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+      },
+      { additionalProperties: false },
+    ),
+    /** The robot's latest stop request, or null. */
+    latestStop: Type.Union([FleetStopSchema, Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
+export const FleetSchema = Type.Object(
+  {
+    /** The database's clock when the read ran, for the console's lease timer. */
+    serverTime: Timestamp,
+    /** The sites the person holds fleet.view at, by name. */
+    sites: Type.Array(
+      Type.Object({ id: Uuid, name: Type.String() }, { additionalProperties: false }),
+    ),
+    robots: Type.Array(FleetRobotSchema),
+    /** More than 1,000 robots: the first 1,000 by name are returned. */
+    truncated: Type.Boolean(),
+  },
   { additionalProperties: false },
 );

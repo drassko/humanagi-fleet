@@ -75,4 +75,5 @@ export {
   type DedicatedClient,
   type PresenceChange,
   type PresenceOptions,
+  type SupportedCommand,
 } from "./robot-link.js";

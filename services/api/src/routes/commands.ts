@@ -8,6 +8,10 @@
  * stored and the answer is 503 command-not-queued; a repeat with the same
  * command ID and request returns the stored command. robot-link delivers the
  * command and writes the robot's answers.
+ *
+ * F-10 (Technical Plan §6): a reset's `requested` row also carries the reason
+ * and time of the error it names, read from presence in the same transaction,
+ * so the audit record holds what was latched, not what a browser showed.
  */
 import { createHash } from "node:crypto";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
@@ -19,7 +23,7 @@ import type { Query } from "../db/index.js";
 import { CommitOutcomeUnknown, isRetryableDbError } from "../db/errors.js";
 import { hashSessionId, SESSION_COOKIE } from "../auth/session.js";
 import { ProblemError } from "../plugins/problem.js";
-import { robotAtSite } from "../robots/store.js";
+import { COLUMNS, robotAtSite, toCommand, type CommandRow } from "../robots/store.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
 import {
   CommandBody,
@@ -137,38 +141,39 @@ function buildCommand(
   return Command.encode(Command.fromPartial({ ...base, ...body })).finish();
 }
 
-interface CommandRow {
-  id: string;
-  robot_id: string;
-  verb: Verb;
-  state: string;
-  revision: string;
-  ttl_ms: number;
-  issued_at: Date;
-  expires_at: Date;
-  reject_reason: string | null;
-  mission_result: string | null;
-  answered_at: Date | null;
-  request_hash: Buffer;
-  created_at: Date;
-}
+/** v1 error reasons the audit list names (packages/db audit actions). */
+const ERROR_REASONS = new Set([
+  "stop_request",
+  "position_lost",
+  "recovery_failed",
+  "nav_link_failure",
+  "internal_check_failed",
+  "other",
+]);
 
-const COLUMNS =
-  "id, robot_id, verb, state, revision, ttl_ms, issued_at, expires_at, reject_reason, mission_result, answered_at, request_hash, created_at";
-
-function toCommand(r: CommandRow): Static<typeof CommandSchema> {
+/**
+ * The reason and time of the error a reset names, from presence, when the
+ * robot still holds that error ID; otherwise nothing (the robot will refuse it).
+ */
+async function latchedError(
+  q: Query,
+  robotId: string,
+  errorId: string,
+): Promise<{ error_reason?: string; error_since?: string }> {
+  const rows = await q.query<{
+    error_id: string | null;
+    error_reason: string | null;
+    error_since: Date | null;
+  }>("SELECT error_id, error_reason, error_since FROM app.robot_presence WHERE robot_id = $1", [
+    robotId,
+  ]);
+  const p = rows[0];
+  if (p === undefined || p.error_id !== errorId) return {};
   return {
-    commandId: r.id,
-    robotId: r.robot_id,
-    verb: r.verb,
-    state: r.state as Static<typeof CommandSchema>["state"],
-    revision: r.revision,
-    ttlMs: r.ttl_ms,
-    issuedAt: r.issued_at.toISOString(),
-    expiresAt: r.expires_at.toISOString(),
-    rejectReason: r.reject_reason,
-    missionResult: r.mission_result,
-    answeredAt: r.answered_at?.toISOString() ?? null,
+    ...(p.error_reason !== null && ERROR_REASONS.has(p.error_reason)
+      ? { error_reason: p.error_reason }
+      : {}),
+    ...(p.error_since !== null ? { error_since: p.error_since.toISOString() } : {}),
   };
 }
 
@@ -261,11 +266,13 @@ export function commandRoutes({ bus, now, ratePerMin }: CommandRouteOptions) {
               return { status: 200 as const, command: repeatOf(existing, robotId, hash) };
             await robotAtSite(q, siteId, robotId);
             const payload = buildCommand(b, ttlMs, issuedAt, personId, at);
+            const latched =
+              b.verb === "reset" ? await latchedError(q, robotId, b.revision ?? "") : {};
             const ref = q.audit({
               action: "robots.command.issued",
               stage: "requested",
               target: { kind: "robot", id: robotId },
-              details: { command_id: b.commandId, verb: b.verb, ttl_ms: ttlMs },
+              details: { command_id: b.commandId, verb: b.verb, ttl_ms: ttlMs, ...latched },
             });
             q.afterAudit(async (tail) => {
               await tail.query(

@@ -109,6 +109,61 @@ describe("presence", () => {
     expect(rows).toEqual([{ connected: true, activity: "idle" }]);
   });
 
+  it("writes presence v2 through robot-link's real login: verbs as jsonb, empty and full lists (F-10)", async () => {
+    const read = () =>
+      superuser.query<{ supported_commands: unknown; allowed_commands: string[] | null }>(
+        "SELECT supported_commands, allowed_commands FROM app.robot_presence WHERE robot_id = $1",
+        [seed.A.robotId],
+      );
+    const supported = [
+      { verb: "end_mission", effect: "returns_to_mission_home" },
+      { verb: "reset", effect: null },
+    ];
+    await writePresence(
+      link,
+      seed.A.tenantId,
+      {
+        robotId: seed.A.robotId,
+        siteId: seed.A.siteIds[0],
+        connected: true,
+        supportedCommands: supported,
+        allowedCommands: [],
+      },
+      { requestId: newRequestId() },
+    );
+    expect((await read()).rows).toEqual([{ supported_commands: supported, allowed_commands: [] }]);
+    const four = ["end_mission", "pause", "reset", "stop_request"];
+    await writePresence(
+      link,
+      seed.A.tenantId,
+      {
+        robotId: seed.A.robotId,
+        siteId: seed.A.siteIds[0],
+        allowedCommands: four,
+        errorReason: "stop_request",
+        progressReached: 2,
+        progressTotal: 5,
+        stateChangedAt: new Date(),
+      },
+      { requestId: newRequestId() },
+    );
+    expect((await read()).rows[0]?.allowed_commands).toEqual(four);
+  });
+
+  it("refuses presence v2 values outside their CHECKs", async () => {
+    const write = (change: Record<string, unknown>) =>
+      writePresence(
+        link,
+        seed.A.tenantId,
+        { robotId: seed.A.robotId, siteId: seed.A.siteIds[0], ...change },
+        { requestId: newRequestId() },
+      );
+    await expectSqlState(write({ progressReached: 6, progressTotal: 5 }), "23514");
+    await expectSqlState(write({ allowedCommands: ["Stop!"] }), "23514");
+    await expectSqlState(write({ errorReason: "Not a name" }), "23514");
+    await expectSqlState(write({ missionName: "x".repeat(129) }), "23514");
+  });
+
   it("cannot be written for another tenant's robot", async () => {
     await expectSqlState(
       link.tx(

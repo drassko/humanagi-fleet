@@ -445,7 +445,106 @@ describe("the state read", () => {
       headers: a.headers,
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ online: false, link: { type: null }, pose: null });
+    expect(res.json()).toMatchObject({
+      online: false,
+      connected: false,
+      link: { type: null },
+      pose: null,
+      // F-10: presence v2 is unknown (null), and there are no commands yet.
+      supportedCommands: null,
+      allowedCommands: null,
+      progress: null,
+      errorMessage: null,
+      latestCommands: { stopRequest: null, endMission: null, reset: null },
+    });
+  });
+
+  it("returns presence v2, the server time and the latest command per verb with its issuer (F-10 §3.2)", async () => {
+    const a = await admin();
+    await h.platform.query("UPDATE app.persons SET display_name = $2 WHERE id = $1", [
+      a.personId,
+      "Ada Admin (synthetic)",
+    ]);
+    const robotId = (await register(a.headers)).json<{ id: string }>().id;
+    await h.superuser.query(
+      `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until,
+         connected_at, activity, error_id, error_since, error_reason, error_message,
+         error_reset_required, supported_commands, allowed_commands, mission_name,
+         progress_reached, progress_total, state_changed_at)
+       VALUES ($1, $2, $3, true, now() + interval '1 minute', now(), 'error', 'e-9',
+         '2026-12-18T09:00:00Z', 'stop_request', 'stopped (synthetic)', true,
+         '[{"verb":"reset","effect":"clears_error"}]', '{reset,stop_request}', 'Route A', 1, 4,
+         now())`,
+      [t.tenantId, robotId, t.siteIds[0]],
+    );
+    const url = `/v1/sites/${t.siteIds[0]}/robots/${robotId}`;
+    const sent = await h.inject({
+      method: "POST",
+      url: `${url}/commands`,
+      headers: a.headers,
+      payload: { commandId: "6f0b9a0c-0000-4000-8000-0000000000f1", verb: "stop_request" },
+    });
+    expect(sent.statusCode).toBe(202);
+    const res = await h.inject({ method: "GET", url: `${url}/state`, headers: a.headers });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ serverTime: string }>();
+    expect(Date.parse(body.serverTime)).not.toBeNaN();
+    expect(body).toMatchObject({
+      connected: true,
+      activity: "error",
+      errorId: "e-9",
+      errorSince: "2026-12-18T09:00:00.000Z",
+      errorReason: "stop_request",
+      errorMessage: "stopped (synthetic)",
+      errorResetRequired: true,
+      supportedCommands: [{ verb: "reset", effect: "clears_error" }],
+      allowedCommands: ["reset", "stop_request"],
+      missionName: "Route A",
+      progress: { reached: 1, total: 4 },
+      latestCommands: {
+        stopRequest: {
+          commandId: "6f0b9a0c-0000-4000-8000-0000000000f1",
+          verb: "stop_request",
+          state: "queued",
+          issuedBy: "Ada Admin (synthetic)",
+        },
+        endMission: null,
+        reset: null,
+      },
+    });
+  });
+
+  it("copies the named error's reason and time from presence into the reset's audit row (F-10 §6)", async () => {
+    const a = await admin();
+    const robotId = (await register(a.headers)).json<{ id: string }>().id;
+    await h.superuser.query(
+      `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, error_id,
+         error_since, error_reason)
+       VALUES ($1, $2, $3, true, 'e-9', '2026-12-18T09:00:00Z', 'stop_request')`,
+      [t.tenantId, robotId, t.siteIds[0]],
+    );
+    const reset = (commandId: string, revision: string) =>
+      h.inject({
+        method: "POST",
+        url: `/v1/sites/${t.siteIds[0]}/robots/${robotId}/commands`,
+        headers: a.headers,
+        payload: { commandId, verb: "reset", revision, reset: { areaConfirmedSafe: true } },
+      });
+    expect((await reset("6f0b9a0c-0000-4000-8000-0000000000f2", "e-9")).statusCode).toBe(202);
+    expect((await reset("6f0b9a0c-0000-4000-8000-0000000000f3", "e-other")).statusCode).toBe(202);
+    const rows = (await h.audits(t.tenantId, "robots.command.issued")).filter(
+      (r) => r.stage === "requested",
+    );
+    expect(rows.map((r) => r.details)).toEqual([
+      {
+        command_id: "6f0b9a0c-0000-4000-8000-0000000000f2",
+        verb: "reset",
+        ttl_ms: 10_000,
+        error_reason: "stop_request",
+        error_since: "2026-12-18T09:00:00.000Z",
+      },
+      { command_id: "6f0b9a0c-0000-4000-8000-0000000000f3", verb: "reset", ttl_ms: 10_000 },
+    ]);
   });
 
   it("returns presence, the link and the latest telemetry sample's pose", async () => {

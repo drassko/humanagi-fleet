@@ -3,6 +3,7 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Done (2026-12-17; built in three phases, drift check clean). Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
 *   **Date:** 2026-12-17
+*   **Amended by F-10 (2026-12-18):** the shim decides an `EMERGENCY_STOP` latch's reason once: `ERROR_REASON_STOP_REQUEST` if it handed the agent a stop request within the 30 s before the latch, otherwise `ERROR_REASON_OTHER`; the reason is stored with the `error_id` and carried across a restart or agent reconnect ([F-10](F-10-fleet-dashboard.md), Technical Plan §12).
 *   **Backlog item:** F-41 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:** Robot edge agent and Robot Link (CLAUDE.md §7); D-03, D-04, D-06, D-29 ([ADR-0041](../adr/0041-robot-protocol-v1-and-robot-side-shim.md), amended here); the layout part of D-25 ([ADR-0025](../adr/0025-monorepo-layout-and-tooling.md), amended here)
 *   **Rules:** "rule N" means the numbered non-negotiable rules in [CLAUDE.md §2](../../CLAUDE.md):

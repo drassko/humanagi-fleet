@@ -320,14 +320,18 @@ export async function seedCommands(superuser: pg.Client, seed: Seeded): Promise<
 }
 
 /**
- * Presence rows for the seeded robots (F-08), written as the superuser: only
- * robot-link's tenant role may write presence.
+ * Presence rows for the seeded robots (F-08, with F-10's presence v2 values),
+ * written as the superuser: only robot-link's tenant role may write presence.
  */
 export async function seedPresence(superuser: pg.Client, seed: Seeded): Promise<void> {
   for (const t of [seed.A, seed.B]) {
     await superuser.query(
-      `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until, activity)
-       VALUES ($1, $2, $3, true, now() + interval '1 minute', 'idle')`,
+      `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until, activity,
+         supported_commands, allowed_commands, charging, mission_name, progress_reached,
+         progress_total, state_changed_at)
+       VALUES ($1, $2, $3, true, now() + interval '1 minute', 'idle',
+         '[{"verb":"stop_request","effect":"halts_and_latches_error"}]', '{stop_request}', false,
+         'Route (synthetic)', 0, 3, now())`,
       [t.tenantId, t.robotId, t.siteIds[0]],
     );
   }

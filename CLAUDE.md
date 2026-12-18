@@ -506,7 +506,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | Robot | display name, model, serial, role (inspection/guide), current certificate, legacy name, retired | Site |
 | RobotModel | code (GO2-W, A2-W, G1…), footprint, max speed, step height, energy profile (to confirm, input 4), product image | Platform catalogue |
 | RobotCertificate | serial, fingerprint, validity, issued for token; ended (superseded, revoked or retired), by whom; at most one current per robot | Robot |
-| RobotPresence | connected, online lease, last seen, activity, paused, run, error, battery, link type and signal; written by `robot-link` (F-08) | Robot |
+| RobotPresence | connected, online lease, last seen, activity, paused, run, error, battery, link type and signal; supported and allowed commands, error reason and message, maintenance reason, charging, mission name and progress (F-10); written by `robot-link` (F-08) | Robot |
 | EnrollmentToken | secret hash, expiry, issued by, cancelled, used, bound public key | Robot |
 | SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
 | SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |

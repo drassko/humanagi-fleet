@@ -420,6 +420,40 @@ describe("catalog and roles", () => {
     ]);
   });
 
+  // F-10 (Technical Plan §2): presence v2, all nullable, and the latest-command index.
+  it("app.robot_presence has the presence v2 columns, all nullable", async () => {
+    const result = await superuser.query<{ attname: string; attnotnull: boolean }>(
+      `SELECT attname, attnotnull FROM pg_attribute
+       WHERE attrelid = 'app.robot_presence'::regclass AND attnum > 0 AND NOT attisdropped
+         AND attname = ANY($1::text[])
+       ORDER BY attname`,
+      [
+        [
+          "allowed_commands",
+          "charging",
+          "error_message",
+          "error_reason",
+          "error_reset_required",
+          "maintenance_reason",
+          "mission_name",
+          "progress_reached",
+          "progress_total",
+          "state_changed_at",
+          "supported_commands",
+        ],
+      ],
+    );
+    expect(result.rows).toHaveLength(11);
+    expect(result.rows.every((r) => !r.attnotnull)).toBe(true);
+  });
+
+  it("app.commands has the index for the latest command per verb", async () => {
+    const result = await superuser.query<{ def: string }>(
+      "SELECT indexdef AS def FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'commands_robot_verb'",
+    );
+    expect(result.rows[0]?.def).toContain("(tenant_id, robot_id, verb, created_at DESC)");
+  });
+
   it("grants on app.commands are exactly the designed ones (no UPDATE for api, no DELETE)", async () => {
     const result = await superuser.query<{ grant: string }>(
       `SELECT r.rolname || ':' || a.privilege_type AS grant

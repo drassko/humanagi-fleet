@@ -1,8 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-import { Activity, LinkType, MissionResult, type StateSnapshot } from "@humanagi/proto";
+import {
+  Activity,
+  CommandEffect,
+  CommandVerb,
+  ErrorReason,
+  LinkType,
+  MissionResult,
+  type StateSnapshot,
+} from "@humanagi/proto";
 import type { CoreDb } from "@humanagi/db";
 import { createLogger } from "@humanagi/shared";
-import { DbPresence, LEASE_MS, snapshotFields } from "./presence.js";
+import {
+  cutUtf8,
+  DbPresence,
+  LEASE_MS,
+  same,
+  snapshotFields,
+  supportedCommands,
+} from "./presence.js";
 import { Stats } from "./stats.js";
 
 const RUN = "3f000000-0000-4000-8000-000000000001";
@@ -38,7 +53,153 @@ describe("snapshotFields", () => {
       batteryPercent: 82,
       linkType: null,
       signalPercent: null,
+      allowedCommands: [],
+      errorReason: null,
+      errorMessage: null,
+      errorResetRequired: null,
+      maintenanceReason: null,
+      charging: false,
+      missionName: null,
+      progressReached: null,
+      progressTotal: null,
     });
+  });
+
+  it("maps presence v2: sorted verbs, error, maintenance, mission and progress (F-10 §2)", () => {
+    const f = snapshotFields(
+      snapshot({
+        allowedCommands: [
+          CommandVerb.COMMAND_VERB_STOP_REQUEST,
+          CommandVerb.COMMAND_VERB_END_MISSION,
+        ],
+        error: {
+          errorId: "e-2",
+          reason: ErrorReason.ERROR_REASON_STOP_REQUEST,
+          message: "stopped by the platform",
+          resetRequired: true,
+        },
+        maintenanceActive: true,
+        maintenanceReason: "lidar cleaning",
+        battery: { socPercent: 40, charging: true, currentMa: 0 },
+        mission: { robotMission: { name: "Route A", sizeBytes: 1n, sha256: Buffer.alloc(0) } },
+        progress: {
+          reachedWaypoints: 4,
+          totalWaypoints: 9,
+          currentNode: 0,
+          targetNode: 0,
+          graphId: "",
+          mapVersion: 0,
+        },
+      }),
+    );
+    expect(f).toMatchObject({
+      allowedCommands: ["end_mission", "stop_request"],
+      errorReason: "stop_request",
+      errorMessage: "stopped by the platform",
+      errorResetRequired: true,
+      maintenanceReason: "lidar cleaning",
+      charging: true,
+      missionName: "Route A",
+      progressReached: 4,
+      progressTotal: 9,
+    });
+  });
+
+  it("makes odd values valid: progress clamped, unknown enums null, maintenance only when active", () => {
+    const f = snapshotFields(
+      snapshot({
+        allowedCommands: [99 as CommandVerb, CommandVerb.COMMAND_VERB_UNSPECIFIED],
+        error: { errorId: "e-3", reason: 42 as ErrorReason, message: "", resetRequired: false },
+        maintenanceActive: false,
+        maintenanceReason: "left over",
+        progress: {
+          reachedWaypoints: 12,
+          totalWaypoints: 9,
+          currentNode: 0,
+          targetNode: 0,
+          graphId: "",
+          mapVersion: 0,
+        },
+      }),
+    );
+    expect(f).toMatchObject({
+      allowedCommands: [],
+      errorReason: null,
+      errorMessage: null,
+      errorResetRequired: false,
+      maintenanceReason: null,
+      progressReached: 9,
+      progressTotal: 9,
+    });
+  });
+
+  it("clears the error fields together when the error ID goes", () => {
+    const f = snapshotFields(
+      snapshot({
+        error: {
+          errorId: "",
+          reason: ErrorReason.ERROR_REASON_OTHER,
+          message: "stale",
+          resetRequired: true,
+        },
+      }),
+    );
+    expect(f).toMatchObject({
+      errorId: null,
+      errorReason: null,
+      errorMessage: null,
+      errorResetRequired: null,
+    });
+  });
+
+  it("cuts robot-written text to its byte limit on a UTF-8 character boundary", () => {
+    expect(cutUtf8("", 10)).toBeNull();
+    expect(cutUtf8("abc", 3)).toBe("abc");
+    // "é" is two bytes: a cut at 3 bytes of "aéé" must not split the second one.
+    expect(cutUtf8("aéé", 4)).toBe("aé");
+    expect(cutUtf8("aéé", 5)).toBe("aéé");
+    const long = snapshotFields(
+      snapshot({
+        mission: {
+          robotMission: { name: "€".repeat(100), sizeBytes: 1n, sha256: Buffer.alloc(0) },
+        },
+      }),
+    );
+    expect(Buffer.byteLength(long.missionName ?? "", "utf8")).toBe(126);
+  });
+
+  it("compares lists by value", () => {
+    const a = snapshotFields(snapshot({ allowedCommands: [CommandVerb.COMMAND_VERB_RESET] }));
+    const b = snapshotFields(snapshot({ allowedCommands: [CommandVerb.COMMAND_VERB_RESET] }));
+    expect(a.allowedCommands).not.toBe(b.allowedCommands);
+    expect(same(a, b)).toBe(true);
+    const c = snapshotFields(snapshot({ allowedCommands: [] }));
+    expect(same(a, c)).toBe(false);
+  });
+});
+
+describe("supportedCommands", () => {
+  it("sorts Hello's verbs by name with their effects; drops unknown verbs and repeats", () => {
+    expect(
+      supportedCommands([
+        {
+          verb: CommandVerb.COMMAND_VERB_STOP_REQUEST,
+          effect: CommandEffect.COMMAND_EFFECT_HALTS_AND_LATCHES_ERROR,
+        },
+        {
+          verb: CommandVerb.COMMAND_VERB_END_MISSION,
+          effect: CommandEffect.COMMAND_EFFECT_RETURNS_TO_MISSION_HOME,
+        },
+        { verb: CommandVerb.COMMAND_VERB_RESET, effect: 77 as CommandEffect },
+        { verb: CommandVerb.COMMAND_VERB_RESET, effect: CommandEffect.COMMAND_EFFECT_CLEARS_ERROR },
+        { verb: 99 as CommandVerb, effect: CommandEffect.COMMAND_EFFECT_UNSPECIFIED },
+      ]),
+    ).toEqual([
+      { verb: "end_mission", effect: "returns_to_mission_home" },
+      { verb: "reset", effect: null },
+      { verb: "stop_request", effect: "halts_and_latches_error" },
+    ]);
+    expect(supportedCommands([])).toBeNull();
   });
 
   it("maps the robot's link; an unknown link type is stored as unknown (F-08 §10)", () => {
@@ -86,13 +247,18 @@ describe("DbPresence", () => {
 
   function presence() {
     const sql: string[] = [];
+    const params: unknown[][] = [];
     const exempt: (string | undefined)[] = [];
     const core = {
       tx: vi.fn(
         async (_ctx, fn: (q: unknown) => Promise<void>, opts?: { auditExempt?: string }) => {
           exempt.push(opts?.auditExempt);
           await fn({
-            query: (s: string) => (sql.push(s), Promise.resolve([])),
+            query: (s: string, v: unknown[] = []) => (
+              sql.push(s),
+              params.push(v),
+              Promise.resolve([])
+            ),
             audit: vi.fn(),
             afterCommit: vi.fn(),
           });
@@ -101,8 +267,50 @@ describe("DbPresence", () => {
     } as unknown as CoreDb;
     const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
     const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
-    return { p, sql, bus, exempt };
+    return { p, sql, params, bus, exempt };
   }
+
+  it("writes Hello's verbs in the first write, as jsonb", async () => {
+    const { p, sql, params } = presence();
+    p.connected(target, [{ verb: "reset", effect: "clears_error" }]);
+    await vi.waitFor(() => expect(sql).toHaveLength(1));
+    expect(sql[0]).toContain("supported_commands");
+    expect(params[0]).toContain('[{"verb":"reset","effect":"clears_error"}]');
+  });
+
+  it("sets state_changed_at on a snapshot write, never on a lease renewal", async () => {
+    const { p, sql } = presence();
+    p.snapshot(target, snapshot());
+    p.renew(target);
+    await vi.waitFor(() => expect(sql).toHaveLength(2));
+    const [snap, renewal] = sql;
+    expect(snap).toContain("state_changed_at");
+    expect(renewal).not.toContain("state_changed_at");
+  });
+
+  it("writes an out-of-range snapshot, clamped", async () => {
+    const { p, sql, params } = presence();
+    p.snapshot(
+      target,
+      snapshot({
+        progress: {
+          reachedWaypoints: 50,
+          totalWaypoints: 3,
+          currentNode: 0,
+          targetNode: 0,
+          graphId: "",
+          mapVersion: 0,
+        },
+      }),
+    );
+    await vi.waitFor(() => expect(sql).toHaveLength(1));
+    const cols = (/\(tenant_id, robot_id, (.*?)\) VALUES/.exec(sql[0] ?? "")?.[1] ?? "").split(
+      ", ",
+    );
+    const at = (c: string) => params[0]?.[cols.indexOf(c) + 2];
+    expect(at("progress_reached")).toBe(3);
+    expect(at("progress_total")).toBe(3);
+  });
 
   it("writes a snapshot only when a presence field changes, publishing robot.state", async () => {
     const { p, sql, bus } = presence();

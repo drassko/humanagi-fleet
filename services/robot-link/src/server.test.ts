@@ -5,6 +5,7 @@ import { SimRobot } from "@humanagi/robot-sim";
 import { linkServerCredentials } from "@humanagi/robot-identity/tls";
 import { createLogger } from "@humanagi/shared";
 import type { StateSnapshot } from "@humanagi/proto";
+import type { SupportedCommand } from "@humanagi/db";
 import { CertificateCache, type CertificateRow } from "./certs/cache.js";
 import type { PresenceSink, PresenceTarget } from "./presence.js";
 import { LinkServer } from "./server.js";
@@ -24,9 +25,14 @@ const silent = createLogger("robot-link-test");
 silent.level = "silent";
 
 class RecordingPresence implements PresenceSink {
-  readonly calls: { kind: string; target: PresenceTarget; state?: StateSnapshot }[] = [];
-  connected(target: PresenceTarget): void {
-    this.calls.push({ kind: "connected", target });
+  readonly calls: {
+    kind: string;
+    target: PresenceTarget;
+    state?: StateSnapshot;
+    supported?: readonly SupportedCommand[] | null;
+  }[] = [];
+  connected(target: PresenceTarget, supported: readonly SupportedCommand[] | null): void {
+    this.calls.push({ kind: "connected", target, supported });
   }
   snapshot(target: PresenceTarget, state: StateSnapshot): void {
     this.calls.push({ kind: "snapshot", target, state });
@@ -108,6 +114,19 @@ describe("LinkServer", () => {
     await until(() => presence.kinds(ROBOT_IDS[0]).includes("snapshot"));
     expect(presence.kinds(ROBOT_IDS[0])[0]).toBe("connected");
     expect(presence.calls[0]?.target.siteId).toBe(SITE_ID);
+    // Hello's verbs reach the first presence write (F-10 Technical Plan §2).
+    expect(presence.calls[0]?.supported?.map((c) => c.verb)).toEqual([
+      "dispatch",
+      "end_mission",
+      "pause",
+      "reset",
+      "resume",
+      "skip_poi",
+      "stop_request",
+    ]);
+    expect(presence.calls[0]?.supported?.find((c) => c.verb === "end_mission")?.effect).toBe(
+      "returns_to_mission_home",
+    );
     expect(server.connection(TENANT_ID, ROBOT_IDS[0])?.ready).toBe(true);
     await until(() => presence.kinds(ROBOT_IDS[0]).includes("renew"));
   });

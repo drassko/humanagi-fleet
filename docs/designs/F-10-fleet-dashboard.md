@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phase 1 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1127,7 +1127,18 @@ Each target names its files, marked (Create) or (Modify), and the changes. Paths
 
 ## Build notes
 
-None yet.
+### Build phase 1: records and the data path (2026-12-18)
+
+Built as planned (targets 1–9), with these choices and deviations:
+- **New backlog item ID.** The scripted dev fleet is **F-43** (the next free ID), placed after F-10; the backlog's note on build order names it.
+- **Supported verbs with no effect.** A verb whose declared effect is `COMMAND_EFFECT_UNSPECIFIED`, or a value v1 does not name, is stored with `effect: null`. A verb v1 does not name is dropped, and the first of a repeated verb is kept. A `Hello` that names no verb v1 knows stores `supported_commands` as null (not reported), not an empty list.
+- **Maintenance reason** is stored only while `maintenance_active` is set, so a stale reason is never shown.
+- **Hello's verbs** are written by the first presence write as given. If a robot became ready before its `Hello`, which F-08's Hello timer makes unlikely, the column is written as null.
+- **The fleet row** carries the model as `{code, name}` and the latest stop as `latestStop`. The state read keeps F-08's `online` and `missionResult` beside the presence v2 fields. Both reads take `serverTime` from the database's clock (`SELECT now()`), the clock that sets `online_until`.
+- **The progress CHECK** allows both progress columns to be null (never reported), as every other presence v2 column does.
+- **The reset audit test** is in `services/api/test/robots/robots.int.test.ts`, not `test/db/commands.int.test.ts`: the copy happens in the HTTP route, and `commands.int.test.ts` tests the database layer without HTTP. A unit test of the same rule is in `src/routes/commands.test.ts`.
+- **The permission matrix:** `GET /v1/fleet` answers 200 to every tenant role, 403 to a platform session and to a suspended member (no grants in effect), and 401 signed out.
+- **Checks:** lint, typecheck and unit tests (api 439, robot-link 112, db 43); `test:db` 476; `test:link` 20 (F-08's link tests unchanged); the OpenAPI change is additive (one new path, `/v1/fleet`; no field removed or changed); `check:docs`, `check:migrations`, `check:audit-migrations`, `check:live` and `check:workspaces` pass.
 
 --------------------------------------------------------------------------------
 

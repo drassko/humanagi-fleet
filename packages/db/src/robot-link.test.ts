@@ -9,16 +9,22 @@ const SITE = "51000000-0000-4000-8000-000000000001";
 
 function recordingCore(): {
   core: CoreDb;
-  calls: { ctx: TenantContext; options?: TxOptions; sql: string[] }[];
+  calls: { ctx: TenantContext; options?: TxOptions; sql: string[]; params: unknown[] }[];
 } {
-  const calls: { ctx: TenantContext; options?: TxOptions; sql: string[] }[] = [];
+  const calls: { ctx: TenantContext; options?: TxOptions; sql: string[]; params: unknown[] }[] = [];
   const core = {
     tx: async <T>(ctx: TenantContext, fn: (q: Query) => Promise<T>, options?: TxOptions) => {
-      const call = { ctx, ...(options ? { options } : {}), sql: [] as string[] };
+      const call = {
+        ctx,
+        ...(options ? { options } : {}),
+        sql: [] as string[],
+        params: [] as unknown[],
+      };
       calls.push(call);
       const q: Query = {
-        query: (sql: string) => {
+        query: (sql: string, params?: unknown[]) => {
           call.sql.push(sql);
+          if (call.params.length === 0 && params) call.params.push(...params);
           return Promise.resolve([]);
         },
         audit: () => ({ seq: 0n }),
@@ -49,6 +55,50 @@ describe("writePresence", () => {
     expect(calls[0]?.sql[0]).toContain(
       "site_id = EXCLUDED.site_id, connected = EXCLUDED.connected",
     );
+  });
+
+  it("writes the presence v2 columns by name, supported verbs as jsonb", async () => {
+    const { core, calls } = recordingCore();
+    await writePresence(
+      core,
+      TENANT,
+      {
+        robotId: ROBOT,
+        siteId: SITE,
+        supportedCommands: [{ verb: "reset", effect: "unspecified" }],
+        allowedCommands: ["end_mission", "stop_request"],
+        errorReason: "stop_request",
+        errorMessage: "stopped",
+        errorResetRequired: true,
+        maintenanceReason: null,
+        charging: false,
+        missionName: "Route A",
+        progressReached: 4,
+        progressTotal: 9,
+        stateChangedAt: new Date(0),
+      },
+      { requestId: "r" },
+    );
+    const sql = calls[0]?.sql[0] ?? "";
+    for (const column of [
+      "supported_commands",
+      "allowed_commands",
+      "error_reason",
+      "error_message",
+      "error_reset_required",
+      "maintenance_reason",
+      "charging",
+      "mission_name",
+      "progress_reached",
+      "progress_total",
+      "state_changed_at",
+    ]) {
+      expect(sql).toContain(`${column} = EXCLUDED.${column}`);
+    }
+    expect(sql).toContain("$4::jsonb");
+    expect(calls[0]?.params[2]).toBe(SITE);
+    expect(calls[0]?.params[3]).toBe('[{"verb":"reset","effect":"unspecified"}]');
+    expect(calls[0]?.params[4]).toEqual(["end_mission", "stop_request"]);
   });
 
   it("names only the columns given", async () => {

@@ -13,7 +13,7 @@ Robot status, positions, mission progress and alarms must reach the console with
 ## Decision
 
 - **Phase 1:** services publish internal events with PostgreSQL `NOTIFY`; `api` listens and pushes them to browsers over WebSocket, filtered by tenant and site on the server. Large payloads are stored in tables and the notification carries only IDs.
-- **Amended by:** F-08 (2026-12-17; see the amendment below)
+- **Amended by:** F-08 (2026-12-17), F-10 (2026-12-18); see the amendments below
 - **Phase 2:** once the MQTT broker exists, it becomes the internal event bus as well, and LISTEN/NOTIFY is retired for live events.
 
 ## Options considered
@@ -67,6 +67,13 @@ The design of F-08 ([`docs/designs/F-08-robot-link.md`](../designs/F-08-robot-li
 3. **Pose volume is bounded.**
    - The rate is set per install (`ROBOT_POSE_EVENT_HZ`, 1–5, default 1). An install-wide token bucket (`ROBOT_POSE_NOTIFY_BUDGET`, default 400 a second) caps NOTIFY.
    - `robot-link` reports `pg_notification_queue_usage()` and warns above 0.1. A stalled listener that fills the queue makes every notification fail.
+
+## Amendment from F-10 (2026-12-18)
+
+The design of F-10 ([`docs/designs/F-10-fleet-dashboard.md`](../designs/F-10-fleet-dashboard.md), Technical Plan §4) amends this record. Nothing above is rewritten.
+
+1. **`api` does not listen on `hf_live_pose` until F-14.** `api`'s live bus is built with every channel except `hf_live_pose` (`API_LIVE_CHANNELS`), so no `robot.pose` reaches a console. `robot-link` keeps publishing poses.
+2. **F-14 restores the channel** with per-page position subscriptions, so positions go only to the pages that show them.
 
 ## References
 

@@ -97,6 +97,8 @@ describe("Connection", () => {
     call.emit("data", env(3, { clockProbe: { probeT0Ms: 43n } }));
     expect(conn.ready).toBe(true);
     expect(connected).toHaveBeenCalledTimes(1);
+    // Hello named no verbs: the first write stores "not reported" (null).
+    expect(connected.mock.calls[0]?.[1]).toBeNull();
     expect(call.written.map((e) => e.clockSample?.echoT0Ms)).toEqual([42n, 43n]);
     expect(call.written.map((e) => e.seq)).toEqual([1n, 2n]);
   });
@@ -120,6 +122,7 @@ describe("Connection", () => {
           battery: { socPercent: 64.4, charging: false, currentMa: 0 },
           link: { type: LinkType.LINK_TYPE_WIFI, signalPercent: 80 },
           pose: { unknown: {}, ageMs: 0 },
+          allowedCommands: [],
         } as unknown as Envelope["state"],
       }),
     );

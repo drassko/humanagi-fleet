@@ -73,6 +73,19 @@ describe("checkEntry", () => {
     expect(completed("done")).not.toThrow();
     expect(completed("failed_navigation")).not.toThrow();
     expect(completed("exploded")).toThrow(AuditEntryInvalid);
+    // F-10: a reset's requested row carries the latched error's reason and time.
+    const reset = (extra: Record<string, unknown>) => () =>
+      checkEntry({
+        action: "robots.command.issued",
+        stage: "requested",
+        target,
+        details: { ...details, verb: "reset", ...extra },
+      });
+    expect(
+      reset({ error_reason: "stop_request", error_since: "2026-12-18T09:00:00.000Z" }),
+    ).not.toThrow();
+    expect(reset({ error_reason: "melted" })).toThrow(AuditEntryInvalid);
+    expect(reset({ error_since: "yesterday" })).toThrow(AuditEntryInvalid);
   });
 
   it("refuses an unknown action", () => {

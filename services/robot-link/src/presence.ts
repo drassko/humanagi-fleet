@@ -4,9 +4,25 @@
  * on a StateSnapshot that changes a presence field, on the 30 s lease renewal
  * (no event), and on close. Failed writes are counted and dropped: presence is
  * rebuilt from the next snapshot (R9: the StateSnapshot is the authority).
+ *
+ * Presence v2 (F-10 Technical Plan §2) adds the verbs the robot supports (from
+ * Hello) and allows, the error's reason and message, maintenance, charging,
+ * the mission name and waypoint progress. Values are made valid before they are
+ * written, so one odd report never loses a whole write: progress is clamped,
+ * enum values v1 does not name are stored as null, and robot-written text is
+ * cut to its byte limit on a UTF-8 character boundary.
  */
-import { Activity, LinkType, MissionResult, type StateSnapshot } from "@humanagi/proto";
-import type { CoreDb, PresenceChange } from "@humanagi/db";
+import {
+  Activity,
+  CommandEffect,
+  CommandVerb,
+  ErrorReason,
+  LinkType,
+  MissionResult,
+  type CommandCapability,
+  type StateSnapshot,
+} from "@humanagi/proto";
+import type { CoreDb, PresenceChange, SupportedCommand } from "@humanagi/db";
 import { writePresence } from "@humanagi/db";
 import type { LiveBus } from "@humanagi/shared/live";
 import type { Logger } from "@humanagi/shared";
@@ -20,7 +36,8 @@ export interface PresenceTarget {
 }
 
 export interface PresenceSink {
-  connected(c: PresenceTarget): void;
+  /** The stream is ready; `supported` is Hello's verbs (null when Hello named none we know). */
+  connected(c: PresenceTarget, supported: readonly SupportedCommand[] | null): void;
   snapshot(c: PresenceTarget, state: StateSnapshot): void;
   renew(c: PresenceTarget): void;
   disconnected(c: PresenceTarget): void;
@@ -33,6 +50,60 @@ export const LEASE_MS = 60_000;
 
 const lower = (name: string, prefix: string): string | null =>
   name.startsWith(prefix) ? name.slice(prefix.length).toLowerCase() : null;
+
+/** The lower-case v1 name of an enum value, or null for 0 and values v1 does not name. */
+function enumName(e: Record<number, string>, value: number, prefix: string): string | null {
+  if (value === 0) return null;
+  const name = e[value];
+  return name === undefined ? null : lower(name, prefix);
+}
+
+/** Byte limits of robot-written text (the presence v2 CHECKs). */
+export const TEXT_LIMITS = { errorMessage: 512, maintenanceReason: 256, missionName: 128 } as const;
+
+/** Cuts `text` to at most `maxBytes` of UTF-8 without splitting a character; "" becomes null. */
+export function cutUtf8(text: string, maxBytes: number): string | null {
+  if (text === "") return null;
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= maxBytes) return text;
+  let end = maxBytes;
+  // Step back over continuation bytes (10xxxxxx) to the start of a character.
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return bytes.subarray(0, end).toString("utf8") || null;
+}
+
+/** Hello's supported verbs, sorted by verb; unknown verbs are dropped, the first of a repeat kept. */
+export function supportedCommands(
+  capabilities: readonly CommandCapability[],
+): SupportedCommand[] | null {
+  const byVerb = new Map<string, SupportedCommand>();
+  for (const c of capabilities) {
+    const verb = enumName(CommandVerb, c.verb, "COMMAND_VERB_");
+    if (verb === null || byVerb.has(verb)) continue;
+    byVerb.set(verb, { verb, effect: enumName(CommandEffect, c.effect, "COMMAND_EFFECT_") });
+  }
+  if (byVerb.size === 0) return null;
+  return [...byVerb.values()].sort((a, b) => (a.verb < b.verb ? -1 : a.verb > b.verb ? 1 : 0));
+}
+
+function allowedCommands(verbs: readonly CommandVerb[]): string[] {
+  const names = new Set<string>();
+  for (const v of verbs) {
+    const name = enumName(CommandVerb, v, "COMMAND_VERB_");
+    if (name !== null) names.add(name);
+  }
+  return [...names].sort();
+}
+
+function progressFields(s: StateSnapshot): {
+  progressReached: number | null;
+  progressTotal: number | null;
+} {
+  if (s.progress === undefined) return { progressReached: null, progressTotal: null };
+  const total = Math.max(0, Math.trunc(s.progress.totalWaypoints));
+  const reached = Math.min(total, Math.max(0, Math.trunc(s.progress.reachedWaypoints)));
+  return { progressReached: reached, progressTotal: total };
+}
 
 /** The presence fields a StateSnapshot sets. */
 export function snapshotFields(s: StateSnapshot): Omit<PresenceChange, "robotId" | "siteId"> {
@@ -56,6 +127,24 @@ export function snapshotFields(s: StateSnapshot): Omit<PresenceChange, "robotId"
     batteryPercent:
       s.battery === undefined ? null : Math.max(0, Math.min(100, Math.round(s.battery.socPercent))),
     ...linkFields(s),
+    allowedCommands: allowedCommands(s.allowedCommands),
+    // The error fields are set and cleared together, with the error ID.
+    ...(s.error?.errorId
+      ? {
+          errorReason: enumName(ErrorReason, s.error.reason, "ERROR_REASON_"),
+          errorMessage: cutUtf8(s.error.message, TEXT_LIMITS.errorMessage),
+          errorResetRequired: s.error.resetRequired,
+        }
+      : { errorReason: null, errorMessage: null, errorResetRequired: null }),
+    maintenanceReason: s.maintenanceActive
+      ? cutUtf8(s.maintenanceReason, TEXT_LIMITS.maintenanceReason)
+      : null,
+    charging: s.battery === undefined ? null : s.battery.charging,
+    missionName:
+      s.mission?.robotMission === undefined
+        ? null
+        : cutUtf8(s.mission.robotMission.name, TEXT_LIMITS.missionName),
+    ...progressFields(s),
   };
 }
 
@@ -74,8 +163,13 @@ function linkFields(s: StateSnapshot): { linkType: string | null; signalPercent:
 }
 
 type Fields = ReturnType<typeof snapshotFields>;
-const same = (a: Fields, b: Fields): boolean =>
-  (Object.keys(b) as (keyof Fields)[]).every((k) => a[k] === b[k]);
+const sameValue = (a: unknown, b: unknown): boolean =>
+  Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((x, i) => x === b[i])
+    : a === b;
+/** Two snapshots' fields are the same; lists compare by value (they are built sorted). */
+export const same = (a: Fields, b: Fields): boolean =>
+  (Object.keys(b) as (keyof Fields)[]).every((k) => sameValue(a[k], b[k]));
 
 export class DbPresence implements PresenceSink {
   private readonly last = new Map<string, Fields>();
@@ -88,7 +182,7 @@ export class DbPresence implements PresenceSink {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  connected(c: PresenceTarget): void {
+  connected(c: PresenceTarget, supported: readonly SupportedCommand[] | null): void {
     const at = this.now();
     this.last.delete(c.robotId);
     this.write(
@@ -98,6 +192,7 @@ export class DbPresence implements PresenceSink {
         connectedAt: at,
         lastSeenAt: at,
         onlineUntil: new Date(at.getTime() + LEASE_MS),
+        supportedCommands: supported,
       },
       true,
     );
@@ -116,6 +211,7 @@ export class DbPresence implements PresenceSink {
         ...fields,
         ...(fields.errorId === null ? { errorSince: null } : {}),
         ...(errorSince ? { errorSince } : {}),
+        stateChangedAt: this.now(),
       },
       true,
     );

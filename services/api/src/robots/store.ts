@@ -1,9 +1,13 @@
 /**
  * Robot queries (F-07, Technical Plan §2, §3, §7), each run inside a tenant
  * transaction, so row-level security limits them to the transaction's tenant.
+ * F-08 adds the state read and the command rows; F-10 adds the fleet read and
+ * presence v2 (F-10 Technical Plan §2, §3).
  */
+import type { Static } from "typebox";
 import type { Query } from "../db/index.js";
 import { ProblemError } from "../plugins/problem.js";
+import type { CommandSchema } from "../routes/robot-schemas.js";
 
 export type CertificateState =
   "retired" | "valid" | "expired" | "token_issued" | "revoked" | "not_enrolled";
@@ -176,10 +180,103 @@ export function mapUniqueViolation(err: unknown): never {
   throw err;
 }
 
-/** A robot's presence and latest state, as robot-link wrote them (F-08 §8). */
-export interface RobotStateRow {
+// Commands (F-08 §7) ------------------------------------------------------------
+
+type CommandVerb = Static<typeof CommandSchema>["verb"];
+
+export interface CommandRow {
+  id: string;
+  robot_id: string;
+  verb: CommandVerb;
+  state: string;
+  revision: string;
+  ttl_ms: number;
+  issued_at: Date;
+  expires_at: Date;
+  reject_reason: string | null;
+  mission_result: string | null;
+  answered_at: Date | null;
+  request_hash: Buffer;
+  created_at: Date;
+}
+
+const COMMAND_COLUMN_NAMES = [
+  "id",
+  "robot_id",
+  "verb",
+  "state",
+  "revision",
+  "ttl_ms",
+  "issued_at",
+  "expires_at",
+  "reject_reason",
+  "mission_result",
+  "answered_at",
+  "request_hash",
+  "created_at",
+] as const;
+
+/** The command columns, optionally qualified by a table alias. */
+export const commandColumns = (alias?: string): string =>
+  COMMAND_COLUMN_NAMES.map((c) => (alias ? `${alias}.${c}` : c)).join(", ");
+
+export const COLUMNS = commandColumns();
+
+export function toCommand(r: CommandRow): Static<typeof CommandSchema> {
+  return {
+    commandId: r.id,
+    robotId: r.robot_id,
+    verb: r.verb,
+    state: r.state as Static<typeof CommandSchema>["state"],
+    revision: r.revision,
+    ttlMs: r.ttl_ms,
+    issuedAt: r.issued_at.toISOString(),
+    expiresAt: r.expires_at.toISOString(),
+    rejectReason: r.reject_reason,
+    missionResult: r.mission_result,
+    answeredAt: r.answered_at?.toISOString() ?? null,
+  };
+}
+
+/** The verbs F-10's command bar offers, and their latest command in the state read. */
+export const LATEST_VERBS = ["stop_request", "end_mission", "reset"] as const;
+
+export type LatestCommand = Static<typeof CommandSchema> & { issuedBy: string | null };
+
+export interface LatestCommands {
+  stopRequest: LatestCommand | null;
+  endMission: LatestCommand | null;
+  reset: LatestCommand | null;
+}
+
+/**
+ * The latest command of each verb F-10 offers, with the issuer's display name
+ * (F-10 Technical Plan §3.2). The name comes through app.tenant_people(), so a
+ * person who is no longer a member reads as null.
+ */
+export async function latestCommands(q: Query, robotId: string): Promise<LatestCommands> {
+  const rows = await q.query<CommandRow & { issued_by_name: string | null }>(
+    `WITH people AS (SELECT out_person_id, out_name FROM app.tenant_people())
+     SELECT DISTINCT ON (c.verb) ${commandColumns("c")}, p.out_name AS issued_by_name
+     FROM app.commands c LEFT JOIN people p ON p.out_person_id = c.issued_by
+     WHERE c.robot_id = $1 AND c.verb = ANY($2::text[])
+     ORDER BY c.verb, c.created_at DESC, c.id DESC`,
+    [robotId, [...LATEST_VERBS]],
+  );
+  const of = (verb: string): LatestCommand | null => {
+    const row = rows.find((r) => r.verb === verb);
+    return row === undefined ? null : { ...toCommand(row), issuedBy: row.issued_by_name };
+  };
+  return { stopRequest: of("stop_request"), endMission: of("end_mission"), reset: of("reset") };
+}
+
+// Presence (F-08 §8, presence v2 from F-10) ---------------------------------------
+
+/** The presence v2 columns both reads return (F-10 Technical Plan §2). */
+export interface PresenceV2Row {
   connected: boolean;
-  online: boolean;
+  online_until: Date | null;
+  connected_at: Date | null;
   last_seen_at: Date | null;
   activity: string | null;
   paused: boolean;
@@ -188,9 +285,120 @@ export interface RobotStateRow {
   mission_result: string | null;
   error_id: string | null;
   error_since: Date | null;
+  error_reason: string | null;
+  error_reset_required: boolean | null;
   battery_percent: number | null;
+  charging: boolean | null;
   link_type: string | null;
   signal_percent: number | null;
+  supported_commands: { verb: string; effect: string | null }[] | null;
+  allowed_commands: string[] | null;
+  maintenance_reason: string | null;
+  mission_name: string | null;
+  progress_reached: number | null;
+  progress_total: number | null;
+  state_changed_at: Date | null;
+}
+
+/** The presence v2 fields as both reads answer them (camelCase). */
+export function toPresence(r: PresenceV2Row) {
+  return {
+    connected: r.connected,
+    onlineUntil: r.online_until?.toISOString() ?? null,
+    connectedAt: r.connected_at?.toISOString() ?? null,
+    stateChangedAt: r.state_changed_at?.toISOString() ?? null,
+    supportedCommands: r.supported_commands,
+    allowedCommands: r.allowed_commands,
+    errorReason: r.error_reason,
+    errorResetRequired: r.error_reset_required,
+    maintenanceReason: r.maintenance_reason,
+    charging: r.charging,
+    missionName: r.mission_name,
+    progress:
+      r.progress_reached === null || r.progress_total === null
+        ? null
+        : { reached: r.progress_reached, total: r.progress_total },
+    lastSeenAt: r.last_seen_at?.toISOString() ?? null,
+    activity: r.activity,
+    paused: r.paused,
+    runId: r.run_id,
+    manualRun: r.manual_run,
+    errorId: r.error_id,
+    errorSince: r.error_since?.toISOString() ?? null,
+    batteryPercent: r.battery_percent,
+    link: { type: r.link_type, signalPercent: r.signal_percent },
+  };
+}
+
+/** The presence columns of PresenceV2Row, from `app.robot_presence p`. */
+const PRESENCE_SELECT = `coalesce(p.connected, false) AS connected, p.online_until, p.connected_at,
+       p.last_seen_at, p.activity, coalesce(p.paused, false) AS paused, p.run_id,
+       coalesce(p.manual_run, false) AS manual_run, p.mission_result, p.error_id, p.error_since,
+       p.error_reason, p.error_reset_required, p.battery_percent, p.charging, p.link_type,
+       p.signal_percent, p.supported_commands, p.allowed_commands, p.maintenance_reason,
+       p.mission_name, p.progress_reached, p.progress_total, p.state_changed_at`;
+
+/** A robot's fleet row (F-10 Technical Plan §3.1). */
+export interface FleetRow extends PresenceV2Row {
+  id: string;
+  name: string;
+  site_id: string;
+  role: "inspection" | "guide";
+  model_code: string;
+  model_name: string;
+  stop_id: string | null;
+  stop_state: string | null;
+  stop_issued_at: Date | null;
+  stop_expires_at: Date | null;
+  stop_issued_by: string | null;
+}
+
+/**
+ * The fleet rows of the robots on `siteIds` that are not retired, ordered by
+ * name; at most `limit`. `robotId` narrows it to one robot. Robots never
+ * connected have no presence row and read as not connected. No position.
+ */
+export async function fleetOf(
+  q: Query,
+  siteIds: readonly string[],
+  robotId: string | null,
+  limit: number,
+): Promise<FleetRow[]> {
+  return q.query<FleetRow>(
+    `WITH people AS (SELECT out_person_id, out_name FROM app.tenant_people())
+     SELECT r.id, r.name, r.site_id, r.role, m.code AS model_code, m.name AS model_name,
+       ${PRESENCE_SELECT},
+       s.id AS stop_id, s.state AS stop_state, s.issued_at AS stop_issued_at,
+       s.expires_at AS stop_expires_at, s.issued_by_name AS stop_issued_by
+     FROM app.robots r
+     JOIN app.robot_models m ON m.id = r.model_id
+     LEFT JOIN app.robot_presence p ON p.tenant_id = r.tenant_id AND p.robot_id = r.id
+     LEFT JOIN LATERAL (
+       SELECT c.id, c.state, c.issued_at, c.expires_at, pp.out_name AS issued_by_name
+       FROM app.commands c LEFT JOIN people pp ON pp.out_person_id = c.issued_by
+       WHERE c.tenant_id = r.tenant_id AND c.robot_id = r.id AND c.verb = 'stop_request'
+       ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+     ) s ON true
+     WHERE r.retired_at IS NULL AND r.site_id = ANY($1::uuid[])
+       AND ($2::uuid IS NULL OR r.id = $2::uuid)
+     ORDER BY r.name, r.id
+     LIMIT $3`,
+    [[...siteIds], robotId, limit],
+  );
+}
+
+/** The database's clock, for the console's lease timer (F-10 Technical Plan §4). */
+export async function serverTime(q: Query): Promise<Date> {
+  const rows = await q.query<{ now: Date }>("SELECT now() AS now");
+  const now = rows[0]?.now;
+  if (now === undefined) throw new Error("SELECT now() returned no row");
+  return now;
+}
+
+/** A robot's presence and latest state, as robot-link wrote them (F-08 §8). */
+export interface RobotStateRow extends PresenceV2Row {
+  online: boolean;
+  error_message: string | null;
   /** The latest telemetry sample (F-08 build phase 4); null when there is none. */
   pose_at: Date | null;
   frame: "map" | "geo" | "unknown" | null;
@@ -216,11 +424,8 @@ export async function robotState(
   robotId: string,
 ): Promise<RobotStateRow> {
   const rows = await q.query<RobotStateRow>(
-    `SELECT coalesce(p.connected, false) AS connected,
-       coalesce(p.connected AND p.online_until > now(), false) AS online,
-       p.last_seen_at, p.activity, coalesce(p.paused, false) AS paused, p.run_id,
-       coalesce(p.manual_run, false) AS manual_run, p.mission_result, p.error_id, p.error_since,
-       p.battery_percent, p.link_type, p.signal_percent,
+    `SELECT ${PRESENCE_SELECT},
+       coalesce(p.connected AND p.online_until > now(), false) AS online, p.error_message,
        t.time AS pose_at, t.frame, t.x_m, t.y_m, t.heading_rad, t.map_version, t.confidence,
        t.latitude_deg, t.longitude_deg, t.accuracy_m
      FROM app.robots r

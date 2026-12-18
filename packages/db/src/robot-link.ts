@@ -176,6 +176,28 @@ export interface PresenceChange {
   batteryPercent?: number | null;
   linkType?: string | null;
   signalPercent?: number | null;
+  // Presence v2 (F-10 Technical Plan §2): null means "not reported".
+  /** The verbs the robot supports, from Hello, with their declared effects; sorted by verb. */
+  supportedCommands?: readonly SupportedCommand[] | null;
+  /** The verbs the robot allows now, sorted. */
+  allowedCommands?: readonly string[] | null;
+  errorReason?: string | null;
+  errorMessage?: string | null;
+  errorResetRequired?: boolean | null;
+  maintenanceReason?: string | null;
+  charging?: boolean | null;
+  missionName?: string | null;
+  progressReached?: number | null;
+  progressTotal?: number | null;
+  /** Set by snapshot-driven writes only, never by a lease renewal. */
+  stateChangedAt?: Date | null;
+}
+
+/** A verb a robot supports, with the effect it declares (lower-case v1 names). */
+export interface SupportedCommand {
+  verb: string;
+  /** Null when the robot declares none (unspecified) or one v1 does not name. */
+  effect: string | null;
 }
 
 // Fixed column names: the only identifiers that reach the SQL text.
@@ -195,6 +217,17 @@ const COLUMNS: Record<Exclude<keyof PresenceChange, "robotId">, string> = {
   batteryPercent: "battery_percent",
   linkType: "link_type",
   signalPercent: "signal_percent",
+  supportedCommands: "supported_commands",
+  allowedCommands: "allowed_commands",
+  errorReason: "error_reason",
+  errorMessage: "error_message",
+  errorResetRequired: "error_reset_required",
+  maintenanceReason: "maintenance_reason",
+  charging: "charging",
+  missionName: "mission_name",
+  progressReached: "progress_reached",
+  progressTotal: "progress_total",
+  stateChangedAt: "state_changed_at",
 };
 
 export interface PresenceOptions {
@@ -216,14 +249,21 @@ export async function writePresence(
   options: PresenceOptions,
 ): Promise<void> {
   const names: string[] = [];
+  const placeholders: string[] = [];
   const values: unknown[] = [tenantId, change.robotId];
   for (const [key, column] of Object.entries(COLUMNS) as [keyof typeof COLUMNS, string][]) {
     const value = change[key];
     if (value === undefined) continue;
     names.push(column);
-    values.push(value);
+    if (key === "supportedCommands") {
+      // node-postgres sends a JS array as a PostgreSQL array; jsonb needs the JSON text.
+      values.push(value === null ? null : JSON.stringify(value));
+      placeholders.push(`$${values.length}::jsonb`);
+    } else {
+      values.push(Array.isArray(value) ? [...(value as readonly string[])] : value);
+      placeholders.push(`$${values.length}`);
+    }
   }
-  const placeholders = names.map((_, i) => `$${i + 3}`);
   const updates = names.map((n) => `${n} = EXCLUDED.${n}`);
   const sql =
     `INSERT INTO app.robot_presence (tenant_id, robot_id${names.map((n) => `, ${n}`).join("")}) ` +

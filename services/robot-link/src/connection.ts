@@ -7,9 +7,15 @@
 import { randomUUID } from "node:crypto";
 import { status, type ServerDuplexStream } from "@grpc/grpc-js";
 import type { CommandAck, Envelope, Pose } from "@humanagi/proto";
+import type { SupportedCommand } from "@humanagi/db";
 import type { Logger } from "@humanagi/shared";
 import type { PeerIdentity } from "./certs/identity.js";
-import { snapshotFields, type PresenceSink, type PresenceTarget } from "./presence.js";
+import {
+  snapshotFields,
+  supportedCommands,
+  type PresenceSink,
+  type PresenceTarget,
+} from "./presence.js";
 import type { Stats } from "./stats.js";
 
 export const HELLO_TIMEOUT_MS = 5_000;
@@ -63,6 +69,8 @@ export class Connection {
   /** The reason given to close(); the call's own error event must not replace it. */
   private closing: string | undefined;
   private sawHello = false;
+  /** Hello's supported verbs, kept for the first presence write (F-10 Technical Plan §2). */
+  private supported: SupportedCommand[] | null = null;
   private seqOut = 0n;
   private lastSeqIn = 0n;
   private helloTimer: NodeJS.Timeout | undefined;
@@ -205,6 +213,7 @@ export class Connection {
       if (!this.sawHello) {
         this.sawHello = true;
         clearTimeout(this.helloTimer);
+        this.supported = supportedCommands(envelope.hello.supportedCommands);
         this.log.info(
           {
             event: "robot_link.hello",
@@ -222,7 +231,7 @@ export class Connection {
       });
       if (!this.ready) {
         this.ready = true;
-        this.deps.presence.connected(this.target);
+        this.deps.presence.connected(this.target, this.supported);
         this.deps.onReady?.(this);
       }
       return;

@@ -3,6 +3,7 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Building (build phases 1 and 2 done). Approved (2026-12-17), after the brainstorm, the draft and `/egm:egm-review` (round 1, Stages 5–9, and a Stage 9 re-audit, all findings resolved)
 *   **Date:** 2026-12-17
+*   **Amended by F-10 (2026-12-18):** presence v2 and the fleet read (§4, §8, and the note at the end of §8); `api` stops listening for poses until F-14 (Risks); a rollback runbook line (§8). See [F-10](F-10-fleet-dashboard.md), Technical Plan §2–§4.
 *   **Backlog item:** F-08 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
     *   UC-22: a robot connects, receives commands, reports status and position;
@@ -624,6 +625,10 @@ The change is one-way: once a new stage is written, the old CHECK cannot return.
 
   F-10 and the command clients read revisions from it.
 
+**Amended by F-10 (2026-12-18):**
+- **Presence v2.** `app.robot_presence` gains nullable columns: `supported_commands` (from `Hello`, with effects), `allowed_commands`, `error_reason`, `error_message`, `error_reset_required`, `maintenance_reason`, `charging`, `mission_name`, `progress_reached`, `progress_total` and `state_changed_at` (F-10 Technical Plan §2). `robot-link` writes them like the other presence fields; a lease renewal does not touch `state_changed_at`. The state read returns them, with `connected`, `onlineUntil`, `connectedAt`, `errorSince`, `serverTime` and the latest command per verb; F-10 adds the fleet read `GET /v1/fleet`.
+- **Rollback runbook.** If `robot-link` is rolled back to a build without presence v2, run `UPDATE app.robot_presence SET supported_commands = NULL, allowed_commands = NULL, error_reason = NULL, error_message = NULL, error_reset_required = NULL, maintenance_reason = NULL, charging = NULL, mission_name = NULL, progress_reached = NULL, progress_total = NULL` as the schema owner, so no frozen value is shown.
+
 ### 9. Pose events and telemetry
 
 - **The sampler** runs every 1 s. For each robot with a pose received in the last second, it takes the latest pose and builds one telemetry row:
@@ -816,7 +821,7 @@ Commands through the shim stay covered by F-41's conformance run against `TestLi
 | Spike B: grpc-js rejects 10 s client pings, or 200 streams need more than one core | Robots disconnected with `ENHANCE_YOUR_CALM`, or CPU-bound | Ping and keepalive options set explicitly; measured in spike B | Settled: spike B passed, 0.04 of a core (build notes, phase 1) |
 | NOTIFY load from poses | A stalled listener fills PostgreSQL's queue, and every notification fails | Poses on their own channel, which `robot-link` does not listen to; 1 Hz default; install-wide budget of 400 a second; queue usage reported and warned on | Reduced |
 | Robot locations on a NOTIFY channel | Any database login that can `LISTEN` could read poses of every tenant | Only `api` and `robot-link` log in with network access to PostgreSQL; `api`'s fan-out filters by tenant and site (F-09) | Accepted |
-| Pose fan-out to every console on a site | Bandwidth on slow console links | 1 Hz default; F-10 adds per-page subscriptions | Accepted until F-10 |
+| Pose fan-out to every console on a site | Bandwidth on slow console links | 1 Hz default; F-10 adds per-page subscriptions | Closed by F-10 (2026-12-18): `api` does not listen for poses until F-14 adds per-page subscriptions |
 | A late answer after `expired` | The console shows expired while the robot acted | State moves on to the robot's answer; F-10 shows the latest state | Mitigated |
 | A robot accepts and then loses a command | The row stays `accepted` with no completion | F-10 shows the latest state; no timeout logic in F-08 | Accepted |
 | The link-test container holds the Docker socket | It controls the host's Docker daemon | `tools` profile only (CI and dev), never in an install; recorded in ADR-0045 | Accepted |

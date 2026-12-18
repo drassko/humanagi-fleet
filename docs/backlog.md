@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-42 follows F-33, F-40 sits in M10).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -185,18 +185,27 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 
 ## M3 — Fleet in the console
 
-### F-10 Fleet overview and robot dashboard — Full — approved
-Implements: UC-01, UC-02, UC-04, UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16.
+### F-10 Fleet overview and robot dashboard — Full — building
+Implements: UC-01, UC-02 (partly), UC-04 (partly), UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16, D-38. Design: [`docs/designs/F-10-fleet-dashboard.md`](designs/F-10-fleet-dashboard.md).
 Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
-**Stub until F-12/F-18/F-22:** latest captures, mission progress and open alarms show their empty states; the command bar sends only commands robot-link already supports (Stop, End mission); Pause, Resume and Skip POI are hidden until F-18. F-12, F-18 and F-22 each fill in their part of this screen as an acceptance criterion.
+**Stub until F-11/F-12/F-14/F-15/F-18/F-20/F-22:** the panels those items own show empty states (design, Technical Plan §9); mission progress is the robot's own waypoint progress. The command bar offers End mission, Stop and Reset; Pause, Resume and Skip POI are hidden until F-18. Each owner fills in its part of these screens as an acceptance criterion.
 - Fleet grid of RobotCards sorted by attention; KPI tiles; open alarms panel; upcoming missions.
-- Robot dashboard with mission progress, telemetry, latest captures and command bar (Pause, Resume, Skip POI, End mission, StopButton with mandatory hint and press-and-hold).
+- Robot dashboard with mission progress, telemetry, latest captures and command bar (End mission, Reset, StopButton with mandatory hint and press-and-hold; Pause, Resume and Skip POI from F-18).
 - If a stop request expired unconfirmed and the robot reconnects still active, the operator is prompted to send a new stop (a new command and ID) (ADR-0041).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
 - Wires the console's live client (F-09); the Robots page (F-07) refreshes on `robot.certificate.changed`.
+- Robot status reaches screen 01 and screen 02 within 5 s of the robot sending it (NFR-02), measured end to end on the real stack with 50 dev-fleet robots.
+- `api` does not listen for `robot.pose` until F-14.
 - A Stop request answered with 503 (its audit row could not be written, F-05) shows "Stop request not sent" with the E-stop hint, and can be retried.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
 - Adds RobotCard, KpiTile, Telemetry and StopButton to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
+
+### F-43 Scripted dev fleet — Lite — todo
+Implements: Testing and quality gates (robot simulation). Follows F-10, whose dev fleet starts robots in fixed states.
+Depends on: F-10. Inputs: none.
+- Scene loops in the dev fleet's scene file: repeated runs, pauses, offline periods and latched errors on a schedule.
+- A control channel to change a running dev-fleet robot (activity, battery, error, link) without restarting it.
+- Synthetic scenes only, under the fixture policy (CLAUDE.md §5.2); never part of an install.
 
 ## M4 — Data from robots
 
@@ -206,6 +215,7 @@ Depends on: F-03, F-07. Inputs: 6, 7.
 - JSON Schema for descriptors in `packages/sensor-schema`; upload, validate, version.
 - Sensor units assigned to tenants (super admin) and attached to robots (tenant admin).
 - Descriptors for the launch sensors (from `docs/inputs/`).
+- Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
 ### F-12 Upload and integrity chain — Full — todo
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
@@ -216,7 +226,7 @@ Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payl
 - Interrupted uploads resume from the last acked chunk; the robot (simulated) never deletes unverified data.
 - Accepts only robots whose certificate is current (F-07's `app.robot_current_certificates()`, with the same cache rules as F-08); an open upload stream on a certificate that stops being current is closed within 60 s.
 - Capture metadata and analysis jobs written in one transaction; `upload_chunks` and `captures` show what remains on a robot.
-- Robot dashboard (F-10) shows latest captures.
+- Robot dashboard (F-10) shows latest captures; replaces F-10's empty state for the latest capture panel.
 - A test proves the correlation ID of an upload reaches the analysis job payload it creates.
 - Internal TLS (ADR-0030) for `ingest`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 - `api`'s object-storage client (signed capture links) requires TLS 1.3 and verifies the internal CA, like `ingest`'s (moved from F-03).
@@ -237,6 +247,8 @@ Depends on: F-09, F-13. Inputs: 5.
 - 2D occupancy view with robots (status markers, heading), routes, POIs, zones; offline robots at last pose, dashed; 1 Hz trail replay.
 - Table equivalents for robots, POIs and alarms.
 - Adds MapMarkers to `packages/design-system` under F-01's contribution contract.
+- Replaces F-10's empty state for the robot dashboard's map panel and shows the fleet overview's Live map action.
+- Subscribes to positions per page; restores `api`'s position channel (F-10 stopped `api` listening for `robot.pose`).
 
 ### F-15 Map editor — Full — todo
 Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
@@ -246,6 +258,7 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
 - Signed map bundle compiled and pushed to robots; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027).
 - Temporary closures apply immediately and expire.
 - Live map (F-14) POI and zone layers read real map data instead of seed fixtures.
+- Replaces F-10's empty state for the robot dashboard's points of interest panel.
 
 ## M6 — Routes and missions
 
@@ -269,7 +282,8 @@ Implements: Inspection missions (mission run states); Route planner (transfer); 
 Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
 - Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
 - Simulated robot runs a mission offline and uploads afterwards.
-- Robot dashboard (F-10) shows mission progress and enables Pause, Resume and Skip POI.
+- Robot dashboard (F-10) shows route progress (POI n of m) and adds Dispatch, Pause, Resume and Skip POI to the offered verbs.
+- Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action.
 - Adds PoiProgress to `packages/design-system` under F-01's contribution contract.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
@@ -290,6 +304,7 @@ Depends on: F-12. Inputs: 6, 7, 8, 12.
 - Jobs enqueued by `api` carry the request's correlation ID, and a test proves a worker logs it while processing the job.
 - First analyzers: thermal statistics/hotspot, vibration spectrum, acoustic leak localization (with sample data).
 - Optional GPU worker profile wired, with one sample model.
+- Replaces F-10's empty states for POIs inspected today and POIs waiting for analysis.
 - Internal TLS (ADR-0030) for `worker` and `worker-gpu`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
 
 ### F-21 External Worker API — Full — todo
@@ -304,7 +319,7 @@ Implements: Thresholds; Alarm lifecycle; UC-10, UC-16; D-10, D-16.
 Depends on: F-20. Inputs: 8.
 - Warning/alarm levels with hysteresis, rate of change, baseline deviation.
 - Lifecycle Raised → Acknowledged → Assigned → Resolved → Closed; in-app and email notifications with escalation. Emails are `exporter` jobs sent through the configured SMTP relay (ADR-0028).
-- Fleet overview (F-10) shows the open alarms panel from real alarms.
+- Fleet overview (F-10) shows the open alarms panel from real alarms; replaces F-10's empty states for the open alarms tile and panel.
 - Alarms list page (filter by site, severity, state; sorted by severity then time) — no reference screen; reviewed by a person in both themes.
 - Adds AlarmRow and ThresholdBar to `packages/design-system` under F-01's contribution contract.
 
