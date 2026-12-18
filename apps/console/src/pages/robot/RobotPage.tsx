@@ -1,19 +1,32 @@
 /**
  * Screen 02, the robot dashboard (F-10, Technical Plan §8). The page reads the
  * robot's fleet row (which gives its site), then the state read. Live events
- * refresh both. The command bar comes with build phase 5. Panels whose data
- * belongs to later items show their empty states (§9).
+ * refresh both. The command bar (§5) shows for holders of robots.command at
+ * the robot's site; Reset opens its confirmation in the error panel (§6).
+ * Panels whose data belongs to later items show their empty states (§9).
  */
-import { EmptyState, ProgressBar, StatusChip, Tabs, Telemetry } from "@humanagi/design-system";
+import {
+  Button,
+  EmptyState,
+  Notice,
+  ProgressBar,
+  StatusChip,
+  Tabs,
+  Telemetry,
+} from "@humanagi/design-system";
 import { Link, useParams } from "@tanstack/react-router";
 import { Camera, Cpu, Map as MapIcon, MapPin, OctagonAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useWatchSites } from "../../shell/LiveProvider";
+import { useMe } from "../../shell/registry";
 import { PageHeading } from "../../shell/states/PageHeading";
 import { ShellPage } from "../../shell/states/states";
 import { useFleetRobot } from "../fleet/fleet-api";
 import { useNow } from "../fleet/use-now";
 import { clockTime, errorReasonText, roleText, viewOf } from "../fleet/view";
+import { commandBar, stopEffectLine, type GateInput } from "./command-bar";
+import { CommandBar, NewStopDialog, useSendCommand, type CommandSender } from "./CommandBar";
+import { ResetConfirmation } from "./ResetConfirmation";
 import { useRobotState, type RobotState } from "./robot-api";
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
@@ -47,7 +60,16 @@ function CurrentMission({ state }: { state: RobotState }) {
 }
 
 /** The latched error: its reason first, the robot's own message after (Technical Plan §6). */
-function ErrorPanel({ state, robotName }: { state: RobotState; robotName: string }) {
+function ErrorPanel({
+  state,
+  robotName,
+  confirmation,
+}: {
+  state: RobotState;
+  robotName: string;
+  /** The reset confirmation, once Reset was pressed. */
+  confirmation: ReactNode;
+}) {
   const stop = state.latestCommands.stopRequest;
   return (
     <Panel title="Error">
@@ -75,6 +97,7 @@ function ErrorPanel({ state, robotName }: { state: RobotState; robotName: string
           </p>
         </div>
       </div>
+      {confirmation}
     </Panel>
   );
 }
@@ -86,6 +109,10 @@ export function RobotPage() {
   const siteId = row.data?.robot.siteId;
   const state = useRobotState(siteId, robotId);
   useWatchSites(siteId === undefined ? [] : [siteId]);
+  const me = useMe();
+  const sender: CommandSender = useSendCommand(siteId ?? "", robotId);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [newStop, setNewStop] = useState(false);
   const now = useNow();
 
   if (row.data === null || (row.error !== null && row.data === undefined)) {
@@ -105,6 +132,18 @@ export function RobotPage() {
   const view = viewOf(row.data, now);
   const r = view.robot;
   const s = state.data;
+  const gate: GateInput = {
+    siteId: r.siteId,
+    supportedCommands: r.supportedCommands,
+    allowedCommands: r.allowedCommands,
+    online: view.online,
+    activity: r.activity,
+    runId: r.runId,
+    errorId: r.errorId,
+  };
+  const verbs = commandBar(me.tenant?.grants ?? [], gate);
+  const sendStop = () =>
+    void sender.send("stop_request", gate, { stopRequest: { reason: "Operator request" } });
   return (
     <div className="flex flex-col gap-6">
       <Link to="/fleet" className="text-small text-hf-accent">
@@ -133,6 +172,40 @@ export function RobotPage() {
         </div>
       </div>
 
+      {verbs !== null && view.stopPrompt ? (
+        <Notice tone="info" title={`${r.name} is back online and still running`}>
+          <span className="flex flex-col gap-2">
+            Its stop request was not confirmed, so it may not have stopped.
+            <span>
+              <Button size="sm" onClick={() => setNewStop(true)}>
+                Send a new stop
+              </Button>
+            </span>
+          </span>
+        </Notice>
+      ) : null}
+      {verbs !== null ? (
+        <CommandBar
+          verbs={verbs}
+          robotName={r.name}
+          state={s}
+          gate={gate}
+          online={view.online}
+          stopEffect={stopEffectLine(r.name, r.supportedCommands)}
+          sender={sender}
+          onReset={() => setResetOpen(true)}
+        />
+      ) : null}
+      <NewStopDialog
+        open={newStop}
+        onOpenChange={setNewStop}
+        robotName={r.name}
+        onConfirm={() => {
+          setNewStop(false);
+          sendStop();
+        }}
+      />
+
       <Tabs
         items={[{ id: "overview", label: "Overview" }]}
         value="overview"
@@ -143,7 +216,24 @@ export function RobotPage() {
         <Panel title="Current mission">
           {s === undefined ? null : <CurrentMission state={s} />}
         </Panel>
-        {s !== undefined && s.errorId !== null ? <ErrorPanel state={s} robotName={r.name} /> : null}
+        {s !== undefined && s.errorId !== null ? (
+          <ErrorPanel
+            state={s}
+            robotName={r.name}
+            confirmation={
+              verbs !== null && resetOpen ? (
+                <ResetConfirmation
+                  robotName={r.name}
+                  errorId={s.errorId}
+                  connectedAt={r.connectedAt}
+                  online={view.online}
+                  sender={sender}
+                  runId={r.runId}
+                />
+              ) : null
+            }
+          />
+        ) : null}
         <Panel title="Map">
           <EmptyState
             icon={MapIcon}

@@ -39,9 +39,25 @@ export type RobotState = Omit<
   };
 };
 
+/** The body of `POST …/commands` for the verbs F-10 offers (F-08 §7). */
+export interface CommandRequest {
+  commandId: string;
+  verb: "end_mission" | "stop_request" | "reset";
+  ttlMs: number;
+  revision?: string;
+  stopRequest?: { reason: string };
+  reset?: { areaConfirmedSafe: true };
+}
+
 export const robotApi = {
   state: (siteId: string, robotId: string) =>
     call<RobotState>(`/v1/sites/${siteId}/robots/${robotId}/state`),
+  /** 202 queued, or 200 with the stored command for a repeat of the same command ID. */
+  command: (siteId: string, robotId: string, body: CommandRequest) =>
+    call<Command>(`/v1/sites/${siteId}/robots/${robotId}/commands`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
 
 /** The robot's state read; refreshed by its live events (["robot-state", id]). */

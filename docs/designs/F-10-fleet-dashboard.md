@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phases 1–4 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phases 1–5 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1222,6 +1222,27 @@ Built as planned (targets 17–19), with these choices and deviations:
   - the console's component tests (121, both themes);
   - the Playwright shell tests (45, rebuilt first);
   - `test:db` 476 and `test:link` 20. The first `test:link` run failed `telemetry.link.test.ts`'s setup: a robot not online within 20 s right after another suite restarted `robot-link`. The rerun passed; phase 4 changes no server code.
+
+**After build phase 4, CI (`807698c`):**
+- the image test's first-load measure lands on Fleet now, so it answers the fleet read and the live socket and waits for the Fleet heading (median 1,864 ms locally);
+- the Keycloak pages' light-theme sign-out confirmation once showed the dark theme. The test now waits for the console's landing page after the sign-in before opening the logout page. The cause was not reproduced locally (the test passed every time); waiting removes the only new timing in that test.
+
+### Build phase 5: the command bar (2026-12-18)
+
+Built as planned (target 20), with these choices and deviations:
+- **`stop-prompt.ts`**, and the prompt on the card and in the attention count, were built in phase 4. Phase 5 adds the prompt on screen 02: a notice with "Send a new stop".
+- **"Send a new stop"**, from the prompt or from an expired stop's outcome, opens a confirmation (a confirm step, rule 3) and sends a stop with a new command ID. The bar's Stop is still the 600 ms hold.
+- **One sender** (`useSendCommand`) serves the bar and the reset confirmation. It keeps this tab's banner per verb and its request, so Retry sends the same body with the same command ID. Any answer refreshes the state read.
+- **A fourth banner, "refused".** A refusal other than 503 or 429 (400, 403, 404, 409) reads "<Verb> not sent: the server refused it", without Retry. "Not sure the request arrived" is kept for no answer at all.
+- **The command ID** shows with a "Copy command ID" button built on the design system's `Button`. The design system's `CopyButton` is internal (no guideline or stories), so it was not exported.
+- **The reset confirmation** opens in the error panel when the bar's Reset is pressed. The box is keyed by the error and the connection it was ticked for, and cleared when the robot goes offline. The checkbox's label is a `<label>` around it, so its accessible name is the sentence.
+- **The reset's outcome** shows under the bar's Reset. A refusal for revision mismatch names the error now latched.
+- **Checks:**
+  - lint, typecheck and `check:docs` / `check:workspaces`;
+  - unit tests (console 99: the gates and both tables);
+  - component tests (149, both themes: the bar's gates, requests, outcomes, banners and Retry, the new stop, the prompt, and the confirmation's life);
+  - the Playwright shell tests (45, fresh build);
+  - `test:db` 476 and `test:link` 20.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
