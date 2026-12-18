@@ -95,20 +95,31 @@ export async function readFleet(
   return { ...fleet, offsetMs };
 }
 
-/** The fleet query, re-read every 20 s while the page is visible. */
-export function useFleet(site: string) {
-  const queryClient = useQueryClient();
-  return useQuery({
+/** The fleet query's options: re-read every 20 s while the page is visible. */
+export function fleetQueryOptions(queryClient: QueryClient, site: string) {
+  return {
     queryKey: fleetKey(site),
     queryFn: () => readFleet(queryClient, site),
     refetchInterval: FLEET_REREAD_MS,
     // TanStack Query pauses the interval while the tab is hidden by default.
-  });
+  };
 }
 
-/** One robot's row: from the fleet read, refreshed alone with `?robotId=` on its live events. */
-export function useFleetRobot(robotId: string) {
-  return useQuery({
+/** The fleet query (screen 01). */
+export function useFleet(site: string) {
+  const queryClient = useQueryClient();
+  return useQuery(fleetQueryOptions(queryClient, site));
+}
+
+/**
+ * One robot's row: filled by the fleet read, refreshed alone with `?robotId=`
+ * when an event invalidates it. `reread` re-reads it every 20 s while the page
+ * is visible, for a page with no fleet query of its own (screen 02): the 30 s
+ * lease renewal publishes no event, so without it a quiet, healthy robot's
+ * lease would run out on screen.
+ */
+export function fleetRobotQueryOptions(robotId: string, reread = false) {
+  return {
     queryKey: fleetRobotKey(robotId),
     queryFn: async (): Promise<FleetRow | null> => {
       const fleet = await fleetApi.fleet({ robotId });
@@ -117,7 +128,12 @@ export function useFleetRobot(robotId: string) {
         ? null
         : { robot, offsetMs: offsetOf(fleet.serverTime, Date.now()) };
     },
-    // Filled by the fleet read; fetched again only when an event invalidates it.
     staleTime: Number.POSITIVE_INFINITY,
-  });
+    ...(reread ? { refetchInterval: FLEET_REREAD_MS } : {}),
+  };
+}
+
+/** One robot's row (see fleetRobotQueryOptions). */
+export function useFleetRobot(robotId: string, options: { reread?: boolean } = {}) {
+  return useQuery(fleetRobotQueryOptions(robotId, options.reread ?? false));
 }

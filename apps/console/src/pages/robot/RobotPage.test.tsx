@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { productionFeatures } from "../../features";
 import { stubApi } from "../../test/fake-api";
+import { fakeLive } from "../../test/fake-live";
 import { renderApp, unmountApp } from "../../test/render-app";
 import { FLEET_RESPONSE, FLEET_ROBOTS, SERVER_TIME } from "../fleet/fixtures/synthetic/fleet";
 
@@ -131,6 +132,22 @@ for (const theme of ["dark", "light"] as const) {
       ).toEqual(["Overview"]);
     });
 
+    it("says when live updates are paused", async () => {
+      routes("Q-01");
+      const live = fakeLive();
+      renderApp({
+        path: `/fleet/${byName("Q-01").id}`,
+        me: persona("viewer"),
+        features: productionFeatures,
+        live,
+      });
+      await expect.element(page.getByRole("heading", { name: "Q-01" })).toBeVisible();
+      live.last().status("paused");
+      await expect.element(page.getByText("Live updates paused")).toBeVisible();
+      live.last().status("live");
+      await expect.element(page.getByText("Live updates paused")).not.toBeInTheDocument();
+    });
+
     it("says when a robot is not found", async () => {
       routes("Q-01");
       renderApp({
@@ -143,3 +160,20 @@ for (const theme of ["dark", "light"] as const) {
     });
   });
 }
+
+// One theme: the test waits out a real 20 s interval.
+describe("the robot dashboard's 20 s re-read", () => {
+  it("reads the robot's row again after 20 s, so a quiet robot's lease stays fresh (Technical Plan §4)", async () => {
+    const api = routes("Q-01");
+    renderApp({
+      path: `/fleet/${byName("Q-01").id}`,
+      me: persona("viewer"),
+      features: productionFeatures,
+    });
+    await expect.element(page.getByRole("heading", { name: "Q-01" })).toBeVisible();
+    const reads = () => api.calls.filter((c) => c.path === "/v1/fleet").length;
+    const first = reads();
+    await new Promise((r) => setTimeout(r, 21_000));
+    expect(reads()).toBeGreaterThan(first);
+  }, 40_000);
+});

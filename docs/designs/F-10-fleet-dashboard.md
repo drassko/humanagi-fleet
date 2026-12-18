@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phases 1–6 done; the drift report and the claude.ai edits remain). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phases 1–6 done, the drift report's findings fixed; CI and the claude.ai edits remain). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -186,7 +186,7 @@ Each goal names how it is measured; every measure has a test in the plan.
   F-10 builds their panels and empty states only.
 - **Screens 03–07** (F-14, F-17, F-23, F-27, F-28).
 - **Invented data in the product console.** Synthetic seed data is used only in Storybook stories and tests, under the fixture policy (CLAUDE.md §5.2).
-- **Robot product images.** Input 11 awaits Unitree's permission; RobotCard shows a neutral silhouette until then.
+- **Robot product images in the robot-model catalogue.** Since build phase 6 RobotCard shows Unitree's images by model code, bundled with the design system (see the build notes); storing them with the model in the catalogue (F-07), and Unitree's permission (input 11), remain open.
 - **Shim robots in the dev fleet.** The shim is covered by a test against the real `robot-link` instead.
 - **A scripted dev fleet:** scene loops (repeated runs, pauses, offline periods) and a control channel to change robots while they run. These become a later backlog item; F-10's dev fleet starts robots in fixed states.
 - **A new protocol field or reason.** The shim's stop reason is fixed inside the shim.
@@ -522,7 +522,7 @@ Each owner's backlog entry gains the line "replaces F-10's empty state for <pane
 ### 10. Design-system components
 
 **New** in `packages/design-system`, under F-01's contribution contract (tokens only, reserved colours only through `tones.ts`, a guideline file each, contrast pairs registered, stories in both themes with axe):
-- **RobotCard:** as §7; a neutral silhouette in the media area until input 11 (a design-system asset, with a story); Offline in greyscale; selected with an accent ring.
+- **RobotCard:** as §7; the robot model's image in the media area, by model code, with a neutral silhouette for a model with none (build phase 6; Unitree's permission, input 11, still open); Offline in greyscale; selected with an accent ring.
 - **KpiTile:** label, a `data-xl` value with its unit, one delta line; an empty variant.
 - **Telemetry:** battery (pill and per cent, coloured by the CLAUDE.md §20.6 thresholds), signal (four bars), and an "unknown" form for each.
 - **StopButton:** as §5, using `tones.ts`'s existing danger treatment.
@@ -806,7 +806,7 @@ The shim decides the reason once, when it assigns a new `error_id` to an `EMERGE
 | The agent enters `EMERGENCY_STOP` by itself | The console names the wrong cause | The shim says "stop request" only after it sent one, decided once per error | Mitigated |
 | The dev-fleet container holds the dev robot CA's intermediate | It can issue robot certificates for the dev CA | Tools profile only; dev robot CA only; never in an install | Accepted |
 | Empty panels for months | Screens 01 and 02 look unfinished | Empty states written for operators; each owner's backlog line replaces them | Accepted |
-| Robot product images wait for Unitree | Cards show a silhouette | A neutral silhouette asset, with a story; input 11 replaces it | Accepted |
+| Robot product images are Unitree's copyright | Shipping them without permission | Images by model code since build phase 6, with their sources in `packages/design-system/src/assets/robots/README.md`; replaced by Unitree's media-kit files, or confirmed, before a customer ships (input 11) | Open |
 
 ## Detailed Implementation Plan
 
@@ -1168,7 +1168,7 @@ Built as planned (targets 10–14), with these choices and deviations:
 ### Build phase 3: the components (2026-12-18)
 
 Built as planned (targets 15–16), with these choices and deviations:
-- **The silhouette is a component, not an `.svg` file.** `RobotSilhouette.tsx` draws a generic legged robot in `currentColor` (`text-muted` on `bg-raised`), so it follows the theme. A static asset cannot take theme colours. No `src/assets/` folder was added.
+- **The silhouette is a component, not an `.svg` file.** `RobotSilhouette.tsx` draws a generic legged robot in `currentColor` (`text-muted` on `bg-raised`), so it follows the theme. A static asset cannot take theme colours. (Build phase 6 later added `src/assets/robots/` for the robot images; the silhouette stays as the fallback.)
 - **New theme names** in `theme.css`:
   - `rounded-pill` (the `radius-pill` token);
   - `ring-hf-accent` (the selected card);
@@ -1275,7 +1275,7 @@ Built as planned (targets 21–22), with these choices and deviations:
   - attention order (Error, then Offline, then by name), the open-alarms and upcoming-missions panels, and status chips, battery, signal and "Updated" in tokens in both themes.
   - **Recorded differences:**
     - the grid fills three columns at 1440 px where the reference shows two (the grid is fluid);
-    - the cards keep RobotCard.md's media panel, with the neutral silhouette, which the reference omits;
+    - the cards keep RobotCard.md's media panel, which the reference omits (the silhouette at the time of the review; the robot images since);
     - "Live map" and "New mission" are hidden, and the alarm and mission panels and tiles are empty, until F-14, F-18 and F-22;
     - task lines show waypoint progress, not POI progress, until F-18.
   - **Fixed during the review:**
@@ -1297,6 +1297,20 @@ Built as planned (targets 21–22), with these choices and deviations:
 - `test:db` 476 and `test:link` 20;
 - the console's component tests (149) and shell tests (45, fresh build);
 - the full stack suite (32: auth, Keycloak and the fleet measures).
+
+### After the drift report (2026-12-18)
+
+`/egm:egm-drift-report` on this design found two High, one Medium and two Low items. All are fixed:
+- **Screen 02 re-reads the robot's row every 20 s while visible** (`useFleetRobot(id, { reread: true })`). Before, the dashboard read it once and then only on live events, so a quiet, healthy robot turned Offline about 60 s after the page opened. Screen 01's rows keep no interval of their own: the fleet query's 20 s re-read refills them.
+- **Screen 02 says "Live updates paused"** while the live socket is down, as screen 01 does.
+- **Tests:**
+  - a unit test of the two query settings (`fleet-api.test.ts`);
+  - one component test per screen that waits out a real 20 s interval and checks the read happens again (one theme each, for time);
+  - a component test of screen 02's paused notice;
+  - the 120 s online test watches screen 02 in a second tab at the same time as screen 01;
+  - the latency spec measures five changes on screen 02 too (each within 5 s).
+- **The design text** that still promised a silhouette until input 11 (Non-Goals, Technical Plan §10, Risks, two build notes) now names the robot images and the open permission.
+- **CI:** `telemetry.link.test.ts` failed twice in CI, and once locally before build phase 6, waiting 20 s for a new robot right after the outage test. After a 2-minute outage robot-link's event listener reconnects with up to 30 s of backoff, and only then reloads the certificate list that names the new robot (ADR-0045). The test now waits up to 60 s.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

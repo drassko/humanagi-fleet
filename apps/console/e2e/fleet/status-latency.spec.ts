@@ -3,7 +3,8 @@
  * Goal 2 (NFR-02): a change the robot reports reaches screen 01 within 5 s.
  * A dev-fleet robot changes its battery 20 times; each time the test records
  * when the robot sent it and waits for the card to show it. The 95th
- * percentile must be 5 s or less. Its project allows one rerun on a shared
+ * percentile must be 5 s or less. Then five changes on screen 02, each within
+ * 5 s (the goal names both screens). Its project allows one rerun on a shared
  * CI runner (playwright.stack.config.ts).
  */
 import { expect, test } from "@playwright/test";
@@ -45,6 +46,26 @@ test("a robot's status reaches its fleet card within 5 s (95th percentile of 20 
     });
     console.log(`status latency: p95 ${String(p95)} ms`, latencies);
     expect(p95).toBeLessThanOrEqual(5_000);
+
+    // Screen 02: the same robot's dashboard.
+    await page.goto(`/fleet/${r.robotId}`);
+    await expect(page.getByRole("heading", { name: r.name })).toBeVisible();
+    const dashboard: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const percent = 90 - i * 7;
+      const sent = Date.now();
+      robot.setBattery(percent);
+      await expect(page.getByText(`${percent}%`, { exact: true }).first()).toBeVisible({
+        timeout: 15_000,
+      });
+      dashboard.push(Date.now() - sent);
+    }
+    await info.attach("status-latency-dashboard.json", {
+      body: JSON.stringify({ latenciesMs: dashboard }, null, 2),
+      contentType: "application/json",
+    });
+    console.log("status latency on screen 02", dashboard);
+    for (const ms of dashboard) expect(ms).toBeLessThanOrEqual(5_000);
   } finally {
     await robot.stop();
   }

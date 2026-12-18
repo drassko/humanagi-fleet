@@ -77,7 +77,9 @@ test("every robot shows Offline within 65 s of robot-link stopping (frozen: no l
   }
 });
 
-test("a healthy, quiet robot stays online for 120 s", async ({ page }) => {
+test("a healthy, quiet robot stays online for 120 s, on screen 01 and screen 02", async ({
+  page,
+}) => {
   test.setTimeout(300_000);
   const [r] = registerRobots(1, "OFF");
   if (r === undefined) throw new Error("no robot registered");
@@ -89,12 +91,18 @@ test("a healthy, quiet robot stays online for 120 s", async ({ page }) => {
     await until(() => isOnline(page, context, r.robotId), 60_000);
     const card = page.getByRole("link", { name: new RegExp(r.name) });
     await expect(card.getByText(/^Offline/)).toHaveCount(0, { timeout: 30_000 });
+    // The dashboard in a second tab, watched at the same time.
+    const dashboard = await page.context().newPage();
+    await dashboard.goto(`/fleet/${r.robotId}`);
+    await expect(dashboard.getByRole("heading", { name: r.name })).toBeVisible();
     // Nothing changes: only the 30 s lease renewal (no event) and the 20 s re-read keep it online.
     const end = Date.now() + 120_000;
     while (Date.now() < end) {
       await expect(card.getByText(/^Offline/)).toHaveCount(0);
+      await expect(dashboard.getByText(/^Offline/)).toHaveCount(0);
       await page.waitForTimeout(1_000);
     }
+    await dashboard.close();
   } finally {
     await robot.stop();
   }

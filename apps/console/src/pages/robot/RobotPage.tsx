@@ -17,7 +17,7 @@ import {
 import { Link, useParams } from "@tanstack/react-router";
 import { Camera, Cpu, Map as MapIcon, MapPin, OctagonAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useWatchSites } from "../../shell/LiveProvider";
+import { useLiveStatus, useWatchSites } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
 import { PageHeading } from "../../shell/states/PageHeading";
 import { ShellPage } from "../../shell/states/states";
@@ -105,11 +105,13 @@ function ErrorPanel({
 export function RobotPage() {
   const params: Record<string, string | undefined> = useParams({ strict: false });
   const robotId = params["robotId"] ?? "";
-  const row = useFleetRobot(robotId);
+  // Re-read every 20 s: no fleet query here keeps the robot's lease fresh (Technical Plan §4).
+  const row = useFleetRobot(robotId, { reread: true });
   const siteId = row.data?.robot.siteId;
   const state = useRobotState(siteId, robotId);
   useWatchSites(siteId === undefined ? [] : [siteId]);
   const me = useMe();
+  const live = useLiveStatus();
   const sender: CommandSender = useSendCommand(siteId ?? "", robotId);
   const [resetOpen, setResetOpen] = useState(false);
   const [newStop, setNewStop] = useState(false);
@@ -185,6 +187,11 @@ export function RobotPage() {
         ) : null}
       </div>
 
+      {live === "paused" ? (
+        <Notice tone="info" title="Live updates paused">
+          {r.name}&apos;s status still refreshes every 20 s; live updates resume on their own.
+        </Notice>
+      ) : null}
       {verbs !== null && view.stopPrompt ? (
         <Notice tone="info" title={`${r.name} is back online and still running`}>
           <span className="flex flex-col gap-2">

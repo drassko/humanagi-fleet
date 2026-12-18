@@ -36,7 +36,10 @@ beforeAll(async () => {
   if (!r) throw new Error("no robot");
   sim = simRobot(r, { positionHz: 5 });
   await sim.start();
-  await until(async () => (await onlineRobots(c.superuser, [r.robotId])).has(r.robotId), 20_000);
+  // 60 s: this file can run right after the outage test, when robot-link's event
+  // listener reconnects with up to 30 s backoff and only then reloads the
+  // certificate list that names this new robot (ADR-0045).
+  await until(async () => (await onlineRobots(c.superuser, [r.robotId])).has(r.robotId), 60_000);
 });
 
 afterAll(async () => {

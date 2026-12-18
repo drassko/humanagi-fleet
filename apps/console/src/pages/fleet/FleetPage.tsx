@@ -22,10 +22,10 @@ import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bot, CalendarClock, LayoutGrid, List, Siren } from "lucide-react";
 import { useState } from "react";
-import { fleetRobotKey, useLiveStatus, useWatchSites } from "../../shell/LiveProvider";
+import { useLiveStatus, useWatchSites } from "../../shell/LiveProvider";
 import { PageHeading } from "../../shell/states/PageHeading";
 import { attentionOrder, needsAttention } from "./attention";
-import { fleetApi, useFleet, type FleetRow } from "./fleet-api";
+import { fleetRobotQueryOptions, useFleet } from "./fleet-api";
 import { useNow } from "./use-now";
 import { roleText, viewOf, type RobotView } from "./view";
 
@@ -63,19 +63,9 @@ export function FleetPage() {
 
   // Each robot's own row, which live events refresh one at a time.
   const ids = fleet.data?.robots.map((r) => r.id) ?? [];
-  const rows = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: fleetRobotKey(id),
-      queryFn: async (): Promise<FleetRow | null> => {
-        const f = await fleetApi.fleet({ robotId: id });
-        const robot = f.robots[0];
-        return robot === undefined
-          ? null
-          : { robot, offsetMs: Date.parse(f.serverTime) - Date.now() };
-      },
-      staleTime: Number.POSITIVE_INFINITY,
-    })),
-  });
+  // Each robot's own row, which live events refresh one at a time; the fleet
+  // query's 20 s re-read refills them all.
+  const rows = useQueries({ queries: ids.map((id) => fleetRobotQueryOptions(id)) });
   const views: RobotView[] = rows.flatMap((q) =>
     q.data === undefined || q.data === null ? [] : [viewOf(q.data, now)],
   );

@@ -169,3 +169,16 @@ for (const theme of ["dark", "light"] as const) {
     });
   });
 }
+
+// One theme: the test waits out a real 20 s interval.
+describe("the fleet overview's 20 s re-read", () => {
+  it("reads the whole fleet again after 20 s, so every lease stays fresh (Technical Plan §4)", async () => {
+    const api = routes();
+    renderApp({ path: "/fleet", me: persona("operator"), features: productionFeatures });
+    await expect.element(page.getByText("Q-01")).toBeVisible();
+    const fleetReads = () => api.calls.filter((c) => c.path === "/v1/fleet").length;
+    const first = fleetReads();
+    await new Promise((r) => setTimeout(r, 21_000));
+    expect(fleetReads()).toBeGreaterThan(first);
+  }, 40_000);
+});
