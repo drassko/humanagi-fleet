@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phases 1 and 2 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phases 1–3 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1164,6 +1164,38 @@ Built as planned (targets 10–14), with these choices and deviations:
   - the host shim test (stop, reset and end mission through Nginx);
   - the docs, migrations, audit-migrations, live-events and workspace checks.
 
+
+### Build phase 3: the components (2026-12-18)
+
+Built as planned (targets 15–16), with these choices and deviations:
+- **The silhouette is a component, not an `.svg` file.** `RobotSilhouette.tsx` draws a generic legged robot in `currentColor` (`text-muted` on `bg-raised`), so it follows the theme. A static asset cannot take theme colours. No `src/assets/` folder was added.
+- **New theme names** in `theme.css`:
+  - `rounded-pill` (the `radius-pill` token);
+  - `ring-hf-accent` (the selected card);
+  - `bg-hf-sev-critical-tint` and `bg-hf-sev-warning-tint` (the severity at 12 %, as screen 01's alert lines).
+- **New reserved treatments** in `tones.ts`, each listed in CONTRIBUTING's table with its guideline line:
+  - `batteryLevel` (Telemetry);
+  - `stopAction` (StopButton);
+  - `kpiBadDelta` (KpiTile);
+  - `robotAlert` (RobotCard's alert line: a latched error in `sev-critical`, the "send a new stop" prompt in `sev-warning`).
+- **New contrast pairs**, all passing in both themes: the battery fills and the progress fill on `bg-raised`, signal bars, StopButton's label, border and fill, the alert lines' text and icons on their tints, the selected ring and the model code.
+- **Icons:**
+  - StopButton uses `circle-stop`;
+  - the alert line uses `octagon-alert` for an error (the Error status's icon, for an error) and `triangle-alert` for the prompt;
+  - "charging" is said in the battery's accessible name, not shown with `battery-charging`, which belongs to the Charging status;
+  - the offline signal uses `wifi-off`, as Telemetry.md already sanctioned.
+- **StopButton** takes `effectLine` and an `outcome` slot. The hold fill is a 4 px bar along the bottom, so the label's contrast never depends on the fill. A click or a single key press sends nothing, and leaving the button, releasing early or unmounting cancels.
+- **RobotCard** takes `renderLink`, as SideNav does, so the console passes its router's link.
+- **Telemetry** exports `batteryBand` and `signalBars` for the console's list view.
+- **The screen** has no media panel on its cards; RobotCard.md does, and the guideline outranks the screens (CLAUDE.md, "Source of truth"), so the card keeps it.
+- **The console fixture** (`apps/console/src/pages/fleet/fixtures/synthetic/fleet.ts`) is untyped data in the `GET /v1/fleet` shape. Build phase 4 types it with `fleet-api.ts`. Besides the nine statuses it has a never-connected robot, an expired lease and an expired stop on a robot back online.
+- **Prettier run inside the package** reformatted the generated token copy, as CONTRIBUTING warns; the copy was restored and `check:docs` passes.
+- **Checks:**
+  - lint (ESLint and Stylelint), typecheck, `check:workspaces` and `check:docs`;
+  - design-system unit tests 223 (contrast and colour coverage);
+  - the Storybook tests with axe in both themes (224, including the 21 new stories per theme);
+  - design-system component tests and the console's 66 unit tests.
+- **The claude.ai original** of the design system needs the same guideline edits (RobotCard, KpiTile, Telemetry, StopButton, the new ProgressBar, and CONTRIBUTING's table); the author makes them by hand.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

@@ -287,6 +287,76 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { group: "SideNav", fg: "hf-accent", bg: "hf-accent-soft", min: 3 },
   { group: "SideNav alarm badge", fg: "hf-sev-alarm", bg: "hf-surface", min: 3 },
   { group: "SideNav alarm badge", fg: "hf-on-accent", bg: "hf-sev-alarm", min: 4.5 },
+  // F-10: Telemetry's battery fill and signal bars, on their track (graphics, 3:1).
+  { group: "Telemetry battery", fg: "hf-status-charging", bg: "hf-raised", min: 3 },
+  { group: "Telemetry battery", fg: "hf-status-paused", bg: "hf-raised", min: 3 },
+  { group: "Telemetry battery", fg: "hf-status-error", bg: "hf-raised", min: 3 },
+  { group: "Telemetry signal", fg: "hf-secondary", bg: "hf-surface", min: 3 },
+  // F-10: ProgressBar's fill on its track.
+  { group: "ProgressBar", fg: "hf-accent", bg: "hf-raised", min: 3 },
+  // F-10: KpiTile's bad delta.
+  { group: "KpiTile", fg: "hf-sev-alarm", bg: "hf-surface", min: 4.5 },
+  // F-10: StopButton: label on the 14 % tint, border, icon and hold fill.
+  {
+    group: "StopButton",
+    fg: "hf-primary",
+    bg: "hf-status-error-tint",
+    min: 4.5,
+    under: "hf-surface",
+  },
+  {
+    group: "StopButton",
+    fg: "hf-status-error",
+    bg: "hf-status-error-tint",
+    min: 3,
+    under: "hf-surface",
+  },
+  { group: "StopButton", fg: "hf-status-error", bg: "hf-surface", min: 3 },
+  // F-10: RobotCard's alert line (12 % tint), its "+n more", and the selected ring.
+  {
+    group: "RobotCard alert",
+    fg: "hf-primary",
+    bg: "hf-sev-critical-tint",
+    min: 4.5,
+    under: "hf-surface",
+  },
+  {
+    group: "RobotCard alert",
+    fg: "hf-sev-critical",
+    bg: "hf-sev-critical-tint",
+    min: 3,
+    under: "hf-surface",
+  },
+  {
+    group: "RobotCard alert",
+    fg: "hf-secondary",
+    bg: "hf-sev-critical-tint",
+    min: 4.5,
+    under: "hf-surface",
+  },
+  {
+    group: "RobotCard alert",
+    fg: "hf-primary",
+    bg: "hf-sev-warning-tint",
+    min: 4.5,
+    under: "hf-surface",
+  },
+  {
+    group: "RobotCard alert",
+    fg: "hf-sev-warning",
+    bg: "hf-sev-warning-tint",
+    min: 3,
+    under: "hf-surface",
+  },
+  {
+    group: "RobotCard alert",
+    fg: "hf-secondary",
+    bg: "hf-sev-warning-tint",
+    min: 4.5,
+    under: "hf-surface",
+  },
+  { group: "RobotCard selected", fg: "hf-accent", bg: "hf-canvas", min: 3 },
+  { group: "RobotCard model code", fg: "hf-secondary", bg: "hf-raised", min: 4.5 },
   { group: "Tabs", fg: "hf-accent", bg: "hf-surface", min: 3 },
 ];
 

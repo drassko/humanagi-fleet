@@ -32,6 +32,7 @@
   --radius-md: 6px;
   --radius-lg: 10px;
   --radius-xl: 14px;
+  --radius-pill: 999px;
   --font-ui: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-data: "Roboto Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
@@ -87,6 +88,8 @@
   --border-color-hf-accent: var(--accent);
   --border-color-hf-focus: var(--focus-ring);
   --ring-color-hf-focus: var(--focus-ring);
+  /* The selected card (F-10, RobotCard.md): a 2 px accent ring */
+  --ring-color-hf-accent: var(--accent);
   --ring-color-hf-canvas: var(--bg-canvas);
   --ring-color-hf-subtle: var(--border-subtle);
   /* The 2 px gap between a control and its focus ring (§20.9): the page background. */
@@ -173,6 +176,9 @@
     var(--status-error) 12%,
     transparent
   );
+  /* RobotCard's alert line (F-10, RobotCard.md): the severity at 12 % */
+  --background-color-hf-sev-critical-tint: color-mix(in srgb, var(--sev-critical) 12%, transparent);
+  --background-color-hf-sev-warning-tint: color-mix(in srgb, var(--sev-warning) 12%, transparent);
   /* Shadow (overlays only, §20.3) and sizes */
   --shadow-hf-overlay: var(--shadow-overlay);
   --spacing-control-sm: var(--control-sm);

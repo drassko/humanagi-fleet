@@ -43,6 +43,10 @@ Status and severity colours (rule 22) appear in TypeScript only in `src/reserved
 | `fieldError`: text, control border and icon | Field and its controls | CLAUDE.md §20.6; [Field.md](components/Field.md) |
 | `alarmBadge`: `sev-alarm` fill, `on-accent` count | SideNav | CLAUDE.md §20.5; [SideNav.md](components/SideNav.md) |
 | `noticeError`: text and icon | Notice `error` | [Notice.md](components/Notice.md), with Field as the precedent |
+| `batteryLevel[band]`: status-charging, status-paused or status-error fill | Telemetry battery | CLAUDE.md §20.6; [Telemetry.md](components/Telemetry.md) |
+| `stopAction`: 2 px status-error border, 14 % tint, icon, hold fill | StopButton | CLAUDE.md §20.6; [StopButton.md](components/StopButton.md) |
+| `kpiBadDelta`: sev-alarm text | KpiTile | CLAUDE.md §20.6; [KpiTile.md](components/KpiTile.md) |
+| `robotAlert[tone]`: 12 % sev-critical or sev-warning tint, severity icon | RobotCard alert line | [RobotCard.md](components/RobotCard.md) (F-10) |
 
 A new entry needs its guideline line first. The review question for that PR is whether the entry belongs.
 

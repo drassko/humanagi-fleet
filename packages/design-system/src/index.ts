@@ -14,15 +14,20 @@ export {
   type FieldControlProps,
 } from "./components/FieldContext";
 export { Icon, type IconProps } from "./components/Icon";
+export { KpiTile, type KpiTileProps } from "./components/KpiTile";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
 export { Notice, type NoticeProps } from "./components/Notice";
+export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
+export { RobotCard, type RobotCardAlert, type RobotCardProps } from "./components/RobotCard";
 export { SecretField, type SecretFieldProps } from "./components/SecretField";
 export { Select, type Option, type SelectProps } from "./components/Select";
 export { SeverityBadge, type Severity, type SeverityBadgeProps } from "./components/SeverityBadge";
 export { SideNav, type NavItem, type SideNavProps } from "./components/SideNav";
 export { StatusChip, type RobotStatus, type StatusChipProps } from "./components/StatusChip";
+export { STOP_HINT, StopButton, type StopButtonProps } from "./components/StopButton";
 export { Tabs, type TabsProps } from "./components/Tabs";
 export { Tag, type AccountState, type TagProps } from "./components/Tag";
+export { batteryBand, signalBars, Telemetry, type TelemetryProps } from "./components/Telemetry";
 export { TextInput, type TextInputProps } from "./components/TextInput";
 export { Tooltip, type TooltipProps } from "./components/Tooltip";
 export { TopBar, type TopBarProps } from "./components/TopBar";

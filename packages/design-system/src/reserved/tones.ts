@@ -69,3 +69,35 @@ export const noticeError = {
   textClass: "text-hf-status-error",
   iconClass: "text-hf-status-error",
 } as const;
+
+/**
+ * Telemetry's battery fill (CLAUDE.md §20.6; Telemetry.md): status-charging
+ * above 30 %, status-paused at 15–30 %, status-error below 15 %.
+ */
+export const batteryLevel = {
+  ok: "bg-hf-status-charging",
+  low: "bg-hf-status-paused",
+  critical: "bg-hf-status-error",
+} as const;
+
+/**
+ * StopButton (CLAUDE.md §20.6; StopButton.md): 2 px status-error border, 14 %
+ * tint, text-primary label, status-error icon, and the press-and-hold fill.
+ */
+export const stopAction = {
+  buttonClass: "border-2 border-hf-status-error bg-hf-status-error-tint text-hf-primary",
+  iconClass: "text-hf-status-error",
+  fillClass: "bg-hf-status-error",
+} as const;
+
+/** KpiTile (CLAUDE.md §20.6; KpiTile.md): a delta that is bad for the user. */
+export const kpiBadDelta = "text-hf-sev-alarm";
+
+/**
+ * RobotCard's alert line (RobotCard.md): the latched error in sev-critical, the
+ * "send a new stop" prompt in sev-warning; 12 % tint, severity icon, text-primary.
+ */
+export const robotAlert = {
+  error: { lineClass: "bg-hf-sev-critical-tint", iconClass: "text-hf-sev-critical" },
+  warning: { lineClass: "bg-hf-sev-warning-tint", iconClass: "text-hf-sev-warning" },
+} as const;
