@@ -27,6 +27,7 @@ import { EventBuffer } from "./events.js";
 import {
   allowedVerbs,
   applyCommand,
+  endRun,
   INVENTORY_LIMIT,
   initialState,
   isRunning,
@@ -155,6 +156,8 @@ export class SimRobot {
   private connCounter = 0;
   private runTimer: NodeJS.Timeout | undefined;
   private reconnectTimer: NodeJS.Timeout | undefined;
+  /** offlineFor(): no reconnect before this time (Date.now() milliseconds). */
+  private offlineUntil = 0;
   private backoffMs: number;
   private stopped = true;
   private withholdNextHello = false;
@@ -202,6 +205,21 @@ export class SimRobot {
     return this.nav;
   }
 
+  /** What the snapshot reports beyond the nav state, and whether a stream is live (F-43). */
+  get report(): {
+    battery: number;
+    charging: boolean;
+    link: { type: LinkType; signalPercent: number };
+    online: boolean;
+  } {
+    return {
+      battery: this.batteryPercent,
+      charging: this.isCharging(),
+      link: { ...this.link },
+      online: this.conn?.live === true,
+    };
+  }
+
   /** Connects and keeps connecting until stop(). */
   async start(): Promise<void> {
     this.stopped = false;
@@ -217,6 +235,26 @@ export class SimRobot {
     conn.call.end();
     this.scheduleReconnect();
     return Promise.resolve();
+  }
+
+  /**
+   * Takes the robot off the link for `ms` (F-43, a dev-fleet and test aid, not
+   * robot behaviour): the stream is cancelled, so the server sees it end at
+   * once, and no reconnect happens before the hold ends. The run keeps going
+   * and its events are buffered, as on a real link loss; recently sent events
+   * are replayed after the reconnect. Called again during the hold, it extends
+   * the hold.
+   */
+  offlineFor(ms: number): void {
+    if (this.stopped) throw new Error("the robot is not started");
+    this.offlineUntil = Math.max(this.offlineUntil, Date.now() + ms);
+    this.backoffMs = this.opts.reconnectMinMs ?? 500;
+    const conn = this.conn;
+    if (conn) {
+      this.dropConnection(conn, true);
+      conn.call.cancel();
+    }
+    this.scheduleReconnect();
   }
 
   /** Stalls the link for `ms` in both directions (needs viaProxy). */
@@ -243,6 +281,8 @@ export class SimRobot {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+    this.offlineUntil = 0;
     this.clearRunTimer();
     const conn = this.conn;
     if (conn) {
@@ -305,8 +345,13 @@ export class SimRobot {
     this.afterChange();
   }
 
-  /** Latches a new error (a new error_id), activity ERROR, as the robot's own fault would. */
+  /**
+   * Latches a new error (a new error_id), activity ERROR, as the robot's own
+   * fault would. A run in progress is ended first (abortRun), never left
+   * half-open (F-43). Emits ERROR_RAISED, as a stop request does.
+   */
   latchError(reason: ErrorReason, message: string): void {
+    if (this.hasRun()) this.abortRun(message);
     this.errorMessage = message;
     this.nav = {
       ...this.nav,
@@ -316,11 +361,15 @@ export class SimRobot {
       errorId: randomUUID(),
       errorReason: reason,
     };
+    this.emit([
+      { type: EventType.EVENT_TYPE_ERROR_RAISED, ...(message ? { reason: message } : {}) },
+    ]);
     this.afterChange();
   }
 
-  /** Clears the latched error without a command; activity IDLE. */
+  /** Clears the latched error without a command; activity IDLE. Emits ERROR_CLEARED, as a reset does. */
   clearError(): void {
+    const latched = this.nav.errorId !== "";
     this.nav = {
       ...this.nav,
       activity: Activity.ACTIVITY_IDLE,
@@ -328,7 +377,26 @@ export class SimRobot {
       errorId: "",
       errorReason: ErrorReason.ERROR_REASON_UNSPECIFIED,
     };
+    if (latched) this.emit([{ type: EventType.EVENT_TYPE_ERROR_CLEARED }]);
     this.afterChange();
+  }
+
+  /**
+   * Ends the current run on the robot (F-43): IDLE with the result,
+   * MISSION_FINISHED (with `reason`), a dispatched run's COMPLETED answer,
+   * then onRunEnded, all with the result CANCELLED. The run ID is kept, as at
+   * any run's end.
+   */
+  abortRun(reason = ""): void {
+    const result = MissionResult.MISSION_RESULT_CANCELLED;
+    if (!this.hasRun()) throw new Error("abortRun needs a run");
+    const runId = this.nav.runId;
+    const ended = endRun(this.nav, result, reason);
+    this.nav = ended.state;
+    this.emit(ended.events, runId);
+    this.runEnded(result, runId);
+    this.afterChange();
+    this.opts.onRunEnded?.(result);
   }
 
   /** Changes only the reported activity, for statuses without a run (idle, charging, navigating). */
@@ -346,6 +414,16 @@ export class SimRobot {
       throw new Error("pauseRun needs a running, unpaused run");
     }
     this.nav = { ...nav, activity: Activity.ACTIVITY_PAUSED, resumeTo: nav.activity };
+    this.afterChange();
+  }
+
+  /** Resumes a run paused on the robot (F-43): back to the activity it paused in. */
+  resumeRun(): void {
+    const nav = this.nav;
+    if (!this.hasRun() || nav.activity !== Activity.ACTIVITY_PAUSED) {
+      throw new Error("resumeRun needs a paused run");
+    }
+    this.nav = { ...nav, activity: nav.resumeTo };
     this.afterChange();
   }
 
@@ -453,12 +531,21 @@ export class SimRobot {
 
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer) return;
-    const delay = this.backoffMs;
+    const delay = Math.max(this.backoffMs, this.offlineUntil - Date.now());
     this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = undefined;
-      if (!this.conn) this.connect();
-    }, delay);
+    this.reconnectTimer = setTimeout(() => this.reconnectDue(), delay);
+  }
+
+  /** The reconnect timer: waits out an offlineFor() hold (re-armed in reconnectTimer), then connects. */
+  private reconnectDue(): void {
+    this.reconnectTimer = undefined;
+    if (this.stopped) return;
+    const hold = this.offlineUntil - Date.now();
+    if (hold > 0) {
+      this.reconnectTimer = setTimeout(() => this.reconnectDue(), hold);
+      return;
+    }
+    if (!this.conn) this.connect();
   }
 
   private send(conn: Connection, body: Partial<Envelope>): void {

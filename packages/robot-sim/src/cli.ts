@@ -9,10 +9,13 @@
 //   pnpm --filter @humanagi/robot-sim sim -- --fleet <scene> --target <host:port> --certs <dir>
 //       runs the dev fleet (F-10): the scene's robots in their starting states,
 //       with the certificates and robots.json that `pnpm dev:fleet` wrote to
-//       <dir>. It never issues a certificate.
+//       <dir>. It never issues a certificate. Lines typed on standard input
+//       change a running robot (F-43, control.ts); type "help".
 import { readdirSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { applyControl, parseControl } from "./control.js";
 import { readScene, runFleet } from "./fleet.js";
 import { robotIdentity } from "./identity.js";
 import { SimRobot } from "./robot.js";
@@ -51,7 +54,14 @@ async function robotsIssued(dir: string, count: number): Promise<RobotFiles[]> {
   return robotsFromCerts(dir, count);
 }
 
-export async function main(argv: string[]): Promise<number> {
+export interface CliIo {
+  /** The dev fleet's control lines (F-43); the script entry passes process.stdin. */
+  input?: NodeJS.ReadableStream;
+  /** Where control answers go; default console.log. */
+  out?: (line: string) => void;
+}
+
+export async function main(argv: string[], io: CliIo = {}): Promise<number> {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -84,8 +94,9 @@ export async function main(argv: string[]): Promise<number> {
       console.error("robot-sim: --fleet needs --target <host:port> and --certs <dir>");
       return 2;
     }
+    const scene = readScene(resolve(values.fleet));
     const fleet = await runFleet({
-      scene: readScene(resolve(values.fleet)),
+      scene,
       target: values.target,
       certs: resolve(values.certs),
       ...(values["server-name"] ? { serverName: values["server-name"] } : {}),
@@ -93,7 +104,21 @@ export async function main(argv: string[]): Promise<number> {
     console.log(
       `robot-sim: dev fleet of ${fleet.robots.size} robot(s) connecting to ${values.target}`,
     );
+    // The control channel (F-43). terminal: false and no output: standard
+    // input is never put in raw mode, so Ctrl-C stays the process SIGINT that
+    // waitForEnd listens for. End of input leaves the fleet running.
+    const reader = io.input ? createInterface({ input: io.input, terminal: false }) : undefined;
+    if (reader) {
+      const out = io.out ?? ((line: string) => console.log(line));
+      const names = scene.robots.map((r) => r.name);
+      out('robot-sim: type "help" for dev-fleet commands');
+      reader.on("line", (line) => {
+        const control = parseControl(line);
+        if (control) applyControl(fleet, names, control, out);
+      });
+    }
     await waitForEnd(values["duration-ms"]);
+    reader?.close();
     await fleet.stop();
     return 0;
   }
@@ -141,7 +166,7 @@ async function waitForEnd(durationMs: string | undefined): Promise<void> {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  main(process.argv.slice(2)).then(
+  main(process.argv.slice(2), { input: process.stdin }).then(
     (code) => process.exit(code),
     (error: unknown) => {
       console.error(`robot-sim: ${(error as Error).message}`);

@@ -6,7 +6,7 @@ Simulated robots that speak the robot contract `humanagi.robot.v1` ([`packages/p
 
 | Export | What it is |
 | --- | --- |
-| `SimRobot` (`@humanagi/robot-sim`) | One simulated robot: the connect order, `seq`, the clock round trip, command checks in R1's order, remembered answers, a nav-stack-like state machine, mission runs with events, an event buffer that survives restarts, and offline modes (`close`, `blackhole`, `restart`) |
+| `SimRobot` (`@humanagi/robot-sim`) | One simulated robot: the connect order, `seq`, the clock round trip, command checks in R1's order, remembered answers, a nav-stack-like state machine, mission runs with events, an event buffer that survives restarts, and offline modes (`close`, `blackhole`, `restart`, `offlineFor`) |
 | `TestLinkServer` (`@humanagi/robot-sim/testing`) | A minimal RobotLink server with mutual TLS 1.3: identity from the certificate, clock answers, commands queued until the first clock answer, R10 (the newest stream wins) and the 5 s Hello timeout |
 | `runScenario` (`src/scenario.ts`) | Runs a conformance scenario: plays the platform side with a `TestLinkServer`, runs its steps, and checks the robot's messages |
 
@@ -31,6 +31,55 @@ pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --cert robot.pe
 ```
 
 `--duration-ms <n>` stops the robots after `n` ms; otherwise they run until Ctrl-C.
+
+## The dev fleet and its scripts (F-10, F-43)
+
+`pnpm dev:fleet -- --tenant <alias>` registers the robots of [`fixtures/synthetic/dev-fleet/dev-fleet.json`](fixtures/synthetic/dev-fleet/dev-fleet.json) and runs them with `--fleet` against `robot-link`. The scene is synthetic (CLAUDE.md §5.2) and never part of an install.
+
+- **SIM-01 to SIM-12** start in fixed states, one per status, for reviewing the fleet screens (F-10).
+- **SIM-13 to SIM-16** follow scripts (F-43): repeated runs, a pause and resume, an offline period during a run, and a latched error that is cleared later. Each loops for as long as the fleet runs. No drop or error comes before 60 s.
+
+**A script** is an optional `script` on a scene robot. Each step's `afterS` counts from the previous step (from the start for the first one), and `repeat` loops the whole script:
+
+```json
+"script": {
+  "repeat": true,
+  "steps": [
+    { "afterS": 5, "do": "run" },
+    { "afterS": 12, "do": "pause" },
+    { "afterS": 30, "do": "resume" },
+    { "afterS": 60, "do": "battery", "percent": 67 }
+  ]
+}
+```
+
+| Action | Parameters | Allowed when |
+| --- | --- | --- |
+| `run` | — | idle |
+| `pause`, `resume` | — | a running run; paused |
+| `error` | `reason` (an `ErrorReason` such as `position_lost`), `message` | not already in error; a run in progress is ended first (MISSION_FINISHED, cancelled) |
+| `clear` | — | error |
+| `maintenance`, `maintenance-end` | `reason` | idle, charging or navigating without a run; maintenance |
+| `activity` | `activity`: `idle`, `charging` or `navigating` | idle, charging or navigating without a run |
+| `battery` | `percent`, optional `charging` | always |
+| `link` | `link` (`wifi`, `cellular_4g`, `cellular_5g`, `ethernet`), `signal` | always |
+| `offline` | `forS` | always; during a hold it extends the hold |
+
+**Scripts and operators both act.** A console command (stop, reset, end mission) can leave a robot in a state the script did not expect. A step that does not fit is logged (`step 2 (pause) skipped: …`) and the script goes on. A cycle that starts with `run` restarts the robot's run on its next loop; typing `<robot> run` restarts it at once.
+
+**Offline** (`SimRobot.offlineFor`) cancels the stream, so `robot-link` sees it end at once, and holds every reconnect until the time is up. The run keeps going and its events are buffered; they are sent after the reconnect's state snapshot, as on a real link loss.
+
+**The control channel.** Lines typed in the `pnpm dev:fleet` terminal change a running robot without restarting it. No port is opened. Type `help` for the list and `list` for every robot's state. The commands are the actions above, plus turning a robot's script on or off:
+
+```text
+SIM-03 battery 9
+SIM-04 offline 30
+SIM-08 error position_lost "Lost near WP 2"
+SIM-08 clear
+SIM-16 script off
+```
+
+A refused command says why and changes nothing. `script on` restarts a script from its first step.
 
 ## Conformance scenarios
 

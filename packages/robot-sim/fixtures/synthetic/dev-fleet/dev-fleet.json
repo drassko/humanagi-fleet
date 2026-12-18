@@ -1,9 +1,15 @@
 {
   "synthetic": "Synthetic dev fleet scene (CLAUDE.md §5.2, fixture policy): made-up robot names and states for reviewing the fleet screens; nothing here describes a real robot.",
-  "description": "Twelve robots in fixed starting states covering the nine statuses (F-10 Technical Plan §11). Running robots start the example mission again when it ends; SIM-07 pauses after its first waypoint; SIM-09 is registered but never started, so it reads Offline.",
+  "description": "Sixteen robots. SIM-01 to SIM-12 start in fixed states covering the nine statuses (F-10 Technical Plan §11): running robots start the example mission again when it ends; SIM-07 pauses after its first waypoint; SIM-09 is registered but never started, so it reads Offline. SIM-13 to SIM-16 follow scripts (F-43): repeated runs, pauses, offline periods and a latched error, on a loop. No drop or error comes before 60 s.",
   "mission": "../example-mission.json",
   "robots": [
-    { "name": "SIM-01", "model": "A2-W", "role": "inspection", "state": "idle", "battery": 92 },
+    {
+      "name": "SIM-01",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "idle",
+      "battery": 92
+    },
     {
       "name": "SIM-02",
       "model": "GO2-W",
@@ -18,7 +24,10 @@
       "role": "inspection",
       "state": "running",
       "battery": 77,
-      "link": { "type": "wifi", "signal": 90 }
+      "link": {
+        "type": "wifi",
+        "signal": 90
+      }
     },
     {
       "name": "SIM-04",
@@ -26,9 +35,18 @@
       "role": "inspection",
       "state": "running",
       "battery": 64,
-      "link": { "type": "cellular_4g", "signal": 55 }
+      "link": {
+        "type": "cellular_4g",
+        "signal": 55
+      }
     },
-    { "name": "SIM-05", "model": "G1", "role": "guide", "state": "running", "battery": 58 },
+    {
+      "name": "SIM-05",
+      "model": "G1",
+      "role": "guide",
+      "state": "running",
+      "battery": 58
+    },
     {
       "name": "SIM-06",
       "model": "A2-W",
@@ -36,7 +54,13 @@
       "state": "navigating",
       "battery": 70
     },
-    { "name": "SIM-07", "model": "A2-W", "role": "inspection", "state": "paused", "battery": 49 },
+    {
+      "name": "SIM-07",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "paused",
+      "battery": 49
+    },
     {
       "name": "SIM-08",
       "model": "GO2-W",
@@ -48,7 +72,13 @@
         "message": "Localization lost near waypoint 2 (synthetic)"
       }
     },
-    { "name": "SIM-09", "model": "A2-W", "role": "inspection", "state": "idle", "start": false },
+    {
+      "name": "SIM-09",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "idle",
+      "start": false
+    },
     {
       "name": "SIM-10",
       "model": "G1",
@@ -63,7 +93,10 @@
       "role": "guide",
       "state": "idle",
       "battery": 18,
-      "link": { "type": "cellular_5g", "signal": 30 }
+      "link": {
+        "type": "cellular_5g",
+        "signal": 30
+      }
     },
     {
       "name": "SIM-12",
@@ -71,7 +104,112 @@
       "role": "inspection",
       "state": "running",
       "battery": 12,
-      "link": { "type": "wifi", "signal": 20 }
+      "link": {
+        "type": "wifi",
+        "signal": 20
+      }
+    },
+    {
+      "name": "SIM-13",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "idle",
+      "battery": 83,
+      "script": {
+        "repeat": true,
+        "steps": [
+          {
+            "afterS": 10,
+            "do": "run"
+          },
+          {
+            "afterS": 170,
+            "do": "battery",
+            "percent": 83
+          }
+        ]
+      }
+    },
+    {
+      "name": "SIM-14",
+      "model": "GO2-W",
+      "role": "inspection",
+      "state": "idle",
+      "battery": 67,
+      "script": {
+        "repeat": true,
+        "steps": [
+          {
+            "afterS": 5,
+            "do": "run"
+          },
+          {
+            "afterS": 12,
+            "do": "pause"
+          },
+          {
+            "afterS": 30,
+            "do": "resume"
+          },
+          {
+            "afterS": 60,
+            "do": "battery",
+            "percent": 67
+          }
+        ]
+      }
+    },
+    {
+      "name": "SIM-15",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "idle",
+      "battery": 72,
+      "link": {
+        "type": "cellular_4g",
+        "signal": 60
+      },
+      "script": {
+        "repeat": true,
+        "steps": [
+          {
+            "afterS": 45,
+            "do": "run"
+          },
+          {
+            "afterS": 15,
+            "do": "offline",
+            "forS": 90
+          },
+          {
+            "afterS": 120,
+            "do": "battery",
+            "percent": 72
+          }
+        ]
+      }
+    },
+    {
+      "name": "SIM-16",
+      "model": "G1",
+      "role": "guide",
+      "state": "idle",
+      "battery": 90,
+      "script": {
+        "repeat": true,
+        "steps": [
+          {
+            "afterS": 60,
+            "do": "error",
+            "reason": "position_lost",
+            "message": "Localization lost at the lift (synthetic)"
+          },
+          {
+            "afterS": 120,
+            "do": "clear"
+          }
+        ]
+      }
     }
   ]
 }

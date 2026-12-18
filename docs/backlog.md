@@ -200,12 +200,13 @@ Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
 - Adds RobotCard, KpiTile, Telemetry and StopButton to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
 
-### F-43 Scripted dev fleet — Lite — todo
+### F-43 Scripted dev fleet — Lite — done
 Implements: Testing and quality gates (robot simulation). Follows F-10, whose dev fleet starts robots in fixed states.
 Depends on: F-10. Inputs: none.
 - Scene loops in the dev fleet's scene file: repeated runs, pauses, offline periods and latched errors on a schedule.
 - A control channel to change a running dev-fleet robot (activity, battery, error, link) without restarting it.
 - Synthetic scenes only, under the fixture policy (CLAUDE.md §5.2); never part of an install.
+- Design: [`docs/designs/F-43-scripted-dev-fleet.md`](designs/F-43-scripted-dev-fleet.md) (approved checklist): scripts on SIM-13 to SIM-16 only; control lines on the `pnpm dev:fleet` terminal's standard input, no port; offline periods keep the run going; scripts and operators both act, and a step that does not fit is skipped.
 
 ## M4 — Data from robots
 

@@ -6,6 +6,8 @@
 # A --scene path is read inside the container: give one under the repository
 # (the image is rebuilt from it first). --robots registers idle robots and
 # starts none (the end-to-end tests run their own).
+# While the robots run, lines typed here change them without a restart
+# (F-43): type "help" (packages/robot-sim/README.md, "The dev fleet and its scripts").
 set -euo pipefail
 # pnpm passes the "--" that separates its own options through.
 if [ "${1:-}" = "--" ]; then shift; fi

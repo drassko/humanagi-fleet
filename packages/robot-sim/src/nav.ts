@@ -165,7 +165,7 @@ const accepted = (
 });
 
 /** Ends the run (if any) and returns to IDLE with the given result. */
-function endRun(
+export function endRun(
   state: NavState,
   result: MissionResult,
   reason: string,

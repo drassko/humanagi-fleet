@@ -1,14 +1,25 @@
 // The dev fleet (F-10, Technical Plan §11): simulated robots in fixed starting
-// states from a scene file, so the fleet screens show every status. Dev and CI
+// states from a scene file, so the fleet screens show every status; since F-43
+// a robot may also have a script (script.ts) that changes it on a schedule. Dev and CI
 // only; the robots and their certificates are registered by `pnpm dev:fleet`
 // (services/api/scripts/dev-fleet.ts), which writes `robots.json` and each
 // robot's files. This module never issues a certificate.
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { Activity, ErrorReason, LinkType, MissionResult } from "@humanagi/proto";
+import { Activity, MissionResult } from "@humanagi/proto";
 import { robotIdentity } from "./identity.js";
 import type { RobotRole } from "./nav.js";
 import { SimRobot } from "./robot.js";
+import {
+  applyAction,
+  errorReason,
+  LINKS,
+  parseScript,
+  runScript,
+  type Action,
+  type Script,
+  type ScriptHandle,
+} from "./script.js";
 
 /** A robot's starting state in the scene. */
 export type SceneState =
@@ -27,6 +38,8 @@ export interface SceneRobot {
   link?: { type: "wifi" | "cellular_4g" | "cellular_5g" | "ethernet"; signal: number };
   maintenanceReason?: string;
   error?: { reason: string; message: string };
+  /** A schedule of changes (F-43), checked by readScene. */
+  script?: Script;
 }
 
 export interface Scene {
@@ -51,20 +64,6 @@ const STATES = new Set<SceneState>([
   "error",
   "maintenance",
 ]);
-const LINKS: Record<string, LinkType> = {
-  wifi: LinkType.LINK_TYPE_WIFI,
-  cellular_4g: LinkType.LINK_TYPE_CELLULAR_4G,
-  cellular_5g: LinkType.LINK_TYPE_CELLULAR_5G,
-  ethernet: LinkType.LINK_TYPE_ETHERNET,
-};
-
-function errorReason(name: string): ErrorReason {
-  const value = (ErrorReason as unknown as Record<string, ErrorReason | undefined>)[
-    `ERROR_REASON_${name.toUpperCase()}`
-  ];
-  if (value === undefined) throw new Error(`unknown error reason ${name}`);
-  return value;
-}
 
 /** Reads and checks a scene file; the mission path is resolved next to it. */
 export function readScene(path: string): Scene & { missionPath: string } {
@@ -83,9 +82,12 @@ export function readScene(path: string): Scene & { missionPath: string } {
     if (r.link && !(r.link.type in LINKS)) throw new Error(`${path}: ${r.name}'s link is unknown`);
     if (r.state === "error") errorReason(r.error?.reason ?? "");
   }
+  const robots = raw.robots.map((r) =>
+    r.script === undefined ? r : { ...r, script: parseScript(r.script, `${path}: ${r.name}`) },
+  );
   return {
     mission: raw.mission,
-    robots: raw.robots,
+    robots,
     missionPath: join(dirname(resolve(path)), raw.mission),
   };
 }
@@ -101,11 +103,17 @@ export interface FleetOptions {
   captureMs?: number;
   serverName?: string;
   log?: (message: string) => void;
+  /** Called after every script step (F-43; tests count steps with it). */
+  onStep?: (robot: string, index: number, action: Action, applied: boolean) => void;
 }
 
 export interface RunningFleet {
   /** The started robots, by scene name. */
   robots: Map<string, SimRobot>;
+  /** The started robots' scripts, by scene name (F-43). */
+  scripts: Map<string, ScriptHandle>;
+  /** The mission file name robots run. */
+  missionName: string;
   stop(): Promise<void>;
 }
 
@@ -129,6 +137,7 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
   const log = opts.log ?? ((message: string) => console.error(message));
   const signal = { stopped: false };
   const robots = new Map<string, SimRobot>();
+  const scripts = new Map<string, ScriptHandle>();
 
   for (const spec of opts.scene.robots) {
     if (spec.start === false) continue;
@@ -168,11 +177,29 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
     robots.set(spec.name, robot);
     await robot.start();
     applyStart(robot, spec, missionName, signal);
+    if (spec.script) {
+      const name = spec.name;
+      scripts.set(
+        name,
+        runScript(spec.script, {
+          apply: (action) => {
+            if (!signal.stopped) applyAction(robot, action, missionName);
+          },
+          log: (message) => log(`robot-sim ${name}: ${message}`),
+          ...(opts.onStep
+            ? { onStep: (index, action, applied) => opts.onStep?.(name, index, action, applied) }
+            : {}),
+        }),
+      );
+    }
   }
   return {
     robots,
+    scripts,
+    missionName,
     async stop() {
       signal.stopped = true;
+      for (const script of scripts.values()) script.stop();
       await Promise.all([...robots.values()].map((r) => r.stop()));
     },
   };

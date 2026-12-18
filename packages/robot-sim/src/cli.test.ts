@@ -1,5 +1,7 @@
 // The CLI: a scenario run, and two robots against a TestLinkServer (F-06, item 26).
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { LinkType } from "@humanagi/proto";
 import { main } from "./cli.js";
 import { SCENARIO_DIR } from "./scenario.js";
 import { readdirSync, rmSync } from "node:fs";
@@ -61,10 +63,46 @@ describe("robot-sim CLI", () => {
       await until(
         () =>
           new Set(server.transcript.filter((e) => e.envelope?.hello).map((e) => e.robotId)).size ===
-          11,
+          15,
       );
       expect(await run).toBe(0);
       expect(readdirSync(join(certs.dir, "robots")).sort()).toEqual(before);
+    } finally {
+      await server.close();
+      rmSync(certs.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("in --fleet mode, a control line typed on its input changes a running robot (F-43)", async () => {
+    const certs = await devFleetCerts();
+    const { server, port } = await startServer();
+    const input = new PassThrough();
+    const out: string[] = [];
+    try {
+      const run = main(
+        [
+          "--fleet",
+          DEV_FLEET_SCENE,
+          "--target",
+          `localhost:${port}`,
+          "--certs",
+          certs.dir,
+          "--duration-ms",
+          "4000",
+        ],
+        { input, out: (line) => out.push(line) },
+      );
+      const sim01 = certs.ids.get("SIM-01") ?? "";
+      const latest = () =>
+        server.transcript.filter((e) => e.robotId === sim01 && e.envelope?.state).at(-1)?.envelope
+          ?.state;
+      await until(() => latest() !== undefined, 10_000, "SIM-01's snapshot");
+      input.write("SIM-01 battery 9\nSIM-01 link cellular_4g 30\n");
+      await until(() => latest()?.battery?.socPercent === 9, 5_000, "battery 9");
+      await until(() => latest()?.link?.type === LinkType.LINK_TYPE_CELLULAR_4G, 5_000, "the link");
+      expect(out).toContain("SIM-01: battery done");
+      input.end();
+      expect(await run).toBe(0);
     } finally {
       await server.close();
       rmSync(certs.dir, { recursive: true, force: true });
