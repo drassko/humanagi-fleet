@@ -1,0 +1,77 @@
+{
+  "synthetic": "Synthetic dev fleet scene (CLAUDE.md §5.2, fixture policy): made-up robot names and states for reviewing the fleet screens; nothing here describes a real robot.",
+  "description": "Twelve robots in fixed starting states covering the nine statuses (F-10 Technical Plan §11). Running robots start the example mission again when it ends; SIM-07 pauses after its first waypoint; SIM-09 is registered but never started, so it reads Offline.",
+  "mission": "../example-mission.json",
+  "robots": [
+    { "name": "SIM-01", "model": "A2-W", "role": "inspection", "state": "idle", "battery": 92 },
+    {
+      "name": "SIM-02",
+      "model": "GO2-W",
+      "role": "inspection",
+      "state": "charging",
+      "battery": 41,
+      "charging": true
+    },
+    {
+      "name": "SIM-03",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "running",
+      "battery": 77,
+      "link": { "type": "wifi", "signal": 90 }
+    },
+    {
+      "name": "SIM-04",
+      "model": "GO2-W",
+      "role": "inspection",
+      "state": "running",
+      "battery": 64,
+      "link": { "type": "cellular_4g", "signal": 55 }
+    },
+    { "name": "SIM-05", "model": "G1", "role": "guide", "state": "running", "battery": 58 },
+    {
+      "name": "SIM-06",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "navigating",
+      "battery": 70
+    },
+    { "name": "SIM-07", "model": "A2-W", "role": "inspection", "state": "paused", "battery": 49 },
+    {
+      "name": "SIM-08",
+      "model": "GO2-W",
+      "role": "inspection",
+      "state": "error",
+      "battery": 35,
+      "error": {
+        "reason": "position_lost",
+        "message": "Localization lost near waypoint 2 (synthetic)"
+      }
+    },
+    { "name": "SIM-09", "model": "A2-W", "role": "inspection", "state": "idle", "start": false },
+    {
+      "name": "SIM-10",
+      "model": "G1",
+      "role": "guide",
+      "state": "maintenance",
+      "battery": 88,
+      "maintenanceReason": "Arm joint calibration (synthetic)"
+    },
+    {
+      "name": "SIM-11",
+      "model": "G1",
+      "role": "guide",
+      "state": "idle",
+      "battery": 18,
+      "link": { "type": "cellular_5g", "signal": 30 }
+    },
+    {
+      "name": "SIM-12",
+      "model": "A2-W",
+      "role": "inspection",
+      "state": "running",
+      "battery": 12,
+      "link": { "type": "wifi", "signal": 20 }
+    }
+  ]
+}

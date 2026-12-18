@@ -1,0 +1,226 @@
+// The dev fleet (F-10, Technical Plan §11): simulated robots in fixed starting
+// states from a scene file, so the fleet screens show every status. Dev and CI
+// only; the robots and their certificates are registered by `pnpm dev:fleet`
+// (services/api/scripts/dev-fleet.ts), which writes `robots.json` and each
+// robot's files. This module never issues a certificate.
+import { readFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { Activity, ErrorReason, LinkType, MissionResult } from "@humanagi/proto";
+import { robotIdentity } from "./identity.js";
+import type { RobotRole } from "./nav.js";
+import { SimRobot } from "./robot.js";
+
+/** A robot's starting state in the scene. */
+export type SceneState =
+  "idle" | "charging" | "navigating" | "running" | "paused" | "error" | "maintenance";
+
+export interface SceneRobot {
+  name: string;
+  /** A seeded robot model code (GO2-W, A2-W, G1). */
+  model: string;
+  role: RobotRole;
+  state: SceneState;
+  /** false: registered but never started, so it reads Offline. Default true. */
+  start?: boolean;
+  battery?: number;
+  charging?: boolean;
+  link?: { type: "wifi" | "cellular_4g" | "cellular_5g" | "ethernet"; signal: number };
+  maintenanceReason?: string;
+  error?: { reason: string; message: string };
+}
+
+export interface Scene {
+  /** The mission file running robots run, relative to the scene file. */
+  mission: string;
+  robots: SceneRobot[];
+}
+
+/** One registered robot, as `pnpm dev:fleet` writes it to `robots.json`. */
+export interface ManifestRobot {
+  name: string;
+  robotId: string;
+  siteId: string;
+}
+
+const STATES = new Set<SceneState>([
+  "idle",
+  "charging",
+  "navigating",
+  "running",
+  "paused",
+  "error",
+  "maintenance",
+]);
+const LINKS: Record<string, LinkType> = {
+  wifi: LinkType.LINK_TYPE_WIFI,
+  cellular_4g: LinkType.LINK_TYPE_CELLULAR_4G,
+  cellular_5g: LinkType.LINK_TYPE_CELLULAR_5G,
+  ethernet: LinkType.LINK_TYPE_ETHERNET,
+};
+
+function errorReason(name: string): ErrorReason {
+  const value = (ErrorReason as unknown as Record<string, ErrorReason | undefined>)[
+    `ERROR_REASON_${name.toUpperCase()}`
+  ];
+  if (value === undefined) throw new Error(`unknown error reason ${name}`);
+  return value;
+}
+
+/** Reads and checks a scene file; the mission path is resolved next to it. */
+export function readScene(path: string): Scene & { missionPath: string } {
+  const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Scene>;
+  if (typeof raw.mission !== "string" || !Array.isArray(raw.robots)) {
+    throw new Error(`${path}: a scene needs "mission" and "robots"`);
+  }
+  const names = new Set<string>();
+  for (const r of raw.robots) {
+    if (!r.name || names.has(r.name)) throw new Error(`${path}: robot names must be unique`);
+    names.add(r.name);
+    if (!STATES.has(r.state)) throw new Error(`${path}: ${r.name} has an unknown state`);
+    if (r.role !== "inspection" && r.role !== "guide") {
+      throw new Error(`${path}: ${r.name} has an unknown role`);
+    }
+    if (r.link && !(r.link.type in LINKS)) throw new Error(`${path}: ${r.name}'s link is unknown`);
+    if (r.state === "error") errorReason(r.error?.reason ?? "");
+  }
+  return {
+    mission: raw.mission,
+    robots: raw.robots,
+    missionPath: join(dirname(resolve(path)), raw.mission),
+  };
+}
+
+export interface FleetOptions {
+  scene: Scene & { missionPath: string };
+  /** host:port of robot-link. */
+  target: string;
+  /** The folder `pnpm dev:fleet` wrote: robots.json, root.pem, robots/<id>/{cert,key}.pem. */
+  certs: string;
+  /** Time per waypoint and per capture; default 8 s and 4 s. */
+  waypointMs?: number;
+  captureMs?: number;
+  serverName?: string;
+  log?: (message: string) => void;
+}
+
+export interface RunningFleet {
+  /** The started robots, by scene name. */
+  robots: Map<string, SimRobot>;
+  stop(): Promise<void>;
+}
+
+/** Waits until `check` holds, polling every 100 ms. */
+async function when(check: () => boolean, signal: { stopped: boolean }): Promise<void> {
+  while (!check() && !signal.stopped) await new Promise((r) => setTimeout(r, 100));
+}
+
+/**
+ * Starts the scene's robots against `target` and applies each robot's starting
+ * state. A robot marked `start: false` is left unstarted.
+ */
+export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
+  const manifest = JSON.parse(
+    readFileSync(join(opts.certs, "robots.json"), "utf8"),
+  ) as ManifestRobot[];
+  const byName = new Map(manifest.map((m) => [m.name, m]));
+  // The robot holds the file under its base name (a mission name has no path).
+  const missionName = basename(opts.scene.missionPath);
+  const content = readFileSync(opts.scene.missionPath, "utf8");
+  const log = opts.log ?? ((message: string) => console.error(message));
+  const signal = { stopped: false };
+  const robots = new Map<string, SimRobot>();
+
+  for (const spec of opts.scene.robots) {
+    if (spec.start === false) continue;
+    const entry = byName.get(spec.name);
+    if (!entry) throw new Error(`robots.json has no robot named ${spec.name}: run pnpm dev:fleet`);
+    const files = {
+      cert: join(opts.certs, "robots", entry.robotId, "cert.pem"),
+      key: join(opts.certs, "robots", entry.robotId, "key.pem"),
+      ca: join(opts.certs, "root.pem"),
+    };
+    const id = robotIdentity(readFileSync(files.cert));
+    const loops = spec.state === "running" || spec.state === "paused";
+    const robot: SimRobot = new SimRobot({
+      target: opts.target,
+      ...files,
+      robotId: id.robotId,
+      tenantId: id.tenantId,
+      role: spec.role,
+      inventory: [{ name: missionName, content }],
+      waypointMs: opts.waypointMs ?? 8_000,
+      captureMs: opts.captureMs ?? 4_000,
+      ...(opts.serverName ? { serverName: opts.serverName } : {}),
+      // Running robots start their mission again when it ends on its own, so
+      // the running statuses last for a review (F-10 Technical Plan §11).
+      onRunEnded: (result) => {
+        if (!loops || signal.stopped || result !== MissionResult.MISSION_RESULT_DONE) return;
+        setTimeout(() => {
+          try {
+            if (robot.state.activity === Activity.ACTIVITY_IDLE) robot.startManualRun(missionName);
+          } catch (err) {
+            log(`robot-sim ${spec.name}: ${(err as Error).message}`);
+          }
+        }, 0);
+      },
+      log: (message) => log(`robot-sim ${spec.name}: ${message}`),
+    });
+    robots.set(spec.name, robot);
+    await robot.start();
+    applyStart(robot, spec, missionName, signal);
+  }
+  return {
+    robots,
+    async stop() {
+      signal.stopped = true;
+      await Promise.all([...robots.values()].map((r) => r.stop()));
+    },
+  };
+}
+
+/** Applies a scene robot's starting state to a started robot. */
+function applyStart(
+  robot: SimRobot,
+  spec: SceneRobot,
+  mission: string,
+  signal: { stopped: boolean },
+): void {
+  if (spec.battery !== undefined || spec.charging !== undefined) {
+    robot.setBattery(spec.battery ?? 80, spec.charging);
+  }
+  if (spec.link) {
+    const type = LINKS[spec.link.type];
+    if (type !== undefined) robot.setLink(type, spec.link.signal);
+  }
+  switch (spec.state) {
+    case "idle":
+      return;
+    case "charging":
+      robot.setActivity(Activity.ACTIVITY_CHARGING);
+      return;
+    case "navigating":
+      robot.setActivity(Activity.ACTIVITY_NAVIGATING);
+      return;
+    case "maintenance":
+      robot.setMaintenance(spec.maintenanceReason ?? "Maintenance (synthetic)");
+      return;
+    case "error":
+      robot.latchError(errorReason(spec.error?.reason ?? "other"), spec.error?.message ?? "");
+      return;
+    case "running":
+      robot.startManualRun(mission);
+      return;
+    case "paused":
+      robot.startManualRun(mission);
+      // Paused after its first waypoint, so it shows progress.
+      void when(() => robot.state.reached >= 1, signal).then(() => {
+        if (signal.stopped) return;
+        try {
+          robot.pauseRun();
+        } catch {
+          // The run ended or was stopped before its first waypoint: nothing to pause.
+        }
+      });
+      return;
+  }
+}

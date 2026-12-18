@@ -6,9 +6,14 @@
 //   pnpm --filter @humanagi/robot-sim sim -- --target <host:port> --cert <pem> --key <pem> --ca <pem>
 //       runs simulated robots against another RobotLink server, for smoke or
 //       load tests, with no expectations. Identities come from each certificate.
+//   pnpm --filter @humanagi/robot-sim sim -- --fleet <scene> --target <host:port> --certs <dir>
+//       runs the dev fleet (F-10): the scene's robots in their starting states,
+//       with the certificates and robots.json that `pnpm dev:fleet` wrote to
+//       <dir>. It never issues a certificate.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { readScene, runFleet } from "./fleet.js";
 import { robotIdentity } from "./identity.js";
 import { SimRobot } from "./robot.js";
 import { issueRobotFiles, simRobotId } from "./issue.js";
@@ -57,6 +62,8 @@ export async function main(argv: string[]): Promise<number> {
       key: { type: "string" },
       ca: { type: "string" },
       scenario: { type: "string" },
+      fleet: { type: "string" },
+      "server-name": { type: "string" },
       "duration-ms": { type: "string" },
     },
     allowPositionals: false,
@@ -70,6 +77,25 @@ export async function main(argv: string[]): Promise<number> {
     for (const diff of result.diffs) console.error(`robot-sim: ${diff}`);
     console.log(`robot-sim: scenario ${result.pass ? "passed" : "failed"}: ${values.scenario}`);
     return result.pass ? 0 : 1;
+  }
+
+  if (values.fleet) {
+    if (!values.target || !values.certs) {
+      console.error("robot-sim: --fleet needs --target <host:port> and --certs <dir>");
+      return 2;
+    }
+    const fleet = await runFleet({
+      scene: readScene(resolve(values.fleet)),
+      target: values.target,
+      certs: resolve(values.certs),
+      ...(values["server-name"] ? { serverName: values["server-name"] } : {}),
+    });
+    console.log(
+      `robot-sim: dev fleet of ${fleet.robots.size} robot(s) connecting to ${values.target}`,
+    );
+    await waitForEnd(values["duration-ms"]);
+    await fleet.stop();
+    return 0;
   }
 
   if (!values.target) {
@@ -99,14 +125,19 @@ export async function main(argv: string[]): Promise<number> {
   const stop = async (): Promise<void> => {
     await Promise.all(robots.map((r) => r.stop()));
   };
-  const duration = values["duration-ms"] ? Number(values["duration-ms"]) : undefined;
+  await waitForEnd(values["duration-ms"]);
+  await stop();
+  return 0;
+}
+
+/** Waits for the duration, if given, or for SIGINT or SIGTERM. */
+async function waitForEnd(durationMs: string | undefined): Promise<void> {
+  const duration = durationMs ? Number(durationMs) : undefined;
   await new Promise<void>((done) => {
     if (duration !== undefined) setTimeout(done, duration);
     process.once("SIGINT", () => done());
     process.once("SIGTERM", () => done());
   });
-  await stop();
-  return 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

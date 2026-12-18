@@ -9,3 +9,12 @@ export {
 } from "./robot.js";
 export { robotIdentity, IdentityError, type RobotIdentity } from "./identity.js";
 export { robotCredentials, linkServerCredentials, type TlsFiles } from "./tls.js";
+export {
+  readScene,
+  runFleet,
+  type FleetOptions,
+  type ManifestRobot,
+  type RunningFleet,
+  type Scene,
+  type SceneRobot,
+} from "./fleet.js";

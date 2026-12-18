@@ -1,8 +1,12 @@
 // Shared test helpers: certificate paths from certs.setup.ts, and a server
 // plus robot pair on loopback.
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { Command } from "@humanagi/proto";
+import { readScene } from "../fleet.js";
+import { issueRobotFiles } from "../issue.js";
 import { SimRobot, type SimRobotOptions } from "../robot.js";
 import { TestLinkServer, type TestLinkServerOptions } from "../testing/server.js";
 import { CERTS_DIR, ROBOT_IDS, TENANT_ID } from "./certs.setup.js";
@@ -71,3 +75,39 @@ export function newRobot(port: number, opts: Partial<SimRobotOptions> = {}): Sim
 export function command(partial: Partial<Command>): Command {
   return { commandId: randomUUID(), issuedAt: new Date(), ttlMs: 10_000, revision: "", ...partial };
 }
+
+/**
+ * A folder shaped like `pnpm dev:fleet`'s output (F-10): root.pem, robots.json
+ * and robots/<id>/{cert,key}.pem for every robot of the dev fleet scene, issued
+ * with the test intermediate into a temporary folder. Synthetic robot IDs.
+ */
+export async function devFleetCerts(): Promise<{ dir: string; ids: Map<string, string> }> {
+  const dir = mkdtempSync(join(tmpdir(), "dev-fleet-"));
+  for (const f of ["root.pem", "intermediate.pem", "intermediate.key"]) {
+    cpSync(join(CERTS_DIR, f), join(dir, f));
+  }
+  const scene = readScene(DEV_FLEET_SCENE);
+  const ids = new Map(
+    scene.robots.map((r, i) => [
+      r.name,
+      `00000000-0000-4000-8000-${(0xf01 + i).toString(16).padStart(12, "0")}`,
+    ]),
+  );
+  await issueRobotFiles(dir, TENANT_ID, [...ids.values()]);
+  writeFileSync(
+    join(dir, "robots.json"),
+    JSON.stringify(
+      [...ids].map(([name, robotId]) => ({
+        name,
+        robotId,
+        siteId: "5e000000-0000-4000-8000-000000000001",
+      })),
+    ),
+  );
+  return { dir, ids };
+}
+
+export const DEV_FLEET_SCENE = new URL(
+  "../../fixtures/synthetic/dev-fleet/dev-fleet.json",
+  import.meta.url,
+).pathname;

@@ -22,12 +22,13 @@ const ctx = { inventory: new Map([[FILE.name, FILE]]), newId: () => "new-error-i
 const RUN = "run-1";
 
 const state = (activity: Activity, extra: Partial<NavState> = {}): NavState => ({
-  ...initialState(),
+  ...initialState(activity === Activity.ACTIVITY_GUIDING ? "guide" : "inspection"),
   activity,
   resumeTo: activity === Activity.ACTIVITY_PAUSED ? Activity.ACTIVITY_NAVIGATING : activity,
   runId: [
     Activity.ACTIVITY_NAVIGATING,
     Activity.ACTIVITY_INSPECTING,
+    Activity.ACTIVITY_GUIDING,
     Activity.ACTIVITY_PAUSED,
   ].includes(activity)
     ? RUN
@@ -144,7 +145,19 @@ const TABLE: [Activity, Cell[]][] = [
   ],
   [A.ACTIVITY_ERROR, [NO, NO, NO, NO, NO, ok(A.ACTIVITY_ERROR), ok(A.ACTIVITY_IDLE)]],
   [A.ACTIVITY_CHARGING, [NO, NO, NO, NO, NO, ok(A.ACTIVITY_ERROR), NO]],
-  [A.ACTIVITY_GUIDING, [NO, NO, NO, NO, NO, ok(A.ACTIVITY_ERROR), NO]],
+  // F-10: a guide robot's run, which runs like a run in NAVIGATING.
+  [
+    A.ACTIVITY_GUIDING,
+    [
+      NO,
+      ok(A.ACTIVITY_PAUSED),
+      NO,
+      ok(A.ACTIVITY_GUIDING),
+      ok(A.ACTIVITY_NAVIGATING, "idle"),
+      ok(A.ACTIVITY_ERROR),
+      NO,
+    ],
+  ],
   [A.ACTIVITY_MAINTENANCE, [NO, NO, NO, NO, NO, ok(A.ACTIVITY_ERROR), NO]],
 ];
 
@@ -296,6 +309,40 @@ describe("nav details", () => {
       EventType.EVENT_TYPE_MISSION_FINISHED,
     ]);
     expect(s.activity).toBe(A.ACTIVITY_IDLE);
+  });
+
+  it("a guide robot's run starts in GUIDING, steps per waypoint without captures, and ends DONE (F-10)", () => {
+    const idle = { ...initialState("guide"), activity: A.ACTIVITY_IDLE };
+    let s = applyCommand(idle, verbs["dispatch"]?.(idle) as Command, ctx).state;
+    expect(s.activity).toBe(A.ACTIVITY_GUIDING);
+    const types: EventType[] = [];
+    const reached: number[] = [];
+    let result: MissionResult | undefined;
+    for (let i = 0; i < 10 && result === undefined; i += 1) {
+      const step = stepRun(s);
+      s = step.state;
+      types.push(...step.events.map((e) => e.type));
+      if (result === undefined && step.runEnded === undefined) {
+        expect(s.activity).toBe(A.ACTIVITY_GUIDING);
+        reached.push(s.reached);
+      }
+      result = step.runEnded;
+    }
+    expect(result).toBe(MissionResult.MISSION_RESULT_DONE);
+    expect(reached).toEqual([1]);
+    expect(types).toEqual([
+      EventType.EVENT_TYPE_WAYPOINT_REACHED,
+      EventType.EVENT_TYPE_WAYPOINT_REACHED,
+      EventType.EVENT_TYPE_MISSION_FINISHED,
+    ]);
+  });
+
+  it("a paused guided run resumes to GUIDING", () => {
+    const guiding = state(A.ACTIVITY_GUIDING);
+    const paused = applyCommand(guiding, verbs["pause"]?.(guiding) as Command, ctx).state;
+    expect(paused).toMatchObject({ activity: A.ACTIVITY_PAUSED, resumeTo: A.ACTIVITY_GUIDING });
+    const resumed = applyCommand(paused, verbs["resume"]?.(paused) as Command, ctx).state;
+    expect(resumed.activity).toBe(A.ACTIVITY_GUIDING);
   });
 
   it("end mission returns home and ends CANCELLED", () => {

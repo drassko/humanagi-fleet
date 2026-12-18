@@ -214,16 +214,27 @@ export interface Operator {
  * (as audit-coverage's drivers do), calling the real api container.
  */
 export async function operator(c: Clients, fleet: Fleet): Promise<Operator> {
+  await grantOperator(c, fleet);
+  return session(c, fleet);
+}
+
+/** Grants the fleet's person the operator role at the fleet's site. */
+export async function grantOperator(c: Clients, fleet: Fleet): Promise<void> {
   await c.db.tx(
     { tenantId: fleet.tenantId, requestId: randomUUID(), actor: { kind: "system" } },
     (q) => seedGrant(q, fleet.tenantId, fleet.personId, "operator", fleet.siteId),
     SEED,
   );
-  return session(c, fleet);
 }
 
-/** A console session row for the fleet's person, written directly. */
-async function session(c: Clients, fleet: Fleet): Promise<Operator> {
+/**
+ * A console session row for the fleet's person, written directly; returns the
+ * cookie and the tenant context header a console request carries.
+ */
+export async function consoleSession(
+  c: Clients,
+  fleet: Pick<Fleet, "tenantId" | "personId">,
+): Promise<{ cookie: string; context: string }> {
   const cookie = randomUUID();
   const now = new Date();
   await c.db.sessionCreate({
@@ -237,9 +248,15 @@ async function session(c: Clients, fleet: Fleet): Promise<Operator> {
     now,
     expiresAt: new Date(now.getTime() + 3_600_000),
   });
+  return { cookie: `__Host-hf_session=${cookie}`, context: `tenant:${fleet.tenantId}` };
+}
+
+/** A console session for the fleet's person, calling the real api container. */
+async function session(c: Clients, fleet: Fleet): Promise<Operator> {
+  const { cookie, context } = await consoleSession(c, fleet);
   const headers = {
-    cookie: `__Host-hf_session=${cookie}`,
-    "x-hf-context": `tenant:${fleet.tenantId}`,
+    cookie,
+    "x-hf-context": context,
     "sec-fetch-site": "same-origin",
   };
   const base = (r: LinkRobot) => `${API}/v1/sites/${r.siteId}/robots/${r.robotId}`;

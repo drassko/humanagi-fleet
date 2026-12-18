@@ -172,7 +172,8 @@ export interface IssuedForSeed {
 /**
  * A robot whose current certificate is a real one (F-08's link tests), with
  * the used enrollment token it was issued for. `robotId` is chosen by the
- * caller, because the certificate names it. Inside db.tx with SEED.
+ * caller, because the certificate names it. Inside db.tx with SEED, or in an
+ * audited transaction that writes its own audit rows (F-10's dev fleet).
  */
 export async function seedRobotWithCertificate(
   q: Query,
@@ -182,17 +183,41 @@ export async function seedRobotWithCertificate(
   robotId: string,
   name: string,
   issued: IssuedForSeed,
-): Promise<{ certificateId: string }> {
+  options: { role?: "inspection" | "guide"; modelCode?: string } = {},
+): Promise<{ certificateId: string; tokenId: string }> {
   await q.query(
     `INSERT INTO app.robots (id, tenant_id, site_id, name, model_id, hardware_serial, role, created_by)
-     VALUES ($1, $2, $3, $4, ${MODEL_A2W}, $5, 'inspection', $6)`,
-    [robotId, tenantId, siteId, name, `SN-${robotId}`, createdBy],
+     VALUES ($1, $2, $3, $4, (SELECT id FROM app.robot_models WHERE code = $7), $5, $8, $6)`,
+    [
+      robotId,
+      tenantId,
+      siteId,
+      name,
+      `SN-${robotId}`,
+      createdBy,
+      options.modelCode ?? "A2-W",
+      options.role ?? "inspection",
+    ],
   );
+  return seedCertificate(q, tenantId, robotId, createdBy, issued);
+}
+
+/**
+ * Stores `issued` as the robot's current certificate, with a used enrollment
+ * token issued by `issuedBy`. The robot has no current certificate (end it first).
+ */
+export async function seedCertificate(
+  q: Query,
+  tenantId: string,
+  robotId: string,
+  issuedBy: string,
+  issued: IssuedForSeed,
+): Promise<{ certificateId: string; tokenId: string }> {
   const tokenId = await one(
     q,
     `INSERT INTO app.robot_enrollment_tokens (tenant_id, robot_id, secret_sha256, issued_by, expires_at)
      VALUES ($1, $2, ${RANDOM_32}, $3, now() + interval '1 day') RETURNING id`,
-    [tenantId, robotId, createdBy],
+    [tenantId, robotId, issuedBy],
   );
   const certificateId = await one(
     q,
@@ -221,7 +246,7 @@ export async function seedRobotWithCertificate(
     robotId,
     certificateId,
   ]);
-  return { certificateId };
+  return { certificateId, tokenId };
 }
 
 /** The seeded site and robot of a tenant, for the row builders. */

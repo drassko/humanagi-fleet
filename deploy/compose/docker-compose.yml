@@ -436,6 +436,39 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     networks: [internal]
 
+  # The dev fleet's registration (F-10, `pnpm dev:fleet`): registers synthetic
+  # robots for a tenant with dev robot CA certificates, audited as F-07's
+  # enrollment, and writes their files to certs/dev-fleet-out for robot-sim's
+  # --fleet mode on the host. Tools profile only, dev robot CA only; never part
+  # of an install.
+  dev-fleet:
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+      target: link-test
+    image: humanagi/robot-link-test:dev
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["pnpm", "--filter", "@humanagi/api", "exec", "tsx", "scripts/dev-fleet.ts"]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      CA_FILE: /etc/humanagi/tls/ca.pem
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      ROBOT_CA_DIR: /etc/humanagi/robot-ca
+      LINK_OUT_DIR: /out
+      # The host user that reads /out (uid:gid): the files are written as root.
+      LINK_OUT_OWNER: ${LINK_OUT_OWNER:-}
+    volumes:
+      - ./certs/dev-fleet:/etc/humanagi/tls:ro
+      - ./certs/api-robot-ca:/etc/humanagi/robot-ca:ro
+      - ./certs/dev-fleet-out:/out
+    networks: [internal]
+
   # Database tenancy tests (F-03, `pnpm test:db`). The database is not published
   # outside the Docker network (rule 14), so the tests run inside it. Built from
   # the test stage of the api Dockerfile; nothing from the host is mounted except

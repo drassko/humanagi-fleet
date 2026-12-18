@@ -101,8 +101,14 @@ def snapshot(
     mission: missions_pb2.RobotMissionFile | None,
     mission_result: int,
     error_id: str | None,
+    error_reason: state_pb2.ErrorReason.ValueType | None = None,
 ) -> state_pb2.StateSnapshot:
-    """The StateSnapshot for a live status (Technical Plan §6, mapping table)."""
+    """The StateSnapshot for a live status (Technical Plan §6, mapping table).
+
+    `error_reason` is the reason the core decided when the latch got its
+    error_id (F-10 Technical Plan §12); without one, EMERGENCY_STOP reads as a
+    stop request and any other latch as OTHER.
+    """
     s = state_pb2.StateSnapshot(
         activity=activity(ns),
         run_id=run_id,
@@ -131,9 +137,13 @@ def snapshot(
             state_pb2.ErrorInfo(
                 error_id=error_id,
                 reason=(
-                    state_pb2.ERROR_REASON_STOP_REQUEST
-                    if ns.state == EMERGENCY_STOP
-                    else state_pb2.ERROR_REASON_OTHER
+                    error_reason
+                    if error_reason is not None
+                    else (
+                        state_pb2.ERROR_REASON_STOP_REQUEST
+                        if ns.state == EMERGENCY_STOP
+                        else state_pb2.ERROR_REASON_OTHER
+                    )
                 ),
                 message=cut(ns.error_message),
                 reset_required=True,

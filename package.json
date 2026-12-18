@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "bash deploy/compose/scripts/dev.sh",
+    "dev:fleet": "bash deploy/compose/scripts/dev-fleet.sh",
     "dev:down": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml down",
     "dev:logs": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml logs -f",
     "db:migrate": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm migrate up",

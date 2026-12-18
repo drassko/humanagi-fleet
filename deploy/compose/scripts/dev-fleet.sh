@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# `pnpm dev:fleet -- --tenant <name or id> [--scene <file> | --robots <n>] [--site <name>] [--prefix <p>]`
+# (F-10, Technical Plan §11). Registers the dev fleet's robots in the
+# tools-profile dev-fleet container, then runs them with robot-sim's --fleet
+# mode on the host against robot-link. Dev only; Ctrl-C stops the robots.
+# A --scene path is read inside the container: give one under the repository
+# (the image is rebuilt from it first). --robots registers idle robots and
+# starts none (the end-to-end tests run their own).
+set -euo pipefail
+# pnpm passes the "--" that separates its own options through.
+if [ "${1:-}" = "--" ]; then shift; fi
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+compose_dir="$root/deploy/compose"
+cd "$compose_dir"
+[ -f .env ] || { echo "pnpm dev:fleet: run 'pnpm dev' first" >&2; exit 1; }
+# Only these two non-secret settings are read from .env.
+link_port=$(grep '^ROBOT_LINK_PORT=' .env | cut -d= -f2 || true)
+link_port=${link_port:-9443}
+
+# The container's TLS client folder (dev-certs.sh issues it; older dev
+# folders predate it).
+if [ ! -f certs/dev-fleet/ca.pem ]; then
+  mkdir -p certs/dev-fleet
+  cp certs/robot-link-test/ca.pem certs/dev-fleet/ca.pem
+fi
+mkdir -p certs/dev-fleet-out
+
+scene=""
+robots_only=false
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  case "${args[$i]}" in
+    --scene) scene="${args[$((i + 1))]:-}" ;;
+    --robots) robots_only=true ;;
+  esac
+done
+
+compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
+"${compose[@]}" build dev-fleet
+LINK_OUT_OWNER="$(id -u):$(id -g)" "${compose[@]}" run --rm \
+  -e LINK_OUT_OWNER="$(id -u):$(id -g)" dev-fleet \
+  pnpm --filter @humanagi/api exec tsx scripts/dev-fleet.ts "$@"
+
+if [ "$robots_only" = true ]; then
+  echo "pnpm dev:fleet: robots registered; files in deploy/compose/certs/dev-fleet-out"
+  exit 0
+fi
+scene_file="${scene:-packages/robot-sim/fixtures/synthetic/dev-fleet/dev-fleet.json}"
+case "$scene_file" in
+  /*) ;;
+  *) scene_file="$root/$scene_file" ;;
+esac
+cd "$root"
+exec pnpm --filter @humanagi/robot-sim exec tsx src/cli.ts \
+  --fleet "$scene_file" \
+  --target "localhost:$link_port" \
+  --certs "$compose_dir/certs/dev-fleet-out"

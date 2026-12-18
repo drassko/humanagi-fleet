@@ -1,6 +1,8 @@
 // The simulated nav stack: a pure state machine (F-06 design, item 24).
 // applyCommand runs R1 steps 5–7 (state, inventory, revision); the robot runs
-// steps 1–4 first. stepRun advances a run by one phase.
+// steps 1–4 first. stepRun advances a run by one phase. A guide robot (F-10
+// Technical Plan §11) runs its mission in GUIDING: one step per waypoint, no
+// captures.
 import {
   Activity,
   ErrorReason,
@@ -20,7 +22,11 @@ export interface MissionFile {
   nodes: number[];
 }
 
+/** What the robot does with a run: inspect at each waypoint, or guide a person. */
+export type RobotRole = "inspection" | "guide";
+
 export interface NavState {
+  role: RobotRole;
   activity: Activity;
   /** The activity to return to on resume. */
   resumeTo: Activity;
@@ -76,8 +82,9 @@ export interface NavContext {
   newId: () => string;
 }
 
-export function initialState(): NavState {
+export function initialState(role: RobotRole = "inspection"): NavState {
   return {
+    role,
     activity: Activity.ACTIVITY_IDLE,
     resumeTo: Activity.ACTIVITY_IDLE,
     runId: "",
@@ -104,7 +111,11 @@ export function verbOf(command: Command): CommandVerb {
   return CommandVerb.COMMAND_VERB_UNSPECIFIED;
 }
 
-const RUNNING = new Set([Activity.ACTIVITY_NAVIGATING, Activity.ACTIVITY_INSPECTING]);
+const RUNNING = new Set([
+  Activity.ACTIVITY_NAVIGATING,
+  Activity.ACTIVITY_INSPECTING,
+  Activity.ACTIVITY_GUIDING,
+]);
 
 export function isRunning(state: NavState): boolean {
   return RUNNING.has(state.activity) || state.activity === Activity.ACTIVITY_PAUSED;
@@ -118,6 +129,7 @@ export function allowedVerbs(state: NavState): CommandVerb[] {
       return [V.COMMAND_VERB_DISPATCH, V.COMMAND_VERB_STOP_REQUEST];
     case Activity.ACTIVITY_NAVIGATING:
     case Activity.ACTIVITY_INSPECTING:
+    case Activity.ACTIVITY_GUIDING:
       return [
         V.COMMAND_VERB_PAUSE,
         V.COMMAND_VERB_SKIP_POI,
@@ -129,7 +141,7 @@ export function allowedVerbs(state: NavState): CommandVerb[] {
     case Activity.ACTIVITY_ERROR:
       return [V.COMMAND_VERB_STOP_REQUEST, V.COMMAND_VERB_RESET];
     default:
-      // CHARGING, GUIDING and MAINTENANCE (scenario setup only), or unknown.
+      // CHARGING and MAINTENANCE (scenario setup only), or unknown.
       return [V.COMMAND_VERB_STOP_REQUEST];
   }
 }
@@ -179,10 +191,11 @@ export function startRun(
   runId: string,
   manualRun: boolean,
 ): NavState {
+  const first = state.role === "guide" ? Activity.ACTIVITY_GUIDING : Activity.ACTIVITY_NAVIGATING;
   return {
     ...state,
-    activity: Activity.ACTIVITY_NAVIGATING,
-    resumeTo: Activity.ACTIVITY_NAVIGATING,
+    activity: first,
+    resumeTo: first,
     runId,
     mission: file.name,
     manualRun,
@@ -290,7 +303,7 @@ export function applyCommand(state: NavState, command: Command, ctx: NavContext)
       const reason = command.skipPoi?.reason || "Skipped by the platform";
       const skipped: NavState = {
         ...state,
-        activity: Activity.ACTIVITY_NAVIGATING,
+        activity: state.role === "guide" ? Activity.ACTIVITY_GUIDING : Activity.ACTIVITY_NAVIGATING,
         waypoint: state.waypoint + 1,
       };
       const events: NavEvent[] = [{ type: EventType.EVENT_TYPE_WAYPOINT_SKIPPED, nodeId, reason }];
@@ -325,6 +338,24 @@ export function stepRun(state: NavState): {
     return { ...ended, runEnded: MissionResult.MISSION_RESULT_CANCELLED };
   }
   const nodeId = state.nodes[state.waypoint] ?? -1;
+  if (state.activity === Activity.ACTIVITY_GUIDING) {
+    // A guided run: reach the next waypoint and keep guiding; no capture.
+    const next: NavState = {
+      ...state,
+      reached: state.reached + 1,
+      waypoint: state.waypoint + 1,
+    };
+    const events: NavEvent[] = [{ type: EventType.EVENT_TYPE_WAYPOINT_REACHED, nodeId }];
+    if (next.waypoint >= next.nodes.length) {
+      const ended = endRun(next, MissionResult.MISSION_RESULT_DONE, "");
+      return {
+        state: ended.state,
+        events: [...events, ...ended.events],
+        runEnded: MissionResult.MISSION_RESULT_DONE,
+      };
+    }
+    return { state: next, events };
+  }
   if (state.activity === Activity.ACTIVITY_NAVIGATING) {
     return {
       state: { ...state, activity: Activity.ACTIVITY_INSPECTING, reached: state.reached + 1 },

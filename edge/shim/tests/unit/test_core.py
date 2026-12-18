@@ -205,6 +205,97 @@ def test_a_restart_while_latched_clears_the_old_error_and_raises_a_new_one(tmp_p
     assert acks(second.drain())[0].reject_reason == R.REJECT_REASON_REVISION_MISMATCH
 
 
+def latest_error(h: Harness) -> state_pb2.ErrorInfo:
+    snap: state_pb2.StateSnapshot = [p for k, p in h.drain() if k == "state"][-1]
+    return snap.error
+
+
+def send_stop(h: Harness, cid: str = "s1") -> None:
+    stop = command(cid, "stop_request", float(h.clocks.wall))
+    h.core.on_command(stop, h.clocks.mono)
+    assert h.core.take_for_agent(0)[0].HasField("emergency_stop")
+    h.core.on_command_result(nav.CommandResult(request_id=cid, success=True))
+
+
+# F-10 (Technical Plan §12): the reason of an EMERGENCY_STOP latch is decided once.
+
+
+def test_a_stop_latch_reads_as_a_stop_request_after_a_stop_hand_off_within_30_s(
+    h: Harness,
+) -> None:
+    online(h)
+    send_stop(h)
+    h.clocks.tick(29_000)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=30))
+    assert latest_error(h).reason == state_pb2.ERROR_REASON_STOP_REQUEST
+
+
+def test_a_stop_latch_reads_as_other_without_a_recent_stop_hand_off(h: Harness) -> None:
+    online(h)
+    send_stop(h)
+    h.clocks.tick(31_000)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, error_message="e-stop", timestamp=31))
+    error = latest_error(h)
+    assert error.reason == state_pb2.ERROR_REASON_OTHER and error.message == "e-stop"
+
+
+def test_the_stop_reason_stays_a_stop_request_more_than_30_s_after_the_latch(h: Harness) -> None:
+    online(h)
+    send_stop(h)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=32))
+    first = latest_error(h)
+    h.clocks.tick(120_000)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, battery_soc=70, timestamp=33))
+    later = latest_error(h)
+    assert later.error_id == first.error_id
+    assert later.reason == state_pb2.ERROR_REASON_STOP_REQUEST
+
+
+def test_the_stop_reason_is_carried_across_a_shim_restart(tmp_path: Path) -> None:
+    first = make_harness(tmp_path)
+    online(first)
+    send_stop(first)
+    first.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=34))
+    old = latest_error(first)
+    assert old.reason == state_pb2.ERROR_REASON_STOP_REQUEST
+    first.store.close()
+    first.clocks.tick(300_000)
+    second = make_harness(tmp_path, boot_id="boot-2", clocks=first.clocks)
+    second.core.on_agent(True)
+    second.core.on_link(True)
+    second.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=35))
+    new = latest_error(second)
+    assert new.error_id and new.error_id != old.error_id
+    assert new.reason == state_pb2.ERROR_REASON_STOP_REQUEST
+
+
+def test_the_stop_reason_is_carried_across_an_agent_reconnect(h: Harness) -> None:
+    online(h)
+    send_stop(h)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=36))
+    first = latest_error(h)
+    h.clocks.tick(300_000)
+    h.core.on_agent(False)
+    h.core.on_agent(True)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=37))
+    snap = h.core.opening()[0]
+    assert snap.error.error_id != first.error_id
+    assert snap.error.reason == state_pb2.ERROR_REASON_STOP_REQUEST
+
+
+def test_an_other_latch_stays_other_across_an_agent_reconnect_after_a_later_stop(
+    h: Harness,
+) -> None:
+    online(h)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=38))
+    assert latest_error(h).reason == state_pb2.ERROR_REASON_OTHER
+    send_stop(h)
+    h.core.on_agent(False)
+    h.core.on_agent(True)
+    h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=39))
+    assert h.core.opening()[0].error.reason == state_pb2.ERROR_REASON_OTHER
+
+
 def test_the_agent_dropping_is_a_gap_but_a_link_drop_is_not(h: Harness) -> None:
     online(h)
     h.core.on_status(status(state=S.EMERGENCY_STOP, timestamp=11))

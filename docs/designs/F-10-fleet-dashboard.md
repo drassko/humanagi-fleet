@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phase 1 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phases 1 and 2 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -544,7 +544,7 @@ Stories cover all nine statuses in both themes from synthetic seed data under `f
 
   Running it again reuses the robots and their certificates. It is never part of an install: tools profile only, dev robot CA only.
 - **Running:** the command then starts `robot-sim`'s CLI on the host in a new `--fleet` mode, which reads the manifest and the certificates, and never issues certificates of its own. It connects to `localhost:${ROBOT_LINK_PORT}` (read from `deploy/compose/.env`).
-- **The scene** (`packages/robot-sim/fixtures/synthetic/dev-fleet.json`, with the synthetic header) lists each robot with a fixed starting state: activity, battery and charging, link type and signal, maintenance reason, a latched error, and for running robots a mission to run. `SimRobot` gains the setters this needs.
+- **The scene** (`packages/robot-sim/fixtures/synthetic/dev-fleet/dev-fleet.json`, with the synthetic header; in its own folder, so the conformance runners never read it as a scenario) lists each robot with a fixed starting state: activity, battery and charging, link type and signal, maintenance reason, a latched error, and for running robots a mission to run. `SimRobot` gains the setters this needs.
 - **Status coverage:**
 
 | Status | How the scene shows it |
@@ -937,7 +937,7 @@ Each target names its files, marked (Create) or (Modify), and the changes. Paths
     - `nav.test.ts`: the row for GUIDING changes to the running verbs.
     - Tests for each setter's effect on the next snapshot, for `pauseRun()`, and for a guided run.
 
-#### 11. `packages/robot-sim/src/fleet.ts` (Create), `packages/robot-sim/src/fleet.test.ts` (Create), `packages/robot-sim/src/cli.ts`, `packages/robot-sim/src/cli.test.ts` (Modify), `packages/robot-sim/fixtures/synthetic/dev-fleet.json` (Create)
+#### 11. `packages/robot-sim/src/fleet.ts` (Create), `packages/robot-sim/src/fleet.test.ts` (Create), `packages/robot-sim/src/cli.ts`, `packages/robot-sim/src/cli.test.ts` (Modify), `packages/robot-sim/fixtures/synthetic/dev-fleet/dev-fleet.json` (Create)
 
 *   **Proposed Changes:**
     - `fleet.ts`: reads the scene, then applies each robot's starting state; running robots start their mission (`startManualRun`), with a waypoint time of 8 s, and start it again when it ends; the paused robot is paused after its first waypoint;
@@ -1139,6 +1139,30 @@ Built as planned (targets 1–9), with these choices and deviations:
 - **The reset audit test** is in `services/api/test/robots/robots.int.test.ts`, not `test/db/commands.int.test.ts`: the copy happens in the HTTP route, and `commands.int.test.ts` tests the database layer without HTTP. A unit test of the same rule is in `src/routes/commands.test.ts`.
 - **The permission matrix:** `GET /v1/fleet` answers 200 to every tenant role, 403 to a platform session and to a suspended member (no grants in effect), and 401 signed out.
 - **Checks:** lint, typecheck and unit tests (api 439, robot-link 112, db 43); `test:db` 476; `test:link` 20 (F-08's link tests unchanged); the OpenAPI change is additive (one new path, `/v1/fleet`; no field removed or changed); `check:docs`, `check:migrations`, `check:audit-migrations`, `check:live` and `check:workspaces` pass.
+
+### Build phase 2: the dev fleet and the shim (2026-12-18)
+
+Built as planned (targets 10–14), with these choices and deviations:
+- **The scene's folder.** The scene is `packages/robot-sim/fixtures/synthetic/dev-fleet/dev-fleet.json`, not `fixtures/synthetic/dev-fleet.json`: the conformance runners (robot-sim's and the shim's) read every JSON file in `fixtures/synthetic/` as a scenario. Its `mission` is `../example-mission.json`; the robots hold the file under its base name. The scene names a state per robot (`idle`, `charging`, `navigating`, `running`, `paused`, `error`, `maintenance`), with optional battery, charging, link, maintenance reason and error.
+- **`robot-sim` fixes found on the way:**
+  - `startManualRun` now schedules the run's steps. Before, a manual run advanced only after another change rescheduled it.
+  - A run is tied to its run ID: `setActivity` clears the run ID, so a robot set to NAVIGATING without a run is never stepped through a mission, and can be set back.
+  - Skip POI keeps a guide robot in GUIDING.
+- **`onRunEnded`.** `SimRobot` gains an `onRunEnded(result)` option, called when a run ends on its own. The dev fleet uses it to start a running robot's mission again after `DONE` (not after a stop or end mission). The paused robot is paused once it has reached its first waypoint (polled every 100 ms).
+- **The registration script** (`services/api/scripts/dev-fleet.ts`):
+  - writes `sites.site.created` when it creates the site;
+  - reuses a robot and its certificate when `/out` still holds the files. A robot whose files are gone gets a new certificate, ending the old one as superseded, with `superseded_certificate_id` in the audit row.
+  - `seedRobotWithCertificate` now also returns the token ID, and its certificate part is `seedCertificate`, which the script uses for a new certificate.
+- **`dev-fleet.sh`** drops the `--` that pnpm passes through, creates `certs/dev-fleet/` from the robot-link-test CA when an older dev folder lacks it, and with `--robots` stops after registering (it starts no robots).
+- **The shim's reason** is stored in the meta key `error_reason` and cleared with the error. The reason is carried across a gap only when the same EMERGENCY_STOP latch spans it (latched in EMERGENCY_STOP before and after). `mapper.snapshot`'s `error_reason` keyword is optional; without it the F-41 mapping applies.
+- **The host test** reads the session from `robot.json` (mode 0600, narrowed on every run) and polls each command's state and the state read through Nginx. The shim's supported verbs are checked in presence (`dispatch`, `end_mission`, `reset`, `stop_request`).
+- **Manual check:** `pnpm dev:fleet -- --tenant "Tenant A (synthetic)"` registered 12 robots with 12 certificates, 12 `robots.robot.registered` and 12 `robots.certificate.issued` audit rows, and the site. Eleven robots connected, and presence reached all eight activities, with mission name, progress, error reason, maintenance reason and the supported verbs. The never-started robot had no presence. A second run reused all 12 robots and issued no certificate.
+- **Checks:**
+  - lint, typecheck and unit tests (robot-sim 138, api 439);
+  - the shim: ruff, mypy, 60 unit tests, 14 integration tests and the 14 conformance scenarios through the shim (Python 3.12 locally; CI runs 3.8 and 3.10);
+  - `test:db` 476 and `test:link` 20. The first `test:link` run failed F-08's scale test at 180 telemetry rows a second against 190, on a loaded laptop; the rerun passed, and phase 2 does not change telemetry.
+  - the host shim test (stop, reset and end mission through Nginx);
+  - the docs, migrations, audit-migrations, live-events and workspace checks.
 
 --------------------------------------------------------------------------------
 

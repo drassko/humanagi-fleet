@@ -198,6 +198,19 @@ def test_the_snapshot_reports_what_the_agent_does_not_carry_as_empty() -> None:
     assert list(snap.allowed_commands) == mapper.allowed_verbs(ns)
 
 
+def test_the_snapshot_reports_the_reason_the_core_decided() -> None:
+    ns = status(state=nav.State.EMERGENCY_STOP)
+    snap = mapper.snapshot(
+        ns,
+        run_id="",
+        mission=None,
+        mission_result=0,
+        error_id="e1",
+        error_reason=state_pb2.ERROR_REASON_OTHER,
+    )
+    assert snap.error.reason == state_pb2.ERROR_REASON_OTHER
+
+
 # --- events --------------------------------------------------------------------
 
 

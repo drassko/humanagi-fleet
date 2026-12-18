@@ -14,7 +14,7 @@ import collections
 import threading
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, cast
 
 from humanagi.robot.v1 import (
     commands_pb2,
@@ -65,6 +65,11 @@ class _Queues:
     agent: collections.deque[nav.PlatformCommand] = field(default_factory=collections.deque)
 
 
+# F-10 (Technical Plan §12): an EMERGENCY_STOP latch is the platform's stop
+# when the shim handed the agent a stop request within this long before it.
+STOP_REASON_WINDOW_MS = 30_000
+
+
 class Core:
     def __init__(
         self,
@@ -94,6 +99,10 @@ class Core:
         self._live_wall = 0
         self._prev: nav.NavigationStatus | None = None
         self._error_id: str | None = None
+        # The latched error's v1 reason, decided once per latch (F-10 §12).
+        self._error_reason: state_pb2.ErrorReason.ValueType | None = None
+        # Monotonic time (ms) of the last stop request handed to the agent.
+        self._last_stop_ms: float | None = None
         self._gap = True
         self._pending: dict[str, Pending] = {}
         self._slot: str | None = None
@@ -118,6 +127,10 @@ class Core:
                 self._live_wall = int(live_at.decode())
             old = self._store.get_meta("error_id")
             self._error_id = old.decode() if old else None
+            reason = self._store.get_meta("error_reason")
+            self._error_reason = (
+                cast("state_pb2.ErrorReason.ValueType", int(reason.decode())) if reason else None
+            )
             self._inventory.scan()
 
     # --- queues ---------------------------------------------------------------
@@ -304,6 +317,7 @@ class Core:
             pending.run_id = self._current_run_id()
         elif verb == V.COMMAND_VERB_STOP_REQUEST:
             pc.emergency_stop.reason = cmd.stop_request.reason
+            self._last_stop_ms = self._mono()
         else:
             pc.clear_error.safety_acknowledged = True
         self._pending[cmd.command_id] = pending
@@ -374,14 +388,15 @@ class Core:
             latched_before = prev is not None and mapper.is_latched(prev)
             if self._gap:
                 self._gap = False
+                carried = self._carried_reason(ns, latched_before)
                 if self._error_id and (latched_now or latched_before):
                     ev(E.EVENT_TYPE_ERROR_CLEARED)
                     self._set_error(None)
                 if latched_now:
-                    self._set_error(str(uuid.uuid4()))
+                    self._latch(ns, carried)
                     ev(E.EVENT_TYPE_ERROR_RAISED, reason=mapper.cut(ns.error_message))
             elif latched_now and not latched_before:
-                self._set_error(str(uuid.uuid4()))
+                self._latch(ns, None)
                 ev(E.EVENT_TYPE_ERROR_RAISED, reason=mapper.cut(ns.error_message))
             elif not latched_now and latched_before:
                 ev(E.EVENT_TYPE_ERROR_CLEARED)
@@ -452,11 +467,12 @@ class Core:
         ns = self._live
         latched_now = mapper.is_latched(ns)
         latched_before = self._prev is not None and mapper.is_latched(self._prev)
+        carried = self._carried_reason(ns, latched_before)
         if self._error_id and (latched_now or latched_before):
             self._store_error_event(E.EVENT_TYPE_ERROR_CLEARED, ns)
             self._set_error(None)
         if latched_now:
-            self._set_error(str(uuid.uuid4()))
+            self._latch(ns, carried)
             self._store_error_event(E.EVENT_TYPE_ERROR_RAISED, ns, mapper.cut(ns.error_message))
 
     def _store_error_event(self, kind: int, ns: nav.NavigationStatus, reason: str = "") -> None:
@@ -472,6 +488,48 @@ class Core:
             self._store.set_meta("error_id", error_id.encode())
         else:
             self._store.delete_meta("error_id")
+            self._error_reason = None
+            self._store.delete_meta("error_reason")
+
+    def _carried_reason(
+        self, ns: nav.NavigationStatus, latched_before: bool
+    ) -> state_pb2.ErrorReason.ValueType | None:
+        """The stored reason, when the same EMERGENCY_STOP latch spans a gap.
+
+        After a gap (start-up or an agent reconnect) the latch gets a new
+        error_id, but its reason is not decided again (F-10 Technical Plan §12).
+        """
+        if (
+            latched_before
+            and ns.state == mapper.EMERGENCY_STOP
+            and self._prev is not None
+            and self._prev.state == mapper.EMERGENCY_STOP
+        ):
+            return self._error_reason
+        return None
+
+    def _latch(
+        self, ns: nav.NavigationStatus, carried: state_pb2.ErrorReason.ValueType | None
+    ) -> None:
+        """A new error_id for a latch, with its reason decided once and stored.
+
+        EMERGENCY_STOP is the platform's stop request when the shim handed the
+        agent one within STOP_REASON_WINDOW_MS before the latch; any other latch,
+        or an EMERGENCY_STOP with no recent hand-off, is OTHER.
+        """
+        self._set_error(str(uuid.uuid4()))
+        if carried is not None:
+            reason = carried
+        elif (
+            ns.state == mapper.EMERGENCY_STOP
+            and self._last_stop_ms is not None
+            and self._mono() - self._last_stop_ms <= STOP_REASON_WINDOW_MS
+        ):
+            reason = state_pb2.ERROR_REASON_STOP_REQUEST
+        else:
+            reason = state_pb2.ERROR_REASON_OTHER
+        self._error_reason = reason
+        self._store.set_meta("error_reason", str(reason).encode())
 
     def _bind_run(self, nav_run_id: str, p: Pending) -> None:
         if self._store.run(nav_run_id) is None:
@@ -604,6 +662,7 @@ class Core:
             mission=mission,
             mission_result=ns.mission_result,
             error_id=self._error_id,
+            error_reason=self._error_reason,
         )
 
     def _send_state(self, force: bool = False) -> None:

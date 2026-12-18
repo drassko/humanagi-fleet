@@ -37,6 +37,7 @@ import {
   type MissionFile,
   type NavEvent,
   type NavState,
+  type RobotRole,
 } from "./nav.js";
 import { BlackholeProxy } from "./proxy.js";
 import { robotCredentials } from "./tls.js";
@@ -82,6 +83,10 @@ export interface SimRobotOptions {
   ca: string;
   robotId: string;
   tenantId: string;
+  /** A guide robot runs its missions in GUIDING (F-10); default inspection. */
+  role?: RobotRole;
+  /** Called when a run ends on its own (not by a command), with its result. */
+  onRunEnded?: (result: MissionResult) => void;
   inventory?: MissionSource[];
   setup?: { activity?: Activity; errorId?: string };
   pose?: "known" | "unknown";
@@ -142,7 +147,7 @@ export class SimRobot {
   private readonly memory: CommandMemory;
   private readonly events: EventBuffer;
   private readonly inventory = new Map<string, MissionFile>();
-  private nav: NavState = initialState();
+  private nav: NavState;
   private boot = 1;
   private client: RobotLinkClient | undefined;
   private proxy: BlackholeProxy | undefined;
@@ -157,6 +162,18 @@ export class SimRobot {
   private endPending: Pending[] = [];
   private x = 0;
   private proxyTarget = "";
+  // What the snapshot reports beyond the nav state (F-10: set by the setters).
+  private batteryPercent = 80;
+  /** undefined: charging while the activity is CHARGING. */
+  private charging: boolean | undefined;
+  private link: { type: LinkType; signalPercent: number } = {
+    type: LinkType.LINK_TYPE_WIFI,
+    signalPercent: 80,
+  };
+  private maintenanceReason = "Scheduled maintenance";
+  /** The activity to return to when maintenance ends. */
+  private beforeMaintenance: Activity = Activity.ACTIVITY_IDLE;
+  private errorMessage = "Latched error";
   private readonly log: (message: string) => void;
 
   constructor(private readonly opts: SimRobotOptions) {
@@ -166,6 +183,7 @@ export class SimRobot {
     this.events = new EventBuffer(this.now);
     this.backoffMs = opts.reconnectMinMs ?? 500;
     this.log = opts.log ?? ((message) => console.warn(`robot-sim ${opts.robotId}: ${message}`));
+    this.nav = initialState(opts.role ?? "inspection");
     for (const source of opts.inventory ?? []) this.inventory.set(source.name, missionFile(source));
     if (opts.setup?.activity !== undefined) {
       this.nav = { ...this.nav, activity: opts.setup.activity, resumeTo: opts.setup.activity };
@@ -249,7 +267,86 @@ export class SimRobot {
       throw new Error(`cannot start a manual run of ${name}`);
     this.nav = startRun(this.nav, file, randomUUID(), true);
     this.emit([{ type: EventType.EVENT_TYPE_MISSION_STARTED }]);
-    this.stateChanged();
+    this.afterChange();
+  }
+
+  // --- setters (F-10 Technical Plan §11): the dev fleet's starting states ---
+
+  /** The battery's charge in per cent, and whether it charges (default: while CHARGING). */
+  setBattery(percent: number, charging?: boolean): void {
+    this.batteryPercent = Math.max(0, Math.min(100, Math.round(percent)));
+    this.charging = charging;
+    this.afterChange();
+  }
+
+  /** The link the robot reports. */
+  setLink(type: LinkType, signalPercent: number): void {
+    this.link = { type, signalPercent: Math.max(0, Math.min(100, Math.round(signalPercent))) };
+    this.afterChange();
+  }
+
+  /** Maintenance with a reason (activity MAINTENANCE); null ends it and restores the activity. */
+  setMaintenance(reason: string | null): void {
+    if (reason === null) {
+      if (this.nav.activity !== Activity.ACTIVITY_MAINTENANCE) return;
+      const back = this.beforeMaintenance;
+      this.nav = { ...this.nav, activity: back, resumeTo: back };
+    } else {
+      if (this.nav.activity !== Activity.ACTIVITY_MAINTENANCE) {
+        this.beforeMaintenance = this.nav.activity;
+      }
+      this.maintenanceReason = reason;
+      this.nav = {
+        ...this.nav,
+        activity: Activity.ACTIVITY_MAINTENANCE,
+        resumeTo: Activity.ACTIVITY_MAINTENANCE,
+      };
+    }
+    this.afterChange();
+  }
+
+  /** Latches a new error (a new error_id), activity ERROR, as the robot's own fault would. */
+  latchError(reason: ErrorReason, message: string): void {
+    this.errorMessage = message;
+    this.nav = {
+      ...this.nav,
+      activity: Activity.ACTIVITY_ERROR,
+      resumeTo: Activity.ACTIVITY_IDLE,
+      ending: false,
+      errorId: randomUUID(),
+      errorReason: reason,
+    };
+    this.afterChange();
+  }
+
+  /** Clears the latched error without a command; activity IDLE. */
+  clearError(): void {
+    this.nav = {
+      ...this.nav,
+      activity: Activity.ACTIVITY_IDLE,
+      resumeTo: Activity.ACTIVITY_IDLE,
+      errorId: "",
+      errorReason: ErrorReason.ERROR_REASON_UNSPECIFIED,
+    };
+    this.afterChange();
+  }
+
+  /** Changes only the reported activity, for statuses without a run (idle, charging, navigating). */
+  setActivity(activity: Activity): void {
+    if (this.hasRun()) throw new Error("setActivity is for a robot without a run");
+    // No run: the run ID is cleared, so the run timer never steps this activity.
+    this.nav = { ...this.nav, activity, resumeTo: activity, runId: "", mission: undefined };
+    this.afterChange();
+  }
+
+  /** Pauses the current run on the robot: activity PAUSED, the run kept. */
+  pauseRun(): void {
+    const nav = this.nav;
+    if (!this.hasRun() || nav.activity === Activity.ACTIVITY_PAUSED || nav.ending) {
+      throw new Error("pauseRun needs a running, unpaused run");
+    }
+    this.nav = { ...nav, activity: Activity.ACTIVITY_PAUSED, resumeTo: nav.activity };
+    this.afterChange();
   }
 
   /** Opens a second stream with the same certificate (R10); it becomes the current one. */
@@ -543,7 +640,7 @@ export class SimRobot {
   private scheduleRun(): void {
     this.clearRunTimer();
     const nav = this.nav;
-    if (!isRunning(nav) || (nav.activity === Activity.ACTIVITY_PAUSED && !nav.ending)) return;
+    if (!this.hasRun() || (nav.activity === Activity.ACTIVITY_PAUSED && !nav.ending)) return;
     const ms = nav.ending
       ? (this.opts.endMissionDelayMs ?? 500)
       : nav.activity === Activity.ACTIVITY_INSPECTING
@@ -557,6 +654,7 @@ export class SimRobot {
       this.emit(step.events, runId);
       if (step.runEnded !== undefined) this.runEnded(step.runEnded, runId);
       this.afterChange();
+      if (step.runEnded !== undefined) this.opts.onRunEnded?.(step.runEnded);
     }, ms);
   }
 
@@ -624,27 +722,36 @@ export class SimRobot {
           ? {
               errorId: nav.errorId,
               reason: nav.errorReason,
-              message: "Latched error",
+              message: this.errorMessage,
               resetRequired: true,
             }
           : undefined,
       battery: {
-        socPercent: 80,
-        charging: nav.activity === Activity.ACTIVITY_CHARGING,
+        socPercent: this.batteryPercent,
+        charging: this.isCharging(),
         // Positive while charging, negative while discharging (F-06 wire schema).
-        currentMa: nav.activity === Activity.ACTIVITY_CHARGING ? 1500 : -1500,
+        currentMa: this.isCharging() ? 1500 : -1500,
       },
       pose: this.pose(),
       allowedCommands: allowedVerbs(nav),
       paused: nav.activity === Activity.ACTIVITY_PAUSED,
       maintenanceActive: nav.activity === Activity.ACTIVITY_MAINTENANCE,
       maintenanceReason:
-        nav.activity === Activity.ACTIVITY_MAINTENANCE ? "Scheduled maintenance" : "",
+        nav.activity === Activity.ACTIVITY_MAINTENANCE ? this.maintenanceReason : "",
       manualRun: nav.manualRun && isRunning(nav),
       ageMs: 0,
-      // F-08: a fixed Wi-Fi link, so the platform's link path is exercised.
-      link: { type: LinkType.LINK_TYPE_WIFI, signalPercent: 80 },
+      // F-08: Wi-Fi at 80 % unless setLink changed it.
+      link: { ...this.link },
     };
+  }
+
+  /** A run is in progress: a running activity with a run ID (setActivity clears the ID). */
+  private hasRun(): boolean {
+    return isRunning(this.nav) && this.nav.runId !== "";
+  }
+
+  private isCharging(): boolean {
+    return this.charging ?? this.nav.activity === Activity.ACTIVITY_CHARGING;
   }
 
   private pose(): Envelope["pose"] {

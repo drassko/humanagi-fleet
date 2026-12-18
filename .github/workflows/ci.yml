@@ -351,6 +351,8 @@ jobs:
         run: >
           SHIM_PYTHON=$PWD/edge/shim/.venv/bin/python
           SHIM_REAL_LINK_CERTS=$PWD/deploy/compose/certs/link-test-out
+          HTTPS_PORT=$(grep '^HTTPS_PORT=' deploy/compose/.env | cut -d= -f2)
+          NODE_EXTRA_CA_CERTS=$PWD/deploy/compose/dev-ca/ca.pem
           pnpm --filter @humanagi/robot-sim exec vitest run src/shim-real-link.test.ts
       - name: Logs on failure
         if: failure()
