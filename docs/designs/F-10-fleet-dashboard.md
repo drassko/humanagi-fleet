@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phases 1–6 done, the drift report's findings fixed; CI and the claude.ai edits remain). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Done (2026-12-18; CI green; drift report findings fixed; claude.ai originals updated). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**

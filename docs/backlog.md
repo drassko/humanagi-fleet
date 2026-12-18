@@ -185,7 +185,7 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 
 ## M3 — Fleet in the console
 
-### F-10 Fleet overview and robot dashboard — Full — building
+### F-10 Fleet overview and robot dashboard — Full — done
 Implements: UC-01, UC-02 (partly), UC-04 (partly), UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16, D-38. Design: [`docs/designs/F-10-fleet-dashboard.md`](designs/F-10-fleet-dashboard.md).
 Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
 **Stub until F-11/F-12/F-14/F-15/F-18/F-20/F-22:** the panels those items own show empty states (design, Technical Plan §9); mission progress is the robot's own waypoint progress. The command bar offers End mission, Stop and Reset; Pause, Resume and Skip POI are hidden until F-18. Each owner fills in its part of these screens as an acceptance criterion.
