@@ -63,3 +63,5 @@ services/robot-link/.certs/
 
 # Local developer notes (start, sign in); never committed
 /LOCAL_SETUP.md
+sample_maps/*
+sample_maps*

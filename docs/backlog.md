@@ -216,6 +216,7 @@ Depends on: F-03, F-07. Inputs: 6, 7.
 - JSON Schema for descriptors in `packages/sensor-schema`; upload, validate, version.
 - Sensor units assigned to tenants (super admin) and attached to robots (tenant admin).
 - Descriptors for the launch sensors (from `docs/inputs/`).
+- The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and a gimbal aim. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
 - Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
 ### F-12 Upload and integrity chain — Full — todo
@@ -240,6 +241,12 @@ Implements: Maps, localization and live position; D-12, D-19.
 Depends on: F-03, F-12 (map files arrive through Ingest). Inputs: 5.
 - Upload of point cloud, occupancy grid (PNG + YAML) and frame metadata; map versions; tiling job.
 - Test with a real map from `docs/inputs/`.
+- **From the sample maps (2026-12-18, `docs/inputs/maps/SOURCE.md`):**
+  - Today's robots produce a binary PCD (x y z) and a pose graph JSON, but no occupancy grid, frame metadata or geo-reference. So the map-processing job derives the 2D occupancy grid from the point cloud; a `map_server` PNG + YAML is still accepted when a robot sends one.
+  - The sites are sloped and multi-level (the route nodes alone span up to 6 m of height), so the derivation estimates the ground before marking obstacles. A single height band is not enough.
+  - The pose graph is imported with the map as the first version's route graph (F-15 layer). The map and graph get a platform version on import; the legacy files carry no identity.
+  - CLAUDE.md §9 and the architecture document say the robot uploads the grid. F-13's design proposes the change, with an ADR if needed, and updates both together.
+  - Fixtures: reduced copies of the sample sites (downsampled cloud, graph, mission, anonymised names), prepared under the package's `fixtures/` if the owner agrees to commit them. Tests never read the git-ignored `sample_maps/`.
 
 ### F-14 Live map — Full — todo
 Implements: UC-07; position rates; screen 03; D-11, D-19.
@@ -250,6 +257,8 @@ Depends on: F-09, F-13. Inputs: 5.
 - Adds MapMarkers to `packages/design-system` under F-01's contribution contract.
 - Replaces F-10's empty state for the robot dashboard's map panel and shows the fleet overview's Live map action.
 - Subscribes to positions per page; restores `api`'s position channel (F-10 stopped `api` listening for `robot.pose`).
+- The base layer for the sample sites is the derived grid, or a top-down raster of the point cloud (the legacy screenshots in `sample_maps/map_images/` show the target look).
+- The dev fleet (F-43) moves its simulated robots along a sample site's pose graph (positions from node poses, interpolated per edge), so the live map shows realistic paths without a robot.
 
 ### F-15 Map editor — Full — todo
 Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
@@ -260,6 +269,11 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
 - Temporary closures apply immediately and expire.
 - Live map (F-14) POI and zone layers read real map data instead of seed fixtures.
 - Replaces F-10's empty state for the robot dashboard's points of interest panel.
+- Imports a legacy pose graph (sample maps):
+  - nodes become waypoints with the heading taken from the quaternion's yaw;
+  - neighbour pairs become undirected edges with cost = length;
+  - named nodes become POI candidates, which a person confirms.
+- The sample data's defects are validation test cases: graph islands (isolated nodes), duplicate names, and a mission that targets nodes missing from the current graph.
 
 ## M6 — Routes and missions
 
@@ -268,7 +282,7 @@ Implements: Route planner (auto route creation); NFR-22; D-24.
 Depends on: F-07 (RobotModel), F-13, F-15 (route graph, zones, POIs). Inputs: 4, 5.
 - Planning space from route graph or inflated cost grid; OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg re-plan (to confirm), measured on the reference hardware the design names (the minimum self-hosted server specification); a CI benchmark tracks regressions.
-- Golden tests with fixed maps and expected results.
+- Golden tests with fixed maps and expected results, including the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions.
 
 ### F-17 Route planner workspace — Full — todo
 Implements: Route planner (planning a route, validation); UC-33; screen 04; D-23, D-24.
@@ -286,6 +300,14 @@ Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
 - Robot dashboard (F-10) shows route progress (POI n of m) and adds Dispatch, Pause, Resume and Skip POI to the offered verbs.
 - Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action.
 - Adds PoiProgress to `packages/design-system` under F-01's contribution contract.
+- For robots on the legacy stack, through the shim (F-41), a route version compiles to today's mission file. Its steps:
+  - `stand_up`;
+  - `relocate` with the map and graph files;
+  - `navigate` to node IDs;
+  - `measure` with sensor actions and a gimbal pan/tilt;
+  - `stand_down`.
+
+  The sample missions are the reference (`docs/inputs/maps/SOURCE.md`). Runs pin the graph version, because a sample mission targets nodes later removed from its graph.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
