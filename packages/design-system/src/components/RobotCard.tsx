@@ -4,6 +4,7 @@ import { cn } from "../lib/cn";
 import { robotAlert } from "../reserved/tones";
 import { Icon } from "./Icon";
 import { ProgressBar } from "./ProgressBar";
+import { robotModelImage } from "../assets/robots";
 import { RobotSilhouette } from "./RobotSilhouette";
 import { StatusChip, type RobotStatus } from "./StatusChip";
 import { Telemetry } from "./Telemetry";
@@ -67,16 +68,33 @@ export function RobotCard({
   renderLink = plainLink,
 }: RobotCardProps) {
   const offline = status === "offline";
+  const image = robotModelImage(modelCode);
   const body = (
     <>
-      <div className="relative flex h-28 items-end justify-center overflow-hidden rounded-md bg-hf-raised pt-8 text-hf-muted">
-        <span className={cn("flex", offline && "opacity-50 grayscale")}>
-          <RobotSilhouette />
+      {/* Full-bleed to the card's edges, as the design system's media panel (200 px, image ≤ 148 px). */}
+      <div className="relative -mx-4 -mt-4 flex h-50 items-end justify-center overflow-hidden rounded-t-lg border-b border-hf-subtle bg-hf-raised pt-12 text-hf-muted">
+        {/* The model's image (decorative: the card names the model), or the neutral silhouette. */}
+        <span
+          className={cn(
+            "mb-2 flex h-full max-h-37 max-w-3/4 items-end justify-center",
+            offline && "opacity-50 grayscale",
+          )}
+        >
+          {image !== undefined ? (
+            <img
+              src={image.src}
+              alt=""
+              className="h-full w-auto object-contain object-bottom"
+              draggable={false}
+            />
+          ) : (
+            <RobotSilhouette />
+          )}
         </span>
-        <span className="absolute top-2 left-2">
+        <span className="absolute top-3 left-3">
           <StatusChip status={status} {...(lastSeen !== undefined ? { lastSeen } : {})} />
         </span>
-        <span className="absolute top-2 right-2 font-data text-data text-hf-secondary">
+        <span className="absolute top-3 right-3 font-data text-data text-hf-secondary">
           {modelCode}
         </span>
       </div>

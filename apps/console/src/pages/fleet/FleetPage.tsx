@@ -289,11 +289,19 @@ export function FleetPage() {
         <aside className="flex min-w-0 flex-[1_1_18rem] flex-col gap-4">
           <section className="flex flex-col gap-3 rounded-lg border border-hf-subtle bg-hf-surface p-4">
             <h2 className="text-h2">Open alarms</h2>
-            <EmptyState icon={Siren} title="No alarm data yet" description={EMPTY.alarms} />
+            <EmptyState
+              icon={Siren}
+              title="No alarm data yet"
+              description="Alarms appear once inspections are analysed."
+            />
           </section>
           <section className="flex flex-col gap-3 rounded-lg border border-hf-subtle bg-hf-surface p-4">
             <h2 className="text-h2">Upcoming missions</h2>
-            <EmptyState icon={CalendarClock} title="No missions yet" description={EMPTY.missions} />
+            <EmptyState
+              icon={CalendarClock}
+              title="No missions yet"
+              description="Scheduled and dispatched missions appear here."
+            />
           </section>
         </aside>
       </div>

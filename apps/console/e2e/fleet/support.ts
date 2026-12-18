@@ -1,0 +1,173 @@
+// Synthetic test data (CLAUDE.md §5.2): robots registered for the stack run's synthetic tenant; not real data.
+/**
+ * Support for the fleet measures on the dev stack (F-10, plan item 21):
+ * - robots are registered in the run's tenant by the `dev-fleet` container
+ *   (`--robots n --prefix p`), which writes their certificates to
+ *   deploy/compose/certs/dev-fleet-out;
+ * - SimRobots run in the test process, dialling robot-link on the host port,
+ *   and are driven with their setters;
+ * - whether a robot is online is read from `GET /v1/fleet?robotId=` through
+ *   Nginx as the signed-in tenant admin (the database is not reachable here);
+ * - robot-link is frozen with `docker compose pause` and always unpaused in
+ *   `finally`; the specs run serially.
+ */
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import {
+  robotIdentity,
+  SimRobot,
+  syntheticMission,
+  type SimRobotOptions,
+} from "@humanagi/robot-sim";
+import { readPeople, REPO_ROOT } from "../auth/stack";
+
+const COMPOSE_DIR = join(REPO_ROOT, "deploy/compose");
+const OUT = join(COMPOSE_DIR, "certs/dev-fleet-out");
+const LINK_PORT = process.env["ROBOT_LINK_PORT"] ?? "9443";
+export const SITE_NAME = "Fleet e2e";
+
+/** A mission the running robots hold; 200 waypoints, so a run outlasts a spec. */
+export const MISSION = syntheticMission("fleet-e2e.json", 200);
+
+const compose = (...args: string[]) =>
+  execFileSync(
+    "docker",
+    ["compose", "-f", "docker-compose.yml", "-f", "docker-compose.dev.yml", ...args],
+    { cwd: COMPOSE_DIR, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" },
+  );
+
+let built = false;
+
+export interface Registered {
+  name: string;
+  robotId: string;
+  siteId: string;
+}
+
+/** The run's tenant, by the name global-setup gave it ("E2e Plant <run>"). */
+function tenantName(): string {
+  const alias = readPeople().alias;
+  return `E2e Plant ${alias.replace(/^e2e-/, "")}`;
+}
+
+/** Registers `count` robots named `<prefix>-001`… at the "Fleet e2e" site; reuses existing ones. */
+export function registerRobots(count: number, prefix: string): Registered[] {
+  if (!built) {
+    compose("build", "dev-fleet");
+    built = true;
+  }
+  const owner = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+  compose(
+    "run",
+    "--rm",
+    "-e",
+    `LINK_OUT_OWNER=${owner}`,
+    "dev-fleet",
+    "pnpm",
+    "--filter",
+    "@humanagi/api",
+    "exec",
+    "tsx",
+    "scripts/dev-fleet.ts",
+    "--tenant",
+    tenantName(),
+    "--robots",
+    String(count),
+    "--prefix",
+    prefix,
+    "--site",
+    SITE_NAME,
+  );
+  return JSON.parse(readFileSync(join(OUT, "robots.json"), "utf8")) as Registered[];
+}
+
+/** A SimRobot for a registered robot, dialling robot-link on the host. */
+export function simRobot(r: Registered, opts: Partial<SimRobotOptions> = {}): SimRobot {
+  const cert = join(OUT, "robots", r.robotId, "cert.pem");
+  const id = robotIdentity(readFileSync(cert));
+  return new SimRobot({
+    target: `localhost:${LINK_PORT}`,
+    cert,
+    key: join(OUT, "robots", r.robotId, "key.pem"),
+    ca: join(OUT, "root.pem"),
+    robotId: id.robotId,
+    tenantId: id.tenantId,
+    inventory: [{ name: MISSION.name, content: MISSION.content }],
+    positionHz: 0,
+    reconnectMinMs: 500,
+    waypointMs: 60_000,
+    log: () => undefined,
+    ...opts,
+  });
+}
+
+/** The tab's tenant context header value, from /v1/me. */
+export async function tenantContext(page: Page): Promise<string> {
+  const me = await page.evaluate(async () => {
+    const response = await fetch("/v1/me");
+    return (await response.json()) as { tenant: { id: string } | null };
+  });
+  if (me.tenant === null) throw new Error("not a tenant session");
+  return `tenant:${me.tenant.id}`;
+}
+
+/** One robot's fleet row through Nginx, as the console reads it. */
+export async function fleetRow(
+  page: Page,
+  context: string,
+  robotId: string,
+): Promise<{ connected: boolean; onlineUntil: string | null; serverTime: string } | null> {
+  return page.evaluate(
+    async ({ context, robotId }) => {
+      const response = await fetch(`/v1/fleet?robotId=${robotId}`, {
+        headers: { "X-HF-Context": context },
+      });
+      if (response.status !== 200) return null;
+      const body = (await response.json()) as {
+        serverTime: string;
+        robots: { connected: boolean; onlineUntil: string | null }[];
+      };
+      const r = body.robots[0];
+      return r === undefined ? null : { ...r, serverTime: body.serverTime };
+    },
+    { context, robotId },
+  );
+}
+
+/** Online by the lease, on the server's clock. */
+export async function isOnline(page: Page, context: string, robotId: string): Promise<boolean> {
+  const row = await fleetRow(page, context, robotId);
+  return (
+    row !== null &&
+    row.connected &&
+    row.onlineUntil !== null &&
+    Date.parse(row.serverTime) < Date.parse(row.onlineUntil)
+  );
+}
+
+/** Polls until `check` holds or `timeoutMs` passes. */
+export async function until(check: () => Promise<boolean>, timeoutMs: number): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`timed out after ${timeoutMs} ms`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/**
+ * Freezes robot-link (`docker compose pause`), as a crash or a hung process
+ * would: it renews no lease and marks no robot disconnected, so robots turn
+ * Offline only when their 60 s lease runs out. Runs `fn` with the moment of
+ * the pause, and always unpauses robot-link.
+ */
+export async function withRobotLinkFrozen<T>(fn: (frozenAt: number) => Promise<T>): Promise<T> {
+  const frozenAt = Date.now();
+  compose("pause", "robot-link");
+  try {
+    return await fn(frozenAt);
+  } finally {
+    compose("unpause", "robot-link");
+  }
+}

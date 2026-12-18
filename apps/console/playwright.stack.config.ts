@@ -13,7 +13,7 @@ const baseURL =
 
 export default defineConfig({
   testDir: "e2e",
-  testMatch: ["auth/**/*.spec.ts", "keycloak/**/*.spec.ts"],
+  testMatch: ["auth/**/*.spec.ts", "keycloak/**/*.spec.ts", "fleet/**/*.spec.ts"],
   globalSetup: "./e2e/auth/global-setup.ts",
   forbidOnly: Boolean(process.env["CI"]),
   retries: 0,
@@ -34,6 +34,22 @@ export default defineConfig({
       name: "keycloak",
       testMatch: "keycloak/**/*.spec.ts",
       dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+    // F-10: the fleet measures with robot-sim robots (Goals 3, 5, 6, 7).
+    {
+      name: "fleet",
+      testMatch: "fleet/**/*.spec.ts",
+      testIgnore: "fleet/status-latency.spec.ts",
+      dependencies: ["auth"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+    // F-10 Goal 2: its own project, for one rerun on a shared CI runner.
+    {
+      name: "fleet-latency",
+      testMatch: "fleet/status-latency.spec.ts",
+      dependencies: ["auth"],
+      retries: 1,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

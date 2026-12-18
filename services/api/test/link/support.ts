@@ -4,7 +4,7 @@
 // signer core and the dev robot CA's intermediate, then stored as each robot's
 // current certificate; the Docker socket controls the stack.
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -324,20 +324,8 @@ export async function commandAudit(
   return r.rows;
 }
 
-/**
- * A synthetic mission file for SimRobot (fixture policy: protocol content, no
- * physics): `nodes` navigate steps, each taking the robot's `waypointMs`.
- */
-export function syntheticMission(
-  name: string,
-  nodes: number,
-): { name: string; content: string; sha256: string } {
-  const content = JSON.stringify({
-    synthetic: true,
-    steps: Array.from({ length: nodes }, (_, i) => ({ action: "navigate", node: i + 1 })),
-  });
-  return { name, content, sha256: createHash("sha256").update(content).digest("hex") };
-}
+/** The synthetic mission file (now in @humanagi/robot-sim, F-10). */
+export { syntheticMission } from "@humanagi/robot-sim";
 
 /** Robot IDs whose presence row says connected and online now. */
 export async function onlineRobots(superuser: pg.Client, robotIds: string[]): Promise<Set<string>> {

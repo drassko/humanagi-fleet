@@ -19,6 +19,7 @@ export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
 export { Notice, type NoticeProps } from "./components/Notice";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
 export { RobotCard, type RobotCardAlert, type RobotCardProps } from "./components/RobotCard";
+export { robotModelImage } from "./assets/robots";
 export { SecretField, type SecretFieldProps } from "./components/SecretField";
 export { Select, type Option, type SelectProps } from "./components/Select";
 export { SeverityBadge, type Severity, type SeverityBadgeProps } from "./components/SeverityBadge";

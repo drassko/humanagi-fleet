@@ -60,6 +60,7 @@ export function taskText(r: FleetRobot, status: RobotStatus): string {
       : `${mission} · waypoint ${r.progress.reached} of ${r.progress.total}`;
   }
   if (status === "charging") return "Charging · no mission";
+  if (status === "navigating" || status === "guiding") return "Moving · no mission";
   if (status === "offline") return "No mission running";
   return "Ready · no mission";
 }

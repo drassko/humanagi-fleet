@@ -173,6 +173,8 @@ export const same = (a: Fields, b: Fields): boolean =>
 
 export class DbPresence implements PresenceSink {
   private readonly last = new Map<string, Fields>();
+  /** Each robot's latest write, which the next one waits for. */
+  private readonly pending = new Map<string, Promise<void>>();
 
   constructor(
     private readonly core: CoreDb,
@@ -251,25 +253,47 @@ export class DbPresence implements PresenceSink {
     this.write(c, { connected: false, onlineUntil: null, lastSeenAt: this.now() }, true);
   }
 
+  /**
+   * Writes one robot's changes in the order they happened: each write waits
+   * for the robot's previous one, so an older snapshot never commits after a
+   * newer one (F-10 build phase 6). A failed write forgets the last snapshot,
+   * so the next one is written in full rather than skipped as unchanged.
+   */
   private write(
     c: PresenceTarget,
     change: Omit<PresenceChange, "robotId" | "siteId">,
     publish: boolean,
   ): void {
-    writePresence(
-      this.core,
-      c.tenantId,
-      { robotId: c.robotId, siteId: c.siteId, ...change },
-      { requestId: `robot-link:${c.connectionId}`, ...(publish ? { bus: this.bus } : {}) },
-    ).then(
-      () => this.stats.inc("presence_written"),
-      (err: unknown) => {
-        this.stats.inc("presence_dropped");
-        this.log.warn(
-          { event: "robot_link.presence.dropped", robot_id: c.robotId, tenant_id: c.tenantId, err },
-          "presence write failed",
-        );
-      },
-    );
+    const previous = this.pending.get(c.robotId) ?? Promise.resolve();
+    const next = previous
+      .then(() =>
+        writePresence(
+          this.core,
+          c.tenantId,
+          { robotId: c.robotId, siteId: c.siteId, ...change },
+          { requestId: `robot-link:${c.connectionId}`, ...(publish ? { bus: this.bus } : {}) },
+        ),
+      )
+      .then(
+        () => this.stats.inc("presence_written"),
+        (err: unknown) => {
+          this.last.delete(c.robotId);
+          this.stats.inc("presence_dropped");
+          this.log.warn(
+            {
+              event: "robot_link.presence.dropped",
+              robot_id: c.robotId,
+              tenant_id: c.tenantId,
+              err,
+            },
+            "presence write failed",
+          );
+        },
+      );
+    this.pending.set(c.robotId, next);
+    // Drop the chain once it is idle, so the map holds only robots with writes in flight.
+    void next.then(() => {
+      if (this.pending.get(c.robotId) === next) this.pending.delete(c.robotId);
+    });
   }
 }

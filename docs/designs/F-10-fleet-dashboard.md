@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phases 1–5 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phases 1–6 done; the drift report and the claude.ai edits remain). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1243,6 +1243,60 @@ Built as planned (target 20), with these choices and deviations:
   - component tests (149, both themes: the bar's gates, requests, outcomes, banners and Retry, the new stop, the prompt, and the confirmation's life);
   - the Playwright shell tests (45, fresh build);
   - `test:db` 476 and `test:link` 20.
+
+### Build phase 6: measures and review (2026-12-18)
+
+Built as planned (targets 21–22), with these choices and deviations:
+- **The specs** are in `apps/console/e2e/fleet/` and run in the `fleet` and `fleet-latency` projects of `playwright.stack.config.ts`, after `auth`.
+  - Robots are registered for the run's tenant by the `dev-fleet` container (`--robots n --prefix p --site "Fleet e2e"`, with `LINK_OUT_OWNER` passed by the support code).
+  - SimRobots run in the test process against robot-link on the host port.
+  - Online is read from `GET /v1/fleet?robotId=` through Nginx.
+  - CI builds the `dev-fleet` image in its own step, and the `console-stack` job's limit goes from 25 to 40 minutes.
+- **robot-link "stopping" is a freeze** (`docker compose pause`), not `docker compose stop`. A clean stop lets robot-link mark its robots disconnected on the way out, so Offline showed 18 ms after the stop and the 60 s lease went untested. A frozen robot-link renews nothing and writes nothing, as a crash or a hang would. The spec also checks that Offline does not appear sooner than 25 s.
+- **Bounds:** each Offline bound adds Goal 2's 5 s for the change to reach the screen: 25 s for a dropped link, 70 s for robot-link frozen.
+- **Measured on the dev stack** (all within their bounds):
+  - status latency p95 356–366 ms over 20 changes;
+  - Offline after a dropped link 14.5–15.1 s;
+  - Offline after robot-link froze 60.5–60.7 s;
+  - a quiet robot stayed online for 120 s;
+  - at 50 robots: 5 fleet reads in 60 s, no robot read more often than it had events (75 reads for 145 events), and battery changes on screen in 350–377 ms.
+- **A robot-link bug found by the screen review.** Presence writes ran concurrently, so a robot's earlier snapshot could commit after a later one. SIM-06 stayed "idle" in presence while it reported "navigating", and the unchanged snapshots that followed wrote nothing. `DbPresence` now chains each robot's writes, and a failed write forgets the last snapshot so the next one is written in full. Two unit tests cover it. This is an F-08 behaviour fix with no contract change.
+- **`syntheticMission`** moved to `packages/robot-sim/src/mission.ts`; the link-test support re-exports it.
+- **Robot images on the cards (the author's request).** RobotCard shows the image of its model code instead of the silhouette, which stays as the fallback. The images are in `packages/design-system/src/assets/robots/`, with a README of their sources, and are bundled with the console.
+  - **Sources:** the design system's A2 and G1 images, and Unitree's Go2-W product card image from unitree.com.
+  - **The A2-W** uses the A2 image (the legged A2) until an A2-W image is supplied.
+  - **The media panel** now follows the design system's: 200 px tall and full-bleed, the image up to 148 px high, the top padding 48 px on the token grid where the original has 44 px.
+  - **Deviations recorded:** this replaces "neutral silhouette until input 11" (Technical Plan §10) and "stored with the model in the catalogue" (robot-images.md) for now.
+  - **Still open:** Unitree's permission (CLAUDE.md, open questions).
+
+**Screen review** (both themes, the dev fleet scene for the stack run's tenant, against `docs/screens/01-*` and `02-*`; layout, order, components and tokens):
+- **Screen 01** matches the reference's structure:
+  - the display title with "N robots · sites · live", the site selector, four KPI tiles, the tabs with counts, and the grid/list toggle;
+  - attention order (Error, then Offline, then by name), the open-alarms and upcoming-missions panels, and status chips, battery, signal and "Updated" in tokens in both themes.
+  - **Recorded differences:**
+    - the grid fills three columns at 1440 px where the reference shows two (the grid is fluid);
+    - the cards keep RobotCard.md's media panel, with the neutral silhouette, which the reference omits;
+    - "Live map" and "New mission" are hidden, and the alarm and mission panels and tiles are empty, until F-14, F-18 and F-22;
+    - task lines show waypoint progress, not POI progress, until F-18.
+  - **Fixed during the review:**
+    - the side panels' empty descriptions no longer repeat their titles;
+    - a robot moving without a run reads "Moving · no mission".
+- **Screen 02** matches:
+  - the title with the status chip, model and role, telemetry, and the command bar beside the title, with Stop at the end, its hint and its effect line, and Overview as the only tab.
+  - **Moved during the review:** the command bar, from its own row into the header row, as in the reference.
+  - **Recorded differences:** the map is an empty panel until F-14; POIs, captures and the sensor platform are empty until F-15, F-12, F-20 and F-11; "Return to dock" is "Return to mission home", from the robot's declared effect.
+  - **Reviewed against Technical Plan §6 and §9, which have no reference image:**
+    - the error panel: the reason and time first, the robot's message "reported by the robot", the hold line;
+    - the reset confirmation: the checkbox sentence, and Reset disabled until it is ticked;
+    - the empty states.
+- **No PR:** commits go straight to `develop`, so the review is recorded here instead of in a PR description.
+
+**Checks:**
+- lint, typecheck and every unit suite;
+- `check:docs`, `check:migrations`, `check:audit-migrations`, `check:live` and `check:workspaces`;
+- `test:db` 476 and `test:link` 20;
+- the console's component tests (149) and shell tests (45, fresh build);
+- the full stack suite (32: auth, Keycloak and the fleet measures).
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

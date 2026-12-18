@@ -321,6 +321,57 @@ describe("DbPresence", () => {
     expect(bus.publish).toHaveBeenCalledTimes(2);
   });
 
+  it("writes a robot's changes in order: a write waits for the previous one (F-10)", async () => {
+    const order: string[] = [];
+    let releaseFirst: () => void = () => undefined;
+    let calls = 0;
+    const core = {
+      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<void>) => {
+        calls += 1;
+        // The first write is slow; the second must not overtake it.
+        if (calls === 1) await new Promise<void>((r) => (releaseFirst = r));
+        await fn({
+          query: (s: string) => (order.push(s.includes("'idle'") ? "x" : s), Promise.resolve([])),
+          audit: vi.fn(),
+          afterCommit: vi.fn(),
+        });
+      }),
+    } as unknown as CoreDb;
+    const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
+    const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
+    p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_IDLE }));
+    p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_NAVIGATING }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toBe(1);
+    releaseFirst();
+    await vi.waitFor(() => expect(order).toHaveLength(2));
+    expect(calls).toBe(2);
+  });
+
+  it("writes the next snapshot in full after a failed write, even if unchanged", async () => {
+    let fail = true;
+    const sql: string[] = [];
+    const core = {
+      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<void>) => {
+        if (fail) {
+          fail = false;
+          throw new Error("database down (synthetic)");
+        }
+        await fn({
+          query: (s: string) => (sql.push(s), Promise.resolve([])),
+          audit: vi.fn(),
+          afterCommit: vi.fn(),
+        });
+      }),
+    } as unknown as CoreDb;
+    const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
+    const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
+    p.snapshot(target, snapshot());
+    await new Promise((r) => setTimeout(r, 20));
+    p.snapshot(target, snapshot());
+    await vi.waitFor(() => expect(sql).toHaveLength(1));
+  });
+
   it("renews the lease without an event", async () => {
     const { p, sql, bus, exempt } = presence();
     p.renew(target);

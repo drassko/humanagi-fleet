@@ -170,6 +170,19 @@ export function RobotPage() {
             {view.updated}
           </Telemetry>
         </div>
+        {/* The command bar beside the title, as on screen 02; it wraps below on narrow screens. */}
+        {verbs !== null ? (
+          <CommandBar
+            verbs={verbs}
+            robotName={r.name}
+            state={s}
+            gate={gate}
+            online={view.online}
+            stopEffect={stopEffectLine(r.name, r.supportedCommands)}
+            sender={sender}
+            onReset={() => setResetOpen(true)}
+          />
+        ) : null}
       </div>
 
       {verbs !== null && view.stopPrompt ? (
@@ -183,18 +196,6 @@ export function RobotPage() {
             </span>
           </span>
         </Notice>
-      ) : null}
-      {verbs !== null ? (
-        <CommandBar
-          verbs={verbs}
-          robotName={r.name}
-          state={s}
-          gate={gate}
-          online={view.online}
-          stopEffect={stopEffectLine(r.name, r.supportedCommands)}
-          sender={sender}
-          onReset={() => setResetOpen(true)}
-        />
       ) : null}
       <NewStopDialog
         open={newStop}

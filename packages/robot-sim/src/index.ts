@@ -18,3 +18,4 @@ export {
   type Scene,
   type SceneRobot,
 } from "./fleet.js";
+export { syntheticMission } from "./mission.js";

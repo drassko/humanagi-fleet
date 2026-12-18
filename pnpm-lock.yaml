@@ -261,6 +261,9 @@ importers:
       '@humanagi/robot-identity':
         specifier: workspace:*
         version: link:../../packages/robot-identity
+      '@humanagi/robot-sim':
+        specifier: workspace:*
+        version: link:../../packages/robot-sim
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.66.0

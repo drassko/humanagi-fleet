@@ -103,7 +103,8 @@ jobs:
   console-stack:
     runs-on: ubuntu-latest
     needs: node
-    timeout-minutes: 25
+    # F-10: the fleet measures add about ten minutes (Offline timing, 120 s online, 50 robots).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6 # version from packageManager in package.json
@@ -121,6 +122,9 @@ jobs:
           mkdir -p ~/.pki/nssdb
           certutil -d sql:$HOME/.pki/nssdb -N --empty-password
           certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n humanagi-dev -i deploy/compose/dev-ca/ca.pem
+      # F-10: the fleet specs register robots through the dev-fleet container.
+      - name: Build the dev-fleet image
+        run: docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build dev-fleet
       - run: pnpm test:stack
         env:
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/deploy/compose/dev-ca/ca.pem
