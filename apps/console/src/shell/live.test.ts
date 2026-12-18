@@ -42,6 +42,8 @@ let refetched: unknown[];
 let reloads: number;
 let logs: string[];
 let client: LiveClient;
+let statuses: string[];
+let siteReloads: (string | null)[];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -50,6 +52,8 @@ beforeEach(() => {
   refetched = [];
   reloads = 0;
   logs = [];
+  statuses = [];
+  siteReloads = [];
   client = new LiveClient({
     queryClient: {
       invalidateQueries: (f?: { queryKey?: unknown }) => {
@@ -68,6 +72,8 @@ beforeEach(() => {
     reload: () => (reloads += 1),
     log: (m: string) => logs.push(m),
     registry: { "test.ping": () => [["ping"]] },
+    onStatus: (s) => statuses.push(s),
+    onSiteReload: (s) => siteReloads.push(s),
   });
 });
 
@@ -85,6 +91,55 @@ function connected(): FakeSocket {
 }
 
 describe("LiveClient", () => {
+  it("reports live on ready and paused when the socket closes (F-10)", () => {
+    client.start();
+    connected();
+    expect(statuses).toEqual(["live"]);
+    last().serverClose(1011);
+    expect(statuses).toEqual(["live", "paused"]);
+  });
+
+  it("reports each site reload: subscribed and revoked by site, resync as null (F-10)", () => {
+    client.watch(SITE_A);
+    client.watch(SITE_B);
+    client.start();
+    const ws = connected();
+    ws.receive({ type: "subscribed", site: SITE_A });
+    ws.receive({ type: "subscribed", site: SITE_B });
+    ws.receive({ type: "revoked", site: SITE_B });
+    ws.receive({ type: "resync" });
+    expect(siteReloads).toEqual([SITE_A, SITE_B, SITE_B, null]);
+  });
+
+  it("passes the whole event to the registry, with its robot ID (F-10)", () => {
+    const seen: unknown[] = [];
+    client.stop();
+    client = new LiveClient({
+      queryClient: {
+        invalidateQueries: () => Promise.resolve(),
+        refetchQueries: () => Promise.resolve(),
+      } as never,
+      context: () => `tenant:${TENANT}`,
+      WebSocketImpl: FakeSocket as never,
+      url: (c) => `wss://console.test/v1/live?context=${c}`,
+      registry: { "robot.state": (e) => (seen.push(e.robotId), []) },
+    });
+    client.watch(SITE_A);
+    client.start();
+    const ws = connected();
+    ws.receive({ type: "subscribed", site: SITE_A });
+    const robotId = "0b000000-0000-4000-8000-000000000001";
+    ws.receive({
+      v: 1,
+      type: "robot.state",
+      tenantId: TENANT,
+      siteId: SITE_A,
+      robotId,
+      at: "2026-12-18T10:00:00Z",
+    });
+    expect(seen).toEqual([robotId]);
+  });
+
   it("connects with the tab's context and subscribes the watched sites on ready", () => {
     client.watch(SITE_A);
     client.start();

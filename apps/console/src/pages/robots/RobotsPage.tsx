@@ -13,6 +13,7 @@ import { canAtSite } from "@humanagi/shared/access";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Plus } from "lucide-react";
 import { useState } from "react";
+import { useWatchSites } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
 import { ShellPage } from "../../shell/states/states";
 import { ApiError, peopleApi, refreshOnForbidden } from "../people-api";
@@ -27,8 +28,8 @@ type Confirm = { kind: "revoke" | "retire"; robot: Robot };
 /**
  * The Robots page (F-07, Technical Plan §10): one site at a time, chosen among
  * the sites where the person may manage robots. Tenant admins also issue and
- * cancel enrollment tokens. The page refetches after its own actions; live
- * refresh comes with F-10.
+ * cancel enrollment tokens. The page refetches after its own actions, and on
+ * robot.certificate.changed for its site (F-10).
  */
 export function RobotsPage() {
   const me = useMe();
@@ -41,6 +42,7 @@ export function RobotsPage() {
   const [chosen, setChosen] = useState<string | null>(null);
   const siteId = chosen ?? sites[0]?.id ?? null;
   const siteName = sites.find((s) => s.id === siteId)?.name ?? "";
+  useWatchSites(siteId === null ? [] : [siteId]);
   const models = useQuery({ queryKey: ["robot-models"], queryFn: () => robotsApi.models() });
   const robots = useQuery({
     queryKey: ["robots", siteId],

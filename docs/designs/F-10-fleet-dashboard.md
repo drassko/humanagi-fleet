@@ -1,7 +1,7 @@
 # F-10 Fleet overview and robot dashboard
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Building (build phases 1–3 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
+*   **Status:** Building (build phases 1–4 done). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1196,6 +1196,32 @@ Built as planned (targets 15–16), with these choices and deviations:
   - the Storybook tests with axe in both themes (224, including the 21 new stories per theme);
   - design-system component tests and the console's 66 unit tests.
 - **The claude.ai original** of the design system needs the same guideline edits (RobotCard, KpiTile, Telemetry, StopButton, the new ProgressBar, and CONTRIBUTING's table); the author makes them by hand.
+
+### Build phase 4: the screens (2026-12-18)
+
+Built as planned (targets 17–19), with these choices and deviations:
+- **New files beyond the plan:**
+  - `pages/fleet/view.ts`: a row's status, task line, alert line and "Updated" text, shared by both screens;
+  - `pages/fleet/use-now.ts`: a 1 s clock for the lease timers and "Updated N s ago";
+  - `pages/robot/stop-prompt.ts` with its test, from build phase 5, because the attention order needs the prompt now. Phase 5 uses it as is.
+- **The live client in tests.** `LiveProvider` takes a `createClient` factory, and the router passes it on (`createLiveClient`). `renderApp` passes `test/fake-live.ts`, which opens no socket and lets a test report a status, reload a site or deliver an event.
+- **`LiveProvider`:**
+  - counts watches per site and passes one watch per site to the client, so a page's watch made before the client exists is kept;
+  - `watch` is stable, so a status change resubscribes nothing;
+  - the live client reports "paused" on every close, and "live" on ready.
+- **Child routes** are siblings of their feature's route under the shell, so the fleet page is not the dashboard's layout. A child's path must be under its feature's path, and child paths count in the duplicate check. The nav highlights Fleet on `/fleet/…` by its existing prefix rule.
+- **Each card's row** is a query of its own (`useQueries` over `["fleet-robot", id]`, never stale until invalidated). The fleet read fills every row, so the page counts and orders from the rows the live events refresh.
+- **The re-read** uses TanStack Query's `refetchInterval` (20 s), which pauses while the tab is hidden.
+- **`PageHeading`** gains a `display` option, for screen 01's display-size title (CLAUDE.md §20.2).
+- **The site selector** is a `Field` labelled "Site" around `Select`, which takes no `aria-label` of its own.
+- **The keyboard spec** starts its Tab walk from the body, because Fleet's controls follow the focused heading. The shell specs whose persona lands on Fleet (`states`, `keyboard`, `theme`) use `e2e/support/fleet.ts`; `sites`, `users` and `tenants` open their own pages and needed no change.
+- **The Robots page** watches its site; a certificate change reloads its list.
+- **Checks:**
+  - lint, typecheck, `check:docs`, `check:migrations`, `check:audit-migrations`, `check:live` and `check:workspaces`;
+  - unit tests (console 87);
+  - the console's component tests (121, both themes);
+  - the Playwright shell tests (45, rebuilt first);
+  - `test:db` 476 and `test:link` 20. The first `test:link` run failed `telemetry.link.test.ts`'s setup: a robot not online within 20 s right after another suite restarted `robot-link`. The rerun passed; phase 4 changes no server code.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

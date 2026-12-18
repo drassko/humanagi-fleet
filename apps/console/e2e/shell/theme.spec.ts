@@ -6,6 +6,7 @@
  * anything can be drawn — and no other value to appear afterwards.
  */
 import type { Page } from "@playwright/test";
+import { answerFleetApi } from "../support/fleet";
 import { answerMe, expect, test } from "../support/me";
 
 interface Seen {
@@ -43,10 +44,11 @@ test("only the stored theme appears on <html>, also after a reload", async ({ pa
       subtree: true,
     });
   });
+  await answerFleetApi(page);
   await answerMe(page, "operator");
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fleet" })).toBeVisible();
   await expectOnlyTheme(page, "light");
 
   // Switch to dark through the avatar menu; after a reload only dark appears.
@@ -54,6 +56,6 @@ test("only the stored theme appears on <html>, also after a reload", async ({ pa
   await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fleet" })).toBeVisible();
   await expectOnlyTheme(page, "dark");
 });

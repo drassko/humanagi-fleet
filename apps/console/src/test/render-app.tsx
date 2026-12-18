@@ -5,10 +5,12 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import type { ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { FeatureDescriptor } from "../shell/feature";
+import type { CreateLiveClient } from "../shell/LiveProvider";
 import type { MeSource } from "../shell/me";
 import { createAppRouter } from "../shell/router";
 import type { ShellProps } from "../shell/Shell";
 import { ThemeProvider } from "../shell/ThemeProvider";
+import { fakeLive } from "./fake-live";
 
 let mounted: { root: Root; container: HTMLElement } | null = null;
 
@@ -25,7 +27,10 @@ export function renderApp({
   source,
   features = [],
   Shell,
+  live = fakeLive(),
 }: {
+  /** The live client's factory; a fake that opens no socket by default (F-10). */
+  live?: { create: CreateLiveClient };
   path?: string;
   me?: MeResponse;
   source?: MeSource;
@@ -42,6 +47,7 @@ export function renderApp({
     queryClient,
     ...(Shell === undefined ? {} : { Shell }),
     history: createMemoryHistory({ initialEntries: [path] }),
+    createLiveClient: live.create,
   });
   const container = document.createElement("div");
   document.body.append(container);
@@ -54,5 +60,5 @@ export function renderApp({
     </QueryClientProvider>,
   );
   mounted = { root, container };
-  return { router, queryClient, container };
+  return { router, queryClient, container, live };
 }

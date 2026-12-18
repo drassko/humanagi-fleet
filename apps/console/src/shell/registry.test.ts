@@ -24,47 +24,51 @@ describe("navFor with the dev preview features", () => {
     return { ids: items.map((i) => i.id), groups: groups.map((g) => [g.label, g.itemIds]) };
   };
 
-  it("shows a tenant admin Sites, then Robots and Users under Admin; no Tenants", () => {
+  it("shows a tenant admin Fleet and Sites, then Robots and Users under Admin; no Tenants", () => {
     expect(nav("tenant-admin")).toEqual({
-      ids: ["sites", "robots", "users"],
+      ids: ["fleet", "sites", "robots", "users"],
       groups: [["Admin", ["robots", "users"]]],
     });
   });
 
   it("shows a site manager the same items (site-level capabilities)", () => {
-    expect(nav("site-manager").ids).toEqual(["sites", "robots", "users"]);
+    expect(nav("site-manager").ids).toEqual(["fleet", "sites", "robots", "users"]);
   });
 
   it("shows the super admin only Tenants", () => {
     expect(nav("super-admin")).toEqual({ ids: ["tenants"], groups: [["Admin", ["tenants"]]] });
   });
 
-  it.each(["operator", "analyst", "viewer", "no-grants", "no-membership"])(
-    "shows %s nothing, and no Admin heading",
-    (id) => {
-      expect(nav(id)).toEqual({ ids: [], groups: [] });
-    },
-  );
+  // F-10: every tenant role views the fleet at its sites.
+  it.each(["operator", "analyst", "viewer"])("shows %s only Fleet, and no Admin heading", (id) => {
+    expect(nav(id)).toEqual({ ids: ["fleet"], groups: [] });
+  });
+
+  it.each(["no-grants", "no-membership"])("shows %s nothing, and no Admin heading", (id) => {
+    expect(nav(id)).toEqual({ ids: [], groups: [] });
+  });
 
   it("orders the main group before Admin, by order within each", () => {
+    const admin = m1Features.find((f) => f.id === "robots")!;
+    const main = m1Features.find((f) => f.id === "sites")!;
     const features: FeatureDescriptor[] = [
       {
-        ...m1Features[1]!,
+        ...admin,
         id: "b",
         path: "/b",
-        nav: { ...m1Features[1]!.nav, order: 2 },
+        nav: { ...admin.nav, order: 2 },
       },
       {
-        ...m1Features[1]!,
+        ...admin,
         id: "a",
         path: "/a",
-        nav: { ...m1Features[1]!.nav, order: 1 },
+        nav: { ...admin.nav, order: 1 },
       },
       {
-        ...m1Features[0]!,
+        ...main,
         id: "m",
         path: "/m",
-        nav: { ...m1Features[0]!.nav, order: 99 },
+        nav: { ...main.nav, order: 99 },
       },
     ];
     expect(navFor(features, me("tenant-admin")).items.map((i) => i.id)).toEqual(["m", "a", "b"]);
@@ -73,12 +77,14 @@ describe("navFor with the dev preview features", () => {
 
 describe("landingPath", () => {
   it("is the first usable item's path", () => {
-    expect(landingPath(m1Features, me("tenant-admin"))).toBe("/sites");
+    // F-10: Fleet is the landing page of every fleet.view holder.
+    expect(landingPath(m1Features, me("tenant-admin"))).toBe("/fleet");
+    expect(landingPath(m1Features, me("operator"))).toBe("/fleet");
     expect(landingPath(m1Features, me("super-admin"))).toBe("/tenants");
   });
 
   it("is null when nothing is usable, so / shows Start", () => {
-    expect(landingPath(m1Features, me("operator"))).toBeNull();
+    expect(landingPath(m1Features, me("no-grants"))).toBeNull();
     expect(landingPath([], me("tenant-admin"))).toBeNull();
   });
 });
@@ -138,6 +144,18 @@ describe("validateFeatures", () => {
 
   it("accepts the preview features", () => {
     expect(() => validateFeatures(m1Features)).not.toThrow();
+  });
+
+  it("rejects a child path outside its feature, or one that repeats a path (F-10)", () => {
+    expect(() =>
+      validateFeatures([{ ...base, children: [{ path: "/elsewhere/$id", load: page }] }]),
+    ).toThrow(/must be under \/x/);
+    expect(() =>
+      validateFeatures([
+        { ...base, children: [{ path: "/x/$id", load: page }] },
+        { ...base, id: "y", path: "/x/$id" },
+      ]),
+    ).toThrow(/Duplicate feature path/);
   });
 
   it("rejects a duplicate id, a duplicate path and an unknown capability", () => {

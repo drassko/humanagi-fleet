@@ -27,14 +27,28 @@ const PROBE_AFTER_FAILURES = 3;
 /** The queries of a site that live events refresh; F-10 keys its fleet queries under it. */
 export const liveSiteKey = (site: string): QueryKey => ["live", "site", site];
 
+/** A parsed live event, as the registry receives it (F-10: the whole event, with robotId and commandId). */
+export type ClientLiveEvent = NonNullable<ReturnType<typeof parseLiveEventClient>>;
+
 /** Which queries an event type refreshes, beyond its site's; F-10 adds entries. */
-export type LiveRegistry = Record<string, (event: { siteId: string }) => QueryKey[]>;
+export type LiveRegistry = Record<string, (event: ClientLiveEvent) => QueryKey[]>;
+
+/** Whether live updates are flowing: "live" after the server's ready, "paused" once the socket closes. */
+export type LiveStatus = "live" | "paused";
 
 export interface LiveClientOptions {
   queryClient: Pick<QueryClient, "invalidateQueries" | "refetchQueries">;
   /** The tab's `X-HF-Context` value (`contextOf(loadedHereNow())`). */
   context: () => string | null;
   registry?: LiveRegistry;
+  /** F-10: called with "live" on ready and "paused" when the socket closes. */
+  onStatus?: (status: LiveStatus) => void;
+  /**
+   * F-10: called when a site's data was reloaded because its subscription was
+   * (re)established or revoked, and with null on a resync (every watched site).
+   * Screens that read across sites (the fleet) reload once per burst.
+   */
+  onSiteReload?: (site: string | null) => void;
   /** For tests. */
   WebSocketImpl?: new (url: string) => WebSocket;
   url?: (context: string) => string;
@@ -170,12 +184,14 @@ export class LiveClient {
         this.backoffMs = MIN_BACKOFF_MS;
         this.ready = true;
         this.toSubscribe = [...this.watched.keys()];
+        this.opts.onStatus?.("live");
         this.pump();
         return;
       case "subscribed":
         if (site !== undefined && this.watched.has(site)) {
           this.subscribed.add(site);
           this.invalidateSite(site);
+          this.opts.onSiteReload?.(site);
         }
         if (site !== undefined) this.answered(site);
         return;
@@ -194,10 +210,12 @@ export class LiveClient {
         if (site !== undefined) {
           this.subscribed.delete(site);
           this.invalidateSite(site);
+          this.opts.onSiteReload?.(site);
         }
         return;
       case "resync":
         for (const s of this.watched.keys()) this.invalidateSite(s);
+        this.opts.onSiteReload?.(null);
         return;
       default: {
         const event = parseLiveEventClient(value);
@@ -212,6 +230,7 @@ export class LiveClient {
 
   private onClose(code: number): void {
     this.resetSubscriptions();
+    this.opts.onStatus?.("paused");
     if (this.stopped) return;
     switch (code) {
       case LIVE_CLOSE.sessionChanged:

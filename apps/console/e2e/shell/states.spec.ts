@@ -2,17 +2,20 @@
  * Every error and access state on the production build, in both themes, with
  * axe (F-02, Goal 5; plan item 63).
  */
+import { answerFleetApi } from "../support/fleet";
 import { answerMe, expect, expectAccessible, test, THEMES } from "../support/me";
 
 for (const theme of THEMES) {
   test.describe(`${theme} theme`, () => {
     test.use({ theme });
 
-    test("the landing page for a tenant persona", async ({ page }) => {
+    // F-10: every tenant role views the fleet, so Fleet is the landing page.
+    test("the landing page for a tenant persona is Fleet", async ({ page }) => {
+      await answerFleetApi(page);
       await answerMe(page, "operator");
       await page.goto("/");
-      await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();
-      await expect(page.getByText("No pages are available yet.")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Fleet" })).toBeVisible();
+      await expect(page).toHaveURL(/\/fleet$/);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expectAccessible(page);
     });
@@ -69,11 +72,12 @@ for (const theme of THEMES) {
       await page.evaluate(() => {
         (window as unknown as { __beforeRetry: boolean }).__beforeRetry = true;
       });
+      await answerFleetApi(page);
       await answerMe(page, "operator");
       const loaded = page.waitForEvent("load");
       await page.getByRole("button", { name: "Retry now" }).click();
       await loaded;
-      await expect(page.getByRole("heading", { level: 1, name: "Start" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Fleet" })).toBeVisible();
       // A new document: the marker set before the retry is gone.
       expect(await page.evaluate(() => "__beforeRetry" in window)).toBe(false);
     });

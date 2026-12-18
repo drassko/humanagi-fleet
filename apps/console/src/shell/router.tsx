@@ -23,6 +23,7 @@ import { useEffect, type ComponentType } from "react";
 import { readLoaded, setLoaded } from "./api";
 import type { FeatureDescriptor } from "./feature";
 import { loadedOf, MeLoadError, meQueryOptions, type MeSource } from "./me";
+import { LiveProvider, type CreateLiveClient } from "./LiveProvider";
 import { buildFeatureRoutes, landingPath, MeContext, NotFound } from "./registry";
 import { signOut } from "./session";
 import { syncSettingsOnLoad } from "./settings";
@@ -49,6 +50,8 @@ export interface AppRouterOptions {
   Shell?: ComponentType<ShellProps>;
   /** A memory history in tests. */
   history?: RouterHistory;
+  /** The live client (F-10); tests pass a fake. */
+  createLiveClient?: CreateLiveClient;
 }
 
 function RouteError({ error }: { error: unknown }) {
@@ -77,6 +80,7 @@ export function createAppRouter({
   queryClient,
   Shell = DefaultShell,
   history,
+  createLiveClient,
 }: AppRouterOptions) {
   const doSignOut = () =>
     void signOut({
@@ -130,9 +134,21 @@ export function createAppRouter({
     if (isUnauthenticated(error)) return <SignedOutPage loaded={readLoaded()} />;
     if (me === undefined) return <LoadingPage />;
     if (accessState(me) === "none") return <NoAccess me={me} onSignOut={doSignOut} />;
+    // F-10: live updates for a tenant session; keyed by tenant, so a switch
+    // stops one client and starts the next. A platform session has none.
+    const tenantId = accessState(me) === "tenant" ? (me.tenant?.id ?? null) : null;
     return (
       <MeContext value={me}>
-        <Outlet />
+        {tenantId === null ? (
+          <Outlet />
+        ) : (
+          <LiveProvider
+            key={tenantId}
+            {...(createLiveClient === undefined ? {} : { createClient: createLiveClient })}
+          >
+            <Outlet />
+          </LiveProvider>
+        )}
       </MeContext>
     );
   }

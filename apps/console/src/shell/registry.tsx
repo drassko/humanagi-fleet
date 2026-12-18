@@ -17,7 +17,7 @@ import {
 } from "@humanagi/shared/access";
 import { createRoute, useNavigate, type AnyRoute } from "@tanstack/react-router";
 import { createContext, lazy, Suspense, useContext, type ComponentType } from "react";
-import type { FeatureDescriptor } from "./feature";
+import type { FeatureChild, FeatureDescriptor } from "./feature";
 import { InShellError, NotFoundPage } from "./states/states";
 
 export { isChunkLoadError } from "./states/states";
@@ -44,12 +44,17 @@ export function validateFeatures(features: readonly FeatureDescriptor[]): void {
   const paths = new Set<string>();
   for (const feature of features) {
     if (ids.has(feature.id)) throw new Error(`Duplicate feature id: ${feature.id}`);
-    if (paths.has(feature.path)) throw new Error(`Duplicate feature path: ${feature.path}`);
     if (!isCapability(feature.capability) && !isPlatformCapability(feature.capability)) {
       throw new Error(`Unknown capability for ${feature.id}: ${String(feature.capability)}`);
     }
     ids.add(feature.id);
-    paths.add(feature.path);
+    for (const path of [feature.path, ...(feature.children ?? []).map((c) => c.path)]) {
+      if (paths.has(path)) throw new Error(`Duplicate feature path: ${path}`);
+      if (path !== feature.path && !path.startsWith(`${feature.path}/`)) {
+        throw new Error(`A child of ${feature.id} must be under ${feature.path}: ${path}`);
+      }
+      paths.add(path);
+    }
   }
 }
 
@@ -85,9 +90,9 @@ export function landingPath(features: readonly FeatureDescriptor[], me: MeRespon
   return visible(features, me)[0]?.path ?? null;
 }
 
-const lazyPages = new WeakMap<FeatureDescriptor, ComponentType>();
+const lazyPages = new WeakMap<FeatureDescriptor | FeatureChild, ComponentType>();
 
-function lazyPage(feature: FeatureDescriptor): ComponentType {
+function lazyPage(feature: FeatureDescriptor | FeatureChild): ComponentType {
   let page = lazyPages.get(feature);
   if (page === undefined) {
     // React.lazy, not lazyRouteComponent (which may reload the page by itself):
@@ -104,11 +109,17 @@ export function NotFound() {
   return <NotFoundPage onGoToLanding={() => void navigate({ to: "/" })} />;
 }
 
-/** A feature's page, or Not found when the person lacks its capability. */
-export function FeaturePage({ feature }: { feature: FeatureDescriptor }) {
+/** A feature's page (or one of its children), or Not found when the person lacks its capability. */
+export function FeaturePage({
+  feature,
+  child,
+}: {
+  feature: FeatureDescriptor;
+  child?: FeatureChild;
+}) {
   const me = useMe();
   if (!consoleCan(me, feature.capability)) return <NotFound />;
-  const Page = lazyPage(feature);
+  const Page = lazyPage(child ?? feature);
   return (
     <Suspense fallback={null}>
       <Page />
@@ -126,12 +137,21 @@ export function buildFeatureRoutes(
   shellRoute: AnyRoute,
 ): AnyRoute[] {
   validateFeatures(features);
-  return features.map((feature) =>
+  return features.flatMap((feature) => [
     createRoute({
       getParentRoute: () => shellRoute,
       path: feature.path,
       component: () => <FeaturePage feature={feature} />,
       errorComponent: RouteError,
     }),
-  );
+    // Children are siblings under the shell, so the parent page is not their layout.
+    ...(feature.children ?? []).map((child) =>
+      createRoute({
+        getParentRoute: () => shellRoute,
+        path: child.path,
+        component: () => <FeaturePage feature={feature} child={child} />,
+        errorComponent: RouteError,
+      }),
+    ),
+  ]);
 }

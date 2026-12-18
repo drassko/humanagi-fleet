@@ -10,4 +10,15 @@ export interface FeatureDescriptor {
   nav: { label: string; icon: LucideIcon; group: "main" | "admin"; order: number };
   /** The page, loaded lazily as its own chunk. */
   load: () => Promise<{ default: ComponentType }>;
+  /**
+   * F-10: pages under this feature, with path parameters and no nav item
+   * (`/fleet/$robotId`). They share the feature's capability gate.
+   */
+  children?: readonly FeatureChild[];
+}
+
+/** A page under a feature: its full path, which may hold `$parameters`, and its page. */
+export interface FeatureChild {
+  path: string;
+  load: () => Promise<{ default: ComponentType }>;
 }

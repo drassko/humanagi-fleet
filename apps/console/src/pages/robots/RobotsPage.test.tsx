@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { productionFeatures } from "../../features";
 import { stubApi } from "../../test/fake-api";
+import { fakeLive } from "../../test/fake-live";
 import { renderApp, unmountApp } from "../../test/render-app";
 
 const persona = (id: string) => {
@@ -111,6 +112,23 @@ for (const theme of ["dark", "light"] as const) {
         .toBeVisible();
       await expect.element(page.getByRole("menuitem", { name: "Move Q-07" })).toBeVisible();
       await expect.element(page.getByRole("menuitem", { name: "Retire Q-07" })).toBeVisible();
+    });
+
+    it("reloads the list when a robot's certificate changes at its site (F-10)", async () => {
+      const api = routes();
+      const live = fakeLive();
+      renderApp({
+        path: "/robots",
+        me: persona("tenant-admin"),
+        features: productionFeatures,
+        live,
+      });
+      await expect.element(page.getByText("Q-07")).toBeVisible();
+      await expect.poll(() => [...live.last().watched.keys()]).toEqual([SITE_A]);
+      const lists = () => api.calls.filter((c) => c.path === `/v1/sites/${SITE_A}/robots`).length;
+      const before = lists();
+      live.last().event({ type: "robot.certificate.changed", siteId: SITE_A, robotId: ROBOT_1 });
+      await expect.poll(lists).toBe(before + 1);
     });
 
     it("never offers a site manager the token actions, and says who issues tokens", async () => {
