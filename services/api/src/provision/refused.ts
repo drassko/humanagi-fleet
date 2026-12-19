@@ -28,6 +28,22 @@ export const REFUSAL_CODES = [
   "account-exists",
   "person-not-found",
   "person-ambiguous",
+  // F-11 (Technical Plan §5.2): only the sensor host commands reach these.
+  "descriptor-invalid",
+  "descriptor-conflict",
+  "descriptor-out-of-order",
+  "descriptor-needs-major",
+  "descriptor-id-not-local",
+  "unknown-type",
+  "unknown-robot-model",
+  "unit-exists",
+  "label-taken",
+  "unit-not-found",
+  "slot-mismatch",
+  "unit-in-kit",
+  "unit-retired",
+  "unit-held",
+  "not-assigned",
 ] as const;
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];
@@ -52,6 +68,21 @@ const MESSAGES: Record<RefusalCode, string> = {
   "account-exists": "The email already has an account that this command did not create",
   "person-not-found": "No person has that email address",
   "person-ambiguous": "Several people have that email address; reset by Keycloak is needed",
+  "descriptor-invalid": "Descriptor not valid",
+  "descriptor-conflict": "Descriptor version already stored with other content",
+  "descriptor-out-of-order": "Descriptor version older than the stored one",
+  "descriptor-needs-major": "Descriptor change needs a new major version",
+  "descriptor-id-not-local": "Descriptor ID must start with local.",
+  "unknown-type": "Sensor type not in the catalogue",
+  "unknown-robot-model": "Robot model code unknown",
+  "unit-exists": "Sensor unit already registered",
+  "label-taken": "Kit label already used",
+  "unit-not-found": "Sensor unit or kit not found",
+  "slot-mismatch": "Sensor unit does not fit that slot",
+  "unit-in-kit": "Sensor unit already in a kit",
+  "unit-retired": "Sensor unit or kit retired",
+  "unit-held": "Kit held by a tenant",
+  "not-assigned": "Kit not held by a tenant",
 };
 
 /** The plain message of a refusal code (the console shows it as the problem's detail). */
@@ -62,10 +93,17 @@ export function refusalMessage(code: RefusalCode): string {
 export class ProvisionRefused extends Error {
   override name = "ProvisionRefused";
   readonly code: RefusalCode;
+  /** Lines the command line prints after the hint (F-11: error pointers, reasons, the slot). */
+  readonly details: readonly string[];
 
-  constructor(code: RefusalCode, message?: string, options?: ErrorOptions) {
+  constructor(
+    code: RefusalCode,
+    message?: string,
+    options?: ErrorOptions & { details?: readonly string[] },
+  ) {
     super(message ?? MESSAGES[code], options);
     this.code = code;
+    this.details = options?.details ?? [];
   }
 }
 

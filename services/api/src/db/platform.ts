@@ -249,7 +249,8 @@ export async function insertTenant(q: Query, name: string, orgId: string): Promi
   return id;
 }
 
-function hasHint(err: unknown, hint: string): boolean {
+/** True for a `P0001` raised with this `humanagi:` hint. */
+export function hasHint(err: unknown, hint: string): boolean {
   if (typeof err !== "object" || err === null) return false;
   const e = err as { code?: unknown; hint?: unknown };
   return e.code === "P0001" && e.hint === hint;

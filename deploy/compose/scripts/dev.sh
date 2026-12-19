@@ -37,5 +37,13 @@ elif [ "$rc" -ne 0 ]; then
   echo "pnpm dev: realm-provision failed (exit $rc)." >&2
   exit "$rc"
 fi
+# The launch sensor descriptors (F-11, Technical Plan §5). All-or-nothing; a
+# refusal stops here with the reason (the F-29 upgrade does the same).
+rc=0
+"${compose[@]}" run --rm -T provision catalogue:import || rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "pnpm dev: catalogue:import failed (exit $rc)." >&2
+  exit "$rc"
+fi
 port=$(grep '^HTTPS_PORT=' .env | cut -d= -f2)
 echo "Dev stack is up: https://localhost:${port}/ (console; Keycloak: https://localhost:${port}/auth/, API: https://localhost:${port}/v1/health). The dev CA certificate is deploy/compose/dev-ca/ca.pem."

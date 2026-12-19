@@ -41,6 +41,7 @@ const BY_KIND: Record<string, ValidateFunction> = {
   SensorPlatformType: compiled(platformSchema.$id),
 };
 const SNAPSHOT = compiled(snapshotSchema.$id);
+const CALIBRATION = compiled(`${snapshotSchema.$id}#/$defs/calibration`);
 
 function fromAjv(errors: ErrorObject[] | null | undefined): Issue[] {
   return (errors ?? []).map((e) => ({
@@ -82,6 +83,12 @@ export function validateDescriptor(doc: unknown): ValidationResult {
 export function validateSnapshot(snapshot: unknown): ValidationResult {
   const ok = SNAPSHOT(snapshot);
   return { ok, errors: ok ? [] : fromAjv(SNAPSHOT.errors), warnings: [] };
+}
+
+/** Validates a sensor unit's calibration metadata (§4.1; the snapshot's `calibration`). */
+export function validateCalibration(calibration: unknown): ValidationResult {
+  const ok = CALIBRATION(calibration);
+  return { ok, errors: ok ? [] : fromAjv(CALIBRATION.errors), warnings: [] };
 }
 
 /** Check 4: every pointer resolves; a null vendor or model is listed. */

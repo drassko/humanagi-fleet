@@ -39,6 +39,7 @@
     "@humanagi/db": "workspace:*",
     "@humanagi/proto": "workspace:*",
     "@humanagi/robot-identity": "workspace:*",
+    "@humanagi/sensor-schema": "workspace:*",
     "@humanagi/shared": "workspace:*",
     "fastify": "catalog:",
     "fastify-plugin": "catalog:",

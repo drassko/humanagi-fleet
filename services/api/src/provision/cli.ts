@@ -15,7 +15,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@humanagi/shared";
-import { loadProvisionConfig } from "../config.js";
+import { LAUNCH_DESCRIPTORS_DIR } from "@humanagi/sensor-schema/node";
+import { loadPlatformDbConfig, loadProvisionConfig } from "../config.js";
 import { createPlatformDb, type PlatformContext } from "../db/platform.js";
 import { clientCredentialsToken, KeycloakAdmin, KeycloakError } from "../keycloak/admin-client.js";
 import { PROVISIONER_CLIENT, REALM } from "../keycloak/realm/spec.js";
@@ -28,47 +29,84 @@ import {
   type RefusalCode,
   type TenantIssued,
 } from "./service.js";
+import { runSensorCommand, SENSOR_COMMANDS, type SensorCommand } from "./sensors.js";
 
-export const COMMANDS: readonly CliCommand[] = [
+export const COMMANDS: readonly (CliCommand | SensorCommand)[] = [
   "platform:create-super-admin",
   "tenant:create",
   "person:reset-credentials",
   "tenant:set-email-domains",
+  ...SENSOR_COMMANDS,
 ];
 
-const FLAGS: Record<CliCommand, readonly string[]> = {
-  "platform:create-super-admin": ["email", "first-name", "last-name"],
-  "tenant:create": [
-    "name",
-    "alias",
-    "admin-email",
-    "admin-first-name",
-    "admin-last-name",
-    "email-domains",
-  ],
-  "person:reset-credentials": ["email"],
-  "tenant:set-email-domains": ["alias", "email-domains"],
+/** A command's flags (F-11): required, optional, repeatable, and groups of which exactly one is given. */
+interface FlagSpec {
+  required: readonly string[];
+  optional?: readonly string[];
+  repeatable?: readonly string[];
+  oneOf?: readonly (readonly string[])[];
+}
+
+const FLAGS: Record<CliCommand | SensorCommand, FlagSpec> = {
+  "platform:create-super-admin": { required: ["email", "first-name", "last-name"] },
+  "tenant:create": {
+    required: [
+      "name",
+      "alias",
+      "admin-email",
+      "admin-first-name",
+      "admin-last-name",
+      "email-domains",
+    ],
+  },
+  "person:reset-credentials": { required: ["email"] },
+  "tenant:set-email-domains": { required: ["alias", "email-domains"] },
+  "catalogue:import": { required: [], optional: ["file", "performed-by"] },
+  "sensor:register-unit": {
+    required: ["type"],
+    optional: ["calibration", "performed-by"],
+    oneOf: [["serial", "asset-tag"]],
+  },
+  "sensor:register-kit": {
+    required: ["type", "label"],
+    optional: ["performed-by"],
+    repeatable: ["member"],
+  },
+  "sensor:assign": { required: ["kit", "tenant"], optional: ["performed-by"] },
+  "sensor:withdraw": { required: ["kit"], optional: ["performed-by"] },
+  "sensor:retire": { required: [], optional: ["performed-by"], oneOf: [["sensor-unit", "kit"]] },
+  "sensor:list": { required: [] },
 };
+
+/** Flags whose only value is `-`, standard input. */
+const STDIN_FLAGS = new Set(["file", "calibration"]);
 
 /** Printed with every command that sets email domains (F-31 decision 19). */
 export const DOMAIN_REMINDER =
   "List only email domains the customer owns: anyone with an address there can be invited as a new account.";
 
 export interface ParsedArgs {
-  command: CliCommand;
-  values: Record<string, string>;
+  command: CliCommand | SensorCommand;
+  values: Record<string, string | string[]>;
   json: boolean;
 }
 
 /** Parses `<command> --flag value … [--json]`; returns a usage message on error. */
 export function parseArgs(argv: readonly string[]): ParsedArgs | string {
   const args = argv.filter((a) => a !== "--");
-  const command = args[0] as CliCommand | undefined;
+  const command = args[0] as CliCommand | SensorCommand | undefined;
   if (command === undefined || !COMMANDS.includes(command)) {
     return `Usage: provision <${COMMANDS.join(" | ")}> --flag value …`;
   }
-  const wanted = FLAGS[command];
-  const values: Record<string, string> = {};
+  const spec = FLAGS[command];
+  const repeatable = spec.repeatable ?? [];
+  const wanted = [
+    ...spec.required,
+    ...(spec.optional ?? []),
+    ...repeatable,
+    ...(spec.oneOf ?? []).flat(),
+  ];
+  const values: Record<string, string | string[]> = {};
   let json = false;
   for (let i = 1; i < args.length; i += 1) {
     const flag = args[i] ?? "";
@@ -81,11 +119,26 @@ export function parseArgs(argv: readonly string[]): ParsedArgs | string {
     if (!wanted.includes(name) || value === undefined || value.startsWith("--")) {
       return `Unknown or incomplete argument: ${flag}. ${command} takes ${wanted.map((w) => `--${w}`).join(" ")}`;
     }
-    values[name] = value;
+    if (STDIN_FLAGS.has(name) && value !== "-") {
+      return `--${name} takes - (standard input)`;
+    }
+    if (repeatable.includes(name)) {
+      const list = values[name];
+      values[name] = Array.isArray(list) ? [...list, value] : [value];
+    } else if (values[name] !== undefined) {
+      return `--${name} is given twice`;
+    } else {
+      values[name] = value;
+    }
     i += 1;
   }
-  const missing = wanted.filter((w) => values[w] === undefined);
+  const missing = spec.required.filter((w) => values[w] === undefined);
   if (missing.length > 0) return `${command} needs ${missing.map((m) => `--${m}`).join(" ")}`;
+  for (const group of spec.oneOf ?? []) {
+    if (group.filter((g) => values[g] !== undefined).length !== 1) {
+      return `${command} needs exactly one of ${group.map((g) => `--${g}`).join(" ")}`;
+    }
+  }
   return { command, values, json };
 }
 
@@ -154,8 +207,27 @@ const HINTS: Partial<Record<RefusalCode, string>> = {
   "tenant-not-found": "No tenant has that --alias.",
 };
 
-export function explain(err: unknown): string {
-  if (err instanceof ProvisionRefused) return HINTS[err.code] ?? err.message;
+/** F-11 (Technical Plan §5.2): the sensor commands' hints, where they differ or add one. */
+const SENSOR_HINTS: Partial<Record<RefusalCode, string>> = {
+  "tenant-not-found": "No tenant has that --tenant ID.",
+  "descriptor-conflict":
+    "That version is stored with other content. Give the file a new minor or major version.",
+  "descriptor-id-not-local":
+    "Operator descriptor IDs start with local. (IDs without it belong to releases).",
+  "unknown-type": "Sensor type not in the catalogue. Run sensor:list.",
+  "label-taken": "Kit label already used. Choose another --label.",
+  "unit-not-found": "Sensor unit or kit not found. Run sensor:list.",
+  "unit-in-kit": "Sensor unit already in a kit. Retire that kit first.",
+  "unit-held": "Kit held by a tenant. Withdraw it first.",
+};
+
+export function explain(err: unknown, command?: string): string {
+  if (err instanceof ProvisionRefused) {
+    const sensor =
+      command !== undefined && (SENSOR_COMMANDS as readonly string[]).includes(command);
+    const head = (sensor ? SENSOR_HINTS[err.code] : undefined) ?? HINTS[err.code] ?? err.message;
+    return [head, ...err.details.map((d) => `  ${d}`)].join("\n");
+  }
   if (err instanceof KeycloakError) {
     if (err.status === 0)
       return "Keycloak cannot be reached. Is the stack running? Run `pnpm dev`.";
@@ -171,6 +243,9 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (typeof parsed === "string") {
     console.error(parsed);
     return 2;
+  }
+  if ((SENSOR_COMMANDS as readonly string[]).includes(parsed.command)) {
+    return runSensorCli(parsed.command as SensorCommand, parsed.values, parsed.json);
   }
   const cfg = loadProvisionConfig(process.env);
   // One lock connection: tenant:create takes the alias lock (F-39).
@@ -190,7 +265,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     codeTtlS: cfg.codeTtlS,
     logger,
   });
-  const v = parsed.values;
+  const v = parsed.values as Record<string, string>;
   const ctx: PlatformContext = {
     requestId: `cli:${parsed.command}:${randomUUID()}`,
     actor: { kind: "system" },
@@ -238,11 +313,43 @@ export async function main(argv: readonly string[]): Promise<number> {
     print(issued, parsed.json);
     return 0;
   } catch (err) {
-    console.error(`${parsed.command}: ${explain(err)}`);
+    console.error(`${parsed.command}: ${explain(err, parsed.command)}`);
     return err instanceof ProvisionRefused ? 1 : 2;
   } finally {
     await platformDb.close();
   }
+}
+
+/** Runs a sensor command (F-11): the platform login only, no Keycloak. */
+async function runSensorCli(
+  command: SensorCommand,
+  values: Record<string, string | string[]>,
+  json: boolean,
+): Promise<number> {
+  const platformDb = createPlatformDb(loadPlatformDbConfig(process.env), { max: 1 });
+  const stdin = values["file"] === "-" || values["calibration"] === "-" ? await readStdin() : "";
+  try {
+    await runSensorCommand(command, values, {
+      platformDb,
+      stdin,
+      out: (line) => console.log(line),
+      requestId: `cli:${command}:${randomUUID()}`,
+      descriptorsDir: LAUNCH_DESCRIPTORS_DIR,
+      json,
+    });
+    return 0;
+  } catch (err) {
+    console.error(`${command}: ${explain(err, command)}`);
+    return err instanceof ProvisionRefused ? 1 : 2;
+  } finally {
+    await platformDb.close();
+  }
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 // process.exit: the HTTP agent keeps idle connections open.

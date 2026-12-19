@@ -256,6 +256,11 @@ export const BROKER_DB_CONNECTIONS = 4;
 /** The broker's lock pool, separate so a held lock never starves the transactions. */
 export const BROKER_LOCK_CONNECTIONS = 2;
 
+/** The platform login alone (F-11): the sensor host commands need no Keycloak. */
+export function loadPlatformDbConfig(env: Env): DbConfig {
+  return dbFromEnv(env, "humanagi_platform", "PLATFORM_DB_PASSWORD");
+}
+
 export function loadProvisionConfig(env: Env): ProvisionConfig {
   return {
     db: dbFromEnv(env, "humanagi_platform", "PLATFORM_DB_PASSWORD"),

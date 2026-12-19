@@ -112,6 +112,22 @@ export const REFUSAL_STATUS: Record<RefusalCode, number> = {
   "account-exists": 422,
   "person-not-found": 422,
   "person-ambiguous": 422,
+  // F-11: only the sensor host commands reach these; the broker never should.
+  "descriptor-invalid": 422,
+  "descriptor-conflict": 422,
+  "descriptor-out-of-order": 422,
+  "descriptor-needs-major": 422,
+  "descriptor-id-not-local": 422,
+  "unknown-type": 422,
+  "unknown-robot-model": 422,
+  "unit-exists": 422,
+  "label-taken": 422,
+  "unit-not-found": 422,
+  "slot-mismatch": 422,
+  "unit-in-kit": 422,
+  "unit-retired": 422,
+  "unit-held": 422,
+  "not-assigned": 422,
 };
 
 /** Seconds a client waits before retrying when the lock pool is full. */

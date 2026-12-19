@@ -53,6 +53,13 @@ const Command = Type.Union([
   Type.Literal("tenant:set-email-domains"),
   Type.Literal("console:create-tenant"),
   Type.Literal("console:invite-tenant-admin"),
+  // F-11 (Technical Plan §5): the sensor host commands. `sensor:list` writes nothing.
+  Type.Literal("catalogue:import"),
+  Type.Literal("sensor:register-unit"),
+  Type.Literal("sensor:register-kit"),
+  Type.Literal("sensor:assign"),
+  Type.Literal("sensor:withdraw"),
+  Type.Literal("sensor:retire"),
 ]);
 /** The single type for an audit source (`details.command`). */
 export type CommandSource = Static<typeof Command>;
@@ -139,6 +146,23 @@ const Invitation = Type.Object(
   },
   { additionalProperties: false },
 );
+
+/** F-11 (Technical Plan §8): sensor descriptors, units and kits. */
+const DescriptorId = Type.String({ pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 100 });
+const DescriptorVersion = Type.String({ pattern: "^[0-9]+\\.[0-9]+$" });
+const Sha256 = Type.String({ pattern: "^[0-9a-f]{64}$" });
+const Origin = Type.Union([Type.Literal("release"), Type.Literal("operator")]);
+const IdentifierKind = Type.Union([Type.Literal("vendor_serial"), Type.Literal("asset_tag")]);
+const KitLabel = Type.String({ minLength: 1, maxLength: 64 });
+const Major = Type.Integer({ minimum: 1 });
+const MemberCount = Type.Integer({ minimum: 0, maximum: 16 });
+/** The one free-text field: a host command's `--performed-by` label (never an identity). */
+const PerformedBy = Type.String({ minLength: 1, maxLength: 100 });
+const DetachReason = Type.Union([
+  Type.Literal("detached"),
+  Type.Literal("robot_retired"),
+  Type.Literal("platform_withdrawn"),
+]);
 
 export const AUDIT_ACTIONS = {
   // Row 1 of every chain. A tenant chain records the platform row that opened it.
@@ -419,6 +443,115 @@ export const AUDIT_ACTIONS = {
         error_reason: Type.Optional(ErrorReasonName),
         error_since: Type.Optional(IsoTime),
       },
+      { additionalProperties: false },
+    ),
+  },
+  // F-11 (Technical Plan §8). Platform rows come from the sensor host commands
+  // (actor `system`); `assigned` and `withdrawn` are also written on the
+  // tenant's chain by the platform functions, with `platform_seq` naming the
+  // platform row. One details object serves both chains.
+  "sensors.descriptor.imported": {
+    targetKind: "sensor_descriptor",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        command: Command,
+        id: DescriptorId,
+        version: DescriptorVersion,
+        origin: Origin,
+        sha256: Sha256,
+        performed_by: Type.Optional(PerformedBy),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.unit.registered": {
+    targetKind: "sensor_unit",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        command: Command,
+        type_id: DescriptorId,
+        type_major: Major,
+        identifier_kind: IdentifierKind,
+        performed_by: Type.Optional(PerformedBy),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.unit.retired": {
+    targetKind: "sensor_unit",
+    stages: ["done"],
+    details: Type.Object(
+      { command: Command, performed_by: Type.Optional(PerformedBy) },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.platform_unit.registered": {
+    targetKind: "sensor_platform_unit",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        command: Command,
+        type_id: DescriptorId,
+        type_major: Major,
+        label: KitLabel,
+        member_count: MemberCount,
+        performed_by: Type.Optional(PerformedBy),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.platform_unit.retired": {
+    targetKind: "sensor_platform_unit",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        command: Command,
+        released_members: MemberCount,
+        performed_by: Type.Optional(PerformedBy),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.platform_unit.assigned": {
+    targetKind: "sensor_platform_unit",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        command: Type.Optional(Command),
+        tenant_id: Type.Optional(Uuid),
+        performed_by: Type.Optional(PerformedBy),
+        assignment_id: Type.Optional(Uuid),
+        platform_seq: Type.Optional(Digits),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.platform_unit.withdrawn": {
+    targetKind: "sensor_platform_unit",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        command: Type.Optional(Command),
+        tenant_id: Type.Optional(Uuid),
+        performed_by: Type.Optional(PerformedBy),
+        assignment_id: Type.Optional(Uuid),
+        platform_seq: Type.Optional(Digits),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "sensors.platform_unit.attached": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object({ assignment_id: Uuid, site_id: Uuid }, { additionalProperties: false }),
+  },
+  "sensors.platform_unit.detached": {
+    targetKind: "robot",
+    stages: ["done"],
+    details: Type.Object(
+      { assignment_id: Uuid, reason: DetachReason },
       { additionalProperties: false },
     ),
   },

@@ -17,6 +17,7 @@ import {
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
 import { connect, dbConfig, expectSqlState, tenantTables } from "./support/connections.js";
+import { seedSensorKits } from "./support/sensors.js";
 
 let superuser: pg.Client;
 let platform: pg.Client;
@@ -46,6 +47,7 @@ beforeEach(async () => {
   await seedPresence(superuser, seed);
   await seedCommands(superuser, seed);
   await seedTelemetry(superuser, seed);
+  await seedSensorKits(platform, superuser, db, seed);
 });
 
 /**
@@ -78,6 +80,9 @@ const NO_DELETE = new Set([
   "robot_presence",
   "commands",
   "telemetry_samples",
+  // F-11: assignments and attachments are history; tenants only read them.
+  "sensor_platform_assignments",
+  "sensor_attachments",
 ]);
 
 /**
@@ -85,7 +90,14 @@ const NO_DELETE = new Set([
  * writes presence and moves command states). An UPDATE on them is refused
  * outright (42501).
  */
-const NO_UPDATE = new Set(["robot_presence", "commands", "telemetry_samples"]);
+const NO_UPDATE = new Set([
+  "robot_presence",
+  "commands",
+  "telemetry_samples",
+  // F-11: the platform and tenant definer functions write them.
+  "sensor_platform_assignments",
+  "sensor_attachments",
+]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {
   return db.tx(

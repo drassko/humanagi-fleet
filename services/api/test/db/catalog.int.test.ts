@@ -374,9 +374,121 @@ describe("catalog and roles", () => {
     expect(result.rows.map((r) => r.grant)).toEqual([
       ...rw("robot_certificates"),
       ...rw("robot_enrollment_tokens"),
+      // F-11: the descriptor import checks a kit type's robot models.
+      "robot_models:humanagi_platform:SELECT",
       "robot_models:humanagi_tenant_rw:SELECT",
       ...rw("robots"),
     ]);
+  });
+
+  // F-11 (Technical Plan §4): the sensor catalogue, units, kits, assignments and attachments.
+  it("grants on the F-11 tables are exactly the designed ones", async () => {
+    const tables = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND c.relname LIKE 'sensor\\_%'
+         AND r.rolname <> 'humanagi_owner'`,
+    );
+    const platformRw = (t: string) =>
+      ["INSERT", "SELECT"].map((p) => `${t}:humanagi_platform:${p}`);
+    expect(tables.rows.map((r) => r.grant).sort()).toEqual([
+      "sensor_attachments:humanagi_tenant_rw:SELECT",
+      ...platformRw("sensor_descriptors"),
+      "sensor_descriptors:humanagi_tenant_rw:SELECT",
+      "sensor_platform_assignments:humanagi_tenant_rw:SELECT",
+      ...platformRw("sensor_platform_unit_members"),
+      ...platformRw("sensor_platform_units"),
+      ...platformRw("sensor_units"),
+    ]);
+    const columns = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || '.' || at.attname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_attribute at JOIN pg_class c ON c.oid = at.attrelid
+       CROSS JOIN LATERAL aclexplode(at.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND c.relname LIKE 'sensor\\_%'`,
+    );
+    expect(columns.rows.map((r) => r.grant).sort()).toEqual([
+      "sensor_platform_unit_members.released_at:humanagi_platform:UPDATE",
+      "sensor_platform_units.retired_at:humanagi_platform:UPDATE",
+      "sensor_units.retired_at:humanagi_platform:UPDATE",
+    ]);
+  });
+
+  it("the F-11 functions are definers with a fixed search_path and their designed grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND (p.proname LIKE 'sensor\\_%' OR p.proname LIKE '%sensor\\_kit')
+       ORDER BY p.proname`,
+    );
+    expect(result.rows).toEqual([
+      {
+        proname: "attach_sensor_kit",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_tenant_rw"],
+      },
+      {
+        proname: "detach_sensor_kit",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_tenant_rw"],
+      },
+      {
+        proname: "platform_assign_sensor_kit",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_platform"],
+      },
+      {
+        proname: "platform_withdraw_sensor_kit",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_platform"],
+      },
+      {
+        proname: "sensor_attachments_end_on_retire",
+        prosecdef: true,
+        search_path: true,
+        grantees: [],
+      },
+      {
+        proname: "sensor_attachments_refuse_reopen",
+        prosecdef: false,
+        search_path: true,
+        grantees: [],
+      },
+      { proname: "sensor_check_anchor", prosecdef: true, search_path: true, grantees: [] },
+      {
+        proname: "sensor_descriptors_refuse_change",
+        prosecdef: false,
+        search_path: true,
+        grantees: [],
+      },
+      {
+        proname: "sensor_members_refuse_while_held",
+        prosecdef: false,
+        search_path: true,
+        grantees: [],
+      },
+    ]);
+    for (const fn of ["platform_assign_sensor_kit", "platform_withdraw_sensor_kit"]) {
+      const provisioner = await superuser.query<{ ok: boolean }>(
+        `SELECT has_function_privilege('humanagi_provisioner', p.oid, 'EXECUTE') AS ok
+         FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND p.proname = $1`,
+        [fn],
+      );
+      expect(provisioner.rows[0]?.ok, fn).toBe(false);
+    }
   });
 
   it("app.robot_current_certificates is a definer for humanagi_robot_gateway only", async () => {

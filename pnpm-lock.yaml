@@ -577,6 +577,9 @@ importers:
       '@humanagi/robot-identity':
         specifier: workspace:*
         version: link:../../packages/robot-identity
+      '@humanagi/sensor-schema':
+        specifier: workspace:*
+        version: link:../../packages/sensor-schema
       '@humanagi/shared':
         specifier: workspace:*
         version: link:../../packages/shared

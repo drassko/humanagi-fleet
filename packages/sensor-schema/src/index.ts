@@ -11,6 +11,7 @@ export {
 } from "./parse.js";
 export {
   covered,
+  validateCalibration,
   validateDescriptor,
   validateSnapshot,
   type Issue,

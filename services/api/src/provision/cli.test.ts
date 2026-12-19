@@ -104,3 +104,57 @@ describe("parseArgs", () => {
     ).toMatchObject({ command: "tenant:create", json: true });
   });
 });
+
+describe("parseArgs: sensor commands (F-11)", () => {
+  it("collects a repeated --member", () => {
+    expect(
+      parseArgs([
+        "sensor:register-kit",
+        "--type",
+        "humanagi.a2w-inspection-kit",
+        "--label",
+        "Kit 1",
+        "--member",
+        "thermal=a",
+        "--member",
+        "visual=b",
+      ]),
+    ).toEqual({
+      command: "sensor:register-kit",
+      values: {
+        type: "humanagi.a2w-inspection-kit",
+        label: "Kit 1",
+        member: ["thermal=a", "visual=b"],
+      },
+      json: false,
+    });
+  });
+
+  it("takes --file - and refuses any other value", () => {
+    expect(parseArgs(["catalogue:import", "--file", "-"])).toMatchObject({ values: { file: "-" } });
+    expect(parseArgs(["catalogue:import", "--file", "x.yaml"])).toBe(
+      "--file takes - (standard input)",
+    );
+    expect(parseArgs(["catalogue:import"])).toMatchObject({ values: {} });
+  });
+
+  it("needs exactly one of a one-of group", () => {
+    expect(parseArgs(["sensor:register-unit", "--type", "t.x"])).toBe(
+      "sensor:register-unit needs exactly one of --serial --asset-tag",
+    );
+    expect(
+      parseArgs(["sensor:register-unit", "--type", "t.x", "--serial", "1", "--asset-tag", "2"]),
+    ).toBe("sensor:register-unit needs exactly one of --serial --asset-tag");
+    expect(parseArgs(["sensor:retire"])).toBe(
+      "sensor:retire needs exactly one of --sensor-unit --kit",
+    );
+    expect(parseArgs(["sensor:retire", "--kit", "K"])).toMatchObject({ values: { kit: "K" } });
+  });
+
+  it("refuses an unknown flag and a repeated single flag", () => {
+    expect(parseArgs(["sensor:list", "--kit", "K"])).toMatch(
+      /^Unknown or incomplete argument: --kit/,
+    );
+    expect(parseArgs(["sensor:withdraw", "--kit", "A", "--kit", "B"])).toBe("--kit is given twice");
+  });
+});

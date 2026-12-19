@@ -132,6 +132,22 @@ const REFUSAL_PROBLEM: Record<RefusalCode, ProblemSlug | Record<Route, ProblemSl
   "account-exists": null,
   "person-not-found": null,
   "person-ambiguous": null,
+  // F-11: only the sensor host commands reach these.
+  "descriptor-invalid": null,
+  "descriptor-conflict": null,
+  "descriptor-out-of-order": null,
+  "descriptor-needs-major": null,
+  "descriptor-id-not-local": null,
+  "unknown-type": null,
+  "unknown-robot-model": null,
+  "unit-exists": null,
+  "label-taken": null,
+  "unit-not-found": null,
+  "slot-mismatch": null,
+  "unit-in-kit": null,
+  "unit-retired": null,
+  "unit-held": null,
+  "not-assigned": null,
 };
 
 /** The problem a refusal answers on `route`. */

@@ -317,6 +317,19 @@ export const rowBuilders: Record<
     sql: `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame) VALUES ($1, $2, now(), 'unknown')`,
     params: [tenantId, tenantOf(seed, tenantId).robotId],
   }),
+  // F-11: the platform functions write assignments and the tenant functions
+  // attachments; api's tenant role only reads both, so these INSERTs are
+  // refused for any tenant (42501), as the test expects.
+  sensor_platform_assignments: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.sensor_platform_assignments (tenant_id, platform_unit_id, snapshot)
+          VALUES ($1, gen_random_uuid(), '{}') RETURNING id`,
+    params: [tenantId],
+  }),
+  sensor_attachments: (seed, tenantId) => ({
+    sql: `INSERT INTO app.sensor_attachments (tenant_id, assignment_id, robot_id, attached_by)
+          VALUES ($1, gen_random_uuid(), $2, $3) RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId, seed.persons.p1],
+  }),
 };
 
 /** One synthetic telemetry sample per seeded robot (F-08), written as the superuser. */
