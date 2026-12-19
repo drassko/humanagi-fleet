@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { CacheState } from "./certs/cache.js";
+import type { CacheState } from "@humanagi/robot-identity/cache";
 import { startReadiness } from "./ready.js";
 
 const HEALTHCHECK = new URL("../healthcheck.mjs", import.meta.url).pathname;

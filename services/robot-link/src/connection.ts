@@ -9,7 +9,7 @@ import { status, type ServerDuplexStream } from "@grpc/grpc-js";
 import type { CommandAck, Envelope, Pose } from "@humanagi/proto";
 import type { SupportedCommand } from "@humanagi/db";
 import type { Logger } from "@humanagi/shared";
-import type { PeerIdentity } from "./certs/identity.js";
+import type { PeerIdentity } from "@humanagi/robot-identity/peer";
 import {
   snapshotFields,
   supportedCommands,

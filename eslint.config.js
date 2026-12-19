@@ -246,6 +246,8 @@ export default tseslint.config(
       "packages/db/src/core.ts",
       "packages/db/src/audited-tx.ts",
       "packages/db/src/robot-link.ts",
+      // F-12: ingest's named exempt writes (ADR-0044 note).
+      "packages/db/src/ingest.ts",
     ],
     rules: {
       "no-restricted-syntax": [
@@ -257,9 +259,9 @@ export default tseslint.config(
       ],
     },
   },
-  // robot-link (F-08): never its own auditExempt or audit SQL (ADR-0044).
+  // robot-link (F-08) and ingest (F-12): never their own auditExempt or audit SQL (ADR-0044).
   {
-    files: ["services/robot-link/**/*.ts"],
+    files: ["services/robot-link/**/*.ts", "services/ingest/**/*.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",

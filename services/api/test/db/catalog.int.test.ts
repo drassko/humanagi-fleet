@@ -12,10 +12,14 @@ interface Gap {
 }
 
 const RUNTIME_ROLES =
-  "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link', 'humanagi_robot_link_rw')";
+  "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link', 'humanagi_robot_link_rw', 'humanagi_ingest', 'humanagi_ingest_rw')";
 
 /** Tenant tables robot-link writes (F-08): their policy also names humanagi_robot_link_rw. */
 const ROBOT_LINK_TABLES = "('robot_presence', 'commands', 'telemetry_samples')";
+
+/** Tenant tables ingest writes (F-12 §5), and those it reads to resolve a run's kit (§3): their policy also names humanagi_ingest_rw. */
+const INGEST_TABLES =
+  "('mission_runs', 'run_manifests', 'captures', 'run_skips', 'upload_files', 'upload_chunks', 'upload_refusals', 'analysis_ready', 'robots', 'sensor_attachments', 'sensor_platform_assignments')";
 
 const TENANT_TABLES = `
   SELECT c.oid, c.relname, c.relrowsecurity, c.relforcerowsecurity
@@ -68,7 +72,8 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
              IS DISTINCT FROM
              (SELECT array_agg(oid ORDER BY oid) FROM pg_roles
               WHERE rolname IN ('humanagi_tenant_rw', 'humanagi_owner')
-                 OR (rolname = 'humanagi_robot_link_rw' AND t.relname IN ${ROBOT_LINK_TABLES}))
+                 OR (rolname = 'humanagi_robot_link_rw' AND t.relname IN ${ROBOT_LINK_TABLES})
+                 OR (rolname = 'humanagi_ingest_rw' AND t.relname IN ${INGEST_TABLES}))
        UNION ALL
        SELECT 'app.' || t.relname, 'tenant_isolation expression is not tenant_id = (SELECT app.current_tenant())' FROM t
        JOIN pg_policy p ON p.polrelid = t.oid AND p.polname = 'tenant_isolation'
@@ -122,13 +127,19 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        FROM (${TENANT_TABLES}) t
        JOIN pg_class c ON c.oid = t.oid
        CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
-       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link')
+       WHERE r.rolname IN ('humanagi_api', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link', 'humanagi_ingest')
        UNION ALL
        SELECT 'app.' || t.relname, 'humanagi_robot_link_rw has ' || a.privilege_type || ' on a table it does not write'
        FROM (${TENANT_TABLES}) t
        JOIN pg_class c ON c.oid = t.oid
        CROSS JOIN LATERAL aclexplode(c.relacl) a
-       WHERE a.grantee = 'humanagi_robot_link_rw'::regrole AND t.relname NOT IN ${ROBOT_LINK_TABLES}`,
+       WHERE a.grantee = 'humanagi_robot_link_rw'::regrole AND t.relname NOT IN ${ROBOT_LINK_TABLES}
+       UNION ALL
+       SELECT 'app.' || t.relname, 'humanagi_ingest_rw has ' || a.privilege_type || ' on a table it does not use'
+       FROM (${TENANT_TABLES}) t
+       JOIN pg_class c ON c.oid = t.oid
+       CROSS JOIN LATERAL aclexplode(c.relacl) a
+       WHERE a.grantee = 'humanagi_ingest_rw'::regrole AND t.relname NOT IN ${INGEST_TABLES}`,
       [],
     ],
     // SECURITY DEFINER functions: fixed search_path; owner neither superuser nor BYPASSRLS.
@@ -148,7 +159,7 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
          VALUES ('humanagi_owner', false), ('humanagi_tenant_rw', false),
                 ('humanagi_api', true), ('humanagi_platform', true), ('humanagi_provisioner', true),
                 ('humanagi_robot_gateway', false), ('humanagi_robot_link_rw', false),
-                ('humanagi_robot_link', true))
+                ('humanagi_robot_link', true), ('humanagi_ingest_rw', false), ('humanagi_ingest', true))
        SELECT 'role ' || e.rolname AS object, 'missing' AS gap
        FROM expected e LEFT JOIN pg_roles r USING (rolname) WHERE r.oid IS NULL
        UNION ALL
@@ -183,7 +194,24 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        UNION ALL
        SELECT 'role ' || r.rolname, 'member of humanagi_tenant_rw (robot-link must not reach api''s tenant role)'
        FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
-       WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND r.rolname IN ('humanagi_robot_link', 'humanagi_robot_link_rw')`,
+       WHERE m.roleid = 'humanagi_tenant_rw'::regrole AND r.rolname IN ('humanagi_robot_link', 'humanagi_robot_link_rw')
+       UNION ALL
+       SELECT 'role humanagi_ingest', 'not a member of humanagi_ingest_rw with INHERIT FALSE, SET TRUE'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_auth_members m
+         WHERE m.roleid = 'humanagi_ingest_rw'::regrole AND m.member = 'humanagi_ingest'::regrole
+           AND NOT m.inherit_option AND m.set_option)
+       UNION ALL
+       SELECT 'role humanagi_ingest', 'not a member of humanagi_robot_gateway with INHERIT TRUE, SET FALSE'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM pg_auth_members m
+         WHERE m.roleid = 'humanagi_robot_gateway'::regrole AND m.member = 'humanagi_ingest'::regrole
+           AND m.inherit_option AND NOT m.set_option)
+       UNION ALL
+       SELECT 'role ' || r.rolname, 'member of humanagi_tenant_rw or humanagi_robot_link_rw (ingest reaches only its own tenant role)'
+       FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
+       WHERE m.roleid IN ('humanagi_tenant_rw'::regrole, 'humanagi_robot_link_rw'::regrole)
+         AND r.rolname IN ('humanagi_ingest', 'humanagi_ingest_rw')`,
       [],
     ],
   ];
@@ -377,6 +405,8 @@ describe("catalog and roles", () => {
       // F-11: the descriptor import checks a kit type's robot models.
       "robot_models:humanagi_platform:SELECT",
       "robot_models:humanagi_tenant_rw:SELECT",
+      // F-12: ingest reads a robot to resolve its run's kit.
+      "robots:humanagi_ingest_rw:SELECT",
       ...rw("robots"),
     ]);
   });
@@ -392,9 +422,13 @@ describe("catalog and roles", () => {
     const platformRw = (t: string) =>
       ["INSERT", "SELECT"].map((p) => `${t}:humanagi_platform:${p}`);
     expect(tables.rows.map((r) => r.grant).sort()).toEqual([
+      // F-12: ingest resolves a run's kit, slot and output (design §3).
+      "sensor_attachments:humanagi_ingest_rw:SELECT",
       "sensor_attachments:humanagi_tenant_rw:SELECT",
+      "sensor_descriptors:humanagi_ingest_rw:SELECT",
       ...platformRw("sensor_descriptors"),
       "sensor_descriptors:humanagi_tenant_rw:SELECT",
+      "sensor_platform_assignments:humanagi_ingest_rw:SELECT",
       "sensor_platform_assignments:humanagi_tenant_rw:SELECT",
       ...platformRw("sensor_platform_unit_members"),
       ...platformRw("sensor_platform_units"),
@@ -631,7 +665,8 @@ describe("catalog and roles", () => {
         proname: "robot_link_certificates",
         prosecdef: true,
         search_path: true,
-        grantees: ["humanagi_robot_link"],
+        // F-12: ingest checks the same certificates (ADR-0037 note).
+        grantees: ["humanagi_ingest", "humanagi_robot_link"],
       },
       {
         proname: "robot_link_due_commands",
@@ -652,6 +687,72 @@ describe("catalog and roles", () => {
         grantees: ["humanagi_robot_link"],
       },
     ]);
+  });
+
+  // F-12 (§5, §6, §8): ingest's definer functions and the trigger functions.
+  it("ingest's functions are for humanagi_ingest only, and its trigger functions for no role", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('ingest_sweep_stale', 'ingest_receiving_uploads', 'ingest_abandoned_captures',
+                           'mission_runs_abandon_on_retire', 'uploads_immutable')
+       ORDER BY p.proname`,
+    );
+    const ingest = { prosecdef: true, search_path: true, grantees: ["humanagi_ingest"] };
+    expect(result.rows).toEqual([
+      { proname: "ingest_abandoned_captures", ...ingest },
+      { proname: "ingest_receiving_uploads", ...ingest },
+      { proname: "ingest_sweep_stale", ...ingest },
+      {
+        proname: "mission_runs_abandon_on_retire",
+        prosecdef: true,
+        search_path: true,
+        grantees: [],
+      },
+      { proname: "uploads_immutable", prosecdef: false, search_path: true, grantees: [] },
+    ]);
+  });
+
+  it("grants on the F-12 tables are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('mission_runs', 'run_manifests', 'captures', 'run_skips',
+                           'upload_files', 'upload_chunks', 'upload_refusals', 'analysis_ready')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    const tables = [
+      "analysis_ready",
+      "captures",
+      "mission_runs",
+      "run_manifests",
+      "run_skips",
+      "upload_chunks",
+      "upload_files",
+      "upload_refusals",
+    ];
+    const expected = tables.flatMap((t) => [
+      ...(t === "upload_chunks" || t === "upload_refusals"
+        ? [`${t}:humanagi_ingest_rw:DELETE`]
+        : []),
+      `${t}:humanagi_ingest_rw:INSERT`,
+      `${t}:humanagi_ingest_rw:SELECT`,
+      `${t}:humanagi_ingest_rw:UPDATE`,
+      `${t}:humanagi_tenant_rw:SELECT`,
+    ]);
+    expect(result.rows.map((r) => r.grant)).toEqual(expected);
   });
 
   it("humanagi_provisioner may execute exactly the provisioning functions and has no table privileges", async () => {
@@ -789,7 +890,7 @@ describe("catalog and roles", () => {
     });
   });
 
-  it.each(["humanagi_platform", "humanagi_provisioner", "humanagi_robot_link"])(
+  it.each(["humanagi_platform", "humanagi_provisioner", "humanagi_robot_link", "humanagi_ingest"])(
     "%s has the same statement and idle limits as humanagi_api",
     async (role) => {
       const result = await superuser.query<{ setting: string }>(

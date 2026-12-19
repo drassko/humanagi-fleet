@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing/index.ts",
-    "./tls": "./src/tls.ts"
+    "./tls": "./src/tls.ts",
+    "./cache": "./src/cache.ts",
+    "./peer": "./src/peer.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -15,6 +17,7 @@
   },
   "dependencies": {
     "@grpc/grpc-js": "catalog:",
+    "@humanagi/shared": "workspace:*",
     "@peculiar/x509": "catalog:",
     "reflect-metadata": "catalog:"
   },

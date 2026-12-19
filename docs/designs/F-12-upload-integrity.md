@@ -1023,3 +1023,11 @@ Deviations found while building, by phase. The plan above is unchanged where a n
 *   **Manifest pose** uses the robot's `Pose` vocabulary (`frame: "map"` with `x`, `y`, `heading`, `map_version`, `confidence`; `frame: "geo"` with `lat`, `lon`, `heading`, `accuracy`), as the `robot.pose` live event does.
 *   **Descriptor test.** `descriptors.test.ts` checks the 1.1 `unconfirmed` list; that real 1.0 → 1.1 is a minor change was checked once against the released 1.0 (git), and the rule itself is covered by three synthetic compatibility cases (`added-unconfirmed-output`, `newly-unconfirmed-existing`, `reordered-unconfirmed-existing`). The minor-version rule matches keyed arrays on their key, so reordering an existing output never counts as adding one.
 *   **Markdown and Prettier.** `*.md` is in `.prettierignore`; Markdown files are not formatted by Prettier.
+
+### P2 (2026-12-19)
+
+*   **`commitCaptureFile` has a third outcome, `"lost"`:** the capture was declared lost by a manifest while its file was uploading (§4.3, design-1-N5). `ingest` answers `NOT_LISTED` and drops the staging objects.
+*   **`acceptManifest` also takes the manifest's `fileId`,** stored on `run_manifests`.
+*   **Timestamps are compared as instants.** `captured_at` is stored as `timestamptz`, so stored and incoming file entries are compared with `captured_at` normalised to UTC milliseconds; a robot re-sending `+02:00` gets "duplicate", not a conflict.
+*   **A run's slots are the kit's members.** The assignment snapshot lists only the slots a kit's units fill (F-11), so a slot of the kit type with no unit refuses with `SENSOR_NOT_ATTACHED`.
+*   **The dev stack's `api` image must be rebuilt** after P1 (its `@humanagi/shared` copy predates the `./manifest` export, which the dev override's mounted `packages/db` now imports); `pnpm dev` does this.

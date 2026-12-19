@@ -3,7 +3,7 @@
  * probe reaches the robot port (and no refusal is logged for one).
  */
 import { writeFileSync } from "node:fs";
-import type { CacheState } from "./certs/cache.js";
+import type { CacheState } from "@humanagi/robot-identity/cache";
 
 export interface Readiness {
   state: CacheState;

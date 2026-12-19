@@ -13,6 +13,7 @@ import {
   seedCommands,
   seedPresence,
   seedTelemetry,
+  seedUploads,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
@@ -47,14 +48,22 @@ beforeEach(async () => {
   await seedPresence(superuser, seed);
   await seedCommands(superuser, seed);
   await seedTelemetry(superuser, seed);
-  await seedSensorKits(platform, superuser, db, seed);
+  const kits = await seedSensorKits(platform, superuser, db, seed);
+  await seedUploads(superuser, seed, kits);
 });
 
 /**
  * The column that identifies a row within a tenant: `id`, except for tables
  * keyed by robot (F-08: one presence row per robot; telemetry by robot and time).
  */
-const KEY: Record<string, string> = { robot_presence: "robot_id", telemetry_samples: "robot_id" };
+const KEY: Record<string, string> = {
+  robot_presence: "robot_id",
+  telemetry_samples: "robot_id",
+  // F-12: tables keyed by another row's ID, or (refusals) by robot.
+  upload_chunks: "upload_file_id",
+  analysis_ready: "capture_id",
+  upload_refusals: "robot_id",
+};
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
 /** One row key of `table` that belongs to `tenantId`, read as the superuser. */
@@ -67,6 +76,18 @@ async function rowOf(table: string, tenantId: string): Promise<string> {
   if (!row) throw new Error(`No ${table} row for tenant ${tenantId}`);
   return row.id;
 }
+
+/** F-12's upload tables (design §5), written only by ingest. */
+const UPLOAD_TABLES = [
+  "mission_runs",
+  "run_manifests",
+  "captures",
+  "run_skips",
+  "upload_files",
+  "upload_chunks",
+  "upload_refusals",
+  "analysis_ready",
+];
 
 /**
  * Tenant tables that grant no DELETE (F-07: robots, their certificates and
@@ -83,6 +104,8 @@ const NO_DELETE = new Set([
   // F-11: assignments and attachments are history; tenants only read them.
   "sensor_platform_assignments",
   "sensor_attachments",
+  // F-12: ingest writes the upload tables; api only reads them.
+  ...UPLOAD_TABLES,
 ]);
 
 /**
@@ -97,6 +120,8 @@ const NO_UPDATE = new Set([
   // F-11: the platform and tenant definer functions write them.
   "sensor_platform_assignments",
   "sensor_attachments",
+  // F-12: ingest writes them.
+  ...UPLOAD_TABLES,
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

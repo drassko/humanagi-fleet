@@ -330,7 +330,131 @@ export const rowBuilders: Record<
           VALUES ($1, gen_random_uuid(), $2, $3) RETURNING id`,
     params: [tenantId, tenantOf(seed, tenantId).robotId, seed.persons.p1],
   }),
+  // F-12: ingest writes the upload tables; api's tenant role only reads them,
+  // so these INSERTs are refused for any tenant (42501), as the test expects.
+  mission_runs: (seed, tenantId) => ({
+    sql: `INSERT INTO app.mission_runs (tenant_id, site_id, robot_id, robot_run_id, assignment_id)
+          VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid()) RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[0], tenantOf(seed, tenantId).robotId],
+  }),
+  run_manifests: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.run_manifests (tenant_id, run_id, seq, file_id, sha256, size, object_key,
+            entry_count, final, correlation_id)
+          VALUES ($1, gen_random_uuid(), 1, 'manifest.x', ${RANDOM_32}, 1, 'k', 1, false, 'c') RETURNING id`,
+    params: [tenantId],
+  }),
+  captures: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.captures (tenant_id, run_id, robot_id, file_id, slot, output, assignment_id,
+            descriptor_id, descriptor_version, data_kind, content_type, captured_at, size, sha256,
+            object_key, manifest_id, correlation_id)
+          VALUES ($1, gen_random_uuid(), gen_random_uuid(), 'img-1', 'visual', 'image', gen_random_uuid(),
+            'x', '1.0', 'image', 'image/jpeg', now(), 1, ${RANDOM_32}, 'k', gen_random_uuid(), 'c') RETURNING id`,
+    params: [tenantId],
+  }),
+  run_skips: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.run_skips (tenant_id, run_id, skip_id, reason, manifest_id)
+          VALUES ($1, gen_random_uuid(), 'skip-1', 'r', gen_random_uuid()) RETURNING id`,
+    params: [tenantId],
+  }),
+  upload_files: (seed, tenantId) => ({
+    sql: `INSERT INTO app.upload_files (tenant_id, robot_id, robot_run_id, file_id, kind, stream_id, correlation_id)
+          VALUES ($1, $2, gen_random_uuid(), 'manifest.x', 'manifest', gen_random_uuid(), 'c') RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId],
+  }),
+  upload_chunks: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.upload_chunks (tenant_id, upload_file_id, index, sha256, size)
+          VALUES ($1, gen_random_uuid(), 0, ${RANDOM_32}, 1)`,
+    params: [tenantId],
+  }),
+  upload_refusals: (seed, tenantId) => ({
+    sql: `INSERT INTO app.upload_refusals (tenant_id, robot_id, robot_run_id, file_id, reason)
+          VALUES ($1, $2, 'r', 'f', 'NOT_LISTED')`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId],
+  }),
+  analysis_ready: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.analysis_ready (tenant_id, capture_id, run_id, correlation_id)
+          VALUES ($1, gen_random_uuid(), gen_random_uuid(), 'c')`,
+    params: [tenantId],
+  }),
 };
+
+/**
+ * One row in each F-12 upload table per tenant, written as the superuser: only
+ * ingest's tenant role writes them. `assignments` are the tenants' kits
+ * (`seedSensorKits`). Synthetic: made-up runs, files and checksums.
+ */
+export async function seedUploads(
+  superuser: pg.Client,
+  seed: Seeded,
+  assignments: Record<TenantKey, { assignmentId: string }>,
+): Promise<void> {
+  for (const key of ["A", "B"] as const) {
+    const t = seed[key];
+    const runId = randomUUID();
+    const robotRunId = randomUUID();
+    const manifestId = randomUUID();
+    const captureId = randomUUID();
+    const uploadId = randomUUID();
+    await superuser.query(
+      `INSERT INTO app.mission_runs (id, tenant_id, site_id, robot_id, robot_run_id, assignment_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [runId, t.tenantId, t.siteIds[0], t.robotId, robotRunId, assignments[key].assignmentId],
+    );
+    await superuser.query(
+      `INSERT INTO app.run_manifests (id, tenant_id, run_id, seq, file_id, sha256, size, object_key,
+         entry_count, final, correlation_id)
+       VALUES ($1, $2, $3, 1, 'manifest.0001', ${RANDOM_32}, 100, $4, 2, false, 'seed')`,
+      [
+        manifestId,
+        t.tenantId,
+        runId,
+        `t/${t.tenantId}/robots/${t.robotId}/runs/${runId}/manifests/1.json`,
+      ],
+    );
+    await superuser.query(
+      `INSERT INTO app.captures (id, tenant_id, run_id, robot_id, file_id, slot, output, assignment_id,
+         descriptor_id, descriptor_version, data_kind, content_type, captured_at, size, sha256, state,
+         verified_at, object_key, manifest_id, correlation_id)
+       VALUES ($1, $2, $3, $4, 'img-0001', 'visual', 'image', $5, 'luxonis.oak-camera', '1.1', 'image',
+         'image/jpeg', now(), 10, ${RANDOM_32}, 'verified', now(), $6, $7, 'seed')`,
+      [
+        captureId,
+        t.tenantId,
+        runId,
+        t.robotId,
+        assignments[key].assignmentId,
+        `t/${t.tenantId}/robots/${t.robotId}/runs/${runId}/raw/${captureId}`,
+        manifestId,
+      ],
+    );
+    await superuser.query(
+      `INSERT INTO app.run_skips (tenant_id, run_id, skip_id, poi_ref, reason, manifest_id)
+       VALUES ($1, $2, 'skip-0001', 'poi-2', 'Blocked', $3)`,
+      [t.tenantId, runId, manifestId],
+    );
+    await superuser.query(
+      `INSERT INTO app.upload_files (id, tenant_id, robot_id, robot_run_id, file_id, kind, run_id,
+         next_index, bytes_received, stream_id, correlation_id)
+       VALUES ($1, $2, $3, $4, 'img-0002', 'capture', $5, 1, 10, gen_random_uuid(), 'seed')`,
+      [uploadId, t.tenantId, t.robotId, robotRunId, runId],
+    );
+    await superuser.query(
+      `INSERT INTO app.upload_chunks (tenant_id, upload_file_id, index, sha256, size)
+       VALUES ($1, $2, 0, ${RANDOM_32}, 10)`,
+      [t.tenantId, uploadId],
+    );
+    await superuser.query(
+      `INSERT INTO app.upload_refusals (tenant_id, robot_id, robot_run_id, file_id, reason, run_id)
+       VALUES ($1, $2, $3, 'img-0003', 'NOT_LISTED', $4)`,
+      [t.tenantId, t.robotId, robotRunId, runId],
+    );
+    await superuser.query(
+      `INSERT INTO app.analysis_ready (tenant_id, capture_id, run_id, correlation_id)
+       VALUES ($1, $2, $3, 'seed')`,
+      [t.tenantId, captureId, runId],
+    );
+  }
+}
 
 /** One synthetic telemetry sample per seeded robot (F-08), written as the superuser. */
 export async function seedTelemetry(superuser: pg.Client, seed: Seeded): Promise<void> {

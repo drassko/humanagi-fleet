@@ -94,6 +94,42 @@ describe("outside db.tx", () => {
   });
 });
 
+describe("ingest's login outside its tenant role (F-12)", () => {
+  it("humanagi_ingest is refused on every tenant table", async () => {
+    const ingest = await connect("humanagi_ingest");
+    try {
+      for (const table of tables) {
+        for (const sql of statements(table)) await expectSqlState(ingest.query(sql), "42501");
+      }
+    } finally {
+      await ingest.end();
+    }
+  });
+
+  it("inside humanagi_ingest_rw without a tenant, its tables raise 'tenant context not set'", async () => {
+    const ingest = await connect("humanagi_ingest");
+    try {
+      for (const table of [
+        "mission_runs",
+        "captures",
+        "upload_files",
+        "robots",
+        "sensor_attachments",
+      ]) {
+        await ingest.query("BEGIN; SET LOCAL ROLE humanagi_ingest_rw");
+        try {
+          const err = await expectSqlState(ingest.query(`SELECT * FROM app.${table}`), "P0001");
+          expect(err.hint, table).toBe("humanagi:tenant-context");
+        } finally {
+          await ingest.query("ROLLBACK");
+        }
+      }
+    } finally {
+      await ingest.end();
+    }
+  });
+});
+
 describe("the audit tables outside db.tx (F-05)", () => {
   it("humanagi_api is refused on audit_events and audit_heads", async () => {
     await expectSqlState(api.query("SELECT * FROM app.audit_events"), "42501");

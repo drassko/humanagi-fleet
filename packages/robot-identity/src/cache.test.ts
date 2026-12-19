@@ -176,4 +176,33 @@ describe("CertificateCache", () => {
     expect(cache.check(T, R1, FP1)).toBeUndefined();
     cache.stop();
   });
+
+  it("fails closed at the stale limit when the ceiling equals it, with its own event prefix (F-12, ingest)", async () => {
+    let up = true;
+    const cache = new CertificateCache({
+      load: () => (up ? Promise.resolve([row(R1, FP1)]) : Promise.reject(pgError("57P01"))),
+      log,
+      staleMs: 60_000,
+      ceilingMs: 60_000,
+      eventPrefix: "ingest",
+    });
+    const connected = new Set<string>([FP1]);
+    cache.setListener({ revalidate: () => undefined, connectedFingerprints: () => connected });
+    await cache.start();
+    expect(cache.check(T, R1, FP1)).toBeUndefined();
+    expect(log.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "ingest.cache.loaded" }),
+      expect.any(String),
+    );
+    up = false;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(cache.state()).toBe("stale");
+    // Connected before the outage, yet refused: no reconnect allowance past the stale limit.
+    expect(cache.check(T, R1, FP1)).toBe("cache_stale");
+    expect(log.error).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "ingest.cache.stale" }),
+      expect.any(String),
+    );
+    cache.stop();
+  });
 });

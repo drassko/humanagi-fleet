@@ -1,11 +1,11 @@
 /**
- * The identity of a connecting robot (F-08 §5, rule 13). TLS has already
+ * The identity of a connecting robot (F-08 §5, rule 13; moved here by F-12). TLS has already
  * checked the chain to the robot CA and the validity dates; this reads the
  * one robot URI SAN and checks the certificate is a client certificate only.
  * Whether it is the robot's current certificate is the cache's question.
  */
 import { createHash, X509Certificate } from "node:crypto";
-import { robotIdentity } from "@humanagi/robot-identity";
+import { robotIdentity } from "./identity.js";
 
 const CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
 const SERVER_AUTH = "1.3.6.1.5.5.7.3.1";

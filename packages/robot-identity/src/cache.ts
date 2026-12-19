@@ -1,6 +1,8 @@
 /**
- * The certificate cache (F-08 §5, Goal 2, ADR-0045): robot-link's copy of the
- * certificate list, with each robot's site.
+ * The certificate cache (F-08 §5, Goal 2, ADR-0045): a service's copy of the
+ * certificate list, with each robot's site. Moved here from robot-link by F-12
+ * (ADR-0043 note), so ingest uses the same code; ingest sets the ceiling to the
+ * stale limit (fails closed, ADR-0045 note).
  *
  * - Reloads every 30 s, retries 5 s after a failed load, and reloads early
  *   (debounced) on `robot.certificate.changed`.
@@ -51,6 +53,8 @@ export interface CacheOptions {
   debounceMs?: number;
   /** How often staleness is checked and logged; default 1 s. */
   tickMs?: number;
+  /** The prefix of the cache's log events; default `robot_link` (F-12: `ingest`). */
+  eventPrefix?: string;
 }
 
 const FAIL_CLOSED = new Set(["42501", "42883", "42P01"]);
@@ -81,6 +85,7 @@ export class CertificateCache {
   private readonly staleMs: number;
   private readonly ceilingMs: number;
   private readonly debounceMs: number;
+  private readonly prefix: string;
 
   constructor(private readonly opts: CacheOptions) {
     this.now = opts.now ?? Date.now;
@@ -89,6 +94,7 @@ export class CertificateCache {
     this.staleMs = opts.staleMs ?? 60_000;
     this.ceilingMs = opts.ceilingMs ?? 15 * 60_000;
     this.debounceMs = opts.debounceMs ?? 200;
+    this.prefix = opts.eventPrefix ?? "robot_link";
   }
 
   setListener(listener: CacheListener): void {
@@ -184,7 +190,7 @@ export class CertificateCache {
       this.failedClosed = false;
       this.reconnectSet = new Set(this.listener?.connectedFingerprints() ?? []);
       this.opts.log.info(
-        { event: "robot_link.cache.loaded", robots: entries.size, recovered: wasFailed },
+        { event: `${this.prefix}.cache.loaded`, robots: entries.size, recovered: wasFailed },
         "certificate list loaded",
       );
       this.listener?.revalidate("loaded");
@@ -195,13 +201,13 @@ export class CertificateCache {
       if (failsClosed(sqlstate)) {
         this.failedClosed = true;
         this.opts.log.error(
-          { event: "robot_link.cache.failed", code: sqlstate, closed: true, err },
+          { event: `${this.prefix}.cache.failed`, code: sqlstate, closed: true, err },
           "certificate list refused: closing every connection",
         );
         this.listener?.revalidate("failed");
       } else {
         this.opts.log.warn(
-          { event: "robot_link.cache.failed", code: sqlstate, closed: false, err },
+          { event: `${this.prefix}.cache.failed`, code: sqlstate, closed: false, err },
           "certificate list could not be loaded",
         );
       }
@@ -219,7 +225,7 @@ export class CertificateCache {
     if (this.lastStaleLog === undefined || now - this.lastStaleLog >= 60_000) {
       this.lastStaleLog = now;
       this.opts.log.error(
-        { event: "robot_link.cache.stale", age_ms: this.ageMs() },
+        { event: `${this.prefix}.cache.stale`, age_ms: this.ageMs() },
         "certificate list is stale: only robots connected since the last load may reconnect",
       );
     }

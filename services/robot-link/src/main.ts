@@ -19,7 +19,7 @@ import {
 import { linkServerCredentials } from "@humanagi/robot-identity/tls";
 import { createLogger } from "@humanagi/shared";
 import { TokenBucket } from "./budget.js";
-import { CertificateCache } from "./certs/cache.js";
+import { CertificateCache } from "@humanagi/robot-identity/cache";
 import { CommandPath } from "./commands.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { PosePublisher } from "./pose-events.js";

@@ -6,7 +6,7 @@ import { linkServerCredentials } from "@humanagi/robot-identity/tls";
 import { createLogger } from "@humanagi/shared";
 import type { StateSnapshot } from "@humanagi/proto";
 import type { SupportedCommand } from "@humanagi/db";
-import { CertificateCache, type CertificateRow } from "./certs/cache.js";
+import { CertificateCache, type CertificateRow } from "@humanagi/robot-identity/cache";
 import type { PresenceSink, PresenceTarget } from "./presence.js";
 import { LinkServer } from "./server.js";
 import { Stats } from "./stats.js";

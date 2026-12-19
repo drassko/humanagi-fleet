@@ -391,6 +391,7 @@ services:
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
       PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
       ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
+      INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
     volumes:
       - ./postgres/provision-roles.sql:/provision/provision-roles.sql:ro
       - ./certs/db-provision:/etc/humanagi/tls:ro
@@ -506,6 +507,7 @@ services:
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
       PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
       ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
+      INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
     volumes:
       - ./certs/api-test:/etc/humanagi/tls:ro
     networks: [internal]

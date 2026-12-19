@@ -77,3 +77,23 @@ export {
   type PresenceOptions,
   type SupportedCommand,
 } from "./robot-link.js";
+export {
+  abandonedCaptures,
+  acceptManifest,
+  captureObjectKey,
+  commitCaptureFile,
+  manifestObjectKey,
+  openUpload,
+  receivingUploads,
+  recordChunk,
+  recordRefusal,
+  resetUpload,
+  stagingPrefix,
+  storedChunks,
+  sweepStale,
+  type ManifestResult,
+  type OpenedUpload,
+  type RecordedReason,
+  type Scope,
+  type UploadCapture,
+} from "./ingest.js";

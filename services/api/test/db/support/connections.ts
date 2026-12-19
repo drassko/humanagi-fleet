@@ -10,7 +10,8 @@ export type TestRole =
   | "humanagi_api"
   | "humanagi_platform"
   | "humanagi_provisioner"
-  | "humanagi_robot_link";
+  | "humanagi_robot_link"
+  | "humanagi_ingest";
 
 const PASSWORD_VARIABLE: Record<TestRole, string> = {
   postgres: "TEST_SUPERUSER_PASSWORD",
@@ -18,6 +19,7 @@ const PASSWORD_VARIABLE: Record<TestRole, string> = {
   humanagi_platform: "PLATFORM_DB_PASSWORD",
   humanagi_provisioner: "PROVISIONER_DB_PASSWORD",
   humanagi_robot_link: "ROBOT_LINK_DB_PASSWORD",
+  humanagi_ingest: "INGEST_DB_PASSWORD",
 };
 
 function env(name: string): string {
