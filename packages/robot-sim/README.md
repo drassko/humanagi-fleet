@@ -8,6 +8,9 @@ Simulated robots that speak the robot contract `humanagi.robot.v1` ([`packages/p
 | --- | --- |
 | `SimRobot` (`@humanagi/robot-sim`) | One simulated robot: the connect order, `seq`, the clock round trip, command checks in R1's order, remembered answers, a nav-stack-like state machine, mission runs with events, an event buffer that survives restarts, and offline modes (`close`, `blackhole`, `restart`, `offlineFor`) |
 | `TestLinkServer` (`@humanagi/robot-sim/testing`) | A minimal RobotLink server with mutual TLS 1.3: identity from the certificate, clock answers, commands queued until the first clock answer, R10 (the newest stream wins) and the 5 s Hello timeout |
+| `Uploader`, `sendFile` (`@humanagi/robot-sim`) | The upload client (F-12): one `Ingest.Upload` stream per file on the robot's certificate, the run's newest manifest before any file it lists, resume from `OUT_OF_ORDER`'s index, a file deleted only after VERIFIED, and every refusal answered as the [F-12 design](../../docs/designs/F-12-upload-integrity.md) §4.6 says |
+| `ManifestBuilder` (`@humanagi/robot-sim`) | A run's append-only manifest, named `manifest.` + the first 16 hex characters of its SHA-256 |
+| `TestIngestServer` (`@humanagi/robot-sim/testing`) | A fake `Ingest.Upload` server in memory that gives the F-12 design's §4 answers, for unit tests; `ingest` (F-12 P4) is the real one |
 | `runScenario` (`src/scenario.ts`) | Runs a conformance scenario: plays the platform side with a `TestLinkServer`, runs its steps, and checks the robot's messages |
 
 **`TestLinkServer` is a test double, not `robot-link`.** It enforces no identity rules beyond reading the certificate, and it is not built for load. `robot-link` (F-08) is the real server.
@@ -38,6 +41,7 @@ pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --cert robot.pe
 
 - **SIM-01 to SIM-12** start in fixed states, one per status, for reviewing the fleet screens (F-10).
 - **SIM-13 to SIM-16** follow scripts (F-43): repeated runs, a pause and resume, an offline period during a run, and a latched error that is cleared later. Each loops for as long as the fleet runs. No drop or error comes before 60 s.
+- **Uploads (F-12)** are off by default. `pnpm dev:fleet -- --tenant <alias> --uploads` runs the fleet with `--uploads --ingest localhost:<INGEST_PORT>`: SIM-13, which has a sensor kit, then captures a camera sample at each of the mission's three POIs and finishes the run. Each robot keeps its files in its own temporary folder until the platform verifies them. Without `--uploads`, the upload steps do nothing.
 
 **A script** is an optional `script` on a scene robot. Each step's `afterS` counts from the previous step (from the start for the first one), and `repeat` loops the whole script:
 
@@ -64,6 +68,19 @@ pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --cert robot.pe
 | `battery` | `percent`, optional `charging` | always |
 | `link` | `link` (`wifi`, `cellular_4g`, `cellular_5g`, `ethernet`), `signal` | always |
 | `offline` | `forS` | always; during a hold it extends the hold |
+
+**Upload steps (F-12)** are scene steps only; the control channel doesn't take them. They act on the robot's current run, or else its newest run not yet finished, and do nothing without `--uploads`:
+
+| Step | Parameters | What it does |
+| --- | --- | --- |
+| `capture` | `poi`, `task`, `slot` (default `visual`), `output` (default `image`), `fixture` | Stores a file and lists it as `capture-<n>` in the run's manifest. `fixture` names a camera sample in [`docs/inputs/sensors/visual-samples/samples/`](../../docs/inputs/sensors/visual-samples/SOURCE.md) (default `visual-landscape.jpg`) or `synthetic:<name>` from [`fixtures/synthetic/payloads.ts`](fixtures/synthetic/payloads.ts) |
+| `skip` | `skipId`, `poi`, `reason` | Lists a skipped capture |
+| `lose` | `file`, `reason` | Declares a listed file lost; the local copy is kept |
+| `finish` | — | Marks the run's manifest final |
+| `drop-after-chunk`, `corrupt-chunk` | `chunk` | The next capture's stream is dropped after that chunk, or sends it once with a wrong SHA-256 |
+| `wrong-file-hash`, `parallel-stream` | — | The next capture claims a wrong file SHA-256, or is sent on two streams at once |
+| `unknown-slot` | — | The next capture names a slot on no kit (SENSOR_NOT_ATTACHED) |
+| `swap-kit` | `slot` | Later captures name this slot, as after a kit change |
 
 **Scripts and operators both act.** A console command (stop, reset, end mission) can leave a robot in a state the script did not expect. A step that does not fit is logged (`step 2 (pause) skipped: …`) and the script goes on. A cycle that starts with `run` restarts the robot's run on its next loop; typing `<robot> run` restarts it at once.
 

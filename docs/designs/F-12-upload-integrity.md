@@ -1031,3 +1031,15 @@ Deviations found while building, by phase. The plan above is unchanged where a n
 *   **Timestamps are compared as instants.** `captured_at` is stored as `timestamptz`, so stored and incoming file entries are compared with `captured_at` normalised to UTC milliseconds; a robot re-sending `+02:00` gets "duplicate", not a conflict.
 *   **A run's slots are the kit's members.** The assignment snapshot lists only the slots a kit's units fill (F-11), so a slot of the kit type with no unit refuses with `SENSOR_NOT_ATTACHED`.
 *   **The dev stack's `api` image must be rebuilt** after P1 (its `@humanagi/shared` copy predates the `./manifest` export, which the dev override's mounted `packages/db` now imports); `pnpm dev` does this.
+
+### P3 (2026-12-19)
+
+*   **Upload steps are scene steps only.** `parseAction` takes them only for a scene script; the dev-fleet control channel refuses them as unknown, so a typed `finish` can't silently do nothing. They act on the robot's current run, or else its newest run not yet final. Without `--ingest` they do nothing (the step counts as applied).
+*   **`skip` takes `skipId`**, in the camelCase the existing step parameters use (`afterS`, `forS`), not `skip-id`.
+*   **`swap-kit` takes a `slot`:** later captures name that slot. A robot can't change the platform's attachment; a platform-side kit swap mid-run (`kit_changed`) is P4's stack test.
+*   **Fixture names are checked when a scene is read, files when the step runs.** `.dockerignore` keeps `docs/` out of images, and the dev-fleet container reads the scene, so a missing sample is a skipped step (logged), not a scene error.
+*   **Capture file IDs** are `capture-<n>`, counted per run, so a scene's `lose` step can name one.
+*   **`ManifestBuilder` validates each entry when it is added**, so an invalid entry is refused at the step and never reaches the upload worker.
+*   **A `SENSOR_NOT_ATTACHED` for a data file** (not a manifest outcome in §2) is treated as for a manifest: retried after minutes.
+*   **The fake server's `failNextChunk(reason, fileId?)`** answers the next chunk to be stored with a refusal; `STORAGE_ERROR` resets the file, as §4.3 does.
+*   **`dev-fleet.sh` defaults `INGEST_PORT` to 9444**, the compose default of §12, until P4 adds it to `.env.example`. In the dev scene, SIM-13 (an A2-W with a kit) captures at the mission's three POIs and then finishes the run, within its existing 180 s cycle.

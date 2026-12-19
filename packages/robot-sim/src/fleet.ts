@@ -4,7 +4,8 @@
 // only; the robots and their certificates are registered by `pnpm dev:fleet`
 // (services/api/scripts/dev-fleet.ts), which writes `robots.json` and each
 // robot's files. This module never issues a certificate.
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { Activity, MissionResult } from "@humanagi/proto";
 import { robotIdentity } from "./identity.js";
@@ -16,10 +17,12 @@ import {
   LINKS,
   parseScript,
   runScript,
+  ScriptUploads,
   type Action,
   type Script,
   type ScriptHandle,
 } from "./script.js";
+import { FolderFileStore, Uploader } from "./upload.js";
 
 /** A robot's starting state in the scene. */
 export type SceneState =
@@ -102,6 +105,13 @@ export interface FleetOptions {
   waypointMs?: number;
   captureMs?: number;
   serverName?: string;
+  /**
+   * F-12: host:port of ingest. When set, every started robot uploads what its
+   * script's upload steps capture; without it those steps do nothing.
+   */
+  ingest?: string;
+  /** Where each robot keeps its files until they are verified; default a new temporary folder per robot. */
+  uploadDir?: (robot: string) => string;
   log?: (message: string) => void;
   /** Called after every script step (F-43; tests count steps with it). */
   onStep?: (robot: string, index: number, action: Action, applied: boolean) => void;
@@ -112,6 +122,8 @@ export interface RunningFleet {
   robots: Map<string, SimRobot>;
   /** The started robots' scripts, by scene name (F-43). */
   scripts: Map<string, ScriptHandle>;
+  /** The started robots' uploads, by scene name, when the fleet uploads (F-12). */
+  uploads: Map<string, ScriptUploads>;
   /** The mission file name robots run. */
   missionName: string;
   stop(): Promise<void>;
@@ -138,6 +150,7 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
   const signal = { stopped: false };
   const robots = new Map<string, SimRobot>();
   const scripts = new Map<string, ScriptHandle>();
+  const uploads = new Map<string, ScriptUploads>();
 
   for (const spec of opts.scene.robots) {
     if (spec.start === false) continue;
@@ -175,6 +188,25 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
       log: (message) => log(`robot-sim ${spec.name}: ${message}`),
     });
     robots.set(spec.name, robot);
+    if (opts.ingest) {
+      // The robot's files are copies in its own folder, so VERIFIED never
+      // deletes a committed fixture (F-12 §11).
+      const dir =
+        opts.uploadDir?.(spec.name) ?? mkdtempSync(join(tmpdir(), `robot-sim-${spec.name}-`));
+      const name = spec.name;
+      uploads.set(
+        name,
+        new ScriptUploads(
+          new Uploader({
+            target: opts.ingest,
+            ...files,
+            store: new FolderFileStore(dir),
+            ...(opts.serverName ? { serverName: opts.serverName } : {}),
+            log: (message) => log(`robot-sim ${name} upload: ${message}`),
+          }),
+        ),
+      );
+    }
     await robot.start();
     applyStart(robot, spec, missionName, signal);
     if (spec.script) {
@@ -183,7 +215,7 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
         name,
         runScript(spec.script, {
           apply: (action) => {
-            if (!signal.stopped) applyAction(robot, action, missionName);
+            if (!signal.stopped) applyAction(robot, action, missionName, uploads.get(name));
           },
           log: (message) => log(`robot-sim ${name}: ${message}`),
           ...(opts.onStep
@@ -196,11 +228,15 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
   return {
     robots,
     scripts,
+    uploads,
     missionName,
     async stop() {
       signal.stopped = true;
       for (const script of scripts.values()) script.stop();
-      await Promise.all([...robots.values()].map((r) => r.stop()));
+      await Promise.all([
+        ...[...robots.values()].map((r) => r.stop()),
+        ...[...uploads.values()].map((u) => u.uploader.stop()),
+      ]);
     },
   };
 }

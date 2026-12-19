@@ -2,13 +2,15 @@
 // TestLinkServer reaches every activity, and the never-started robot never
 // connects; F-43: scripts are checked when the scene is read and stop with
 // the fleet. Synthetic robot IDs and certificates (CLAUDE.md §5.2).
-import { copyFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Activity } from "@humanagi/proto";
 import { readScene, runFleet, type RunningFleet } from "./fleet.js";
+import { TestIngestServer } from "./testing/ingest.js";
 import type { TestLinkServer } from "./testing/server.js";
-import { DEV_FLEET_SCENE, devFleetCerts, startServer, until } from "./test/helpers.js";
+import { DEV_FLEET_SCENE, devFleetCerts, SERVER, startServer, until } from "./test/helpers.js";
 
 let certs: { dir: string; ids: Map<string, string> };
 beforeAll(async () => {
@@ -155,6 +157,115 @@ describe("runFleet's scripts (F-43)", () => {
       await new Promise((r) => setTimeout(r, 1_000));
       expect(steps).toBe(atStop);
       expect(fleet.scripts.get("SIM-01")?.enabled).toBe(false);
+    } finally {
+      await fleet.stop();
+      await s.server.close();
+    }
+  });
+});
+
+describe("runFleet's uploads (F-12 §11)", () => {
+  it("with ingest, a script's captures are uploaded and deleted locally once verified", async () => {
+    const s = await startServer();
+    const ingest = new TestIngestServer(SERVER);
+    const ingestPort = await ingest.listen();
+    const scenePath = join(certs.dir, "uploading.json");
+    copyFileSync(
+      join(dirname(DEV_FLEET_SCENE), "..", "example-mission.json"),
+      join(certs.dir, "m.json"),
+    );
+    writeFileSync(
+      scenePath,
+      JSON.stringify({
+        mission: "m.json",
+        robots: [
+          {
+            name: "SIM-01",
+            model: "A2-W",
+            role: "inspection",
+            state: "idle",
+            script: {
+              steps: [
+                { afterS: 0.1, do: "run" },
+                { afterS: 0.2, do: "capture", poi: "1", fixture: "synthetic:jpeg" },
+                { afterS: 0.1, do: "capture", poi: "2" },
+                { afterS: 0.1, do: "finish" },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const dir = mkdtempSync(join(tmpdir(), "fleet-uploads-"));
+    const fleet = await runFleet({
+      scene: readScene(scenePath),
+      target: `localhost:${s.port}`,
+      certs: certs.dir,
+      ingest: `localhost:${ingestPort}`,
+      uploadDir: () => dir,
+      log: () => undefined,
+    });
+    try {
+      const robot = fleet.robots.get("SIM-01");
+      const robotId = certs.ids.get("SIM-01") ?? "";
+      await until(() => (robot?.state.runId ?? "") !== "", 5_000, "the run");
+      const runId = robot?.state.runId ?? "";
+      await until(
+        () =>
+          ingest.run(robotId, runId)?.final === true &&
+          ingest.verified(robotId, runId, "capture-2") !== undefined,
+        15_000,
+        "the uploads",
+      );
+      expect(ingest.verified(robotId, runId, "capture-1")).toBeDefined();
+      expect(ingest.run(robotId, runId)?.files.get("capture-2")?.entry).toMatchObject({
+        slot: "visual",
+        output: "image",
+        poi: "2",
+      });
+      await until(() => readdirSync(join(dir, runId)).length === 0, 5_000, "the local deletes");
+    } finally {
+      await fleet.stop();
+      await s.server.close();
+      await ingest.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("without ingest, the upload steps do nothing", async () => {
+    const s = await startServer();
+    const scenePath = join(certs.dir, "not-uploading.json");
+    copyFileSync(
+      join(dirname(DEV_FLEET_SCENE), "..", "example-mission.json"),
+      join(certs.dir, "m.json"),
+    );
+    writeFileSync(
+      scenePath,
+      JSON.stringify({
+        mission: "m.json",
+        robots: [
+          {
+            name: "SIM-01",
+            model: "A2-W",
+            role: "inspection",
+            state: "idle",
+            script: { steps: [{ afterS: 0.1, do: "capture", poi: "1" }] },
+          },
+        ],
+      }),
+    );
+    const applied: boolean[] = [];
+    const fleet = await runFleet({
+      scene: readScene(scenePath),
+      target: `localhost:${s.port}`,
+      certs: certs.dir,
+      log: () => undefined,
+      onStep: (_robot, _i, _a, ok) => applied.push(ok),
+    });
+    try {
+      await until(() => applied.length === 1, 5_000, "the step");
+      expect(applied).toEqual([true]);
+      expect(fleet.uploads.size).toBe(0);
     } finally {
       await fleet.stop();
       await s.server.close();

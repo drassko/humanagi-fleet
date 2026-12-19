@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `pnpm dev:fleet -- --tenant <name or id> [--scene <file> | --robots <n> [--kits]] [--site <name>] [--prefix <p>]`
+# `pnpm dev:fleet -- --tenant <name or id> [--scene <file> | --robots <n> [--kits]] [--site <name>] [--prefix <p>] [--uploads]`
 # (F-10, Technical Plan §11). Registers the dev fleet's robots in the
 # tools-profile dev-fleet container, then runs them with robot-sim's --fleet
 # mode on the host against robot-link. Dev only; Ctrl-C stops the robots.
@@ -8,6 +8,8 @@
 # starts none (the end-to-end tests run their own).
 # While the robots run, lines typed here change them without a restart
 # (F-43): type "help" (packages/robot-sim/README.md, "The dev fleet and its scripts").
+# --uploads (F-12, off by default) lets the scene's upload steps send their
+# captures to ingest; only robots with a sensor kit can upload.
 set -euo pipefail
 # pnpm passes the "--" that separates its own options through.
 if [ "${1:-}" = "--" ]; then shift; fi
@@ -15,9 +17,11 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 compose_dir="$root/deploy/compose"
 cd "$compose_dir"
 [ -f .env ] || { echo "pnpm dev:fleet: run 'pnpm dev' first" >&2; exit 1; }
-# Only these two non-secret settings are read from .env.
+# Only these non-secret settings are read from .env.
 link_port=$(grep '^ROBOT_LINK_PORT=' .env | cut -d= -f2 || true)
 link_port=${link_port:-9443}
+ingest_port=$(grep '^INGEST_PORT=' .env | cut -d= -f2 || true)
+ingest_port=${ingest_port:-9444}
 
 # The container's TLS client folder (dev-certs.sh issues it; older dev
 # folders predate it).
@@ -29,19 +33,28 @@ mkdir -p certs/dev-fleet-out
 
 scene=""
 robots_only=false
+uploads=false
 args=("$@")
+# --uploads is robot-sim's; dev-fleet.ts's strict parser refuses it.
+register=()
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[$i]}" in
     --scene) scene="${args[$((i + 1))]:-}" ;;
     --robots) robots_only=true ;;
+    --uploads) uploads=true; continue ;;
   esac
+  register+=("${args[$i]}")
 done
+upload_args=()
+if [ "$uploads" = true ]; then
+  upload_args=(--uploads --ingest "localhost:$ingest_port")
+fi
 
 compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 "${compose[@]}" build dev-fleet
 LINK_OUT_OWNER="$(id -u):$(id -g)" "${compose[@]}" run --rm \
   -e LINK_OUT_OWNER="$(id -u):$(id -g)" dev-fleet \
-  pnpm --filter @humanagi/api exec tsx scripts/dev-fleet.ts "$@"
+  pnpm --filter @humanagi/api exec tsx scripts/dev-fleet.ts ${register[@]+"${register[@]}"}
 
 if [ "$robots_only" = true ]; then
   echo "pnpm dev:fleet: robots registered; files in deploy/compose/certs/dev-fleet-out"
@@ -56,4 +69,5 @@ cd "$root"
 exec pnpm --filter @humanagi/robot-sim exec tsx src/cli.ts \
   --fleet "$scene_file" \
   --target "localhost:$link_port" \
-  --certs "$compose_dir/certs/dev-fleet-out"
+  --certs "$compose_dir/certs/dev-fleet-out" \
+  ${upload_args[@]+"${upload_args[@]}"}

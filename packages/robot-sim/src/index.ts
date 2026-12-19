@@ -19,3 +19,17 @@ export {
   type SceneRobot,
 } from "./fleet.js";
 export { syntheticMission } from "./mission.js";
+export {
+  Uploader,
+  sendFile,
+  MemoryFileStore,
+  FolderFileStore,
+  MAX_CHUNK_BYTES,
+  type FileStore,
+  type UploaderOptions,
+  type UploadFault,
+  type CaptureInput,
+  type RunStatus,
+  type StreamOutcome,
+} from "./upload.js";
+export { ManifestBuilder, manifestFileId, type ManifestFile } from "./manifest.js";

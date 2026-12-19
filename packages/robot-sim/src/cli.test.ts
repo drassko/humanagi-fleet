@@ -109,6 +109,20 @@ describe("robot-sim CLI", () => {
     }
   });
 
+  it("refuses --uploads without --ingest (F-12)", async () => {
+    expect(
+      await main([
+        "--fleet",
+        DEV_FLEET_SCENE,
+        "--target",
+        "localhost:1",
+        "--certs",
+        ".",
+        "--uploads",
+      ]),
+    ).toBe(2);
+  });
+
   it("refuses --fleet without --target and --certs", async () => {
     expect(await main(["--fleet", DEV_FLEET_SCENE])).toBe(2);
   });

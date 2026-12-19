@@ -5,3 +5,4 @@ export {
   type TranscriptEntry,
   type TestLinkServerOptions,
 } from "./server.js";
+export { TestIngestServer, type TestIngestServerOptions, type Refusal } from "./ingest.js";

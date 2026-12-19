@@ -1,6 +1,6 @@
 {
   "synthetic": "Synthetic dev fleet scene (CLAUDE.md §5.2, fixture policy): made-up robot names and states for reviewing the fleet screens; nothing here describes a real robot.",
-  "description": "Sixteen robots. SIM-01 to SIM-12 start in fixed states covering the nine statuses (F-10 Technical Plan §11): running robots start the example mission again when it ends; SIM-07 pauses after its first waypoint; SIM-09 is registered but never started, so it reads Offline. SIM-13 to SIM-16 follow scripts (F-43): repeated runs, pauses, offline periods and a latched error, on a loop. No drop or error comes before 60 s.",
+  "description": "Sixteen robots. SIM-01 to SIM-12 start in fixed states covering the nine statuses (F-10 Technical Plan §11): running robots start the example mission again when it ends; SIM-07 pauses after its first waypoint; SIM-09 is registered but never started, so it reads Offline. SIM-13 to SIM-16 follow scripts (F-43): repeated runs, pauses, offline periods and a latched error, on a loop. With --uploads (F-12), SIM-13 captures a camera sample at each of the mission's three POIs and then finishes the run. No drop or error comes before 60 s.",
   "mission": "../example-mission.json",
   "robots": [
     {
@@ -123,7 +123,27 @@
             "do": "run"
           },
           {
-            "afterS": 170,
+            "afterS": 12,
+            "do": "capture",
+            "poi": "1"
+          },
+          {
+            "afterS": 12,
+            "do": "capture",
+            "poi": "2",
+            "fixture": "visual-portrait.jpg"
+          },
+          {
+            "afterS": 12,
+            "do": "capture",
+            "poi": "3"
+          },
+          {
+            "afterS": 6,
+            "do": "finish"
+          },
+          {
+            "afterS": 128,
             "do": "battery",
             "percent": 83
           }

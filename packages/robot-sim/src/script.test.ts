@@ -4,7 +4,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Activity, ErrorReason, EventType, LinkType, MissionResult } from "@humanagi/proto";
 import type { SimRobot } from "./robot.js";
-import { applyAction, parseAction, parseScript, runScript } from "./script.js";
+import { readFileSync } from "node:fs";
+import {
+  applyAction,
+  DEFAULT_FIXTURE,
+  parseAction,
+  parseScript,
+  runScript,
+  SAMPLES_DIR,
+  ScriptUploads,
+  UNKNOWN_SLOT,
+} from "./script.js";
+import type { CaptureInput, Uploader, UploadFault } from "./upload.js";
 import { newRobot } from "./test/helpers.js";
 
 const M = "example-mission.json";
@@ -269,5 +280,170 @@ describe("applyAction preconditions (a SimRobot without a server)", () => {
     expect(() => act(r, { do: "resume" })).toThrow();
     expect(() => act(r, { do: "maintenance-end" })).toThrow();
     expect(r.state).toEqual(before);
+  });
+});
+
+describe("upload steps (F-12 §11)", () => {
+  it("parses the scene's upload steps, with the defaults", () => {
+    const script = parseScript(
+      {
+        steps: [
+          { afterS: 1, do: "capture", poi: "1" },
+          {
+            afterS: 1,
+            do: "capture",
+            poi: "2",
+            task: "t",
+            slot: "thermal",
+            output: "max_temp",
+            fixture: "synthetic:1b",
+          },
+          { afterS: 1, do: "skip", skipId: "skip-1", poi: "3", reason: "Door closed (synthetic)" },
+          { afterS: 1, do: "lose", file: "capture-1", reason: "Disk error (synthetic)" },
+          { afterS: 1, do: "finish" },
+          { afterS: 1, do: "drop-after-chunk", chunk: 2 },
+          { afterS: 1, do: "corrupt-chunk", chunk: 0 },
+          { afterS: 1, do: "wrong-file-hash" },
+          { afterS: 1, do: "unknown-slot" },
+          { afterS: 1, do: "parallel-stream" },
+          { afterS: 1, do: "swap-kit", slot: "visual_2" },
+        ],
+      },
+      "SIM-13",
+    );
+    expect(script.steps.map((s) => s.action)).toEqual([
+      { type: "capture", poi: "1", task: null, fixture: DEFAULT_FIXTURE },
+      {
+        type: "capture",
+        poi: "2",
+        task: "t",
+        slot: "thermal",
+        output: "max_temp",
+        fixture: "synthetic:1b",
+      },
+      { type: "skip", skipId: "skip-1", poi: "3", reason: "Door closed (synthetic)" },
+      { type: "lose", file: "capture-1", reason: "Disk error (synthetic)" },
+      { type: "finish" },
+      { type: "drop-after-chunk", chunk: 2 },
+      { type: "corrupt-chunk", chunk: 0 },
+      { type: "wrong-file-hash" },
+      { type: "unknown-slot" },
+      { type: "parallel-stream" },
+      { type: "swap-kit", slot: "visual_2" },
+    ]);
+  });
+
+  it.each([
+    [{ do: "capture", fixture: "../secret" }, /not a file name/],
+    [{ do: "capture", fixture: "synthetic:huge" }, /unknown synthetic payload/],
+    [{ do: "skip", reason: "r" }, /skip needs skipId/],
+    [{ do: "lose", file: "capture-1" }, /lose needs reason/],
+    [{ do: "drop-after-chunk", chunk: -1 }, /chunk index/],
+    [{ do: "swap-kit" }, /swap-kit needs slot/],
+  ])("refuses %j", (raw, message) => {
+    expect(() => parseScript({ steps: [{ afterS: 1, ...raw }] }, "SIM-13")).toThrow(message);
+  });
+
+  it("are scene steps only: the control channel does not take them", () => {
+    expect(() => parseAction({ do: "finish" }, "SIM-13")).toThrow(/unknown action finish/);
+  });
+
+  describe("ScriptUploads", () => {
+    let robot: SimRobot | undefined;
+    afterEach(async () => {
+      await robot?.stop();
+      robot = undefined;
+    });
+
+    /** Records what the steps ask of the uploader. */
+    function recorder() {
+      const calls: {
+        captures: [string, CaptureInput][];
+        faults: UploadFault[];
+        finished: string[];
+      } = {
+        captures: [],
+        faults: [],
+        finished: [],
+      };
+      let open: string | undefined;
+      const uploader = {
+        capture: (run: string, c: CaptureInput) => {
+          calls.captures.push([run, c]);
+          open = run;
+          return `capture-${calls.captures.length}`;
+        },
+        inject: (f: UploadFault) => calls.faults.push(f),
+        finish: (run: string) => calls.finished.push(run),
+        openRun: () => open,
+      } as unknown as Uploader;
+      return { calls, uploads: new ScriptUploads(uploader) };
+    }
+    const step = (raw: Record<string, unknown>) =>
+      parseScript({ steps: [{ afterS: 1, ...raw }] }, "test").steps[0]?.action ?? { type: "run" };
+
+    it("captures the sample from slot visual, output image, into the current run", () => {
+      robot = newRobot(1, { waypointMs: 60_000, captureMs: 60_000 });
+      const { calls, uploads } = recorder();
+      expect(() =>
+        applyAction(robot as SimRobot, step({ do: "capture", poi: "1" }), M, uploads),
+      ).toThrow(/capture needs a run/);
+      applyAction(robot, { type: "run" }, M);
+      applyAction(robot, step({ do: "capture", poi: "1" }), M, uploads);
+      const [run, c] = calls.captures[0] ?? [];
+      expect(run).toBe(robot.state.runId);
+      expect(c).toMatchObject({ slot: "visual", output: "image", poi: "1", task: null });
+      expect(Buffer.from(c?.data ?? []).equals(readFileSync(SAMPLES_DIR + DEFAULT_FIXTURE))).toBe(
+        true,
+      );
+    });
+
+    it("unknown-slot names a slot on no kit once; swap-kit moves later captures; faults go to the next capture", () => {
+      robot = newRobot(1, { waypointMs: 60_000, captureMs: 60_000 });
+      const { calls, uploads } = recorder();
+      applyAction(robot, { type: "run" }, M);
+      for (const raw of [
+        { do: "unknown-slot" },
+        { do: "capture", fixture: "synthetic:1b" },
+        { do: "capture", fixture: "synthetic:1b" },
+        { do: "swap-kit", slot: "visual_2" },
+        { do: "capture", fixture: "synthetic:1b" },
+        { do: "drop-after-chunk", chunk: 1 },
+        { do: "wrong-file-hash" },
+      ]) {
+        applyAction(robot, step(raw), M, uploads);
+      }
+      expect(calls.captures.map(([, c]) => c.slot)).toEqual([UNKNOWN_SLOT, "visual", "visual_2"]);
+      expect(calls.faults).toEqual([{ dropAfterChunk: 1 }, { wrongFileHash: true }]);
+    });
+
+    it("with no current run, a step acts on the newest run not yet finished", () => {
+      robot = newRobot(1, { waypointMs: 60_000, captureMs: 60_000 });
+      const { calls, uploads } = recorder();
+      expect(robot.state.runId).toBe("");
+      uploads.uploader.capture("4d1f3c2a-8b7e-4f60-9a51-2c3d4e5f6a7b", {
+        data: new Uint8Array([1]),
+        slot: "visual",
+        output: "image",
+      });
+      applyAction(robot, step({ do: "finish" }), M, uploads);
+      expect(calls.finished).toEqual(["4d1f3c2a-8b7e-4f60-9a51-2c3d4e5f6a7b"]);
+    });
+
+    it("a sample that isn't there is refused when the step runs, not when the scene is read", () => {
+      robot = newRobot(1, { waypointMs: 60_000, captureMs: 60_000 });
+      const { calls, uploads } = recorder();
+      applyAction(robot, { type: "run" }, M);
+      const missing = step({ do: "capture", fixture: "missing.jpg" });
+      expect(() => applyAction(robot as SimRobot, missing, M, uploads)).toThrow(
+        /no sample missing.jpg/,
+      );
+      expect(calls.captures).toEqual([]);
+    });
+
+    it("do nothing without uploads", () => {
+      robot = newRobot(1, { waypointMs: 60_000, captureMs: 60_000 });
+      expect(() => applyAction(robot as SimRobot, step({ do: "finish" }), M)).not.toThrow();
+    });
   });
 });

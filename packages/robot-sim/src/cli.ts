@@ -11,6 +11,8 @@
 //       with the certificates and robots.json that `pnpm dev:fleet` wrote to
 //       <dir>. It never issues a certificate. Lines typed on standard input
 //       change a running robot (F-43, control.ts); type "help".
+//       With --uploads --ingest <host:port>, the scripts' upload steps send
+//       their captures to ingest (F-12); without --uploads they do nothing.
 import { readdirSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
@@ -73,6 +75,8 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       ca: { type: "string" },
       scenario: { type: "string" },
       fleet: { type: "string" },
+      ingest: { type: "string" },
+      uploads: { type: "boolean", default: false },
       "server-name": { type: "string" },
       "duration-ms": { type: "string" },
     },
@@ -94,15 +98,21 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       console.error("robot-sim: --fleet needs --target <host:port> and --certs <dir>");
       return 2;
     }
+    if (values.uploads && !values.ingest) {
+      console.error("robot-sim: --uploads needs --ingest <host:port>");
+      return 2;
+    }
     const scene = readScene(resolve(values.fleet));
     const fleet = await runFleet({
       scene,
       target: values.target,
       certs: resolve(values.certs),
+      ...(values.uploads && values.ingest ? { ingest: values.ingest } : {}),
       ...(values["server-name"] ? { serverName: values["server-name"] } : {}),
     });
     console.log(
-      `robot-sim: dev fleet of ${fleet.robots.size} robot(s) connecting to ${values.target}`,
+      `robot-sim: dev fleet of ${fleet.robots.size} robot(s) connecting to ${values.target}` +
+        (values.uploads ? `, uploading to ${values.ingest}` : ""),
     );
     // The control channel (F-43). terminal: false and no output: standard
     // input is never put in raw mode, so Ctrl-C stays the process SIGINT that
