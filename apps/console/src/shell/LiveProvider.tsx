@@ -48,6 +48,20 @@ export const fleetKey = (site: string): QueryKey => ["fleet", site];
 export const fleetRobotKey = (robotId: string): QueryKey => ["fleet-robot", robotId];
 export const robotStateKey = (robotId: string): QueryKey => ["robot-state", robotId];
 
+/**
+ * What a site's (re)established subscription reloads: the fleet, and every
+ * robot's fleet row, state and sensor kit. An event that committed before the
+ * subscription was in place is never sent (live.ts), so the screens read again;
+ * only queries on screen refetch. The robot queries carry no site, so all of
+ * them are reloaded.
+ */
+export const SITE_RELOAD_KEYS: readonly QueryKey[] = [
+  ["fleet"],
+  ["fleet-robot"],
+  ["robot-state"],
+  ["sensor-kit"],
+];
+
 /** The queries a robot's state or command event refreshes. */
 export const robotKeys = (robotId: string): QueryKey[] => [
   fleetRobotKey(robotId),
@@ -133,7 +147,8 @@ export function LiveProvider({
         debounce.call(`robot:${robotId}`, () => invalidate(queryClient, robotKeys(robotId))),
       ),
       onStatus: setStatus,
-      onSiteReload: () => debounce.call("fleet", () => invalidate(queryClient, [["fleet"]])),
+      onSiteReload: () =>
+        debounce.call("fleet", () => invalidate(queryClient, [...SITE_RELOAD_KEYS])),
     });
     client.current = c;
     for (const site of counts.current.keys()) releases.current.set(site, c.watch(site));

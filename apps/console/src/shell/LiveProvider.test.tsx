@@ -76,14 +76,15 @@ describe("LiveProvider", () => {
     ]);
   });
 
-  it("reloads the fleet once for a burst of site reloads", async () => {
+  it("reloads the fleet and the robot queries once for a burst of site reloads", async () => {
     const { live, invalidated } = mount();
     await expect.poll(() => live.clients.length).toBe(1);
     live.last().siteReloaded(SITE_A);
     live.last().siteReloaded(SITE_B);
     live.last().siteReloaded(null);
     await wait(LIVE_DEBOUNCE_MS + 100);
-    expect(invalidated).toEqual([["fleet"]]);
+    // A robot page that missed an event before its subscription reads again.
+    expect(invalidated).toEqual([["fleet"], ["fleet-robot"], ["robot-state"], ["sensor-kit"]]);
   });
 
   it("reloads the fleet and the Robots page's list on a certificate change, at once", async () => {

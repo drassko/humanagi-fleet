@@ -3,6 +3,7 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Done (2026-12-18; CI green; drift report findings fixed; claude.ai originals updated). Approved 2026-12-18. Drafted after the brainstorm; `/egm:egm-review` round 1 (Stages 5–9) resolved, with the author's decisions recorded in "Review decisions"; a Stage 9 re-audit (round 2) resolved with 14 further fixes.
 *   **Date:** 2026-12-18
+*   **Amended by F-11 (2026-12-19):** a site reload also reloads every robot's fleet row, state and sensor kit, not only the fleet query (Technical Plan §4). A robot page whose subscription was confirmed after an event had otherwise kept the old state until the next event.
 *   **Backlog item:** F-10 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
     *   UC-01: see the fleet (every robot's status, battery, connectivity and top alarm; the alarm comes with F-22);
@@ -390,7 +391,7 @@ Both changes are additive to the OpenAPI document.
   - `robot.state` → that robot's `fleet-robot` row and, if open, its `robot-state`;
   - `robot.command.queued` and `robot.command.changed` → the same two queries (the latest commands);
   - `robot.certificate.changed` → the fleet query, and F-07's Robots page;
-  - a site's `subscribed`, a `resync` or a `revoked` → the fleet query, coalesced into one reload per burst, because the client subscribes sites one at a time. `LiveClient` reports these through a new `onSiteReload(site | null)` option (null for a resync); `LiveProvider` turns a burst of calls into one reload of `["fleet"]`, 250 ms after the last.
+  - a site's `subscribed`, a `resync` or a `revoked` → the fleet query, coalesced into one reload per burst, because the client subscribes sites one at a time. `LiveClient` reports these through a new `onSiteReload(site | null)` option (null for a resync); `LiveProvider` turns a burst of calls into one reload of `["fleet"]`, `["fleet-robot"]`, `["robot-state"]` and `["sensor-kit"]`, 250 ms after the last (F-11 amendment): the robot queries carry no site, so all of them are reloaded, and only those on screen refetch.
 - **The 20 s re-read:** while screen 01 or screen 02 is visible, the console re-reads the fleet query every 20 s. This one read:
   - refreshes every robot's `onlineUntil`, which the 30 s lease renewal (no event) moves forward, so a quiet, healthy robot stays online;
   - picks up renames, newly registered robots and anything a lost event missed (events are best-effort, ADR-0011);
@@ -1051,7 +1052,7 @@ Each target names its files, marked (Create) or (Modify), and the changes. Paths
     - `LiveProvider.tsx`:
       - creates one `LiveClient` per signed-in tenant session, with the query client, the tab's tenant context and F-10's registry (wrapped with the 250 ms per-robot debounce);
       - starts on sign-in and stops on sign-out or a tenant switch;
-      - coalesces `onSiteReload` into one reload of the fleet query, 250 ms after the last call;
+      - coalesces `onSiteReload` into one reload of the fleet query (and, since F-11, the robot queries), 250 ms after the last call;
       - provides `useWatchSites(siteIds)` and `useLiveStatus()`;
     - `router.tsx`: `AppLayout`, the signed-in layout where the `me` context is available, mounts `LiveProvider`;
     - tests:
