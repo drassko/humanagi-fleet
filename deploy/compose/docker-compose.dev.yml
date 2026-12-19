@@ -67,6 +67,25 @@ services:
       - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
       - ../../packages/robot-identity/src:/app/node_modules/@humanagi/robot-identity/src:ro
 
+  # ingest (F-12) with its source mounted, the test hooks on and the sweeper's
+  # short test timings (plan P4). Not under `tsx watch`: a fault exit must end
+  # the container so Compose restarts it, and `tsx watch` would outlive its
+  # child. After editing its source: `docker compose restart ingest`.
+  ingest:
+    environment:
+      NODE_ENV: development
+      INGEST_TEST_HOOKS: "1"
+      INGEST_FAULT_FILE: /run/ingest-fault/point
+      INGEST_SWEEP_INTERVAL_S: "2"
+      INGEST_STAGING_IDLE_S: "5"
+      INGEST_ORPHAN_GRACE_S: "5"
+    volumes:
+      - ../../services/ingest/src:/app/src:ro
+      - ../../packages/shared/src:/app/node_modules/@humanagi/shared/src:ro
+      - ../../packages/db/src:/app/node_modules/@humanagi/db/src:ro
+      - ../../packages/robot-identity/src:/app/node_modules/@humanagi/robot-identity/src:ro
+      - ingest-fault:/run/ingest-fault:ro
+
   # Plain Nginx with the configuration mounted from the repository: an edit needs
   # only `docker compose restart nginx`. Its own tag, so it never replaces the
   # production image built as humanagi/nginx:dev (F-02).

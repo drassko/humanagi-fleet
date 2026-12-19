@@ -8,6 +8,8 @@ packages:
 catalogMode: strict
 
 catalog:
+  "@aws-sdk/client-s3": 3.1194.0
+  "@aws-sdk/s3-request-presigner": 3.1194.0
   "@axe-core/playwright": 4.14.1
   "@base-ui/react": 1.9.0
   "@bufbuild/buf": 1.76.0

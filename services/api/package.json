@@ -19,9 +19,11 @@
     "test:db": "vitest run --config vitest.int.config.ts",
     "typecheck": "tsc -p tsconfig.json",
     "openapi:update": "UPDATE_OPENAPI=1 vitest run src/openapi.test.ts",
-    "test:link": "vitest run --config vitest.link.config.ts"
+    "test:link": "vitest run --config vitest.link.config.ts",
+    "test:ingest": "vitest run --config vitest.ingest.config.ts"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "catalog:",
     "@humanagi/robot-link": "workspace:*",
     "@humanagi/robot-sim": "workspace:*",
     "@types/node": "catalog:",

@@ -252,6 +252,49 @@ services:
     stop_grace_period: 10s
     networks: [internal, robot-edge]
 
+  # ingest (F-12): robots upload run manifests and captures here, one
+  # Ingest.Upload stream per file, over mutual TLS 1.3 on 8444 of the robot
+  # hostname (ADR-0042). Files go to object storage (S3 API only, rule 10),
+  # metadata to PostgreSQL. No route out (robot-edge has no masquerade).
+  ingest:
+    build:
+      context: ../..
+      dockerfile: services/ingest/Dockerfile
+      target: runtime
+    image: humanagi/ingest:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      LISTEN_PORT: "8444"
+      INGEST_MAX_FILE_BYTES: ${INGEST_MAX_FILE_BYTES:-2147483648}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      DB_USER: humanagi_ingest
+      DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
+      TLS_DIR: /etc/humanagi/tls
+      S3_ENDPOINT: https://objectstore:9000
+      S3_BUCKET: humanagi
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
+    ports:
+      - "${INGEST_BIND:-127.0.0.1}:${INGEST_PORT:-9444}:8444"
+    volumes:
+      - ./certs/ingest:/etc/humanagi/tls:ro
+    healthcheck:
+      test: ["CMD", "node", "/app/healthcheck.mjs"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    stop_grace_period: 10s
+    networks: [internal, robot-edge]
+
   # The provisioning broker (F-31 Technical Plan §3, ADR-0034 amendment): holds
   # the provisioning secret and serves the six invitee verbs to api only, over
   # mutual TLS 1.3. No published port; on the `provision` network only, where
@@ -437,6 +480,51 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     networks: [internal]
 
+  # ingest's stack tests (F-12 plan P4, `pnpm test:ingest`): tools profile only.
+  # They upload as real robots (certificates from the signer core and the dev
+  # robot CA's intermediate), read object storage through the S3 API, restart
+  # ingest at its fault points through the shared ingest-fault volume, and stop
+  # PostgreSQL through the Docker socket (ADR-0045's test-only exception).
+  ingest-test:
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+      target: ingest-test
+    image: humanagi/ingest-test:dev
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+      ingest:
+        condition: service_healthy
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      CA_FILE: /etc/humanagi/tls/ca.pem
+      TEST_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
+      INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
+      INGEST_TARGET: ingest:8444
+      ROBOT_CA_DIR: /etc/humanagi/robot-ca
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-humanagi}
+      S3_ENDPOINT: https://objectstore:9000
+      S3_BUCKET: humanagi
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
+      INGEST_FAULT_FILE: /run/ingest-fault/point
+    volumes:
+      - ./certs/ingest-test:/etc/humanagi/tls:ro
+      - ./certs/api-robot-ca:/etc/humanagi/robot-ca:ro
+      - ingest-fault:/run/ingest-fault
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [internal, robot-edge]
+
   # The dev fleet's registration (F-10, `pnpm dev:fleet`): registers synthetic
   # robots for a tenant with dev robot CA certificates, audited as F-07's
   # enrollment, and writes their files to certs/dev-fleet-out for robot-sim's
@@ -542,3 +630,6 @@ volumes:
   postgres-data:
   objectstore-data:
   audit-anchors:
+  # ingest's fault file (F-12 plan P4): written by ingest-test, read by ingest
+  # only when the dev override turns its test hooks on.
+  ingest-fault:

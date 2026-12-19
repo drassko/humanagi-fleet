@@ -3,6 +3,7 @@
 #   install  workspace dependencies for @humanagi/api and what it depends on
 #   test     database tests (api-test, `pnpm test:db`), run on the internal network
 #   link-test  robot-link's stack tests (robot-link-test, `pnpm test:link`, F-08)
+#   ingest-test  ingest's stack tests (ingest-test, `pnpm test:ingest`, F-12)
 #   deploy   production dependencies only, with @humanagi/shared copied in
 #   runtime  the api service: TypeScript source run through tsx (no compile step)
 
@@ -33,6 +34,14 @@ USER root
 RUN apk add --no-cache docker-cli
 ENV COREPACK_ENABLE_NETWORK=0
 CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:link"]
+
+# The ingest stack tests (F-12 plan P4, `pnpm test:ingest`): as link-test, with
+# the Docker CLI, because they restart ingest and stop PostgreSQL.
+FROM install AS ingest-test
+USER root
+RUN apk add --no-cache docker-cli
+ENV COREPACK_ENABLE_NETWORK=0
+CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:ingest"]
 
 FROM install AS deploy
 # --legacy: pnpm 10's default deploy needs injectWorkspacePackages, which would

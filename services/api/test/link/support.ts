@@ -357,7 +357,7 @@ export async function liveEvents(): Promise<{
 // The Docker socket (tools profile only; ADR-0045's test-only exception).
 
 /** The service's container; `stopped` includes stopped ones (to start them again). */
-function containerOf(service: string, stopped = false): string {
+export function containerOf(service: string, stopped = false): string {
   const id = execFileSync("docker", [
     "ps",
     ...(stopped ? ["-a"] : []),

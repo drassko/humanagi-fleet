@@ -322,12 +322,14 @@ jobs:
 
   # robot-link against real robots (F-08 §14): the link stack tests in the
   # robot-link-test container (connect, revocation, the 200-robot storm), then
-  # the F-41 shim, with today's agent, admitted by the real robot-link.
-  # compose-stack already runs check-isolation.sh, including robot-link's probes.
+  # the F-41 shim, with today's agent, admitted by the real robot-link. Since
+  # F-12 it also runs ingest's stack tests (uploads, restarts, revocation, an
+  # outage and the sweeper). compose-stack already runs check-isolation.sh,
+  # including robot-link's and ingest's probes.
   robot-link-stack:
     runs-on: ubuntu-latest
     needs: node
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6 # version from packageManager in package.json
@@ -343,6 +345,8 @@ jobs:
         run: bash deploy/compose/scripts/dev.sh
       - name: Link stack tests
         run: pnpm test:link
+      - name: Ingest stack tests (F-12)
+        run: pnpm test:ingest
       - name: The shim's environment
         working-directory: edge/shim
         run: |

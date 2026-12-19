@@ -25,6 +25,8 @@
 #                        the intermediate), robot-server.key and robot-chain.pem
 #                        for robot-link: DNS SANs robot-link, <name> (the robot
 #                        hostname) and localhost; reissued when the name changes (F-08)
+#   ingest <name>        the same for ingest (F-12): deploy/compose/certs/ingest/,
+#                        DNS SANs ingest, <name> and localhost
 #   probe-client         deploy/compose/certs/probe-client/cert.pem, key.pem and
 #                        root.pem: one client certificate for an unregistered
 #                        robot, used only by check-isolation.sh to prove a
@@ -237,25 +239,27 @@ subjectAltName=DNS:$1"
     chmod 644 "$dir/intermediate.pem" "$dir/intermediate.key" "$dir/root.pem"
     say "copied the intermediate and root to $dir for api."
     ;;
-  robot-link)
+  robot-link | ingest)
+    # The two robot-facing services (F-08, F-12): same profile, own folder.
     need_ca
-    [ $# -eq 1 ] || die "usage: robot-link <robot hostname>"
+    service="$cmd"
+    [ $# -eq 1 ] || die "usage: $service <robot hostname>"
     [[ $1 =~ ^[A-Za-z0-9.-]+$ ]] || die "the robot hostname must be a DNS name (ADR-0042), not an address"
-    dir="$repo_root/deploy/compose/certs/robot-link"
+    dir="$repo_root/deploy/compose/certs/$service"
     mkdir -p "$dir"
     if [ -f "$dir/robot-server.pem" ] &&
       openssl x509 -in "$dir/robot-server.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$1,"; then
       cp "$chain" "$dir/robot-chain.pem"
       exit 0
     fi
-    issue "$dir/.server" robot-link "extendedKeyUsage=serverAuth
-subjectAltName=DNS:robot-link,DNS:$1,DNS:localhost"
+    issue "$dir/.server" "$service" "extendedKeyUsage=serverAuth
+subjectAltName=DNS:$service,DNS:$1,DNS:localhost"
     mv "$dir/.server/cert.pem" "$dir/robot-server.pem"
     mv "$dir/.server/key.pem" "$dir/robot-server.key"
     rm -rf "$dir/.server"
     cp "$chain" "$dir/robot-chain.pem"
     chmod 644 "$dir/robot-server.key" "$dir/robot-server.pem" "$dir/robot-chain.pem"
-    say "issued robot-link's server certificate for robot-link and $1."
+    say "issued $service's server certificate for $service and $1."
     ;;
   probe-client)
     need_ca
@@ -269,6 +273,6 @@ subjectAltName=$(robot_san "$neg_tenant" 00000000-0000-4000-8000-0000000000f3)"
     chmod 644 "$dir/key.pem" "$dir/cert.pem" "$dir/root.pem"
     ;;
   *)
-    die "unknown subcommand: $cmd (init, server, negatives, nginx, api, robot-link, probe-client)"
+    die "unknown subcommand: $cmd (init, server, negatives, nginx, api, robot-link, ingest, probe-client)"
     ;;
 esac

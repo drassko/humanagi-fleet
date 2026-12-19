@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 timeout=${1:-120}
 start=${2:-$(date +%s)}
-services=(postgres objectstore keycloak nginx api robot-link console-dev)
+services=(postgres objectstore keycloak nginx api robot-link ingest console-dev)
 compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 while :; do
   unhealthy=()

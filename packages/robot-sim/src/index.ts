@@ -31,5 +31,6 @@ export {
   type CaptureInput,
   type RunStatus,
   type StreamOutcome,
+  type SendOptions,
 } from "./upload.js";
 export { ManifestBuilder, manifestFileId, type ManifestFile } from "./manifest.js";

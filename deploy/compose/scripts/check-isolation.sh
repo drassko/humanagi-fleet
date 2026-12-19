@@ -20,13 +20,14 @@
 # no plain HTTP, verified through nginx. Production headers are checked by CI's
 # console-image job, not here (this runs the dev override).
 #
-# robot-link (F-08) ends mutual TLS 1.3 itself on 8443: it refuses TLS 1.2 and a
-# client without a certificate, completes a handshake with a robot-CA client
+# robot-link (F-08) and ingest (F-12) end mutual TLS 1.3 themselves, on 8443 and
+# 8444: each refuses TLS 1.2 and a client without a certificate, completes a
+# handshake with a robot-CA client
 # certificate (deploy/compose/certs/probe-client, from dev-robot-ca.sh
 # probe-client), has no route out, and reaches PostgreSQL over TLS 1.3.
 #
 # Known, recorded exceptions (reported, not failed):
-#   - nginx and robot-link reach the internet on Docker Desktop, which ignores
+#   - nginx, robot-link and ingest reach the internet on Docker Desktop, which ignores
 #     the edge and robot-edge networks' masquerade setting (ADR-0025). On Linux
 #     this check fails hard.
 #   - RustFS accepts TLS 1.2; it has no minimum-version option (ADR-0030).
@@ -104,17 +105,18 @@ api=$(id_of api)
 consoledev=$(id_of console-dev)
 broker=$(id_of provision-broker)
 link=$(id_of robot-link)
+ingest=$(id_of ingest)
 
 desktop=false
 docker info --format '{{.OperatingSystem}}' | grep -qi 'docker desktop' && desktop=true
 
 echo "== Outbound access (ADR-0028), probing $outside"
-for svc in postgres objectstore nginx api console-dev provision-broker robot-link; do
-  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; provision-broker) id=$broker ;; robot-link) id=$link ;; esac
+for svc in postgres objectstore nginx api console-dev provision-broker robot-link ingest; do
+  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; provision-broker) id=$broker ;; robot-link) id=$link ;; ingest) id=$ingest ;; esac
   probe "$id" "$outside"
   if [ "$CODE" = 000 ]; then
     pass "$svc has no route out"
-  elif { [ "$svc" = nginx ] || [ "$svc" = robot-link ]; } && $desktop; then
+  elif { [ "$svc" = nginx ] || [ "$svc" = robot-link ] || [ "$svc" = ingest ]; } && $desktop; then
     known "$svc reached the internet ($CODE) on Docker Desktop; enforced on Linux only (ADR-0025)"
   else
     fail "$svc reached the internet ($CODE); it must have no route out"
@@ -241,27 +243,30 @@ grep -qi 'permission denied' <<<"$out" \
   && pass "humanagi_provisioner cannot read app.platform_grants" \
   || fail "humanagi_provisioner read app.platform_grants: $out"
 
-# robot-link (F-08): mutual TLS 1.3 on 8443, probed from inside nginx's network
-# namespace (robot-link shares the internal network with it).
-probe "$nginx" -k --tlsv1.2 --tls-max 1.2 https://robot-link:8443/
-[ "$CODE" = 000 ] && pass "robot-link refuses TLS 1.2" || fail "robot-link accepts TLS 1.2 ($CODE)"
-probe "$nginx" -k --tlsv1.3 --http2 https://robot-link:8443/
-[ "$CODE" = 000 ] && pass "robot-link refuses a client without a certificate" \
-  || fail "robot-link answered $CODE to a client without a certificate"
+# robot-link (F-08) on 8443 and ingest (F-12) on 8444: mutual TLS 1.3, probed
+# from inside nginx's network namespace (both share the internal network with it).
 probe_dir="$(pwd)/certs/probe-client"
 [ -f "$probe_dir/cert.pem" ] || broken "no probe client certificate: run dev-robot-ca.sh probe-client"
-out=$(docker run --rm --network "container:$nginx" -v "$probe_dir:/c:ro" "$curl_image" \
-  -s -o /dev/null -w '%{http_code}' --max-time 8 --tlsv1.3 --http2 \
-  --cert /c/cert.pem --key /c/key.pem --cacert /c/root.pem https://robot-link:8443/ 2>/dev/null) || true
-if [[ $out =~ ^[1-5][0-9][0-9]$ ]]; then
-  pass "robot-link completes a verified TLS 1.3 handshake with a robot-CA client certificate ($out)"
-else
-  fail "robot-link refused a valid robot-CA client certificate ('$out')"
-fi
-link_ssl_sql="select string_agg(distinct coalesce(s.version, 'none'), ',') from pg_stat_ssl s join pg_stat_activity a on a.pid = s.pid where a.usename = 'humanagi_robot_link'"
-out=$(docker exec -e Q="$link_ssl_sql" "$pg" sh -c 'psql -U postgres -d "$POSTGRES_DB" -tA -c "$Q"' 2>&1 || true)
-[ "$out" = TLSv1.3 ] && pass "robot-link reaches postgres over TLS 1.3 only" \
-  || fail "robot-link's postgres connections use '${out}'; expected TLSv1.3"
+for target in robot-link:8443:humanagi_robot_link ingest:8444:humanagi_ingest; do
+  IFS=: read -r svc port login <<<"$target"
+  probe "$nginx" -k --tlsv1.2 --tls-max 1.2 "https://$svc:$port/"
+  [ "$CODE" = 000 ] && pass "$svc refuses TLS 1.2" || fail "$svc accepts TLS 1.2 ($CODE)"
+  probe "$nginx" -k --tlsv1.3 --http2 "https://$svc:$port/"
+  [ "$CODE" = 000 ] && pass "$svc refuses a client without a certificate" \
+    || fail "$svc answered $CODE to a client without a certificate"
+  out=$(docker run --rm --network "container:$nginx" -v "$probe_dir:/c:ro" "$curl_image" \
+    -s -o /dev/null -w '%{http_code}' --max-time 8 --tlsv1.3 --http2 \
+    --cert /c/cert.pem --key /c/key.pem --cacert /c/root.pem "https://$svc:$port/" 2>/dev/null) || true
+  if [[ $out =~ ^[1-5][0-9][0-9]$ ]]; then
+    pass "$svc completes a verified TLS 1.3 handshake with a robot-CA client certificate ($out)"
+  else
+    fail "$svc refused a valid robot-CA client certificate ('$out')"
+  fi
+  ssl_sql="select string_agg(distinct coalesce(s.version, 'none'), ',') from pg_stat_ssl s join pg_stat_activity a on a.pid = s.pid where a.usename = '$login'"
+  out=$(docker exec -e Q="$ssl_sql" "$pg" sh -c 'psql -U postgres -d "$POSTGRES_DB" -tA -c "$Q"' 2>&1 || true)
+  [ "$out" = TLSv1.3 ] && pass "$svc reaches postgres over TLS 1.3 only" \
+    || fail "$svc's postgres connections use '${out}'; expected TLSv1.3"
+done
 
 # PostgreSQL is probed with psql inside its own container, over TCP to its
 # service name; both attempts must fail before any password is asked for.

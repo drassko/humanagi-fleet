@@ -48,7 +48,7 @@ issue api "DNS:api" client.pem client.key clientAuth
 issue provision-broker "DNS:provision-broker"
 issue console-dev "DNS:console-dev"
 # Clients only: trust the CA, no certificate of their own.
-for client in migrate db-provision api-test realm-provision provision robot-link robot-link-test dev-fleet; do
+for client in migrate db-provision api-test realm-provision provision robot-link robot-link-test dev-fleet ingest ingest-test; do
   mkdir -p "$certs/$client"
   cp "$ca/ca.pem" "$certs/$client/ca.pem"
 done

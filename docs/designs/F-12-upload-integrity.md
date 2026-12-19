@@ -1043,3 +1043,16 @@ Deviations found while building, by phase. The plan above is unchanged where a n
 *   **A `SENSOR_NOT_ATTACHED` for a data file** (not a manifest outcome in §2) is treated as for a manifest: retried after minutes.
 *   **The fake server's `failNextChunk(reason, fileId?)`** answers the next chunk to be stored with a refusal; `STORAGE_ERROR` resets the file, as §4.3 does.
 *   **`dev-fleet.sh` defaults `INGEST_PORT` to 9444**, the compose default of §12, until P4 adds it to `.env.example`. In the dev scene, SIM-13 (an A2-W with a kit) captures at the mission's three POIs and then finishes the run, within its existing 180 s cycle.
+
+### P4 (2026-12-20)
+
+*   **AWS SDK version:** `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` 3.1194.0 in the catalog. `api` has `@aws-sdk/client-s3` as a dev dependency for now (only the stack tests use it); P5 makes it a runtime dependency when `api` signs links.
+*   **Assembly never throws into the S3 client.** The stack tests found that an error thrown by the assembly stream (a corrupt staging object) became an unhandled `error` event once the SDK held the stream, and crashed `ingest`. The parts generator now records a corrupt or unreadable part, aborts the PUT through an `AbortSignal`, and ends; `ingest` then resets the file and answers `STORAGE_ERROR` (§4.3). `storage.test.ts` checks that an aborted streamed PUT rejects with no unhandled error.
+*   **Deletes are one `DeleteObject` per key.** `DeleteObjects` requires a checksum header; single deletes are the call every S3-compatible store implements alike. The SDK's own `x-id` query parameter is standard and stays.
+*   **The stream ends after a refusal** other than `CHUNK_SHA256_MISMATCH` and `OUT_OF_ORDER` (status OK); the robot opens a new stream, as the simulator does. `ingest.stream.closed` names the reason: `done`, `superseded`, `certificate`, `outage`, `cancelled`, `error` or `shutdown`.
+*   **A one-chunk data file** is checked against its claimed and listed SHA-256 before its PUT, so a refusal leaves nothing to reset.
+*   **The dev override runs `ingest` without `tsx watch`:** a fault exit must end the container so Compose restarts it, and `tsx watch` outlives its child. After editing its source, `docker compose restart ingest`. The override's sweeper timings (2 s, 5 s, 5 s) apply to the whole dev stack; an empty sweep logs at debug level.
+*   **"Within 60 s" for an outage** is measured as at most 62 s from the stop in `certs.ingest.test.ts`: the list goes stale 60 s after its last load, which is before the stop, and staleness is checked every second.
+*   **Test structure.** `services/ingest/test/fakes.ts` holds the in-memory database and storage twins, `test/harness.ts` drives `UploadStream` for `upload.test.ts` and `manifest.test.ts`. `@humanagi/robot-sim` exports `./payloads` and `SendOptions`; the link tests' support exports `containerOf`; `seedVisualKit` moved to `services/api/test/db/support/sensors.ts`.
+*   **`fail-closed.int.test.ts` seeds upload rows.** A scan of an empty table never evaluates the policy, so `app.captures` with no row cannot show that it fails closed (the hypertable note in that file says the same).
+*   **Not run:** `pnpm dev:fleet -- --uploads` end to end, because the database tests empty the dev tenants; the stack tests cover the same client against the real `ingest`.

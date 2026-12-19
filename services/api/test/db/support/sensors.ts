@@ -52,6 +52,33 @@ export async function seedKit(
 }
 
 /** Writes the platform audit row an assignment or withdrawal names; answers its sequence number. */
+/** F-12: a kit with a visual and a thermal unit (synthetic serials), for `luxonis.oak-camera` 1.1's image output. */
+export async function seedVisualKit(superuser: pg.Client): Promise<string> {
+  const unit = async (typeId: string, vendor: string) =>
+    (
+      await superuser.query<{ id: string }>(
+        `INSERT INTO app.sensor_units (type_id, type_major, vendor, identifier_kind, identifier)
+         VALUES ($1, 1, $2, 'vendor_serial', $3) RETURNING id`,
+        [typeId, vendor, `SYN-${randomUUID()}`],
+      )
+    ).rows[0]?.id;
+  const kit = await superuser.query<{ id: string }>(
+    "INSERT INTO app.sensor_platform_units (type_id, type_major, label) VALUES ($1, 1, $2) RETURNING id",
+    [KIT_TYPE, `Kit ${randomUUID()}`],
+  );
+  const kitId = kit.rows[0]?.id ?? "";
+  for (const [slot, typeId, vendor] of [
+    ["visual", "luxonis.oak-camera", "Luxonis"],
+    ["thermal", "optris.pi-thermal", "Optris"],
+  ] as const) {
+    await superuser.query(
+      "INSERT INTO app.sensor_platform_unit_members (platform_unit_id, slot, sensor_unit_id) VALUES ($1, $2, $3)",
+      [kitId, slot, await unit(typeId, vendor)],
+    );
+  }
+  return kitId;
+}
+
 export async function platformRow(
   platform: pg.Client,
   action: "sensors.platform_unit.assigned" | "sensors.platform_unit.withdrawn",

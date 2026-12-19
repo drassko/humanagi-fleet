@@ -30,7 +30,7 @@ import {
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
 import { connect, dbConfig, expectSqlState } from "./support/connections.js";
-import { assignKit, attachKit, ensureLaunchCatalogue, KIT_TYPE } from "./support/sensors.js";
+import { assignKit, attachKit, ensureLaunchCatalogue, seedVisualKit } from "./support/sensors.js";
 
 let superuser: pg.Client;
 let platform: pg.Client;
@@ -50,33 +50,6 @@ const live: LiveBus = {
   subscribe: () => () => undefined,
   close: () => Promise.resolve(),
 };
-
-/** A kit with a visual and a thermal unit (synthetic serials), for `luxonis.oak-camera` 1.1's image output. */
-async function seedVisualKit(): Promise<string> {
-  const unit = async (typeId: string, vendor: string) =>
-    (
-      await superuser.query<{ id: string }>(
-        `INSERT INTO app.sensor_units (type_id, type_major, vendor, identifier_kind, identifier)
-         VALUES ($1, 1, $2, 'vendor_serial', $3) RETURNING id`,
-        [typeId, vendor, `SYN-${randomUUID()}`],
-      )
-    ).rows[0]?.id;
-  const kit = await superuser.query<{ id: string }>(
-    "INSERT INTO app.sensor_platform_units (type_id, type_major, label) VALUES ($1, 1, $2) RETURNING id",
-    [KIT_TYPE, `Kit ${randomUUID()}`],
-  );
-  const kitId = kit.rows[0]?.id ?? "";
-  for (const [slot, typeId, vendor] of [
-    ["visual", "luxonis.oak-camera", "Luxonis"],
-    ["thermal", "optris.pi-thermal", "Optris"],
-  ] as const) {
-    await superuser.query(
-      "INSERT INTO app.sensor_platform_unit_members (platform_unit_id, slot, sensor_unit_id) VALUES ($1, $2, $3)",
-      [kitId, slot, await unit(typeId, vendor)],
-    );
-  }
-  return kitId;
-}
 
 function scope(tenant: "A" | "B" = "A"): Scope {
   const t = seed[tenant];
@@ -197,7 +170,7 @@ beforeEach(async () => {
   await ensureLaunchCatalogue(superuser);
   for (const key of ["A", "B"] as const) {
     const t = seed[key];
-    const assignment = await assignKit(platform, await seedVisualKit(), t.tenantId);
+    const assignment = await assignKit(platform, await seedVisualKit(superuser), t.tenantId);
     await attachKit(
       db,
       { tenantId: t.tenantId, siteId: t.siteIds[0], robotId: t.robotId, personId: seed.persons.p1 },

@@ -16,9 +16,11 @@ import {
   resetTenantTables,
   seedTelemetry,
   seedTwoTenants,
+  seedUploads,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
 import { connect, dbConfig, expectSqlState, tenantTables } from "./support/connections.js";
+import { seedSensorKits } from "./support/sensors.js";
 
 let superuser: pg.Client;
 let platform: pg.Client;
@@ -49,6 +51,10 @@ beforeAll(async () => {
   // evaluated and nothing raises (nothing leaks either). With a row seeded, the
   // telemetry policy fails closed like every other table (F-08).
   await seedTelemetry(superuser, seed);
+  // F-12: rows in the upload tables too. A scan that meets no row never
+  // evaluates the policy, so an empty table cannot show that it fails closed.
+  const kits = await seedSensorKits(platform, superuser, db, seed);
+  await seedUploads(superuser, seed, kits);
 });
 
 afterAll(async () => {
@@ -118,7 +124,12 @@ describe("ingest's login outside its tenant role (F-12)", () => {
       ]) {
         await ingest.query("BEGIN; SET LOCAL ROLE humanagi_ingest_rw");
         try {
-          const err = await expectSqlState(ingest.query(`SELECT * FROM app.${table}`), "P0001");
+          const err = await expectSqlState(
+            ingest.query(`SELECT * FROM app.${table}`),
+            "P0001",
+          ).catch((e: unknown) => {
+            throw new Error(`app.${table}: ${(e as Error).message}`);
+          });
           expect(err.hint, table).toBe("humanagi:tenant-context");
         } finally {
           await ingest.query("ROLLBACK");
@@ -171,9 +182,15 @@ describe("inside the tenant role without a tenant", () => {
   const HYPERTABLES = new Set(["telemetry_samples"]);
   const plainTables = () => tables.filter((t) => !HYPERTABLES.has(t));
 
+  /** expectSqlState, naming the table when the statement does not raise. */
+  const raises = (table: string, run: Promise<unknown>) =>
+    expectSqlState(run, "P0001").catch((err: unknown) => {
+      throw new Error(`app.${table}: ${(err as Error).message}`);
+    });
+
   it("raises 'tenant context not set' when no tenant is set", async () => {
     for (const table of plainTables()) {
-      const err = await expectSqlState(inTenantRole(null, `SELECT * FROM app.${table}`), "P0001");
+      const err = await raises(table, inTenantRole(null, `SELECT * FROM app.${table}`));
       expect(err.message).toBe("tenant context not set");
       expect(err.hint).toBe("humanagi:tenant-context");
     }
@@ -181,7 +198,7 @@ describe("inside the tenant role without a tenant", () => {
 
   it("raises 'tenant context not set' when the tenant is an empty string", async () => {
     for (const table of plainTables()) {
-      const err = await expectSqlState(inTenantRole("", `SELECT * FROM app.${table}`), "P0001");
+      const err = await raises(table, inTenantRole("", `SELECT * FROM app.${table}`));
       expect(err.message).toBe("tenant context not set");
     }
   });
