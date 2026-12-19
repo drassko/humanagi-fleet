@@ -92,6 +92,13 @@ describe("LiveProvider", () => {
     expect(invalidated).toEqual([["fleet"], ["robots", SITE_A]]);
   });
 
+  it("refreshes the robot's sensor kit on robot.sensors.changed, at once (F-11)", async () => {
+    const { live, invalidated } = mount();
+    await expect.poll(() => live.clients.length).toBe(1);
+    live.last().event({ type: "robot.sensors.changed", siteId: SITE_A, robotId: ROBOT });
+    expect(invalidated).toEqual([["sensor-kit", ROBOT]]);
+  });
+
   it("passes pages' watches to the client, and releases them", async () => {
     const { live, render } = mount([SITE_A, SITE_B]);
     await expect

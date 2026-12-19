@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { channelOf, LIVE_EVENT_TYPES, parseLiveEventClient, type LiveEvent } from "./events.js";
+import { LiveEventInvalid } from "./bus.js";
 import { checkLiveEvent } from "./memory.js";
 import { decodeLiveEvent, encodeLiveEvent, LiveEventSchema, liveWireContract } from "./schema.js";
 
@@ -33,6 +34,19 @@ describe("live event schema", () => {
     };
     expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
     expect(channelOf("robot.certificate.changed")).toBe("hf_live_robot");
+  });
+
+  it("carries robot.sensors.changed with its robot, on the robot channel (F-11)", () => {
+    const event: LiveEvent = {
+      ...EVENT,
+      type: "robot.sensors.changed",
+      robotId: "0b000000-0000-4000-8000-000000000001",
+    };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("robot.sensors.changed")).toBe("hf_live_robot");
+    const withoutRobot: LiveEvent = { ...event };
+    delete withoutRobot.robotId;
+    expect(() => encodeLiveEvent(withoutRobot)).toThrow(LiveEventInvalid);
   });
 
   it("carries robot.state with its robot, on the robot channel (F-08)", () => {

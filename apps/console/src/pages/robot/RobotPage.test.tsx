@@ -3,7 +3,8 @@
  * Screen 02 in both themes (F-10, plan item 18), before the command bar: the
  * site from the fleet row, then the state read; no run and a run with
  * progress; the error panel only while an error is latched; the empty states
- * of later items; the hidden tabs; and a robot that is not found.
+ * of later items (and F-11's sensor kit panel without a kit); the hidden tabs;
+ * and a robot that is not found.
  */
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +57,7 @@ function routes(name: string, extra: Record<string, unknown> = {}) {
         : { body: { ...FLEET_RESPONSE, robots } };
     },
     [`GET /v1/sites/${r.siteId}/robots/${r.id}/state`]: () => ({ body: stateOf(r, extra) }),
+    [`GET /v1/sites/${r.siteId}/robots/${r.id}/sensor-kit`]: () => ({ body: null }),
   });
 }
 
@@ -119,7 +121,7 @@ for (const theme of ["dark", "light"] as const) {
       for (const text of [
         "The live map arrives with the site's map.",
         "No points of interest yet.",
-        "No sensors registered for this robot yet.",
+        "Sensor kit: none attached",
       ]) {
         await expect.element(page.getByText(text)).toBeVisible();
       }

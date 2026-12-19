@@ -20,6 +20,8 @@ export interface DriverHarness {
   inject(options: InjectOptions, requestId: string): Promise<{ statusCode: number }>;
   /** Headers of a fresh tenant-A session for `personId`, with the second factor when `stepUp`. */
   headers(personId: string, stepUp?: boolean): Promise<Record<string, string>>;
+  /** F-11: a fresh sensor kit assigned to tenant A (in its pool); returns the assignment ID. */
+  seedKit(): Promise<string>;
 }
 
 /** Sends one request and fails unless it answered `status`; returns its request ID. */
@@ -40,6 +42,29 @@ async function expectStatus(
 
 /** Keyed "METHOD url"; each driver makes one successful request and returns its request ID. */
 export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ requestId: string }>> = {
+  // F-11 (item 23): attach a fresh kit from the pool to a fresh A2-W robot, and detach it.
+  "PUT /v1/sites/:siteId/robots/:robotId/sensor-kit": async (h) => {
+    const robotId = await newA2wRobot(h);
+    const assignmentId = await h.seedKit();
+    return expectStatus(
+      h,
+      {
+        method: "PUT",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/sensor-kit`,
+        headers: await h.headers(h.seed.persons.p1),
+        payload: { assignmentId },
+      },
+      200,
+    );
+  },
+  "DELETE /v1/sites/:siteId/robots/:robotId/sensor-kit": async (h) => {
+    const robotId = await newA2wRobot(h);
+    const assignmentId = await h.seedKit();
+    const url = `/v1/sites/${h.seed.A.siteIds[0]}/robots/${robotId}/sensor-kit`;
+    const headers = await h.headers(h.seed.persons.p1);
+    await expectStatus(h, { method: "PUT", url, headers, payload: { assignmentId } }, 200);
+    return expectStatus(h, { method: "DELETE", url, headers }, 204);
+  },
   // F-31 sites (plan item 9).
   "POST /v1/sites": async (h) =>
     expectStatus(
@@ -365,6 +390,30 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
 };
 
 /** A register body with a fresh name and serial. */
+/** F-11: registers an A2-W robot at tenant A's first site (sensor kits fit the A2-W); returns its ID. */
+async function newA2wRobot(h: DriverHarness): Promise<string> {
+  const headers = {
+    ...(await h.headers(h.seed.persons.p1, true)),
+    "sec-fetch-site": "same-origin",
+  };
+  const models = await h.app.inject({ method: "GET", url: "/v1/robot-models", headers });
+  const modelId =
+    models.json<{ id: string; code: string }[]>().find((m) => m.code === "A2-W")?.id ?? "";
+  const tag = randomUUID().slice(0, 8);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${h.seed.A.siteIds[0]}/robots`,
+    headers,
+    payload: {
+      name: `Driver kit robot ${tag}`,
+      modelId,
+      hardwareSerial: `DRV-K-${tag}`,
+      role: "inspection",
+    },
+  });
+  return res.json<{ id: string }>().id;
+}
+
 async function robotBody(h: DriverHarness) {
   const models = await h.app.inject({
     method: "GET",

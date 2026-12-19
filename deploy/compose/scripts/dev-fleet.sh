@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `pnpm dev:fleet -- --tenant <name or id> [--scene <file> | --robots <n>] [--site <name>] [--prefix <p>]`
+# `pnpm dev:fleet -- --tenant <name or id> [--scene <file> | --robots <n> [--kits]] [--site <name>] [--prefix <p>]`
 # (F-10, Technical Plan §11). Registers the dev fleet's robots in the
 # tools-profile dev-fleet container, then runs them with robot-sim's --fleet
 # mode on the host against robot-link. Dev only; Ctrl-C stops the robots.

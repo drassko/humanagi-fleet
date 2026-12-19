@@ -624,6 +624,30 @@ describe("the permission matrix (§14)", () => {
       siteManager: 200,
       viewer: 200,
     },
+    // F-11 sensor kits (run before the retire): the robot has no kit, and the
+    // PUT names an assignment that does not exist, so those who may act get
+    // the refusal (409); fleet.view reads, robots.manage lists and writes.
+    "GET /v1/sites/:siteId/robots/:robotId/sensor-kit": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "GET /v1/sites/:siteId/sensor-kits/pool": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+    },
+    "PUT /v1/sites/:siteId/robots/:robotId/sensor-kit": {
+      ...signedIn(403),
+      tenantAdmin: 409,
+      siteManager: 409,
+    },
+    "DELETE /v1/sites/:siteId/robots/:robotId/sensor-kit": {
+      ...signedIn(403),
+      tenantAdmin: 409,
+      siteManager: 409,
+    },
     "GET /v1/robot-enrollment/ca": all(503),
     "POST /v1/robot-enrollment": all(503),
     // Run after the routes above: the tenant admin retires the robot; it then
@@ -698,6 +722,9 @@ describe("the permission matrix (§14)", () => {
     "POST /v1/sites/:siteId/robots/:robotId/commands": {
       commandId: MATRIX_COMMAND,
       verb: "stop_request",
+    },
+    "PUT /v1/sites/:siteId/robots/:robotId/sensor-kit": {
+      assignmentId: "6f0b9a0c-0000-4000-8000-0000000000d1",
     },
   };
   let matrixModelId = "";

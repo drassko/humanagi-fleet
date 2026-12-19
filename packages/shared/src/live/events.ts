@@ -23,6 +23,8 @@ export const LIVE_EVENT_TYPES = [
   "robot.command.changed",
   // F-08: a robot's latest position; carries robotId, pose and ageMs (on hf_live_pose).
   "robot.pose",
+  // F-11: a robot's sensor kit was attached or detached (or its robot retired); carries robotId.
+  "robot.sensors.changed",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 

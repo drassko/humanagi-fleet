@@ -455,6 +455,26 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
             details: { site_id: siteId, certificate_id: certificateId },
           });
           await certificateChanged(bus, q, tenantId, siteId, robotId, now());
+          // F-11 (Technical Plan §4.4): the retire trigger ended the robot's kit
+          // attachment in this transaction (now() is the transaction's time).
+          const detached = await q.query(
+            `SELECT 1 FROM app.sensor_attachments
+             WHERE robot_id = $1 AND detach_reason = 'robot_retired' AND detached_at = now()`,
+            [robotId],
+          );
+          if (detached.length > 0) {
+            await bus.publish(
+              {
+                v: 1,
+                type: "robot.sensors.changed",
+                tenantId,
+                siteId,
+                robotId,
+                at: now().toISOString(),
+              },
+              q,
+            );
+          }
           const row = await robotById(q, robotId);
           if (row === undefined) throw new Error("retired robot vanished");
           return toRobot(row, now());

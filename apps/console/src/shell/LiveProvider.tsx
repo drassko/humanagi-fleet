@@ -69,6 +69,9 @@ export function fleetRegistry(later: (robotId: string) => void): LiveRegistry {
     "robot.command.queued": robot,
     "robot.command.changed": robot,
     "robot.certificate.changed": (event) => [["fleet"], ["robots", event.siteId]],
+    // F-11: the robot page's sensor kit panel (sensorKitKey in pages/robot/sensor-api.ts).
+    "robot.sensors.changed": (event) =>
+      event.robotId === undefined ? [] : [["sensor-kit", event.robotId]],
   };
 }
 

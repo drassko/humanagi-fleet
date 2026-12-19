@@ -21,6 +21,7 @@ import { loadAuth } from "../../src/config.js";
 import { resetTenantTables, seedTwoTenants, type Seeded } from "./fixtures/synthetic/tenants.js";
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
 import { connect, dbConfig } from "./support/connections.js";
+import { assignKit, ensureLaunchCatalogue, seedKit } from "./support/sensors.js";
 import { makeTestCa } from "@humanagi/robot-identity/testing";
 import { robotSigner } from "../../src/robots/signer.js";
 
@@ -35,6 +36,7 @@ beforeAll(async () => {
   db = createDb(dbConfig("humanagi_api"));
   await resetTenantTables(superuser);
   seed = await seedTwoTenants(platform, db);
+  await ensureLaunchCatalogue(superuser);
   // New invitees of tenant A use example.test (F-31 decision 19).
   await platform.query("UPDATE app.tenants SET email_domains = '{example.test}' WHERE id = $1", [
     seed.A.tenantId,
@@ -78,6 +80,7 @@ function harness(app: FastifyInstance): DriverHarness {
       });
       return { cookie: `__Host-hf_session=${cookie}`, "x-hf-context": `tenant:${seed.A.tenantId}` };
     },
+    seedKit: async () => assignKit(platform, await seedKit(superuser), seed.A.tenantId),
     // Drivers act as the console: same-origin requests (the CSRF guard, F-04 §4).
     inject: (options: InjectOptions, requestId: string) =>
       app.inject({

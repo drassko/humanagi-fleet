@@ -3,7 +3,8 @@
  * robot's fleet row (which gives its site), then the state read. Live events
  * refresh both. The command bar (§5) shows for holders of robots.command at
  * the robot's site; Reset opens its confirmation in the error panel (§6).
- * Panels whose data belongs to later items show their empty states (§9).
+ * Panels whose data belongs to later items show their empty states (§9); F-11
+ * fills the sensor platform panel.
  */
 import {
   Button,
@@ -15,7 +16,8 @@ import {
   Telemetry,
 } from "@humanagi/design-system";
 import { Link, useParams } from "@tanstack/react-router";
-import { Camera, Cpu, Map as MapIcon, MapPin, OctagonAlert } from "lucide-react";
+import { canAtSite } from "@humanagi/shared/access";
+import { Camera, Map as MapIcon, MapPin, OctagonAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useLiveStatus, useWatchSites } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
@@ -28,6 +30,7 @@ import { commandBar, stopEffectLine, type GateInput } from "./command-bar";
 import { CommandBar, NewStopDialog, useSendCommand, type CommandSender } from "./CommandBar";
 import { ResetConfirmation } from "./ResetConfirmation";
 import { useRobotState, type RobotState } from "./robot-api";
+import { SensorKitPanel } from "./SensorKitPanel";
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -259,7 +262,13 @@ export function RobotPage() {
           <EmptyState icon={Camera} title="No captures yet." />
         </Panel>
         <Panel title="Sensor platform">
-          <EmptyState icon={Cpu} title="No sensors registered for this robot yet." />
+          <SensorKitPanel
+            siteId={r.siteId}
+            robotId={r.id}
+            robotName={r.name}
+            robotModel={r.model.code}
+            canManage={canAtSite(me.tenant?.grants ?? [], "robots.manage", r.siteId)}
+          />
         </Panel>
       </div>
     </div>

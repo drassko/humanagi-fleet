@@ -52,8 +52,15 @@ function tenantName(): string {
   return `E2e Plant ${alias.replace(/^e2e-/, "")}`;
 }
 
-/** Registers `count` robots named `<prefix>-001`… at the "Fleet e2e" site; reuses existing ones. */
-export function registerRobots(count: number, prefix: string): Registered[] {
+/**
+ * Registers `count` robots named `<prefix>-001`… at the "Fleet e2e" site; reuses existing ones.
+ * With `kits`, every robot but the last gets a sensor kit and the tenant a spare one (F-11).
+ */
+export function registerRobots(
+  count: number,
+  prefix: string,
+  options: { kits?: boolean } = {},
+): Registered[] {
   if (!built) {
     compose("build", "dev-fleet");
     built = true;
@@ -79,6 +86,7 @@ export function registerRobots(count: number, prefix: string): Registered[] {
     prefix,
     "--site",
     SITE_NAME,
+    ...(options.kits === true ? ["--kits"] : []),
   );
   return JSON.parse(readFileSync(join(OUT, "robots.json"), "utf8")) as Registered[];
 }

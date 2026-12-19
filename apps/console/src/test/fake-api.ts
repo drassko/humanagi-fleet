@@ -23,7 +23,7 @@ export function stubApi(routes: Record<string, Handler>) {
     const status = answer.status ?? 200;
     const problem = status >= 400;
     return Promise.resolve(
-      new Response(status === 204 ? null : JSON.stringify(answer.body ?? {}), {
+      new Response(status === 204 ? null : JSON.stringify("body" in answer ? answer.body : {}), {
         status,
         headers: { "content-type": problem ? "application/problem+json" : "application/json" },
       }),

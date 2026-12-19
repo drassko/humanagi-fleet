@@ -181,6 +181,32 @@ export const PROBLEM_TYPES = {
     title: "Robot retired",
     status: 409,
   },
+  // F-11 (Technical Plan §6): attaching and detaching sensor kits.
+  "assignment-not-current": {
+    type: "urn:humanagi:problem:assignment-not-current",
+    title: "Sensor kit withdrawn",
+    status: 409,
+  },
+  "already-attached": {
+    type: "urn:humanagi:problem:already-attached",
+    title: "Sensor kit attached to another robot",
+    status: 409,
+  },
+  "robot-has-kit": {
+    type: "urn:humanagi:problem:robot-has-kit",
+    title: "Robot already has a sensor kit",
+    status: 409,
+  },
+  "kit-model-mismatch": {
+    type: "urn:humanagi:problem:kit-model-mismatch",
+    title: "Sensor kit does not fit this robot model",
+    status: 409,
+  },
+  "not-attached": {
+    type: "urn:humanagi:problem:not-attached",
+    title: "Robot has no sensor kit",
+    status: 409,
+  },
   "enrollment-token-invalid": {
     type: "urn:humanagi:problem:enrollment-token-invalid",
     title: "Enrollment token not valid",

@@ -46,6 +46,10 @@
         {
           "type": "string",
           "const": "robot.pose"
+        },
+        {
+          "type": "string",
+          "const": "robot.sensors.changed"
         }
       ]
     },
