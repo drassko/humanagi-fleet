@@ -210,7 +210,7 @@ Depends on: F-10. Inputs: none.
 
 ## M4 — Data from robots
 
-### F-11 Sensor registry — Full — todo
+### F-11 Sensor registry — Full — approved
 Implements: UC-18 (attach sensor platforms), UC-19 (sensor catalogue, shared with F-28); Sensor and sensor-platform registry; D-15.
 Depends on: F-03, F-07. Inputs: 6, 7.
 - JSON Schema for descriptors in `packages/sensor-schema`; upload, validate, version.

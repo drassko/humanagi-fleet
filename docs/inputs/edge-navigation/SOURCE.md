@@ -31,6 +31,6 @@ It is **not** the Edge Comms Agent (input 1). That agent is in `../edge-comms-ag
 ## Not copied
 
 - **Unitree SDK2:** a public third-party project (`unitreerobotics/unitree_sdk2`). It is referenced by name in `../robots/versions.md`, not copied.
-- **Vendor documents:** the Sorama L642V+ and Optris material, under their own terms. They will go in later under `sensors/<sensor>/docs/` (input 7), if their licences allow.
+- **Sensor material:** the Sorama L642V+ and Optris documents, the sensor drivers and the mission format are in `../sensors/` (input 7, copied 2026-12-18; see its `SOURCE.md`).
 - **Site data:** `missions/*.json` and `poses/*.json` are real production missions and pose graphs. They are candidates for inputs 5 and 9 once checked for customer-identifying details.
 - **The company presentation, source code, tests and web app.**

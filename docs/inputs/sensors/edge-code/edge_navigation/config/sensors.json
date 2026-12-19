@@ -1,0 +1,63 @@
+{
+  "//": "Single source of truth for sensor types. Read by the C++ backend (navigation::Config) and the web app (/api/sensors). To add a sensor: add an entry here AND register its concrete class in src/sensors/sensor_manager.cpp. Mission validation, file-extension mapping, and the web UI then pick it up automatically.",
+  "sensors": [
+    {
+      "type": "realsense",
+      "display_name": "RealSense Camera",
+      "file_extension": "jpg",
+      "ui_color": "#4fc3f7",
+      "required_params": []
+    },
+    {
+      "//": "No file_extension: GimbalSensor::producesDataFile() is false, so no sidecar is ever written for a gimbal measurement and the extension described a file that is never created. The entry itself stays -- /api/sensors feeds the mission builder's Gimbal chip, and removing it would make every mission using one warn 'Unknown sensor type'.",
+      "type": "gimbal",
+      "display_name": "Gimbal",
+      "ui_color": "#ffb74d",
+      "required_params": ["gimbal_pose"]
+    },
+    {
+      "type": "microphone",
+      "display_name": "Microphone",
+      "file_extension": "wav",
+      "ui_color": "#81c784",
+      "required_params": ["duration_seconds"]
+    },
+    {
+      "type": "sound_imager",
+      "display_name": "Sound Imager",
+      "file_extension": "sorx",
+      "ui_color": "#ce93d8",
+      "required_params": []
+    },
+    {
+      "type": "luxonis_camera",
+      "display_name": "Luxonis Camera",
+      "file_extension": "jpg",
+      "ui_color": "#f06292",
+      "required_params": ["action"]
+    },
+    {
+      "type": "thermal_camera",
+      "display_name": "Thermal Camera",
+      "file_extension": "tiff",
+      "ui_color": "#ff7043",
+      "required_params": []
+    },
+    {
+      "//": "Not a real sensor: pauses the mission for duration_seconds. Handled inline by MeasureCommand (interruptible), produces no data file.",
+      "type": "wait",
+      "display_name": "Wait",
+      "file_extension": "",
+      "ui_color": "#90a4ae",
+      "required_params": ["duration_seconds"]
+    },
+    {
+      "//": "Not a real sensor: pitches the robot's body to aim the Sorama (sound_imager), in degrees, positive = nose down, clamped to the Euler limit of 34.4. Handled inline by MeasureCommand through IRobotController::setBodyPitch; the robot returns to default walk before the step ends. Produces no data file.",
+      "type": "body_tilt",
+      "display_name": "Body Tilt",
+      "file_extension": "",
+      "ui_color": "#a1887f",
+      "required_params": ["body_pose"]
+    }
+  ]
+}

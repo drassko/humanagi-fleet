@@ -1,0 +1,1025 @@
+# Copyright 2021 Sorama B.V.
+
+openapi: 3.0.3
+
+info:
+  title: Device Management API
+  description: |
+    # API Introduction
+    This document uses OpenApi 3.0 to give a description of the Device Management API.
+
+    The Device Management API makes it possible to configure the device.
+
+    This API runs on the device itself.
+
+    Listed below are all available calls to Device Management API. Depending on the
+    call, the requested data is returned through HTTP(S) responses.
+
+                  |-------------------------| <- api-call
+                  |         Device ->       |
+                  |-------------------------| -> http response
+
+    # Authentication
+
+    Currently, only basic auth is supported. The factory-default credentials are
+
+        username: admin
+        password: admin
+
+    Credentials can be managed with the [Authentication API](/docs/authenticationapi.yaml).
+
+  version: 2.21.0
+
+servers:
+- url: :{port}
+  description: API root, hosted on the this device
+  variables:
+    port:
+      description: The port of the api
+      enum:
+        - "9013"
+      default: "9013"
+
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+
+  schemas:
+    # Value types
+    BinaryData:
+      type: string
+      format: binary
+      example: '010100110110111101110010011000010110110101100001'
+    JsonData:
+      type: string
+      example: { 'object': 'json data' }
+    FileInfo:
+      type: string
+      example: { 'filePath': 'filepath', 'fileSizeBytes': 10000, 'fileDate': '2022-09-16T14:12:12+00:00'}
+    DateTime:
+      description: Time string formatted according to RFC3339 (https://tools.ietf.org/html/rfc3339)
+      type: string
+      format: date-time
+      default: now
+      example: "2020-12-12T14:12:12+00:00"
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+        - message
+    FeatureName:
+      description: Name of a feature
+      type: string
+    filePath:
+      description: Name of a file or folder
+      type: string
+    GUID:
+      description: A Globally Unique IDentifier formatted according to RFC4122 (https://tools.ietf.org/html/rfc4122)
+      type: string
+      format: guid
+      example: "166dff56-5337-451f-96ad-a1d0c56558a3"
+    Id:
+      description: Identifier number for a resource
+      type: number
+      format: int64
+      example: 0
+    Value:
+      description: Float value
+      type: number
+      format: float
+      example: 123.56
+    Values:
+      description: Array of values
+      type: array
+      items:
+        type: number
+        format: float
+      example: [25.64983, 23.4958, 64.37384, 47.38823]
+    ConfigInformationExpectedOutput:
+      description: >
+       Contains configuration data
+      type: object
+      properties:
+        integrations:
+          type: object
+          description: Integration settings
+          example: {}
+        led:
+          type: object
+          description: LED settings
+          properties:
+            enable:
+              type: boolean
+              description: Enable or disable LED
+              example: true
+        network:
+          type: object
+          description: Network configuration
+          properties:
+            enableHttps:
+              description: Activates https protocol if enabled
+              type: boolean
+              example: false
+            gateway:
+              description: IP value for gateway
+              type: string
+              example: "0.0.0.0"
+            ipAddress:
+              description: IP address value
+              type: string
+              example: "0.0.0.0"
+            obtainIpViaDHCP:
+              description: Enables getting the IP automatically, not using a static IP
+              type: boolean
+              example: true
+            primaryDnsAddress:
+              description: Primary DNS Address
+              type: string
+              example: "8.8.8.8"
+            secondaryDnsAddress:
+              description: Secondary DNS Address
+              type: string
+              example: "0.0.0.0"
+            subnetmask:
+              description: Subnetmask
+              type: string
+              example: "0.0.0.0"
+
+    ConfigInformationSampleInput:
+      description: >
+        Updates configuration data
+      type: object
+      properties:
+        network:
+          type: object
+          description: Network configuration
+          properties:
+            enableHttps:
+              description: Activates https protocol if enabled
+              type: boolean
+              example: true
+      example:
+        network:
+          enableHttps: true
+    Temperature:
+      description: >
+       Displays AO, CPU, GPU, PLL, PMIC-Die and thermal fan data
+      type: object
+      properties:
+        AO-therm:
+          description: AO temperature information
+          type: string
+          example: "38500"
+        CPU-therm:
+          description: CPU temperature info
+          type: string
+          example: "38500"
+        GPU-therm:
+          description: GPU temperature info
+          type: string
+          example: "35500"
+        PLL-therm:
+          description: PLL temperature info
+          type: string
+          example: "35500"
+        PMIC-Die:
+          description: PMIC-Die temperature info
+          type: string
+          example: "50000"
+        thermal-fan-est:
+          description: Fan temperature info
+          type: string
+          example: "50000"
+    DateTimeInformation:
+      description: >
+        Contains the date and time settings of the device.
+        When using this data structure in a PUT request specifying ntpClientEnabled=true while also providing a dateTime is not allowed.
+        When using this data structure in a PUT request all fields are optional but at least one field must be present
+      type: object
+      properties:
+        dateTime:
+          $ref: '#/components/schemas/DateTime'
+        timezone:
+          description: The IANA time zone database name of the timezone of the device
+          type: string
+          example: "Europe/Amsterdam"
+        primaryNtpAddress:
+          description: The domain name or IP address to be used as primary NTP server
+          type: string
+          example: "pool.ntp.org"
+        secondaryNtpAddress:
+          description: The domain name or IP address to be used as secondary NTP server
+          type: string
+          example: "time1.google.com"
+        ntpServerEnabled:
+          description: If set to true, the device acts as an NTP server on its local network.
+          type: boolean
+          example: true
+        ntpClientEnabled:
+          description: If set to true, the device acts as an NTP client.
+          type: boolean
+          example: true
+        timeSyncMethod:
+          description: Only returned by API. Is either ManualTime, ManualNTP or AutomaticNTP
+          type: string
+          example: "AutomaticNTP"
+    DeviceInformation:
+      description: >
+        Contains the serial number, mac address, firmware version of the device.
+      type: object
+      properties:
+        serialNumber:
+          description: The serial number as listed on the sticker of the device
+          type: string
+          example: '100012011'
+        ethernetMacAddress:
+          description: The MAC Address of the ethernet interface of the device as an EUI-48 identifier
+          type: string
+          example: 'a1::b2::c3::d4::e5::f6'
+        firmwareVersion:
+          description: The version number of the firmware currently running on the device
+          type: string
+          example: '2.7.0'
+    StatusReply:
+      type: object
+      properties:
+        remoteStorage:
+          $ref: '#/components/schemas/RemoteStorage'
+    StorageReply:
+      type: object
+      properties:
+        remoteStorage:
+          $ref: '#/components/schemas/FileStorage'
+    RemoteStorage:
+      type: object
+      properties:
+        filesystem:
+          type: string
+          description: The URL of the remote NFS filesystem
+          example: 'nas.mycompany.com'
+        sizeTotal:
+          type: integer
+          description: Total size of filesystem in 1K blocks
+          example: 123456
+        sizeUsed:
+          type: integer
+          description: Amount of used space in filesystem in 1K blocks
+          example: 23456
+        sizeAvailable:
+          type: integer
+          description: Amount of available (free) space in filesystem in 1K blocks
+          example: 100000
+        status:
+          type: string
+          description: >
+            The status of the remote storage (mounted, not mounted, ...)
+            Note that all other fields in this object are only present if the status is 'mounted'
+          example: 'mounted'
+      required:
+        - status
+    FileStorage:
+      type: object
+      properties:
+        sizeAvailable:
+          type: integer
+          description: Amount of available (free) space bytes in /data/measurements
+          example: 4017150212
+        sizeTotal:
+          type: integer
+          description: Total size of bytes in /data/measurements
+          example: 4026092000
+        sizeUsed:
+          type: integer
+          description: Amount of used space bytes in /data/measurements
+          example: 8941788
+    DeviceStatusInformation:
+      description: Device status information
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/DeviceStatus'
+        details:
+          $ref: '#/components/schemas/DeviceStatusDetails'
+    DeviceStatus:
+      description: >
+        Device status status:
+          * `Ok` - The device is functioning as expected.
+          * `Warning` - The device is not performing as designed.
+      type: string
+      enum:
+        - Ok
+        - Warning
+      example: "Ok"
+    DeviceStatusDetails:
+      description: Detailed device status information
+      type: object
+      properties:
+        brokenMicrophones:
+          type: array
+          description: Indices of broken microphones
+          items:
+            type: integer
+            minimum: 0
+            maximum: 63
+          example: [31]
+        devicePosition:
+          $ref: '#/components/schemas/DevicePositionOffset'
+    DevicePositionOffset:
+      description: Deviation in device position
+      type: object
+      properties:
+        angularOffsetInDegrees:
+          type: number
+          format: float
+          description: Angular device gravity vector offset in degrees
+          example: 0.75
+    DeviceGravityVector:
+      description: The gravity vector of the device
+      type: object
+      properties:
+        x:
+          type: number
+          format: float
+          description: The normalized value in the X direction for the device gravity vector
+          minimum: -1
+          maximum: 1
+          example: 0.0181958
+        y:
+          type: number
+          format: float
+          description: The normalized value in the Y direction for the device gravity vector
+          minimum: -1
+          maximum: 1
+          example: -0.999557
+        z:
+          type: number
+          format: float
+          description: The normalized value in the Z direction for the device gravity vector
+          minimum: -1
+          maximum: 1
+          example: -0.0235333
+
+  parameters:
+    featureName:
+      name: featureName
+      in: path
+      description: Name of a feature
+      required: true
+      schema:
+        $ref: '#/components/schemas/FeatureName'
+    filePath:
+      name: path
+      in: query
+      description: Path to a file
+      required: true
+      schema:
+        $ref: '#/components/schemas/filePath'
+    filePathOptional:
+      name: path
+      in: query
+      description: Path to a file
+      required: false
+      schema:
+        $ref: '#/components/schemas/filePath'
+    folderPath:
+      name: path
+      in: query
+      description: Path to a folder, can't be empty
+      required: true
+      schema:
+        $ref: '#/components/schemas/filePath'
+
+  responses:
+    IllegalInput:
+      description: Illegal input for operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NoContent:
+      description: No content
+    NotFound:
+      description: The specified resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unexpected:
+      description: An unknown error has occurred
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+security:
+    - basicAuth: []
+
+tags:
+- name: config
+  description: Calls related to the configuration of the device
+- name: files
+  description: Calls related to the files on the device
+- name: folders
+  description: Calls related to the folders on the device
+- name: storage
+  description: Calls related to the file storage on the device
+- name: logs
+  description: Calls related to the log files on the device
+- name: status
+  description: Calls related to the status of the device
+
+paths:
+  /config:
+    get:
+      summary: Get the current configuration of the device
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigInformationExpectedOutput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+    put:
+      summary: Update the configuration of the device
+      tags:
+        - config
+      requestBody:
+        description: Update configuration, all fields are optional. This is an example for the 'enableHttps' field
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigInformationSampleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigInformationExpectedOutput'
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+    delete:
+      summary: Delete the current configuration files. The device will reboot afterwards to be able to generate a fresh config file.
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/datetime:
+    get:
+      summary: Get the date and time settings of the device. Note that the 'ntpClientEnabled' field is DEPRECATED and will be removed in a future release.
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DateTimeInformation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+    put:
+      summary: Update the date and time settings of the device. This API call is DEPRECATED and will be removed in a future release. Use the separate calls listed below instead.
+      tags:
+        - config
+      requestBody:
+        description: Configuration file with updated settings
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DateTimeInformation'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DateTimeInformation'
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/datetime/manual-time:
+    put:
+      summary: Set the device time to a specific time manually. This will disable other sync methods.
+      tags:
+        - config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dateTime:
+                  $ref: '#/components/schemas/DateTime'
+              required:
+                - dateTime
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dateTime:
+                    $ref: '#/components/schemas/DateTime'
+                required:
+                  - dateTime
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/datetime/manual-ntp:
+    put:
+      summary: Manually specify a specific NTP server to sync the device time with. This will disable other sync methods. If no servers are given, we try to load previously set servers.
+      tags:
+        - config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                primaryNtpAddress:
+                  type: string
+                  example: "pool.ntp.org"
+                secondaryNtpAddress:
+                  type: string
+                  example: "pool.ntp.org"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  primaryNtpAddress:
+                    type: string
+                    example: "pool.ntp.org"
+                  secondaryNtpAddress:
+                    type: string
+                    example: "pool.ntp.org"
+                required:
+                  - primaryNtpAddress
+                  - secondaryNtpAddress
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/datetime/automatic-ntp:
+    put:
+      summary: Set device to use automatic NTP. This tries to get the NTP server via the DHCP server. This requires the device to be in a network with a DHCP server. This will disable other sync methods. Note, for now an empty body has to be provided
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/datetime/time-zone:
+    put:
+      summary: Set which time zone the device should use.
+      tags:
+        - config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                timezone:
+                  type: string
+                  example: "Europe/Amsterdam"
+              required:
+                - timezone
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timezone:
+                    type: string
+                    example: "Europe/Amsterdam"
+                required:
+                  - timezone
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/datetime/act-as-ntp-server:
+    put:
+      summary: Enable the device to act as an NTP server so others can syncronize their time with it.
+      tags:
+        - config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ntpServerEnabled:
+                  type: boolean
+                  example: true
+              required:
+                - ntpServerEnabled
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ntpServerEnabled:
+                    type: boolean
+                    example: true
+                required:
+                  - ntpServerEnabled
+        '400':
+          $ref: '#/components/responses/IllegalInput'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/factory-reset:
+    post:
+      summary: Resets device to factory status
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/firmware:
+    put:
+      summary: Update the firmware of the device. The device will reboot afterwards to install the new firmware.
+      tags:
+        - config
+      requestBody:
+        description: Firmware file of version to update to
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              $ref: '#/components/schemas/BinaryData'
+      responses:
+        '200':
+          description: OK
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/id:
+    get:
+      summary: Get id information of the device (serial number, mac address, firmware version)
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceInformation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/reboot:
+    post:
+      summary: Reboots device
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/repositories:
+    delete:
+      summary: removes all active measurements. The device will reboot afterwards.
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+  /config/storage:
+    delete:
+      summary: clears all storaged measurement data. The device will reboot afterwards.
+      tags:
+        - config
+      responses:
+        '200':
+          description: OK
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+
+  /fileinfo:
+    get:
+      summary: Get information of all files that can be downloaded
+      tags:
+        - files
+      parameters:
+        - $ref: '#/components/parameters/filePathOptional'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/BinaryData'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+
+  /file:
+    get:
+      summary: Download a file
+      tags:
+        - files
+      parameters:
+        - $ref: '#/components/parameters/filePath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/BinaryData'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+    delete:
+      summary: Delete a file
+      tags:
+        - files
+      parameters:
+        - $ref: '#/components/parameters/filePath'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+
+  /filestorage:
+    get:
+      summary: Returns the storage information
+      tags:
+        - storage
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileStorage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "5XX":
+          $ref: "#/components/responses/Unexpected"
+
+  /folder:
+    get:
+      summary: Download folder zipped. Only certain use-cases generate folders on device.
+      tags:
+        - folders
+      parameters:
+        - $ref: '#/components/parameters/folderPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/BinaryData'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+    delete:
+      summary: Delete a folder
+      tags:
+        - folders
+      parameters:
+        - $ref: '#/components/parameters/folderPath'
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+
+  /status:
+    get:
+      summary: Returns device status information
+      tags:
+        - status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceStatusInformation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /status/gravityvector:
+    get:
+      summary: Returns the current device gravity vector.
+      tags:
+        - status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceGravityVector'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+    post:
+      summary: >
+        Stores and returns the current device gravity vector as the reference gravity
+        vector to detect device displacement.
+      tags:
+        - status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceGravityVector'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '5XX':
+          $ref: '#/components/responses/Unexpected'
+
+  /logs:
+    get:
+      summary: Get the logs on the device
+      tags:
+        - logs
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/BinaryData'
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /measurementfiles:
+    get:
+      summary: | 
+        Get the files that belong to a measurement. Set the query parameter "path" to the base file name set through the measurement. If the measurement output multiple files in the structure "path_x" (where x is an integer), the call will return all those files in a zip.
+        Only certain use-cases for the device have the ability to generate measurement files or folders.
+      tags:
+        - files
+      parameters:
+        - $ref: '#/components/parameters/folderPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/BinaryData'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /status/remotestorage:
+    get:
+      summary: Returns the status of your system
+      tags:
+        - status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusReply"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "5XX":
+          $ref: "#/components/responses/Unexpected"
+
+  /status/uptime:
+    get:
+      summary: Returns the uptime of your system in seconds
+      tags:
+        - status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Value"
+        "204":
+          $ref: '#/components/responses/NoContent'
+        "5XX":
+          $ref: "#/components/responses/Unexpected"
+
+  /status/temperature:
+    get:
+      summary: Returns the temperature of every thermal zone of your system in millidegree Celsius
+      tags:
+        - status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Temperature'
+        "204":
+          $ref: '#/components/responses/NoContent'
+        "5XX":
+          $ref: "#/components/responses/Unexpected"
