@@ -25,10 +25,12 @@ A stored version never changes; it is identified by ID, `MAJOR.MINOR` version an
 - widen bounds;
 - add optional parameters with defaults;
 - add outputs, actions, analysers or robot models;
-- change `source`, `durationS`, `controlUnit`, `viewer` or `format`;
-- replace an unconfirmed value with a confirmed one, removing its pointer from `unconfirmed`.
+- change `source`, `controlUnit`, an action's `durationS`, or an output's `viewer` or `format` (only at those places: a parameter with one of these names follows the other rules);
+- change a value under an `unconfirmed` pointer; removing the pointer confirms it. Nothing under an unconfirmed pointer may be removed.
 
-Anything else needs a new major version. A release that adds a schema field extends this list in the same change.
+Anything else needs a new major version. An import batch holds at most one file per ID.
+
+A viewer must fit its output's data kind: `thermal` only for `thermal_image`, `value` only for `scalar`, and `download` only for `file`, which always uses it. A release that adds a schema field extends this list in the same change.
 
 ## Adding a sensor type
 

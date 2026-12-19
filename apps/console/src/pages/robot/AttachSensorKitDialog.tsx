@@ -76,6 +76,15 @@ export function AttachSensorKitDialog({
           />
         ) : null}
         {pool.isPending ? <p className="text-body text-hf-secondary">Loading the pool…</p> : null}
+        {pool.isError ? (
+          <Notice
+            tone="error"
+            title="Sensor kit pool not loaded. Close this dialog and try again."
+            {...(pool.error instanceof ApiError && pool.error.requestId !== undefined
+              ? { requestId: pool.error.requestId }
+              : {})}
+          />
+        ) : null}
         {pool.isSuccess && items.length === 0 ? (
           <p className="text-body text-hf-secondary">
             Sensor kits: none in the pool. Your platform administrator assigns kits to this tenant.

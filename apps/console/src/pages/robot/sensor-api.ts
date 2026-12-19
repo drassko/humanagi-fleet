@@ -46,6 +46,8 @@ const kitPath = (siteId: string, robotId: string) =>
 
 export const sensorApi = {
   kit: (siteId: string, robotId: string) => call<SensorKitView | null>(kitPath(siteId, robotId)),
+  // One page of up to 1,000, the route's maximum: a tenant's pool is in the tens (design,
+  // Non-Functional Requirements), so the dialog does not follow `nextCursor`.
   pool: (siteId: string) =>
     call<{ items: PoolItem[]; nextCursor: string | null }>(
       `/v1/sites/${siteId}/sensor-kits/pool?limit=1000`,

@@ -214,7 +214,8 @@
           "default": false
         },
         "outOfRange": {
-          "enum": ["clamp", "reject"]
+          "enum": ["clamp", "reject"],
+          "default": "reject"
         },
         "fixed": {}
       },
@@ -342,6 +343,62 @@
           "then": {
             "not": {
               "required": ["unit"]
+            },
+            "properties": {
+              "viewer": {
+                "const": "download"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "viewer": {
+                "const": "thermal"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "dataKind": {
+                "const": "thermal_image"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "viewer": {
+                "const": "value"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "dataKind": {
+                "const": "scalar"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "viewer": {
+                "const": "download"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "properties": {
+              "dataKind": {
+                "const": "file"
+              }
             }
           }
         }

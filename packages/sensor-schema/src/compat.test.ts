@@ -89,6 +89,15 @@ describe("planImport", () => {
     expect(plan.unchanged.map((d) => d.id)).toEqual(["synthetic.camera"]);
   });
 
+  it("refuses every file of an ID the batch holds more than once", async () => {
+    const plan = await planImport([], [camera(), { ...camera(), version: "1.1" }], "release");
+    expect(plan.store).toEqual([]);
+    expect(plan.refused.map((r) => [r.version, r.code])).toEqual([
+      ["1.0", "descriptor-invalid"],
+      ["1.1", "descriptor-invalid"],
+    ]);
+  });
+
   it("refuses an operator ID without the local. prefix, and a release ID with it", async () => {
     const operator = await planImport([], [camera()], "operator");
     expect(operator.refused[0]?.code).toBe("descriptor-id-not-local");

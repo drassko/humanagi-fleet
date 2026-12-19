@@ -69,7 +69,8 @@ export function fleetRegistry(later: (robotId: string) => void): LiveRegistry {
     "robot.command.queued": robot,
     "robot.command.changed": robot,
     "robot.certificate.changed": (event) => [["fleet"], ["robots", event.siteId]],
-    // F-11: the robot page's sensor kit panel (sensorKitKey in pages/robot/sensor-api.ts).
+    // F-11: the robot page's sensor kit panel. The shell imports no page module, so the
+    // key is written here; LiveProvider.test.tsx checks it equals sensorKitKey (sensor-api.ts).
     "robot.sensors.changed": (event) =>
       event.robotId === undefined ? [] : [["sensor-kit", event.robotId]],
   };

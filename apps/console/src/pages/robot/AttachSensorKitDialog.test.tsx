@@ -1,8 +1,8 @@
 // Synthetic test data: not real tenants, sites, robots or sensors (CLAUDE.md §5.2).
 /**
  * The attach dialog (F-11, item 24): the pool with kits for other models
- * listed and not choosable, attaching a fitting kit, and a refusal shown in
- * the dialog.
+ * listed and not choosable, attaching a fitting kit, a refusal shown in
+ * the dialog, and a pool that fails to load.
  */
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,9 @@ const q01 = FLEET_ROBOTS.find((x) => x.name === "Q-01");
 if (q01 === undefined || admin === undefined) throw new Error("fixtures");
 const KIT_PATH = `/v1/sites/${q01.siteId}/robots/${q01.id}/sensor-kit`;
 
-function routes(put: () => { status?: number; body?: unknown }) {
+type Answer = () => { status?: number; body?: unknown };
+
+function routes(put: Answer, pool: Answer = () => ({ body: { items: POOL, nextCursor: null } })) {
   const FLEET_ONLY = new Set(["id", "name", "siteId", "role", "model", "latestStop"]);
   return stubApi({
     "GET /v1/fleet": () => ({ body: { ...FLEET_RESPONSE, robots: [q01] } }),
@@ -34,9 +36,7 @@ function routes(put: () => { status?: number; body?: unknown }) {
       },
     }),
     [`GET ${KIT_PATH}`]: () => ({ body: null }),
-    [`GET /v1/sites/${q01?.siteId}/sensor-kits/pool`]: () => ({
-      body: { items: POOL, nextCursor: null },
-    }),
+    [`GET /v1/sites/${q01?.siteId}/sensor-kits/pool`]: pool,
     [`PUT ${KIT_PATH}`]: put,
   });
 }
@@ -73,5 +73,18 @@ describe("the attach sensor kit dialog", () => {
     await expect
       .element(page.getByText("Robot already has a sensor kit. Detach it first."))
       .toBeVisible();
+  });
+
+  it("says so when the pool fails to load, instead of showing an empty pool", async () => {
+    routes(
+      () => ({ body: KIT }),
+      () => problem("internal", 500),
+    );
+    renderApp({ path: `/fleet/${q01.id}`, me: admin, features: productionFeatures });
+    await page.getByRole("button", { name: "Attach sensor kit" }).click();
+    await expect
+      .element(page.getByText("Sensor kit pool not loaded. Close this dialog and try again."))
+      .toBeVisible();
+    expect(page.getByText(/none in the pool/).elements()).toHaveLength(0);
   });
 });

@@ -321,6 +321,32 @@ describe("units and kits (CUJ 2)", () => {
     expect(
       await refusal(run("sensor:assign", { kit: "missing kit", tenant: seed.A.tenantId })),
     ).toBe("unit-not-found");
+    // A kit cannot go to a tenant that is unknown or not active.
+    await run("sensor:register-kit", { ...kitType, label: "K3", member: [] });
+    expect(
+      await refusal(
+        run("sensor:assign", { kit: "K3", tenant: "6f0b9a0c-0000-4000-8000-00000000dead" }),
+      ),
+    ).toBe("tenant-not-found");
+    await superuser.query("UPDATE app.tenants SET status = 'suspended' WHERE id = $1", [
+      seed.B.tenantId,
+    ]);
+    expect(await refusal(run("sensor:assign", { kit: "K3", tenant: seed.B.tenantId }))).toBe(
+      "tenant-not-active",
+    );
+  });
+
+  it("copies the vendor from the descriptor: null only for a type that lists /vendor as unconfirmed", async () => {
+    const units = await registerKitUnits();
+    const vendors = await superuser.query<{ id: string; vendor: string | null }>(
+      "SELECT id, vendor FROM app.sensor_units WHERE id = ANY($1::uuid[])",
+      [[units["thermal"], units["ultrasonic"]]],
+    );
+    const vendorOf = (id: string | undefined) => vendors.rows.find((r) => r.id === id)?.vendor;
+    expect(vendorOf(units["thermal"])).toBe("Optris");
+    // generic.ultrasonic-microphone lists /vendor as unconfirmed; the validator refuses a null
+    // vendor on any other type (fixture null-vendor-not-listed).
+    expect(vendorOf(units["ultrasonic"])).toBeNull();
   });
 
   it("retires a unit, and its identifier can then be registered again", async () => {

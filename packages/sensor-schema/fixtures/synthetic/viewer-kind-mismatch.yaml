@@ -1,0 +1,18 @@
+# Synthetic fixture (not real hardware): the value viewer on an image output
+kind: SensorType
+id: synthetic.camera
+version: "1.0"
+vendor: Synthetic
+model: Cam 1
+unconfirmed: []
+source: [packages/sensor-schema/fixtures/synthetic/README.md]
+category: other
+driver: { legacy: true }
+actions:
+  - id: capture
+    scope: poi
+outputs:
+  - id: frame
+    dataKind: image
+    cardinality: { min: 1, max: 1 }
+    viewer: value

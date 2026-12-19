@@ -215,9 +215,9 @@ Depends on: F-10. Inputs: none.
 Implements: UC-18 (attach sensor kits), UC-20 (sensor types by descriptor, kits assigned to tenants; host commands, screens in F-28); Sensor and sensor-platform registry; D-15. Design: [`docs/designs/F-11-sensor-registry.md`](designs/F-11-sensor-registry.md).
 Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 - JSON Schema for descriptors in `packages/sensor-schema`; upload, validate, version.
-- Sensor units assigned to tenants (super admin) and attached to robots (tenant admin).
+- Sensor kits (sensor units grouped in a sensor platform type's slots) assigned to tenants (super admin, host commands until F-28) and attached to robots (tenant admin, console).
 - Descriptors for the launch sensors (from `docs/inputs/`).
-- The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and a gimbal aim. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
+- The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and the pan-tilt limits; where the aim lives moved to F-15. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
 - Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
 ### F-12 Upload and integrity chain — Full — todo

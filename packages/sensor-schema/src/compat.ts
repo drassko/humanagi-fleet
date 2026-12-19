@@ -5,8 +5,11 @@
  * stored versions of its ID. A minor version may only widen bounds, add
  * optional parameters with defaults, add outputs, actions, analysers or
  * robot models, change `source`, `durationS`, `controlUnit`, `viewer` or
- * `format`, and replace an unconfirmed value with a confirmed one. A release
- * that adds a schema field extends this list in the same change.
+ * `format` (each at its own place in the descriptor, never a parameter that
+ * happens to share the name), and change a value under an `unconfirmed`
+ * pointer (removing the pointer confirms it). Nothing under an unconfirmed
+ * pointer may be removed. A release that adds a schema field extends this
+ * list in the same change.
  */
 import { descriptorSha256 } from "./hash.js";
 import type { CompatResult, Descriptor, ImportRefusal, Origin, StoredDescriptor } from "./types.js";
@@ -68,6 +71,9 @@ export async function planImport(
 ): Promise<ImportPlan> {
   const plan: ImportPlan = { store: [], unchanged: [], refused: [] };
   const known: StoredDescriptor[] = [...stored];
+  // A batch holds at most one file per ID (§2.4): every file of a repeated ID is refused.
+  const count = new Map<string, number>();
+  for (const d of batch) count.set(d.id, (count.get(d.id) ?? 0) + 1);
   const ordered = [...batch].sort(
     (a, b) =>
       rank(a) - rank(b) ||
@@ -78,6 +84,12 @@ export async function planImport(
   for (const d of ordered) {
     const refuse = (code: ImportRefusal, reasons: string[]) =>
       plan.refused.push({ id: d.id, version: d.version, code, reasons });
+    if ((count.get(d.id) ?? 0) > 1) {
+      refuse("descriptor-invalid", [
+        `the batch holds ${String(count.get(d.id))} files for ${d.id}`,
+      ]);
+      continue;
+    }
     const local = d.id.startsWith(LOCAL_PREFIX);
     if (origin === "operator" && !local) {
       refuse("descriptor-id-not-local", [`operator IDs start with "${LOCAL_PREFIX}"`]);
@@ -152,8 +164,22 @@ const KEYED: Record<string, string> = {
 };
 /** Arrays compared as sets of strings. */
 const SETS = new Set(["values", "robotModels", "analysers"]);
-/** Fields a minor version may change freely. */
-const FREE = new Set(["source", "durationS", "controlUnit", "viewer", "format", "version"]);
+/**
+ * Fields a minor version may change freely, by their place: the names along the
+ * path (keyed arrays add no index), so a parameter called `format` is not one.
+ */
+const FREE: readonly (readonly string[])[] = [
+  ["version"],
+  ["source"],
+  ["controlUnit"],
+  ["actions", "durationS"],
+  ["outputs", "viewer"],
+  ["outputs", "format"],
+];
+
+function isFree(names: readonly string[]): boolean {
+  return FREE.some((place) => place.every((n, i) => names[i] === n));
+}
 
 function minorViolations(before: Descriptor, after: Descriptor): string[] {
   const reasons: string[] = [];
@@ -174,8 +200,9 @@ function minorViolations(before: Descriptor, after: Descriptor): string[] {
 function allowedInMinor(c: Change, before: Descriptor): boolean {
   const names = c.names;
   if (names[0] === "unconfirmed") return true; // checked separately
-  if (names.some((n) => FREE.has(n))) return true;
-  if (c.kind !== "added" && covered(before.unconfirmed, c.oldPath)) return true;
+  if (isFree(names)) return true;
+  // A value under an unconfirmed pointer may change; it may not disappear.
+  if (c.kind === "changed" && covered(before.unconfirmed, c.oldPath)) return true;
   const last = names.at(-1);
   const parent = names.at(-2);
   if (c.kind === "added") {

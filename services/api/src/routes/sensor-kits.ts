@@ -421,10 +421,13 @@ export function sensorKitRoutes({ bus, now }: SensorKitRouteOptions) {
               [siteId, robotId],
             ),
           );
+          // detach_sensor_kit raises not-attached rather than answer nothing.
+          const assignmentId = rows[0]?.assignment_id;
+          if (assignmentId === undefined) throw new Error("detach_sensor_kit returned no row");
           q.audit({
             action: "sensors.platform_unit.detached",
             target: { kind: "robot", id: robotId },
-            details: { assignment_id: rows[0]?.assignment_id ?? "", reason: "detached" },
+            details: { assignment_id: assignmentId, reason: "detached" },
           });
           await sensorsChanged(bus, q, tenantId, siteId, robotId, now());
         });

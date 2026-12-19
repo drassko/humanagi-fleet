@@ -8,6 +8,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sensorKitKey } from "../pages/robot/sensor-api";
 import { fakeLive } from "../test/fake-live";
 import { LIVE_DEBOUNCE_MS, LiveProvider, useWatchSites } from "./LiveProvider";
 
@@ -96,7 +97,8 @@ describe("LiveProvider", () => {
     const { live, invalidated } = mount();
     await expect.poll(() => live.clients.length).toBe(1);
     live.last().event({ type: "robot.sensors.changed", siteId: SITE_A, robotId: ROBOT });
-    expect(invalidated).toEqual([["sensor-kit", ROBOT]]);
+    // The shell names the key itself (it imports no page module); it must stay the page's key.
+    expect(invalidated).toEqual([sensorKitKey(ROBOT)]);
   });
 
   it("passes pages' watches to the client, and releases them", async () => {

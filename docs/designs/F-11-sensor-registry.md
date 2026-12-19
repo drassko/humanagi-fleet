@@ -367,7 +367,8 @@ Every descriptor has this envelope:
     *   `type`: `number`, `integer`, `boolean`, `enum` or `string`;
     *   for `enum`, `values`;
     *   optional `min`, `max`, `exclusiveMin` and `exclusiveMax`;
-    *   optional `default`, `unit` and `nullable` (default false);
+    *   optional `default` and `nullable` (default false);
+    *   optional `unit`, on `number` and `integer` parameters only;
     *   `outOfRange`: `clamp` or `reject`, default `reject`. It is allowed only on `number` and `integer` parameters that have a bound, and is forbidden on all others;
     *   optional `fixed`: a value the device sets, which tasks cannot change.
 *   `outputs[]`, each with:
@@ -376,9 +377,11 @@ Every descriptor has this envelope:
     *   optional `format`: free text such as "WAV, 384 kHz, mono, 16-bit";
     *   `thresholdable` (default false);
     *   `cardinality: { min, max }`, where `max` null means unbounded;
-    *   `viewer`.
+    *   `viewer`, which must fit the data kind (§2.4).
 *   `analysers[]`: default empty. An unknown name is a warning until F-20.
 *   `driver`: `{ image }`, which must name an image digest, or `{ legacy: true }`.
+
+Limits the schema also sets: `source`, `actions[]`, `outputs[]`, `robotModels[]` and `slots[]` each hold at least one entry; IDs are at most 100 characters; parameter, action, output and slot names match `^[a-z][a-z0-9_]*$`, at most 64 characters; a platform type has at most 16 slots; actuator IDs match `^[a-z0-9]+(\.[a-z0-9-]+)*$`.
 
 Checks the schema cannot express, run in `validate.ts`:
 
@@ -390,7 +393,7 @@ Checks the schema cannot express, run in `validate.ts`:
 #### 2.3 SensorPlatformType
 
 *   `robotModels[]`: robot model codes, checked on attach.
-*   `actuators[]`, each with:
+*   `actuators[]`, each with all of these fields, all required:
     *   `id`, `vendor` and `model`;
     *   `axes: { pan: { minDeg, maxDeg }, tilt: { minDeg, maxDeg } }`;
     *   `speedDegS: { min, max }`;
@@ -406,10 +409,10 @@ Checks: each non-null mount parent is `base` or a declared actuator; each null m
 #### 2.4 Data kinds, viewers, units and compatibility
 
 *   **Data kinds:** the nine of CLAUDE.md §8 (`image`, `thermal_image`, `audio`, `spectrum`, `acoustic_map`, `scalar`, `time_series`, `point_cloud`, `detections`), plus `file`, the download-only kind. When a data kind is later defined for what a `file` output holds, it is added as a new output, which is a minor change; the `file` output stays.
-*   **Viewers:** `thermal` (for `thermal_image`), `audio`, `image`, `value` (for `scalar`), `download` (for `file`).
+*   **Viewers:** `thermal`, `audio`, `image`, `value` and `download`. The schema ties three of them to their kind: `thermal` only for `thermal_image`, `value` only for `scalar`, and `download` only for `file`; a `file` output always uses `download`.
 *   **Measurement units:** `degC`, `deg`, `s`, `ms`, `m`, `Hz`, `dB`, `ratio`.
 
-**Compatibility.** `compareVersions(stored: StoredDescriptor[], incoming: Descriptor): { result: CompatResult; reasons: string[] }`. `stored` is every stored version of the same ID. The results:
+**Compatibility.** `compareVersions(stored: StoredDescriptor[], incoming: Descriptor, incomingSha256: string): { result: CompatResult; reasons: string[] }`. `stored` is every stored version of the same ID. The results:
 
 | Result | When | Import does |
 | --- | --- | --- |
@@ -426,22 +429,22 @@ A minor version may:
 *   widen bounds;
 *   add optional parameters with defaults;
 *   add outputs, actions or `analysers` entries;
-*   change `source`, `durationS`, `controlUnit`, `viewer` or `format`;
+*   change `source`, `controlUnit`, an action's `durationS`, or an output's `viewer` or `format`. Each counts only at that place: a parameter with one of these names follows the other rules;
 *   add an entry to `robotModels`;
 *   A release that adds a schema field extends this list in the same change.
-*   replace a null or an `unconfirmed` value with a confirmed one, removing its pointer. The value may be a model, vendor, mount or output.
+*   change a value under an `unconfirmed` pointer, such as a model, vendor, mount or output field. Removing the pointer confirms the value. Nothing under an unconfirmed pointer may be removed: an unconfirmed output or parameter stays until a new major.
 
 **Which version is used.** Sensor units, kits and assignments pin a major version. Capabilities are read from the highest stored minor of that major.
 
 **Batches and ownership.**
 
-*   **Order:** a batch (the shipped directory) holds at most one file per ID. Sensor types are compared before sensor platform types.
+*   **Order:** a batch (the shipped directory) holds at most one file per ID; every file of a repeated ID is refused (`descriptor-invalid`). Sensor types are compared before sensor platform types.
 *   **Missing type:** a sensor platform type whose `slots[].sensorType` names an ID and major that is neither stored nor in the batch is refused (`unknown-type`).
 *   **Ownership:** each stored version records its `origin`:
     *   `release`: imported from the shipped directory;
     *   `operator`: imported with `--file -`.
 
-    The two never share an ID. `--file -` accepts only IDs that start with `local.`, and refuses any other (`descriptor-id-not-local`). Release IDs never start with `local.`. So a release can never meet an operator's version of its IDs, and an operator's import can never block an upgrade. Correcting a launch descriptor needs a release.
+    The two never share an ID. `--file -` accepts only IDs that start with `local.`, and refuses any other (`descriptor-id-not-local`). Release IDs never start with `local.`: a shipped file whose ID does is refused with the same code. So a release can never meet an operator's version of its IDs, and an operator's import can never block an upgrade. Correcting a launch descriptor needs a release.
 *   **Locking:** the import holds `pg_advisory_xact_lock(hashtextextended('sensor-catalogue', 0))` while it compares and stores. Two imports therefore never decide against the same stored state.
 *   **Mapping to refusal codes (§5.2):**
     *   `conflict` → `descriptor-conflict`;
@@ -661,7 +664,16 @@ The current-holder columns are updated only by the two platform functions, which
 *   Foreign keys `(tenant_id, assignment_id)` to the assignments table and `(tenant_id, robot_id)` to `app.robots`.
 *   `CHECK ((detached_at IS NULL) = (detach_reason IS NULL))`.
 *   Partial unique indexes: `sensor_attachments_one_per_assignment` on `assignment_id WHERE detached_at IS NULL`, and `sensor_attachments_one_per_robot` on `robot_id WHERE detached_at IS NULL`.
-*   A row trigger, `sensor_attachments_end_only`, refuses any UPDATE except the one that sets `detached_at`, `detached_by` and `detach_reason` on a current attachment. An ended attachment can never be reopened.
+*   A row trigger, `sensor_attachments_end_only`, refuses any UPDATE except the one that sets `detached_at`, `detached_by` and `detach_reason` on a current attachment (hint `humanagi:attachment-ended`). An ended attachment can never be reopened.
+*   An index on `(tenant_id, robot_id) WHERE detached_at IS NULL`, `sensor_attachments_robot`, for the robot page's read.
+
+**Further checks in the migrations.** The tables also check, beyond §4.1 and §4.2:
+
+*   `sensor_descriptors`: the formats of `id`, `version` and `sha256`; `major` and `minor` equal the parts of `version` (`sensor_descriptors_version_parts`); `origin` is `operator` exactly when the ID starts with `local.` (`sensor_descriptors_origin_prefix`); `added_at` defaults to `clock_timestamp()`. The append-only trigger raises with hint `humanagi:descriptor-immutable`.
+*   `sensor_platform_units`: a retired kit is not held (`sensor_platform_units_retired_not_held`).
+*   `sensor_platform_unit_members`: `slot` matches the name pattern of §2.2.
+
+The platform functions share one SECURITY DEFINER helper, `app.sensor_check_anchor`, for the platform-sequence check. Before the tenant entry they also clear `app.on_behalf_of`, with the other actor settings.
 
 #### 4.3 Platform functions (assign and withdraw)
 
@@ -720,7 +732,7 @@ Both tenant functions are SECURITY DEFINER, executable by `humanagi_tenant_rw` o
 **The retirement trigger.** `sensor_attachments_end_on_robot_retire` is an AFTER UPDATE trigger on `app.robots`. Its function is SECURITY DEFINER and runs as the owner. When `retired_at` changes from null to a value, it:
 
 *   ends the robot's current attachment with `detach_reason = 'robot_retired'`;
-*   sets `detached_by` to the session person (the admin retiring the robot);
+*   sets `detached_by` to the session person (the admin retiring the robot), read from `app.person_id`. With no session person it is null: the trigger never blocks a retirement;
 *   appends `sensors.platform_unit.detached` to the tenant chain. The session actor is the person.
 
 The retire route publishes `robot.sensors.changed` after its UPDATE (§6).
@@ -788,8 +800,8 @@ The **message** is the text in `refused.ts` (`MESSAGES`), used wherever a refusa
 | `unknown-robot-model` | A `robotModels` entry is not a known model code | TS | Robot model code unknown | — |
 | `unit-exists` | Identifier already registered and not retired (23505) | TS | Sensor unit already registered | — |
 | `label-taken` | Label used by a kit that is not retired (23505) | TS | Kit label already used | Choose another `--label` |
-| `unit-not-found` | ID or label matches nothing current | TS | Sensor unit or kit not found | Run `sensor:list` |
-| `slot-mismatch` | Unknown slot name, a slot given twice, or the unit's type or major differs from the slot's | TS | Sensor unit does not fit that slot | Names the slot and its type |
+| `unit-not-found` | ID or label matches nothing current | TS, SQL (`humanagi:unit-not-found`) | Sensor unit or kit not found | Run `sensor:list` |
+| `slot-mismatch` | Unknown slot name, a slot given twice, a `--member` without `=`, or the unit's type or major differs from the slot's | TS | Sensor unit does not fit that slot | Names the slot and its type |
 | `unit-in-kit` | The sensor unit is in another kit and not released | TS | Sensor unit already in a kit | Retire that kit first |
 | `unit-retired` | Assigning or retiring a retired unit or kit | TS, SQL (`humanagi:unit-retired`) | Sensor unit or kit retired | — |
 | `unit-held` | Assigning or retiring a held kit, or retiring a sensor unit in a held kit | TS, SQL (`humanagi:unit-held`) | Kit held by a tenant | Withdraw it first |
@@ -852,7 +864,7 @@ The robot page's **Sensor platform** panel (its title on key screen 02) shows th
 **No kit attached:**
 
 *   The text "Sensor kit: none attached".
-*   For users with `robots.manage`: **Attach sensor kit**. It opens a dialog listing the pool. Kits that do not fit the robot's model are listed with "Fits A2-W only" (their models) and cannot be selected. That says why, as CLAUDE.md §20.6 asks of disabled controls.
+*   For users with `robots.manage`: **Attach sensor kit**. It opens a dialog listing the pool: one page of up to 1,000 kits, the route's maximum, since a tenant's pool is in the tens. When the pool cannot be read, the dialog says so in an error notice. Kits that do not fit the robot's model are listed with "Fits A2-W only" (their models) and cannot be selected. That says why, as CLAUDE.md §20.6 asks of disabled controls.
 
 **Kit attached:**
 
@@ -911,7 +923,7 @@ Read-only roles see the same panel without the buttons. It uses only design toke
 *   the retirement trigger;
 *   the platform role's SELECT on `app.robot_models`.
 
-**ADR-0017.** An appended note: the fielded camera is an OAK-D, not an OAK-4S.
+**ADR-0017.** An "Amended by: F-11" header line, and an appended note: the fielded camera is an OAK-D, not an OAK-4S.
 
 **CLAUDE.md and the architecture document** change in the P1 PR, passage by passage:
 
@@ -926,7 +938,7 @@ Read-only roles see the same panel without the buttons. It uses only design toke
 | Same section, level 3 | "a serial-numbered sensor or platform with calibration files … assigns it" | "a sensor unit (serial or asset tag, calibration metadata) or a sensor kit; the super admin assigns kits" |
 | Same section, the flow | "units are registered and assigned to a customer → the tenant attaches them" | "sensor units are registered into kits → kits are assigned to a customer → the tenant attaches a kit to a robot" |
 | CLAUDE.md §15 and the architecture data model table | `SensorUnit, SensorPlatformUnit` with "assigned tenant, attached robot" | the four rows below |
-| The ADR list line in CLAUDE.md | — | F-11 amended ADR-0015 and noted ADR-0037 and ADR-0017 |
+| The ADR list line in CLAUDE.md | — | F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017 |
 
 The final data model rows:
 
@@ -1160,7 +1172,7 @@ Four PRs, in order:
     *   **`hash.ts`:** `descriptorSha256(doc): Promise<string>`, lower-case hex, computed with `crypto.subtle.digest` over `canonicalJson(doc)`.
     *   **`compat.ts`:**
         *   `compareVersions(stored: StoredDescriptor[], incoming: Descriptor, incomingSha256: string): { result: CompatResult; reasons: string[] }`, which is synchronous. `stored` is every stored version of `incoming.id`.
-        *   `planImport(stored: StoredDescriptor[], batch: Descriptor[], origin): Promise<{ store: { d; sha256 }[]; unchanged: Descriptor[]; refused: { id; version; code: RefusalCode; reasons: string[] }[] }>`. Here `stored` is the whole stored catalogue. `planImport` hashes the batch itself, and applies the order, `unknown-type` and `local.`-prefix rules of §2.4.
+        *   `planImport(stored: StoredDescriptor[], batch: Descriptor[], origin): Promise<{ store: { d; sha256 }[]; unchanged: Descriptor[]; refused: { id; version; code: RefusalCode; reasons: string[] }[] }>`. Here `stored` is the whole stored catalogue. `planImport` hashes the batch itself, and applies the one-file-per-ID, order, `unknown-type` and `local.`-prefix rules of §2.4.
     *   **`node.ts`** (Node only, export `./node`):
         *   `loadDescriptorDir(dir): Promise<{ file: string; text: string }[]>` reads `*.yaml` and `*.json`;
         *   `LAUNCH_DESCRIPTORS_DIR` is resolved from `import.meta.url`.
@@ -1218,11 +1230,14 @@ Four PRs, in order:
         *   `null-vendor-not-listed`;
         *   `alias`;
         *   `duplicate-key`;
-        *   `too-large` (over 64 KiB);
-        *   `too-deep` (depth 17).
+        *   `too-large` (over 64 KiB) and `too-deep` (depth 17): only the `.expected.json` file, since `parse.test.ts` builds these inputs in code;
+        *   `viewer-kind-mismatch`;
+        *   `actuator-without-limits`.
     *   **Compatibility cases** (`<case>.stored.yaml` and `<case>.incoming.yaml`, plus `<case>.expected.json` with `{ "result": "<result>" }`):
         *   `new-id` (no stored file) gives `new-id`;
         *   `new-major` (1.0 stored, 2.0 incoming) gives `new-major`;
+        *   `removes-unconfirmed-output` (an unconfirmed output removed in 1.1) gives `needs-major`;
+        *   `parameter-named-format` (a parameter called `format` narrowed in 1.1) gives `needs-major`;
         *   `same` (the same 1.0 file) gives `same`;
         *   `changed-content` (1.0 stored, 1.0 incoming with a changed default) gives `conflict`;
         *   `narrowing` (1.0 stored, 1.1 with a narrower `max`) gives `needs-major`;
@@ -1290,7 +1305,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
         *   an index led by `tenant_id`;
         *   `UNIQUE (tenant_id, id)`.
     *   **Indexes:** the two partial unique indexes on attachments, named as in §4.2.
-    *   **Triggers:** `sensor_attachments_end_only`, and `sensor_attachments_end_on_robot_retire` on `app.robots`. The retirement trigger's function is SECURITY DEFINER, sets `detached_by = app.current_person()`, and appends with the session's actor.
+    *   **Triggers:** `sensor_attachments_end_only`, and `sensor_attachments_end_on_robot_retire` on `app.robots`. The retirement trigger's function is SECURITY DEFINER, sets `detached_by` from `app.person_id` (null when unset), and appends with the session's actor.
     *   **Grants:** SELECT only, on both tables, to `humanagi_tenant_rw`.
     *   **Functions:**
         *   `platform_assign_sensor_kit` and `platform_withdraw_sensor_kit` (§4.3): EXECUTE to `humanagi_platform` only. Each sets `app.tenant_id`, `app.actor_kind`, `app.actor_id` and `app.request_id`, then restores `app.tenant_id`.
@@ -1326,7 +1341,8 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
 *   **Proposed Changes**:
     *   **`sensors-platform.ts`:** every helper takes `q: Pick<Query, "query">` first:
         *   `storedCatalogue(q): Promise<StoredDescriptor[]>`;
-        *   `insertDescriptor(q, d, sha256, origin): Promise<string>` returns the `uid`;
+        *   `insertDescriptor(q, d, major, minor, sha256, origin): Promise<string>` returns the `uid`;
+        *   `latestDescriptor(q, id, major?)`, the highest stored minor (of that major, when given);
         *   `insertSensorUnit`, `insertKit`, `findSensorUnit(q, id)` and `findKit(q, idOrLabel)`;
         *   `retireSensorUnit` and `retireKit`, which releases the members;
         *   `robotModelCodes(q)`;
@@ -1344,7 +1360,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
 *   **Proposed Changes**:
     *   **`sensors.ts`:**
         *   `SensorCommand = Extract<CommandSource, "catalogue:import" | …>` plus `"sensor:list"`.
-        *   `runSensorCommand(command, values, ctx: { platformDb; stdin: string; out: (line: string) => void; requestId: string; descriptorsDir: string }): Promise<0 | 1 | 2>`. Each command prints the output of §5.1.
+        *   `runSensorCommand(command, values, ctx: { platformDb; stdin: string; out: (line: string) => void; requestId: string; descriptorsDir: string; json: boolean }): Promise<void>`. Each command prints the output of §5.1, as one JSON line when `json` is set. A refusal throws `ProvisionRefused`; `runSensorCli` (`cli.ts`) maps a refusal to exit 1 and any other error to exit 2.
         *   Assign and withdraw use `q.audit`, then `q.afterAudit` (§4.3).
         *   `catalogue:import`:
             *   takes the advisory lock of §2.4;
@@ -1385,11 +1401,11 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
 *   **Proposed Changes**:
     *   **`support/sensors.ts`:**
         *   `ensureLaunchCatalogue(superuser)` inserts the launch descriptors with `origin = 'release'`, when they are absent.
-        *   `seedSensorKits(platform, superuser, seed)` follows the `seedPresence` pattern. For each tenant of `seed` it:
+        *   `seedSensorKits(platform, superuser, db, seed)` follows the `seedPresence` pattern. For each tenant of `seed` it:
             1.  calls `ensureLaunchCatalogue`;
             2.  registers one synthetic kit;
             3.  assigns it through `platform_assign_sensor_kit`, after writing the matching platform audit row;
-            4.  attaches it to the seeded robot through `attach_sensor_kit`, in a `db.tx` with `{ tenantId, personId: <seeded admin>, actor: system }`, queuing `sensors.platform_unit.attached`.
+            4.  attaches it to the seeded robot through `attach_sensor_kit`, in a `db.tx` with `{ tenantId, personId: <seeded admin>, actor: person }`, as the console does, queuing `sensors.platform_unit.attached`.
     *   **`tenants.ts`:**
         *   `rowBuilders` entries for `sensor_platform_assignments` and `sensor_attachments`.
         *   `seedTwoTenants` is not changed. Descriptors are not added to `SEEDED_CATALOGUES`: the reset truncates them, since `TRUNCATE` bypasses the row trigger.
@@ -1429,7 +1445,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
             *   a withdraw racing an attach leaves exactly one of them successful;
             *   a retire racing an attach never leaves a kit on a retired robot.
         *   **Isolation:** `current_setting('transaction_isolation')` is `read committed`.
-        *   **Units:** an asset-tag unit registers; a null vendor is accepted only for a type that lists `/vendor` as unconfirmed.
+        *   **Units:** an asset-tag unit registers. The vendor rule is not a database check: the validator refuses a null vendor not listed in `unconfirmed` (fixture `null-vendor-not-listed`), and `sensor:register-unit` copies the vendor from the descriptor (item 18).
 
 ##### 18. `services/api/test/provision/sensors.int.test.ts` (Create)
 
@@ -1444,7 +1460,8 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
     *   **CUJ 5:**
         *   `local.synthetic-camera` through `stdin` is stored as `operator`;
         *   `synthetic.camera` gives `descriptor-id-not-local`.
-    *   **Refusal codes:** each §5.2 code reachable from the commands, with its exit code 1.
+    *   **Refusal codes:** each §5.2 code reachable from the commands, as the `ProvisionRefused` code (`runSensorCli` in `cli.ts` turns any `ProvisionRefused` into exit 1). This includes `tenant-not-found` and `tenant-not-active`.
+    *   **Vendor:** a unit of `optris.pi-thermal` records the vendor `Optris`; a unit of `generic.ultrasonic-microphone`, which lists `/vendor` as unconfirmed, records none.
     *   **Retire and register again:** `sensor:retire`, then `sensor:register-unit` with the same identifier, succeeds.
     *   **Empty slots:** a kit registered with an empty slot gets a snapshot without that slot.
     *   **`--performed-by`:** it appears in `details.performed_by` of the platform rows, and in no tenant entry.
@@ -1498,7 +1515,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
     *   modify: `services/api/test/db/support/audit-drivers.ts`, `services/api/test/db/audit-coverage.int.test.ts`.
 *   **Type / Scope**: HTTP tests, and the audit-coverage drivers.
 *   **Proposed Changes**:
-    *   **`audit-coverage.int.test.ts`:** `DriverHarness` gains `platform`, `superuser` and `seedKit(robotId?)`.
+    *   **`audit-coverage.int.test.ts`:** `DriverHarness` gains `seedKit(): Promise<string>`, which answers an assignment held by tenant A; the platform and superuser clients stay in the test file.
     *   **`audit-drivers.ts`:** two `ROUTE_DRIVERS` entries, both using `newRobot` (an `A2-W` robot) and a fresh kit:
         *   `"PUT /v1/sites/:siteId/robots/:robotId/sensor-kit"`: attaches a fresh kit from the pool;
         *   `"DELETE /v1/sites/:siteId/robots/:robotId/sensor-kit"`: attaches, then detaches.
@@ -1513,7 +1530,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
             *   the 23505 mapping, through a test of the mapper.
         *   **Idempotency:** a repeated PUT gives 200, with no new audit entry and no event.
         *   **Retire (CUJ 7):** retiring a robot detaches its kit and publishes one `robot.sensors.changed`.
-        *   **CUJ 4:** after `platform_withdraw_sensor_kit`, A's GET on its robot returns `null`, A can still read the ended rows, and B reads neither.
+        *   **CUJ 4:** after `platform_withdraw_sensor_kit`, A's GET on its robot returns `null`. That A can still read the ended rows and B reads neither is tested in `test/db/sensors.int.test.ts`.
         *   **Live events:** exactly one event per attach and per detach.
 
 ##### 24. Console
@@ -1527,7 +1544,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
     *   **`sensor-api.ts`:** four calls, typed from `SensorKitView` and `PoolItem`, and an exported query key, `sensorKitKey(robotId)`.
     *   **`RobotPage.tsx`:** the "Sensor platform" panel's `EmptyState` is replaced by `<SensorKitPanel robot=… />`.
     *   **`RobotPage.test.tsx`:** the assertion on "No sensors registered for this robot yet." is replaced by one on "Sensor kit: none attached".
-    *   **`LiveProvider.tsx`:** `robot.sensors.changed` invalidates `sensorKitKey(robotId)` directly, without the fleet debounce. `LiveProvider.test.tsx` gets a case for it.
+    *   **`LiveProvider.tsx`:** `robot.sensors.changed` invalidates the robot's sensor kit key directly, without the fleet debounce. Like the other keys there, it is written in the shell, which imports no page module; `LiveProvider.test.tsx` checks that it equals `sensorKitKey(robotId)`.
     *   **Component tests:**
         *   both states, and an empty slot;
         *   hidden controls for read-only roles;
@@ -1566,7 +1583,7 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
         2.  Attaches through `app.attach_sensor_kit`, in a `db.tx` with `{ tenantId, personId: <first admin>, actor: system }`, queuing `sensors.platform_unit.attached`.
         3.  Publishes `robot.sensors.changed`, as the script does for `robot.certificate.changed`.
     *   **Re-runs:**
-        *   a kit label this tenant already holds is reused, and that robot is skipped;
+        *   a kit label this tenant already holds is reused: a robot that has a kit is skipped, and a held kit that is on no robot is attached to it;
         *   an existing sensor unit with the same identifier is reused.
     *   **Header:** a comment describes the serial pattern, marked synthetic.
 
@@ -1608,14 +1625,14 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
 
 ### P1: the descriptor package and the documents (2026-12-19, `e04899d`)
 
-Built as planned (items 1–8), with these choices:
+Built as planned (items 1–10), with these choices:
 - **Ajv options.** Ajv 2020 runs in strict mode with two checks relaxed: `strictRequired: false` (a conditional `required` inside `then` or `else` is valid 2020-12) and `allowUnionTypes` (nullable fields are typed `["string", "null"]`). Every `if` schema states `type: object`, which strict types requires.
 - **Canonical JSON** moved from the commands route to `packages/shared/src/canonical-json.ts` (export `./canonical-json`), and refuses `NaN` and infinities; `routes/commands.ts` imports it. RFC 8785 vectors are in its test.
 - **Node types.** `packages/sensor-schema` sets `types: ["node"]` and `resolveJsonModule`; `loadDescriptorDir` and `LAUNCH_DESCRIPTORS_DIR` are in a separate `./node` export, so the browser bundle never imports `node:fs`.
 
 ### P2: the database and the host commands (2026-12-19, `cec4aac`)
 
-Built as planned (items 9–18), with these choices:
+Built as planned (items 11–18), with these choices:
 - **Refusals.** `ProvisionRefused` gains a `details` list, printed under the message; the sensor commands use 15 codes. The broker maps them to 422 and the platform tenants route to none, since neither calls a sensor command.
 - **The command line.** Sensor commands run without Keycloak (`runSensorCli`, `loadPlatformDbConfig`), with a flag table (required, optional, repeatable, one-of) and per-command hints. `sensor:list --json` prints the catalogue as JSON.
 - **The grant test** sorts in JavaScript: `ORDER BY 1 COLLATE "C"` fails on an integer column.
@@ -1633,6 +1650,20 @@ Built as planned (items 19–26), with these choices and deviations:
 ### P4: the backlog and the design record (2026-12-19)
 
 Items 27 and 28: F-11 is `done` in the backlog, with UC-18 and UC-20, F-10 as a dependency, and the forward notes of Technical Plan §9 in F-12, F-15, F-18, F-28, F-29, F-37 and F-39.
+
+### Drift fixes (2026-12-19)
+
+A drift report on this design (three reviewers, one per phase) found no High findings. Every finding was resolved, in the code or in this design:
+- **Code:**
+  - a minor version may no longer remove anything under an `unconfirmed` pointer;
+  - the freely changeable fields count only at their place, not as parameter names;
+  - an import batch with two files for one ID is refused;
+  - the schema ties `thermal`, `value` and `download` to their data kinds, requires every actuator field, and gives `outOfRange` the default `reject`;
+  - the detach route fails instead of auditing an empty assignment ID;
+  - the attach dialog shows an error notice when the pool cannot be read.
+- **Tests:** the withdrawal's sequence check, attach with no session tenant, `tenant-not-found` and `tenant-not-active` from `sensor:assign`, the vendor copy, `not-found` for a retired robot, exactly one event on retirement, the whole thermal descriptor and the microphone's design value, the sensor kit query key, and the new fixtures.
+- **Design corrected to match the code:** the schema limits and migration checks, the `runSensorCommand` contract, the retirement trigger's `detached_by`, a malformed `--member`, helper signatures, the CUJ 4 test location, the dev fleet's re-runs, the pool's single page, and ADR-0017's header line. ADR-0015's amendment, the package README and the backlog's F-11 bullets were corrected too.
+- **Kept as built:** the shell writes the sensor kit query key itself, like its other keys, rather than import a page module; a test checks it equals `sensorKitKey`.
 
 --------------------------------------------------------------------------------
 

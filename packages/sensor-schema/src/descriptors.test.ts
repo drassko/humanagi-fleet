@@ -32,49 +32,88 @@ describe("launch descriptors", () => {
 
   it("hold the thermal camera's values from the inputs", async () => {
     const thermal = (await launch()).find((d) => d.id === "optris.pi-thermal") as SensorType;
-    expect(thermal.model).toBe("PI 400");
-    const params = thermal.actions[0]?.params ?? {};
-    // docs/inputs/sensors/SOURCE.md:27 and :46 — ranges, boot range, radiometry defaults and clamping, burst.
-    expect(params.thermal_range).toEqual({
-      type: "enum",
-      values: ["M20-100", "0-250", "150-900"],
-      default: "150-900",
-    });
-    expect(params.emissivity).toEqual({
-      type: "number",
-      exclusiveMin: 0.01,
-      max: 1,
-      default: 0.95,
-      outOfRange: "clamp",
-    });
-    expect(params.transmissivity).toEqual({
-      type: "number",
-      exclusiveMin: 0.01,
-      max: 1,
-      default: 1,
-      outOfRange: "clamp",
-    });
-    expect(params.reflected_temp_c).toEqual({
-      type: "number",
+    const scalar = (id: string) => ({
+      id,
+      dataKind: "scalar",
       unit: "degC",
-      nullable: true,
-      default: null,
+      thresholdable: true,
+      cardinality: { min: 1, max: 1 },
+      viewer: "value",
     });
-    expect(params.frames?.max).toBe(20);
-    expect(params.frames?.outOfRange).toBe("clamp");
-    expect(params.interval_ms?.default).toBe(6000);
-    // Design values (marked † in the design's §3).
-    expect(params.frames?.min).toBe(1);
-    expect(params.interval_ms?.min).toBe(0);
-    expect(params.interval_ms?.outOfRange).toBe("reject");
-    expect(thermal.outputs.map((o) => o.id)).toEqual([
-      "radiometric_frame",
-      "max_temp",
-      "min_temp",
-      "mean_temp",
-      "center_temp",
-      "hotspot_temp",
-    ]);
+    // Every value of §3 (docs/inputs/sensors/SOURCE.md:27 and :46): ranges, boot range,
+    // radiometry defaults and clamping, burst. `source` is checked only for SOURCE.md.
+    expect({ ...thermal, source: undefined }).toEqual({
+      kind: "SensorType",
+      id: "optris.pi-thermal",
+      version: "1.0",
+      vendor: "Optris",
+      model: "PI 400",
+      unconfirmed: [],
+      source: undefined,
+      category: "thermal",
+      driver: { legacy: true },
+      analysers: [],
+      actions: [
+        {
+          id: "capture",
+          scope: "poi",
+          params: {
+            thermal_range: {
+              type: "enum",
+              values: ["M20-100", "0-250", "150-900"],
+              default: "150-900",
+            },
+            emissivity: {
+              type: "number",
+              exclusiveMin: 0.01,
+              max: 1,
+              default: 0.95,
+              outOfRange: "clamp",
+            },
+            transmissivity: {
+              type: "number",
+              exclusiveMin: 0.01,
+              max: 1,
+              default: 1,
+              outOfRange: "clamp",
+            },
+            reflected_temp_c: { type: "number", unit: "degC", nullable: true, default: null },
+            frames: { type: "integer", min: 1, max: 20, default: 1, outOfRange: "clamp" },
+            interval_ms: {
+              type: "integer",
+              min: 0,
+              default: 6000,
+              unit: "ms",
+              outOfRange: "reject",
+            },
+          },
+        },
+      ],
+      outputs: [
+        {
+          id: "radiometric_frame",
+          dataKind: "thermal_image",
+          unit: "degC",
+          cardinality: { min: 1, max: 20 },
+          viewer: "thermal",
+        },
+        scalar("max_temp"),
+        scalar("min_temp"),
+        scalar("mean_temp"),
+        scalar("center_temp"),
+        scalar("hotspot_temp"),
+      ],
+    });
+    expect(thermal.source).toContain("docs/inputs/sensors/SOURCE.md");
+  });
+
+  it("hold the design values marked † in §3", async () => {
+    const byId = new Map((await launch()).map((d) => [d.id, d]));
+    const params = (id: string) => (byId.get(id) as SensorType).actions[0]?.params ?? {};
+    expect(params("optris.pi-thermal").frames?.min).toBe(1);
+    expect(params("optris.pi-thermal").interval_ms?.min).toBe(0);
+    expect(params("optris.pi-thermal").interval_ms?.outOfRange).toBe("reject");
+    expect(params("generic.ultrasonic-microphone").duration_s?.outOfRange).toBe("reject");
   });
 
   it("mark what the inputs do not give as unconfirmed", async () => {

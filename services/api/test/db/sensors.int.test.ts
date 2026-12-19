@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createDb, type Db, type Query } from "../../src/db/index.js";
+import { createDb, TX_PRELUDE, type Db, type Query } from "../../src/db/index.js";
 import {
   newRequestId,
   resetTenantTables,
@@ -175,6 +175,30 @@ describe("the platform functions", () => {
     expect(await hintOf(call(null))).toBe("humanagi:anchor-mismatch");
   });
 
+  it("refuse a withdrawal whose platform sequence is wrong, mismatched or missing", async () => {
+    const kit = await seedKit(superuser);
+    const other = await seedKit(superuser);
+    await assignKit(platform, kit, seed.A.tenantId);
+    const requestId = newRequestId();
+    const call = (seq: string | null, req = requestId) =>
+      platform.query("SELECT * FROM app.platform_withdraw_sensor_kit($1::uuid, $2, $3::bigint)", [
+        kit,
+        req,
+        seq,
+      ]);
+    const row = (unit: string) =>
+      platformRow(platform, "sensors.platform_unit.withdrawn", unit, seed.A.tenantId, requestId);
+    expect(await hintOf(call(await row(other)))).toBe("humanagi:anchor-mismatch");
+    expect(await hintOf(call(await row(kit), newRequestId()))).toBe("humanagi:anchor-mismatch");
+    expect(await hintOf(call(null))).toBe("humanagi:anchor-mismatch");
+    // The kit is still held: nothing was withdrawn.
+    const held = await superuser.query<{ current_tenant_id: string | null }>(
+      "SELECT current_tenant_id FROM app.sensor_platform_units WHERE id = $1",
+      [kit],
+    );
+    expect(held.rows[0]?.current_tenant_id).toBe(seed.A.tenantId);
+  });
+
   it("write both chain entries, the tenant entry naming the platform row, and restore the tenant", async () => {
     const kit = await seedKit(superuser);
     const requestId = newRequestId();
@@ -296,6 +320,30 @@ describe("the tenant functions", () => {
     expect(await attach(seed.A.siteIds[0], seed.A.robotId, await assignedToA())).toBe(
       "humanagi:robot-has-kit",
     );
+  });
+
+  it("refuse without a session tenant", async () => {
+    const assignment = await assignedToA();
+    const api = await connect("humanagi_api");
+    try {
+      await api.query(TX_PRELUDE);
+      try {
+        await api.query("SELECT set_config('app.person_id', $1, true)", [seed.persons.p1]);
+        const err = await expectSqlState(
+          api.query("SELECT * FROM app.attach_sensor_kit($1, $2, $3)", [
+            seed.A.siteIds[0],
+            seed.A.robotId,
+            assignment,
+          ]),
+          "P0001",
+        );
+        expect(err.hint).toBe("humanagi:tenant-context");
+      } finally {
+        await api.query("ROLLBACK");
+      }
+    } finally {
+      await api.end();
+    }
   });
 
   it("refuse without a session person", async () => {

@@ -25,6 +25,7 @@ export interface Param {
   default?: unknown;
   unit?: MeasurementUnit;
   nullable?: boolean;
+  /** Absent means `reject` (the schema's default, §2.2). */
   outOfRange?: "clamp" | "reject";
   fixed?: unknown;
 }
@@ -71,9 +72,9 @@ export interface Actuator {
   id: string;
   vendor: string;
   model: string;
-  axes: { pan?: { minDeg: number; maxDeg: number }; tilt?: { minDeg: number; maxDeg: number } };
-  speedDegS?: { min: number; max: number };
-  positionToleranceDeg?: number;
+  axes: { pan: { minDeg: number; maxDeg: number }; tilt: { minDeg: number; maxDeg: number } };
+  speedDegS: { min: number; max: number };
+  positionToleranceDeg: number;
 }
 
 export interface Slot {

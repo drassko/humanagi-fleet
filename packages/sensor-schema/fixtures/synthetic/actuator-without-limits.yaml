@@ -1,0 +1,20 @@
+# Synthetic fixture (not real hardware): an actuator without its speed and tolerance
+kind: SensorPlatformType
+id: synthetic.kit
+version: "1.0"
+vendor: Synthetic
+model: Kit 1
+unconfirmed: []
+source: [packages/sensor-schema/fixtures/synthetic/README.md]
+robotModels: [A2-W]
+controlUnit: Synthetic computer
+actuators:
+  - id: synthetic.ptu
+    vendor: Synthetic
+    model: PTU 1
+    axes:
+      pan: { minDeg: -60, maxDeg: 60 }
+slots:
+  - slot: main
+    sensorType: { id: synthetic.camera, major: 1 }
+    mount: { parent: synthetic.ptu, pose: { xyzM: [0, 0, 0.3], rpyDeg: [0, 0, 0] } }

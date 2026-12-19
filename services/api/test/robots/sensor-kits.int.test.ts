@@ -231,7 +231,7 @@ describe("retiring a robot (CUJ 7)", () => {
       headers: admin,
     });
     expect(retired.statusCode).toBe(200);
-    expect(events.map((e) => e.type)).toContain("robot.sensors.changed");
+    expect(events.filter((e) => e.type === "robot.sensors.changed")).toHaveLength(1);
     const pool = await h.inject({
       method: "GET",
       url: `/v1/sites/${t.siteIds[0]}/sensor-kits/pool`,
@@ -240,6 +240,16 @@ describe("retiring a robot (CUJ 7)", () => {
     expect(
       pool.json<{ items: { assignmentId: string }[] }>().items.map((i) => i.assignmentId),
     ).toContain(assignment);
+    // A retired robot is at no site, so every sensor-kit route answers not-found.
+    const typeOf = async (res: Promise<{ json: <T>() => T }>) =>
+      (await res).json<{ type: string }>().type;
+    expect(await typeOf(attach(admin, q07, assignment))).toBe(PROBLEM_TYPES["not-found"].type);
+    const read = await h.inject({
+      method: "GET",
+      url: `/v1/sites/${t.siteIds[0]}/robots/${q07}/sensor-kit`,
+      headers: admin,
+    });
+    expect(read.json<{ type: string }>().type).toBe(PROBLEM_TYPES["not-found"].type);
   });
 });
 
