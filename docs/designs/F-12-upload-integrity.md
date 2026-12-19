@@ -33,12 +33,12 @@
 | RD2 | The run's sensor kit is bound at its first manifest; a later kit change sets `kit_changed`; a manifest is still accepted or refused whole | §2, §3 |
 | RD3 | One shared object-store key in F-12, an accepted risk; per-service keys after F-30 and F-29 | §9, Risks |
 | RD4 | One copy after VERIFIED, an accepted risk; F-34 keeps robot copies 72 h; F-30 tests durability | Risks |
-| RD5 | A retired robot's open runs become `abandoned`; closing runs by hand → F-18; quotas and retention → a new item | §5, Risks |
+| RD5 | A retired robot's open runs become `abandoned`; closing runs by hand → F-18; quotas and retention → F-44 | §5, Risks |
 | RD6 | Keep the real `luxonis.oak-camera` descriptor change (1.1 reaches kits assigned under 1.0) | §3 |
 | RD7 | Any chunk of a verified file is answered VERIFIED; a differing hash is only logged | §4.4 |
 | RD8 | `metadata` at most 2 KiB per entry; at most 1,000 file entries per run (amended by RD10) | §2, §4.6 |
 | RD9 | F-11's compatibility rule is amended: a minor version may mark an element it adds as unconfirmed (so the 1.1 `image` output can be) | §3, plan P1 |
-| RD10 | The 1,000-entry run limit is the one primary limit, refused with `TOO_LARGE`; what a robot does at the limit is F-34's; F-18 and F-28 get notes | §2, §4.6, §15 |
+| RD10 | The 1,000-entry run limit is the one primary limit, refused with `TOO_LARGE`; what a robot does at the limit is F-34's; F-18, F-25 and F-26 get notes | §2, §4.6, §15 |
 | RD11 | The author's `.gitignore` line `samples*` becomes `/samples*`, so committed fixtures under `docs/inputs/sensors/*/samples/` aren't ignored | plan P1 |
 
 Related designs: [F-01 design system](F-01-design-system.md), [F-07 robot registration](F-07-robot-registration.md), [F-08 robot-link](F-08-robot-link.md), [F-10 fleet dashboard](F-10-fleet-dashboard.md), [F-11 sensor registry](F-11-sensor-registry.md), [F-41 robot shim](F-41-robot-shim.md).
@@ -116,7 +116,7 @@ The legacy path doesn't solve this either. Today's agent uploads 5 MiB chunks wi
 *   **Thermal and acoustic viewers.** They wait for real samples (input 6). Until then those captures show as verified files with a download.
 *   **A robot-reported upload backlog.** The `StateSnapshot` field belongs to F-34; F-12 shows the platform's own figure only.
 *   **Map uploads.** F-13 decides how map files arrive through `ingest`.
-*   **Exports of captures to customer storage.** F-28.
+*   **Exports of captures to customer storage.** F-26 (push export); F-25 (Data API and webhooks).
 *   **A screen to review refused uploads, or alarms about them.** Refusals are a robot-side problem; the platform reports them.
 *   **Closing a run by hand, storage quotas and retention.** Operator "close run" → F-18; per-tenant quotas and retention (NFR-06) → a new backlog item proposed in this design's PR (RD5).
 *   **A customer's own S3.** F-12 supports the bundled object store only (RD3).
@@ -177,7 +177,7 @@ The F-12 entry in `docs/backlog.md` and its neighbours are amended in the same P
 | "From F-11: shim uploads carry the legacy `sensor_type`…; the thermal sidecar's range and temperatures are capture metadata, read by F-12" | Moves to F-34, with F-11's Risks line "F-12 records the serial from each capture's sidecar". F-12 stores an entry's `metadata` object as sent and doesn't interpret it. | F-12 takes uploads from simulated robots only; no thermal samples exist (brief decision 1, Q15). |
 | F-42 depends on F-08, F-10, F-29, F-33, F-41 | F-42 also depends on F-34 | No robot is cut over before it can upload (brief Q13). |
 | "`upload_chunks` and `captures` show what remains on a robot" | Kept for files in progress and listed captures; chunk rows are deleted when their file is verified; the robot-reported queue is F-34's `StateSnapshot` field | The platform can only know what a manifest listed (brief Q10). |
-| (none) | A new backlog item, "Storage quotas and retention" (NFR-06, NFR-18), proposed after F-30 | Manifest first removes unlisted storage, not storage abuse (RD5). |
+| (none) | A new backlog item, F-44 "Storage quotas and retention" (NFR-06), after F-30 | Manifest first removes unlisted storage, not storage abuse (RD5). |
 
 Brief Q1 said ADR-0046 amends ADR-0010 and ADR-0005; review round 1 narrowed it: ADR-0046 amends ADR-0010, and ADR-0005 is amended directly (read-back, manifest transport, run checksum). Brief Q5 also changes: any chunk of an already verified file is answered VERIFIED at once, whatever hash it carries (RD7, §4.4).
 
@@ -511,12 +511,12 @@ Written in this PR, status Accepted, amending ADR-0010:
 *   **F-15**: POI references in `captures.poi_ref` are text; F-15 adds a nullable resolved POI key and a reconciliation step.
 *   **F-18**: dispatch creates the `mission_runs` row first (`origin = 'dispatch'`) and the robot's first manifest attaches to it; mission status is a new column, separate from `data_status`; an operator action closes a run that will never finish (→ `abandoned`); before dispatch exists, either raise the 1,000-entry run limit or support a mission spanning several runs (RD10).
 *   **F-20**: installs pg-boss; relays `analysis_ready` (ADR-0046); moves `withJobTenant` (today `services/api/src/db/jobs.ts`, `api`'s helper that sets the tenant for a job) into `@humanagi/db` if a worker outside `api` needs it; image thumbnails for the capture panel.
-*   **F-28** (exports) and webhooks: trigger "run uploaded" on `all_accounted_for`; a mission may complete as several runs if F-18 keeps the run limit (RD10).
+*   **F-26** (push export) and **F-25** (webhooks): trigger "run uploaded" on `all_accounted_for`; a mission may complete as several runs if F-18 keeps the run limit (RD10).
 *   **F-29** (install): create a GetObject-only object-store key for `api` and a read/write key for `ingest`, once F-30 confirms RustFS users and bucket policies (RD3); put the object-store volume on a filesystem separate from PostgreSQL's, so a full store can't stop the database.
 *   **F-30**: the RustFS pilot suite adds presigned GET through a proxy, streaming PUT of assembled files, users and bucket policies (RD3), crash durability after a 200 response (RD4), whether an aborted PUT leaves the earlier object intact, and the ADR-0005 load test; making the bucket name and the Nginx upstream configurable for a customer's own S3.
 *   **F-34**: sends manifests first, append-only, with SHA-256 suffixes; follows §4.6; reports the robot-side queue in `StateSnapshot`; keeps local copies for a configurable time after VERIFIED (default 72 h; RD4); puts each sensor unit's serial in its file entries' `metadata` so the platform can check the kit (RD2); inherits F-11's legacy notes (legacy `sensor_type`, the thermal sidecar, the sidecar serial); decides what a robot does when a run reaches 1,000 file entries (RD10); may add delta manifests chained by `base_sha256` if manifests grow large.
 *   **F-42**: depends on F-34.
-*   **New item, storage quotas and retention**: per-tenant byte quotas with a disk-pressure refusal, and retention of captures, objects and `upload_refusals` (NFR-06) (RD5).
+*   **F-44, storage quotas and retention** (new): per-tenant byte quotas with a disk-pressure refusal, and retention of captures, objects and `upload_refusals` (NFR-06) (RD5).
 
 ## Capacity and limits
 
@@ -784,12 +784,12 @@ No new service runs yet; every later phase builds against these contracts.
     *   F-15: add "resolve `captures.poi_ref`";
     *   F-18: add "close a run", "create the run before the robot's first manifest", and "raise the 1,000-entry limit or support a mission spanning several runs";
     *   F-20: add "relays `analysis_ready` (ADR-0046), backfill, correlation ID in the job payload, thumbnails";
-    *   F-28: add "a mission may complete as several runs";
+    *   F-25 and F-26: add "trigger 'run uploaded' on `all_accounted_for`; a mission may complete as several runs";
     *   F-29: add per-service object-store keys and "object store on its own filesystem";
     *   F-30: add presigned GET through a proxy, streaming PUT, users and policies, crash durability, aborted-PUT atomicity, the ADR-0005 load test, configurable bucket and upstream;
     *   F-34: add the F-11 notes (legacy `sensor_type`, thermal sidecar, sidecar serial), the `StateSnapshot` backlog field, 72-hour copies after VERIFIED, sensor serials in `metadata`, §4.6, behaviour at the 1,000-entry limit, delta manifests;
     *   F-42: add dependency on F-34;
-    *   a new item after F-30, "Storage quotas and retention" (NFR-06).
+    *   a new item after F-30, F-44 "Storage quotas and retention" (NFR-06).
 *   **Modify** `tools/doc-drift-allowlist.json` only if the drift checker flags an intended difference.
 
 **Checks**: `buf lint`, `buf breaking`, `pnpm check:live`, the `proto-python` job's tests.
@@ -1011,3 +1011,15 @@ The client exists before the service, so P4's integration tests can use it.
 *   Every test above passes in CI; by hand, `pnpm dev:fleet --uploads` shows the uploaded images on the robot page and the upload line reaches "All uploaded".
 *   `docs/backlog.md` F-12 set to `done`; this design updated with build notes for any deviation.
 *   `/egm:egm-drift-report docs/designs/F-12-upload-integrity.md` run after P5 and its findings resolved (CLAUDE.md §5.1 step 7).
+
+## Build notes
+
+Deviations found while building, by phase. The plan above is unchanged where a note applies; the note wins.
+
+### P1 (2026-12-19)
+
+*   **Backlog IDs.** The design named F-28 for exports and webhooks; in the backlog those are **F-26** (push export) and **F-25** (Data API and webhooks), and F-28 is the super-admin item. References corrected here and in the backlog notes. The new storage item is **F-44**.
+*   **Manifest fixtures' synthetic header.** JSON has no comments and the schema refuses unknown fields, so a `$comment` can't mark the files: `packages/shared/src/manifest/fixtures/synthetic/README.md` is their header, as for the proto fixtures. `too-large.json` isn't stored; `manifest.test.ts` builds the 1,001-entry manifest.
+*   **Manifest pose** uses the robot's `Pose` vocabulary (`frame: "map"` with `x`, `y`, `heading`, `map_version`, `confidence`; `frame: "geo"` with `lat`, `lon`, `heading`, `accuracy`), as the `robot.pose` live event does.
+*   **Descriptor test.** `descriptors.test.ts` checks the 1.1 `unconfirmed` list; that real 1.0 → 1.1 is a minor change was checked once against the released 1.0 (git), and the rule itself is covered by three synthetic compatibility cases (`added-unconfirmed-output`, `newly-unconfirmed-existing`, `reordered-unconfirmed-existing`). The minor-version rule matches keyed arrays on their key, so reordering an existing output never counts as adding one.
+*   **Markdown and Prettier.** `*.md` is in `.prettierignore`; Markdown files are not formatted by Prettier.

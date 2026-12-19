@@ -50,6 +50,10 @@
         {
           "type": "string",
           "const": "robot.sensors.changed"
+        },
+        {
+          "type": "string",
+          "const": "robot.captures.changed"
         }
       ]
     },

@@ -67,6 +67,10 @@ It is never imported by the console (an ESLint restriction). `@peculiar/x509` is
 
 - The robot side gains a TypeScript component that needs the token format: it may move to a package both sides import.
 
+## Note from F-12 (2026-12-19)
+
+F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §7) moves `robot-link`'s certificate cache (`CertificateCache`, `failsClosed`) and peer-identity checks into this package (server-only exports `./cache` and `./peer`), so `ingest` uses the same code. The only change is an `eventPrefix` option (default `robot_link`).
+
 ## References
 
 - ADR-0025, ADR-0027, ADR-0041

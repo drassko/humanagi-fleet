@@ -180,11 +180,31 @@ With more than 200 mission files, the robot sends the first 200 and sets `Missio
 
 ## Uploads
 
-- A file is identified by (tenant, robot, `run_id`, `file_id`). `Chunk` fields 1–6 are fixed by CLAUDE.md §11; `file_sha256` and `file_size` are set on the last chunk only.
-- Each chunk is answered `RECEIVED`, or `REJECTED` with a `ChunkRejectReason`.
-- The last chunk is answered `VERIFIED` after the stored file has been read back and its SHA-256 checked.
-- Uploading a file that is already verified answers `VERIFIED` on its first chunk without storing it again. If its `file_sha256` differs from the stored one, it is `REJECTED` with `FILE_SHA256_CONFLICT`, never silently dropped.
-- A robot resumes from the highest `RECEIVED` index it was told about, and deletes a file only after `VERIFIED` (CLAUDE.md §2 rule 9).
+Design: [`docs/designs/F-12-upload-integrity.md`](../../docs/designs/F-12-upload-integrity.md) §2–§4.
+
+- A file is identified by (tenant, robot, `run_id`, `file_id`); the tenant and robot come from the client certificate. `run_id` is a lower-case UUID. `Chunk` fields 1–6 are fixed by CLAUDE.md §11.
+- **Manifest first.** Before uploading a data file, the robot uploads a run manifest that lists it: a JSON file (schema `humanagi.run-manifest.v1`, `packages/shared/src/manifest/`) sent as a file whose `file_id` is `manifest.` plus a suffix unique in the run, preferably the first 16 hex characters of the manifest's own SHA-256. The first accepted manifest creates the run. Manifests are append-only: each one repeats every accepted entry unchanged and may add entries, `lost` and `skipped` entries, or `final: true`.
+- **Chunks** are 1 byte to 1 MiB. `file_sha256` and `file_size` are required on the last chunk and may be sent on any chunk.
+- Each chunk is answered `RECEIVED` once it is durably stored, or `REJECTED` with a `ChunkRejectReason`. The last chunk is answered `VERIFIED` after the assembled file has been read back in full and its SHA-256 checked.
+- Any chunk of a file that is already verified is answered `VERIFIED` at once, without storing it again, even if the hash it carries differs (the platform holds the bytes the manifest listed).
+- A robot resumes from the highest `RECEIVED` index it was told about; `OUT_OF_ORDER` carries the index to resume from in `ChunkAck.index`. A new stream for a file supersedes any older one, which is closed with gRPC `ABORTED`. The robot deletes a file only after `VERIFIED` (CLAUDE.md §2 rule 9).
+- Streams are closed with `UNAVAILABLE` during a platform outage and `UNAUTHENTICATED` when the robot's certificate stops being current. Neither is a refusal: the robot keeps the file and retries later.
+
+What the robot does on each `ChunkRejectReason`:
+
+| #   | Reason                  | The robot                                                                                                                      |
+| --- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `CHUNK_SHA256_MISMATCH` | Re-sends the chunk at once                                                                                                     |
+| 2   | `FILE_SHA256_MISMATCH`  | Re-reads the file and re-sends from chunk 0, once; if refused again, lists it as `lost`                                        |
+| 3   | `FILE_SHA256_CONFLICT`  | Never retries the file; lists it as `lost` in its next manifest                                                                |
+| 4   | `OUT_OF_ORDER`          | Resumes at `ChunkAck.index`                                                                                                    |
+| 5   | `TOO_LARGE`             | Data file: never retries; lists it as `lost`. Manifest: the run reached 1,000 file entries; what the robot does next is F-34's |
+| 6   | `UNKNOWN_RUN`           | Sends the run's manifest first, then retries                                                                                   |
+| 7   | `STORAGE_ERROR`         | Retries with backoff from `ChunkAck.index` (0 after a reset)                                                                   |
+| 8   | `MANIFEST_INVALID`      | Never retries those bytes; reports a software fault; keeps the run's files                                                     |
+| 9   | `MANIFEST_CONFLICT`     | As for 8                                                                                                                       |
+| 10  | `NOT_LISTED`            | Sends a manifest listing the file, then retries; drops it if it listed it as `lost`                                            |
+| 11  | `SENSOR_NOT_ATTACHED`   | Retries with backoff (minutes); a person attaches the kit or fixes the robot's configuration                                   |
 
 ## The freeze rule
 

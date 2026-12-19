@@ -60,6 +60,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0043](0043-robot-identity-package.md) | — | `packages/robot-identity`: the shared, server-only robot identity code; amends ADR-0025 | 1 | Accepted |
 | [0044](0044-shared-database-package.md) | — | `packages/db`: the shared database entry point, with the tenant role as a parameter; amends ADR-0037 and ADR-0025 | 1 | Accepted |
 | [0045](0045-robot-link-database-outage.md) | — | Robot link availability during a database outage: connected robots stay within five limits; an exception to NFR-19 | 1 | Accepted |
+| [0046](0046-ready-for-analysis-rows.md) | — | Ready-for-analysis rows instead of analysis jobs until the job queue exists; amends ADR-0010 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

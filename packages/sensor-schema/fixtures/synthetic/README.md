@@ -4,3 +4,4 @@ Synthetic test data (CLAUDE.md §5.2): invented descriptors for parser, validati
 
 - `<case>.yaml` with `<case>.expected.json`: a single file and the stage (`parse` or `validate`) that refuses it.
 - `<case>.stored.yaml` (and `<case>.stored2.yaml`), `<case>.incoming.yaml` with `<case>.expected.json`: a compatibility case and its result.
+- F-12 (RD9): `added-unconfirmed-output`, `newly-unconfirmed-existing` and `reordered-unconfirmed-existing` check that a minor version may mark only an element it adds as unconfirmed.

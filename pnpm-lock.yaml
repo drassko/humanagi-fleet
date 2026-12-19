@@ -534,6 +534,9 @@ importers:
 
   packages/shared:
     dependencies:
+      ajv:
+        specifier: 'catalog:'
+        version: 8.20.0
       pino:
         specifier: 'catalog:'
         version: 10.4.0

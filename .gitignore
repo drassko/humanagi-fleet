@@ -60,8 +60,10 @@ packages/robot-sim/.certs/
 edge/shim/src/humanagi_shim/_gen/
 edge/shim/tests/fixtures/edge-comms-agent/generated/
 services/robot-link/.certs/
+services/ingest/.certs/
 
 # Local developer notes (start, sign in); never committed
 /LOCAL_SETUP.md
 sample_maps/*
 sample_maps*
+/samples*

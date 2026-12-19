@@ -58,6 +58,17 @@ A patrol produces large files: radiometric thermal frames, ultrasonic audio, aco
 
 - Point clouds or video grow beyond what chunked gRPC handles comfortably (enable the phase 3 direct-S3 path).
 
+## Amendment from F-12 (2026-12-19)
+
+The design of F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §2–§4) amends this record. Nothing above is rewritten.
+
+1. **Read-back is a full read.** Storage is verified by reading the whole object back and hashing it again with SHA-256, not by reading a stored checksum header.
+2. **The manifest is a file sent first.** A run manifest travels on `Ingest.Upload` as a file whose `file_id` starts with `manifest.`, before the files it lists. Manifests are append-only: each repeats every accepted entry unchanged and may add entries, `lost` and `skipped` entries, or `final`. The first accepted manifest creates the run.
+3. **The run checksum** is the SHA-256 of the run's final manifest.
+4. **Already-verified files.** Any chunk of a file already verified is answered "verified" without storing it again.
+5. **Chunks** are 1 byte to 1 MiB; RECEIVED means the chunk is durably stored (a staging object and a committed row).
+6. **Analysis jobs** are replaced, until the job queue exists, by ready-for-analysis rows written in the same transaction ([ADR-0046](0046-ready-for-analysis-rows.md)).
+
 ## References
 
 - Architecture Design Document: Inspection missions, upload and data integrity; APIs and contracts (`Ingest`, `Chunk`); NFR-07

@@ -1,0 +1,80 @@
+{
+  "schema": "humanagi.run-manifest.v1",
+  "run_id": "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  "final": false,
+  "entries": [
+    {
+      "kind": "file",
+      "file_id": "img-0001",
+      "slot": "visual",
+      "output": "image",
+      "poi": "poi-1",
+      "task": "visual-check",
+      "captured_at": "2026-12-19T10:42:07.120Z",
+      "pose": {
+        "frame": "map",
+        "x": 12.4,
+        "y": -3.1,
+        "heading": 90,
+        "map_version": 3,
+        "confidence": 0.92
+      },
+      "size": 180000,
+      "sha256": "fc51acf5f2f9f932e2fa4a8d7bc4c36bc8bc500e40cd75f22d8ab72e75437962",
+      "metadata": {}
+    },
+    {
+      "kind": "file",
+      "file_id": "img-0002",
+      "slot": "visual",
+      "output": "image",
+      "poi": "poi-2",
+      "task": "visual-check",
+      "captured_at": "2026-12-19T10:42:07.120Z",
+      "pose": {
+        "frame": "map",
+        "x": 12.4,
+        "y": -3.1,
+        "heading": 90,
+        "map_version": 3,
+        "confidence": 0.92
+      },
+      "size": 180000,
+      "sha256": "ebd2677a4c5bb34515a2eafb6e2dbac4790f1e0c66a46383411c0d7b9f0ef25d",
+      "metadata": {}
+    },
+    {
+      "kind": "file",
+      "file_id": "img-0003",
+      "slot": "visual",
+      "output": "image",
+      "poi": "poi-2",
+      "task": "visual-check",
+      "captured_at": "2026-12-19T10:42:07.120Z",
+      "pose": {
+        "frame": "map",
+        "x": 12.4,
+        "y": -3.1,
+        "heading": 90,
+        "map_version": 3,
+        "confidence": 0.92
+      },
+      "size": 180000,
+      "sha256": "02f7ae49b366ce3661cd5fbb36f42f7d4245aa311e09188e908432612332feaf",
+      "metadata": {}
+    },
+    {
+      "kind": "skipped",
+      "skip_id": "skip-poi-3",
+      "poi": "poi-3",
+      "task": "thermal-check",
+      "slot": "thermal",
+      "reason": "Thermal camera warming up"
+    },
+    {
+      "kind": "lost",
+      "file_id": "img-0001",
+      "reason": "Disk error"
+    }
+  ]
+}

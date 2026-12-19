@@ -88,6 +88,10 @@ From the moment staleness begins, `robot_link.cache.stale` is logged at error le
 - Product phase 2 adds a warm standby, or a second `robot-link` instance.
 - An incident shows a revocation was needed during an outage.
 
+## Note from F-12 (2026-12-19)
+
+F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §7, brainstorm Q11) decides otherwise for `ingest`: it fails closed. It sets the certificate cache's ceiling equal to its stale limit (60 s); with no successful load for 60 s it closes open streams and refuses new ones with `UNAVAILABLE`. `ingest` can't make a chunk durable without PostgreSQL, so keeping streams open would accept nothing; the robot keeps its files and retries.
+
 ## References
 
 - Architecture Design Document, NFR-19

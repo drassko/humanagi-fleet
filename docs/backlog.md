@@ -220,21 +220,22 @@ Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 - The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and the pan-tilt limits; where the aim lives moved to F-15. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
 - Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
-### F-12 Upload and integrity chain — Full — approved
+### F-12 Upload and integrity chain — Full — building
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
-Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payloads).
-**From F-11:** captures key on `(assignment_id, slot)`; shim uploads carry the legacy `sensor_type`, resolved through `packages/sensor-schema/legacy-bindings.json`; the thermal sidecar's actual range and its temperature fields are capture metadata, read by F-12.
-**Stub until F-15–F-18 and F-20:** F-12 creates minimal `mission_runs` and `pois` tables (IDs, tenant, site, robot, status; RLS) that later items extend additively, never by renaming or dropping columns. It installs pg-boss and writes analysis job rows in the same transaction as the capture; F-20 processes them.
-- Run manifest JSON Schema defined in `packages/shared` (run, POI, task, sensor unit, time, pose, file list with size and SHA-256); every manifest entry validated against it.
-- `Ingest.Upload` with 1 MB chunks, SHA-256 per chunk and file, run manifest checksum, read-back verification, "verified" ack.
+Depends on: F-06, F-11. Inputs: 6 (partly present: two visual sample images; upload tests use synthetic payloads).
+Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.md) (approved 2026-12-19; review decisions RD1–RD11). Uploads come from simulated robots only; real robots upload from F-34 on.
+**Stub until F-15–F-18 and F-20:** F-12 creates a minimal `mission_runs` table (IDs, tenant, site, robot, robot run ID, origin, kind, sensor kit, data status; RLS) that later items extend additively, never by renaming or dropping columns. No `pois` table: POI references stay as text until F-15. No pg-boss: F-12 writes an `analysis_ready` row per verified capture in the same transaction as the capture (ADR-0046); F-20 relays them into jobs.
+- Run manifest JSON Schema defined in `packages/shared` (run, POI, task, sensor slot and output, time, pose, file list with size and SHA-256; `lost` and `skipped` entries; `final`); every manifest validated against it. Manifests are sent first and are append-only.
+- `Ingest.Upload` with chunks of up to 1 MiB, SHA-256 per chunk and file, the run checksum (the final manifest's SHA-256), full read-back verification, "verified" ack; reject reasons 8–11 added (additive).
 - Interrupted uploads resume from the last acked chunk; the robot (simulated) never deletes unverified data.
-- Accepts only robots whose certificate is current (F-07's `app.robot_current_certificates()`, with the same cache rules as F-08); an open upload stream on a certificate that stops being current is closed within 60 s.
-- Capture metadata and analysis jobs written in one transaction; `upload_chunks` and `captures` show what remains on a robot.
-- Robot dashboard (F-10) shows latest captures; replaces F-10's empty state for the latest capture panel.
-- A test proves the correlation ID of an upload reaches the analysis job payload it creates.
+- Accepts only robots whose certificate is current (with the same cache rules as F-08, failing closed: ADR-0045 note); an open upload stream on a certificate that stops being current is closed within 60 s.
+- Capture metadata and `analysis_ready` rows written in one transaction; `upload_chunks` (while a file uploads), `captures` and the run's manifests show what remains on a robot.
+- Robot dashboard (F-10) shows latest captures, the platform's upload figure and refused uploads; replaces F-10's empty state for the latest capture panel.
+- A test proves the correlation ID of an upload reaches the `analysis_ready` row it creates (F-20 carries it into the job payload).
 - Internal TLS (ADR-0030) for `ingest`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
-- `api`'s object-storage client (signed capture links) requires TLS 1.3 and verifies the internal CA, like `ingest`'s (moved from F-03).
+- `api` opens no connection to object storage: it signs capture links with credentials only. Nginx's `/files/` hop to object storage requires TLS 1.3 and verifies the internal CA (moved from F-03; ADR-0030 note).
 - Adds CaptureCard to `packages/design-system` under F-01's contribution contract.
+- From F-11, moved to F-34: shim uploads with the legacy `sensor_type` (through `legacy-bindings.json`), the thermal sidecar's range and temperature fields, and the sidecar serial. F-12 keys captures on `(assignment_id, slot)`.
 
 ## M5 — Maps
 
@@ -249,6 +250,7 @@ Depends on: F-03, F-12 (map files arrive through Ingest). Inputs: 5.
   - The pose graph is imported with the map as the first version's route graph (F-15 layer). The map and graph get a platform version on import; the legacy files carry no identity.
   - CLAUDE.md §9 and the architecture document say the robot uploads the grid. F-13's design proposes the change, with an ADR if needed, and updates both together.
   - Fixtures: reduced copies of the sample sites (downsampled cloud, graph, mission, anonymised names), prepared under the package's `fixtures/` if the owner agrees to commit them. Tests never read the git-ignored `sample_maps/`.
+- From F-12: decide how map files reach `ingest` (a run of `kind = 'mapping'`, or another path).
 
 ### F-14 Live map — Full — todo
 Implements: UC-07; position rates; screen 03; D-11, D-19.
@@ -277,6 +279,7 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
   - named nodes become POI candidates, which a person confirms.
 - The sample data's defects are validation test cases: graph islands (isolated nodes), duplicate names, and a mission that targets nodes missing from the current graph.
 - From F-11 (deferred here): decide where the sensor aim lives (POI or inspection task), with its own ADR; decide the robot-model body-pitch limits; decide the aim check (confirmed limits block, unconfirmed limits warn). Evidence: legacy missions set pan and tilt per measurement and often reset them; `body_tilt` pitches the A2-W up to 34.4° nose-down, unconfirmed for every A2-W; the pan-tilt limits are on the sensor platform type (`humanagi.a2w-inspection-kit`).
+- From F-12: `captures.poi_ref` is the robot's text; add a nullable resolved POI key and a reconciliation step.
 
 ## M6 — Routes and missions
 
@@ -310,6 +313,7 @@ Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
   - `navigate` to node IDs;
   - `measure` with sensor actions and a gimbal pan/tilt;
   - `stand_down`.
+- From F-12: create the `mission_runs` row on dispatch (`origin = 'dispatch'`) before the robot's first manifest, which attaches to it; mission status is a new column, separate from `data_status`; add "close a run" (→ `abandoned`); raise F-12's 1,000-file-entry run limit or support a mission spanning several runs (RD10).
 
   The sample missions are the reference (`docs/inputs/maps/SOURCE.md`). Runs pin the graph version, because a sample mission targets nodes later removed from its graph.
 
@@ -333,6 +337,7 @@ Depends on: F-12. Inputs: 6, 7, 8, 12.
 - Optional GPU worker profile wired, with one sample model.
 - Replaces F-10's empty states for POIs inspected today and POIs waiting for analysis.
 - Internal TLS (ADR-0030) for `worker` and `worker-gpu`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- From F-12: install pg-boss; relay `analysis_ready` rows into jobs keyed `(capture_id, analyser)`, including the backfill (ADR-0046); the correlation ID reaches the job payload; image thumbnails for the robot page's capture panel; move `withJobTenant` into `@humanagi/db` if a worker outside `api` needs it.
 
 ### F-21 External Worker API — Full — todo
 Implements: External worker protocol; UC-21; D-08, D-10.
@@ -367,6 +372,7 @@ Depends on: F-04, F-05. Inputs: none.
 Implements: Pull: Data API; webhooks; UC-30; NFR-20; D-21, D-22.
 Depends on: F-18, F-22, F-24. Inputs: none.
 - `/data/v1` resources with `updated_since`, cursors, tombstones; bulk exports; rate limits; signed webhooks with event IDs and delivery log; OpenAPI 3.1 published.
+- From F-12: `run.completed`/"run uploaded" triggers on `all_accounted_for`; a mission may complete as several runs while F-12's run limit stands (RD10).
 
 ### F-26 Push export (exporter) — Full — todo
 Implements: Push: export to customer storage; UC-29; NFR-18; D-21.
@@ -374,6 +380,7 @@ Depends on: F-20, F-24. Inputs: none.
 - Export profiles for S3, Azure, GCS with federated credentials and connection test; Hive layout; manifest last; at-least-once; 24 h retries; delivery log and re-send; privacy options, including face blurring before export and PPE images excluded unless enabled.
 - Egress per ADR-0028: allowed hosts derived from export profiles and webhook subscriptions, firewall rules refreshed on change; CI network test proves containers outside the egress table cannot connect out and `exporter`/`keycloak` reach only configured targets.
 - Internal TLS (ADR-0030) for `exporter`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
+- From F-12: the "run uploaded" trigger is `all_accounted_for`; a mission may complete as several runs while F-12's run limit stands (RD10).
 
 ## M9 — Meet & Greet
 
@@ -416,12 +423,21 @@ Depends on: F-03, F-04, F-12. Inputs: none.
 - Issues the `robot-link` and `ingest` server certificates from the robot CA's intermediate (ADR-0041 amends ADR-0027); `upgrade` renews them and rotates them with the intermediate.
 - The install host's NTP adjusts the clock by slewing only after boot, with no steps (the clock that stamps command `issued_at`, ADR-0041).
 - Sets the tag `robot-proto-v1-frozen` and its GitHub tag ruleset at the first customer install release, if it isn't set yet (ADR-0041).
+- From F-12: create a GetObject-only object-store key for `api` and a read/write key for `ingest` once F-30 confirms RustFS users and bucket policies (RD3); put the object store on a filesystem separate from PostgreSQL's.
 
 ### F-30 RustFS pilot test suite — Lite — todo
 Implements: Deployment (object storage); Risk R3; D-12.
 Depends on: F-00. Inputs: none.
 - Automated tests: multipart upload, per-part checksums, versioning, lifecycle, backup, restore, upgrade; runs for every RustFS update.
 - Rechecks whether RustFS still accepts TLS 1.2 (the ADR-0030 exception); remove the exception once it refuses it.
+- From F-12: presigned GET through a proxy with response overrides; streaming PUT up to 2 GiB; users and bucket policies (RD3); crash durability after a 200 response (RD4); an aborted PUT leaves the earlier object intact; the ADR-0005 load test (several robots docking at once); a configurable bucket name and upstream for a customer's own S3.
+
+### F-44 Storage quotas and retention — Full — todo
+Implements: NFR-06 (retention per license tier); Risks of F-12 (storage abuse, a full disk); D-18.
+Depends on: F-12, F-28, F-30. Inputs: none.
+- Per-tenant byte quotas from the license tier, with a disk-pressure refusal in `ingest` before the object store fills.
+- Retention of captures, their objects, run manifests and `upload_refusals` rows per license tier.
+- Proposed by the F-12 design (RD5).
 
 ## E — Edge agent (parallel track)
 
@@ -450,7 +466,7 @@ Depends on: F-06, F-07, F-08, F-32. Inputs: 1, 3.
 
 ### F-42 Field cutover of the shim — Full — todo
 Implements: Robot edge agent and robot link; ADR-0041 (amended by F-41).
-Depends on: F-08, F-10, F-29, F-33, F-41. Inputs: 1, 3, 13.
+Depends on: F-08, F-10, F-29, F-33, F-34, F-41 (F-34 added by F-12: no robot is cut over before it can upload). Inputs: 1, 3, 13.
 - An inventory of each robot's agent build, nav build and Python, checked against the copy the shim was built for.
 - The shim's `install.sh`, systemd unit, offline packaging, `status` and `reset-pin` commands; the robot secret pinned at install; the disk runbook.
 - Enrollment of each robot with F-33's client, into the shim's certificate folder (`cert.pem`, `key.pem`, `root.pem`).
@@ -464,6 +480,8 @@ Depends on: F-12, F-33. Inputs: 6.
 - Files and manifest entries on disk; the queue survives restarts and power loss.
 - Uploads small items first; resumes from the last acknowledged chunk; deletes local data only after the platform's "verified" acknowledgement (rule 9).
 - Reports the upload backlog ("2.4 GB queued") in its state.
+- From F-12 (design §4.6, §15): manifests first and append-only, named by their SHA-256; follow the reject-reason table; report the robot-side queue in `StateSnapshot` (files and bytes); keep local copies for a configurable time after VERIFIED (default 72 h, RD4); put each sensor unit's serial in its file entries' `metadata` (RD2); decide what a robot does when a run reaches 1,000 file entries (RD10); optional delta manifests chained by `base_sha256`.
+- From F-11 (via F-12): legacy `sensor_type` resolved through `packages/sensor-schema/legacy-bindings.json`; the thermal sidecar's actual range and temperature fields as capture metadata; the sidecar serial checked against the kit.
 
 ### F-35 Robot adapter (Unitree SDK2) — Full — todo
 Implements: Robot edge agent and robot link (robot adapter); D-19, D-20, D-23.

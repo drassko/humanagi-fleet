@@ -213,3 +213,28 @@ def test_sha256_bytes_and_hex() -> None:
     assert command.revision == command.revision.lower()
     assert mission_file.sha256.hex() == command.revision
     assert bytes.fromhex(command.revision) == mission_file.sha256
+
+
+# F-12: reject reasons 8-11 are additive within v1 (rule 18); numbers are never reused.
+F12_REJECT_REASONS = [
+    ("CHUNK_REJECT_REASON_MANIFEST_INVALID", 8),
+    ("CHUNK_REJECT_REASON_MANIFEST_CONFLICT", 9),
+    ("CHUNK_REJECT_REASON_NOT_LISTED", 10),
+    ("CHUNK_REJECT_REASON_SENSOR_NOT_ATTACHED", 11),
+]
+
+
+@pytest.mark.parametrize(("name", "number"), F12_REJECT_REASONS)
+def test_f12_reject_reason_round_trips(name: str, number: int) -> None:
+    reason = ingest_pb2.ChunkRejectReason.Value(name)
+    assert reason == number
+    ack = ingest_pb2.ChunkAck(
+        file_id="manifest.3fa9c2d1e0b4a7f6",
+        index=0,
+        state=ingest_pb2.CHUNK_STATE_REJECTED,
+        reject_reason=reason,
+    )
+    decoded = ingest_pb2.ChunkAck()
+    decoded.ParseFromString(ack.SerializeToString())
+    assert decoded.reject_reason == number
+    assert ingest_pb2.ChunkRejectReason.Name(decoded.reject_reason) == name

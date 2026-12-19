@@ -191,6 +191,15 @@ The design of F-11 ([`docs/designs/F-11-sensor-registry.md`](../designs/F-11-sen
 - **A trigger on `app.robots`**, `sensor_attachments_end_on_robot_retire` (definer), which ends a retiring robot's kit attachment and writes the audit entry with the session's actor.
 - **`SELECT` on `app.robot_models` for `humanagi_platform`**, for the descriptor import's robot-model check. The table is a platform catalogue with no tenant data.
 
+## Note from F-12 (2026-12-19)
+
+F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §5, §8) adds `ingest`'s roles on this pattern:
+
+- `humanagi_ingest` (login; holds `humanagi_robot_gateway`; may `SET ROLE` to `humanagi_ingest_rw` only through `@humanagi/db`) and `humanagi_ingest_rw` (tenant role, never logs in).
+- `humanagi_ingest_rw` is added to the `tenant_isolation` policies of `app.robots`, `app.sensor_attachments` and `app.sensor_platform_assignments` (SELECT only, by grant), so `ingest` can resolve a run's sensor kit. The eight upload tables' policies name `humanagi_ingest_rw`, `humanagi_tenant_rw` and `humanagi_owner`.
+- Recorded relaxations (SECURITY DEFINER, `search_path` pinned, each iterating every tenant like `app.robot_link_reset_presence()`): `app.ingest_sweep_stale(interval)`, `app.ingest_receiving_uploads()` and `app.ingest_abandoned_captures(timestamptz)`, granted to `humanagi_ingest` only; and the trigger function `app.mission_runs_abandon_on_retire()`.
+- `app.robot_link_certificates()` is also granted to `humanagi_ingest`.
+
 ## References
 
 - Architecture Design Document, sections "Tenancy, identity and roles" and "Data model"

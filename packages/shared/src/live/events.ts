@@ -25,6 +25,8 @@ export const LIVE_EVENT_TYPES = [
   "robot.pose",
   // F-11: a robot's sensor kit was attached or detached (or its robot retired); carries robotId.
   "robot.sensors.changed",
+  // F-12: a robot's captures, uploads or refusals changed; carries robotId.
+  "robot.captures.changed",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 

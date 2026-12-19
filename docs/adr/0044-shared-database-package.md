@@ -97,6 +97,10 @@ Every moved path in `services/api/src` stays as a one-line re-export, so no impo
 - A third service needs tenant data, and the package's surface grows past what one ADR describes.
 - Product phase 2 replaces LISTEN/NOTIFY with a broker (ADR-0011): the live bus moves behind the same interface.
 
+## Note from F-12 (2026-12-19)
+
+F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §8) adds `packages/db/src/ingest.ts`: `ingest`'s entry points, each one transaction under `humanagi_ingest_rw` and a named exempt write with the fixed reason "robot uploads (F-12)". The file joins the files allowed to use `auditExempt`. Entry points that publish take a `LiveBus` and call `publish(event, tx)`.
+
 ## References
 
 - [ADR-0037](0037-database-roles-and-tenant-context.md), "Revisit when"

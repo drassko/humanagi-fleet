@@ -93,6 +93,10 @@ The design of F-08 ([`docs/designs/F-08-robot-link.md`](../designs/F-08-robot-li
 3. **The dev port is configurable.** In dev, Nginx already publishes 8443 (`HTTPS_PORT`), so `robot-link` is published on `ROBOT_LINK_PORT` (default 9443). Installs set 8443.
 4. **Passthrough on 443 was rejected.** An Nginx `stream` passthrough would need a separate name, PROXY protocol for every listener and `real_ip` for the rate limits, and grpc-js has no PROXY-protocol support (F-08, Alternatives).
 
+## Note from F-12 (2026-12-19)
+
+From F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §12), robots reach `ingest` at the same robot hostname as `robot-link`, on port 8444, with a server certificate from the robot CA intermediate (`dev-robot-ca.sh ingest` in development).
+
 ## References
 
 - ADR-0027, ADR-0030, ADR-0041

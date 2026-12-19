@@ -152,7 +152,7 @@ The two highlighted services are the only ones robots talk to. In phase 2, an MQ
 | `nginx` | Nginx | TLS for browsers; serves the console's static files; proxies REST and WebSocket to `api` |
 | `api` | Fastify, TypeScript | REST API, WebSocket live updates, login checks, roles and tenant scope, audit log, Worker API, Data API (`/data/v1`), short-lived file links. Holds the domain modules: fleet, missions, maps, routes, sensors, alarms, reports, Meet & Greet, tenants, integrations |
 | `robot-link` | Node.js gRPC server | Holds one stream per connected robot; delivers commands with expiry and acknowledgement; receives status, position and events; publishes live events. The only component that talks to robots |
-| `ingest` | Node.js gRPC server | Receives chunked uploads, verifies checksums, writes files to object storage and metadata to PostgreSQL, creates analysis jobs |
+| `ingest` | Node.js gRPC server | Receives chunked uploads, verifies checksums, writes files to object storage and metadata to PostgreSQL, records ready-for-analysis rows |
 | `worker` | Python | Platform analysis on CPU: vibration spectrum, thermal hotspots, acoustic leaks; runs reports, map processing and route planning jobs |
 | `worker-gpu` (optional) | Python, CUDA | Heavy vision models such as PPE detection, on a machine with an NVIDIA GPU |
 | `postgres` | PostgreSQL 17, TimescaleDB, PostGIS | All structured data, time series, map geometry, job queue (pg-boss), live events (LISTEN/NOTIFY) |
@@ -553,18 +553,18 @@ An inspection is a route of waypoints with points of interest (POIs), each with 
 1. **Capture (robot).** At the POI the edge agent captures each task and writes a manifest entry: run, POI, task, sensor unit, time, pose.
 2. **Analyze on robot** where the task says so; results join the manifest.
 3. **Queue (robot).** Files and manifest wait on disk, surviving restarts. The dock is the main upload window, and upload also runs whenever a link is available.
-4. **Upload.** Small items go first (state, analyzed results, manifests), then raw files. Each file travels in 1 MB chunks on a gRPC client stream to `ingest`, on its own port and separate from the control link.
-5. **Ingest.** Checks chunk and file checksums and the manifest schema; writes files to object storage and metadata to PostgreSQL; creates analysis jobs in the same transaction.
+4. **Upload.** Small items go first (state, analyzed results, manifests), then raw files; a run's manifest is sent before the files it lists. Each file travels in chunks of up to 1 MiB on a gRPC client stream to `ingest`, on its own port and separate from the control link.
+5. **Ingest.** Checks chunk and file checksums and the manifest schema; writes files to object storage and metadata to PostgreSQL; records each verified capture as ready for analysis in the same transaction; the job queue turns these into jobs (ADR-0046).
 6. **Analyze on platform.** Workers claim jobs, write measurements to TimescaleDB and annotated outputs to object storage.
 7. **Evaluate and report.** Thresholds raise alarms; when every POI of a run is analyzed, the mission report is generated and subscribers are notified.
 
 **Integrity chain**
 
 - SHA-256 per chunk, acknowledged by `ingest` individually; a lost link resumes from the last acknowledged chunk.
-- SHA-256 per file and a run manifest checksum, verified when the run's upload completes.
-- Schema validation of every manifest entry; storage verified by read-back of the object's checksum.
+- SHA-256 per file. The manifest is a file on `Ingest.Upload` under the `manifest.` prefix, sent before the files it lists, append-only; the run checksum is the SHA-256 of the final manifest.
+- Schema validation of every manifest entry; storage verified by a full read-back, re-hashed with SHA-256.
 - The robot deletes a file only after a "verified" acknowledgement. A failure at any step triggers retransmission of the affected chunk or file.
-- The `upload_chunks` and `captures` tables record each step, so the console can show what is still on a robot.
+- `upload_chunks` rows exist while a file uploads and are deleted when it is verified; `captures` and the run's manifests show what a robot still owes.
 
 ## Analysis, thresholds, alarms and reports
 
@@ -772,7 +772,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | WebhookSubscription, WebhookDelivery | URL, events, signing secret, status; attempts, response code, time | Tenant |
 | RouteDeviation | run, local revision, location, reason, as-driven path, LiDAR snapshot, proposal status (proposed, accepted, dismissed) | MissionRun |
 
-Analysis jobs live in pg-boss's own tables; each job references its capture or run.
+Analysis jobs live in pg-boss's own tables; each job references its capture or run. Until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
 
 **Hypertables.** Chunk interval 1 day; compression after 7 days; retention from the tenant's license tier (default 12 months). Continuous aggregates hold hourly and daily roll-ups for trends and reports.
 
@@ -781,12 +781,13 @@ Analysis jobs live in pg-boss's own tables; each job references its capture or r
 ```text
 t/{tenant_id}/
   sites/{site_id}/maps/{map_id}/v{n}/        point cloud, tiles, occupancy grid
-  robots/{robot_id}/runs/{run_id}/
-    raw/{sensor}/                           images, thermal, audio, acoustic frames
+  robots/{robot_id}/runs/{run_uuid}/          {run_uuid}: the platform's run ID (F-12)
+    raw/{capture_uuid}                      capture files, one object per capture
+    manifests/{seq}.json                    accepted run manifests, in order
     processed/annotated/                    analysed and annotated outputs
     processed/features/
     reports/                                mission report PDF
-    manifest.json                           run manifest with checksums
+  staging/{upload_uuid}/{index}             chunks of files still uploading
   backups/                                  (self-hosted only, if chosen)
 ```
 
@@ -821,15 +822,15 @@ message Chunk {
   string run_id = 1;
   string file_id = 2;          // from the run manifest
   uint32 index = 3;
-  bytes data = 4;              // 1 MB by default
+  bytes data = 4;              // up to 1 MiB
   bytes sha256 = 5;
   bool last = 6;
-  bytes file_sha256 = 7;       // last chunk only
-  uint64 file_size = 8;        // last chunk only
+  bytes file_sha256 = 7;       // last chunk; any chunk for an early VERIFIED
+  uint64 file_size = 8;        // as file_sha256
 }
 ```
 
-Each chunk is answered `RECEIVED` or `REJECTED` with a reason; the last chunk is answered `VERIFIED` after read-back, and a file already verified is answered `VERIFIED` without storing it again (`packages/proto/README.md`, "Uploads").
+Each chunk is answered `RECEIVED` or `REJECTED` with a reason; the last chunk is answered `VERIFIED` after read-back, and any chunk of a file already verified is answered `VERIFIED` without storing it again (`packages/proto/README.md`, "Uploads"; ADR-0005 amendment).
 
 **Phase 2 MQTT topics** (`{t}` tenant, `{r}` robot). Payloads are the same protobuf `Envelope`.
 

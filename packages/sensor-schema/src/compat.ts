@@ -185,9 +185,10 @@ function minorViolations(before: Descriptor, after: Descriptor): string[] {
   const reasons: string[] = [];
   const oldUnconfirmed = new Set(before.unconfirmed);
   for (const pointer of after.unconfirmed) {
-    if (!oldUnconfirmed.has(pointer) && !covered(before.unconfirmed, pointer)) {
-      reasons.push(`${pointer} becomes unconfirmed`);
-    }
+    if (oldUnconfirmed.has(pointer) || covered(before.unconfirmed, pointer)) continue;
+    // F-12 (RD9): an element this version adds can't have been confirmed before.
+    if (addedBy(before, after, pointer)) continue;
+    reasons.push(`${pointer} becomes unconfirmed`);
   }
   const changes: Change[] = [];
   diff(before, after, "", "", [], changes);
@@ -195,6 +196,38 @@ function minorViolations(before: Descriptor, after: Descriptor): string[] {
     if (!allowedInMinor(c, before)) reasons.push(describe(c));
   }
   return reasons;
+}
+
+/**
+ * Whether `pointer` (into `after`) addresses an element, or lies under one, that
+ * `before` doesn't have. Keyed arrays are matched on their key, not their index,
+ * so reordering existing elements never counts as adding one.
+ */
+function addedBy(before: Descriptor, after: Descriptor, pointer: string): boolean {
+  let old: unknown = before;
+  let neu: unknown = after;
+  let parent = "";
+  for (const raw of pointer.split("/").slice(1)) {
+    const segment = raw.replaceAll("~1", "/").replaceAll("~0", "~");
+    if (Array.isArray(neu)) {
+      const element: unknown = neu[Number(segment)];
+      if (element === undefined || !Array.isArray(old)) return false;
+      const key = KEYED[parent];
+      if (key === undefined) return false;
+      const id = (element as Record<string, unknown>)[key];
+      const match = (old as Record<string, unknown>[]).find((e) => e[key] === id);
+      if (match === undefined) return true;
+      old = match;
+      neu = element;
+      continue;
+    }
+    if (neu === null || typeof neu !== "object" || !(segment in neu)) return false;
+    if (old === null || typeof old !== "object" || !(segment in old)) return true;
+    old = (old as Record<string, unknown>)[segment];
+    neu = (neu as Record<string, unknown>)[segment];
+    parent = segment;
+  }
+  return false;
 }
 
 function allowedInMinor(c: Change, before: Descriptor): boolean {

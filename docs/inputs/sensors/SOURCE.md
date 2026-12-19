@@ -18,6 +18,12 @@ These files are reference material copied unchanged from the team's robot-side n
 | `edge-code/edge_navigation/{include,src}/hardware/ptu_driver.*`, `include/sensors/gimbal_sensor.hpp`, `tools/ptu_test/README.md` | same paths | The pan-tilt unit driver (IQR PTU-2 over Modbus RTU) and its diagnostics tools |
 | `edge-code/docs/` | `docs/Mission_sentinel.md`, `docs/RobotAPI.yaml`, `docs/BODY_TILT_PLAN.md` | Mission file format and its `measure` step; Sorama's L642 integration API, as the robot calls it; the `body_tilt` action used to aim the acoustic camera |
 
+## Other sources
+
+| Folder | Source | What it is |
+| --- | --- | --- |
+| `visual-samples/` | Images from one robot camera at one customer site, received from the author on 2026-12-19, not from the repository above | Two visual sample captures (input 6, partly received); see `visual-samples/SOURCE.md` |
+
 ## What the code and documents establish
 
 Facts read from the files above, for F-11 and F-20. Where a fact is an inference, it says so.

@@ -123,6 +123,7 @@ describe("launch descriptors", () => {
       "/model",
       "/actions/1/params/roi",
       "/outputs/0",
+      "/outputs/1",
     ]);
     expect(byId.get("humanagi.a2w-inspection-kit")?.unconfirmed).toHaveLength(4);
     expect(byId.get("optris.pi-thermal")?.unconfirmed).toEqual([]);

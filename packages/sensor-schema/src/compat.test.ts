@@ -53,6 +53,17 @@ describe("compareVersions", () => {
     }
   });
 
+  it("refuses marking an existing output unconfirmed, even when reordered (F-12, RD9)", async () => {
+    for (const name of ["newly-unconfirmed-existing", "reordered-unconfirmed-existing"]) {
+      const before = [await stored(load(`${name}.stored.yaml`))];
+      const incoming = load(`${name}.incoming.yaml`);
+      const { reasons } = compareVersions(before, incoming, await descriptorSha256(incoming));
+      expect(reasons, name).toEqual([
+        `${name === "newly-unconfirmed-existing" ? "/outputs/0" : "/outputs/1"} becomes unconfirmed`,
+      ]);
+    }
+  });
+
   it("names the change that needs a major version", async () => {
     const before = [await stored(load("narrowing.stored.yaml"))];
     const incoming = load("narrowing.incoming.yaml");

@@ -19,24 +19,28 @@ message Chunk {
   // The file's ID from the run manifest. At most 64 bytes.
   string file_id = 2;
   uint32 index = 3;
-  // 1 MB by default.
+  // Up to 1 MiB (1,048,576 bytes); every chunk is 1 byte to 1 MiB.
   bytes data = 4;
   // SHA-256 of data, 32 bytes.
   bytes sha256 = 5;
   bool last = 6;
-  // Last chunk only: SHA-256 of the whole file, 32 bytes.
+  // SHA-256 of the whole file, 32 bytes. Required on the last chunk; may be
+  // sent on any chunk to ask for an early VERIFIED of a file already verified.
   bytes file_sha256 = 7;
-  // Last chunk only: the file's size in bytes.
+  // The file's size in bytes. Same rule as file_sha256.
   uint64 file_size = 8;
 }
 
-// The answer to a chunk. RECEIVED per chunk; VERIFIED after read-back, on the
-// last chunk, or on the first chunk of a file already verified (stored once).
-// A robot resumes from the highest RECEIVED index it was told about, and
-// deletes a file only after VERIFIED (CLAUDE.md §2 rule 9).
+// The answer to a chunk. RECEIVED per chunk, once the chunk is durably stored;
+// VERIFIED after read-back of the whole file, or at once for any chunk of a
+// file already verified (stored once). A robot resumes from the highest
+// RECEIVED index it was told about, and deletes a file only after VERIFIED
+// (CLAUDE.md §2 rule 9). A run's manifest is a file too, under the file_id
+// prefix "manifest.", sent before the files it lists (packages/proto/README.md).
 message ChunkAck {
   // At most 64 bytes.
   string file_id = 1;
+  // For OUT_OF_ORDER, the index to resume from.
   uint32 index = 2;
   ChunkState state = 3;
   // Set when state is REJECTED.
@@ -53,12 +57,23 @@ enum ChunkState {
 enum ChunkRejectReason {
   CHUNK_REJECT_REASON_UNSPECIFIED = 0;
   CHUNK_REJECT_REASON_CHUNK_SHA256_MISMATCH = 1;
+  // The file's size or SHA-256 doesn't match what its last chunk claimed.
   CHUNK_REJECT_REASON_FILE_SHA256_MISMATCH = 2;
-  // The file is already verified with a different file_sha256. Never
-  // silently dropped.
+  // The assembled file differs from its manifest entry. Never silently
+  // dropped; the robot records the file as lost in its next manifest.
   CHUNK_REJECT_REASON_FILE_SHA256_CONFLICT = 3;
   CHUNK_REJECT_REASON_OUT_OF_ORDER = 4;
   CHUNK_REJECT_REASON_TOO_LARGE = 5;
+  // run_id isn't a UUID, or no accepted manifest has created this run.
   CHUNK_REJECT_REASON_UNKNOWN_RUN = 6;
   CHUNK_REJECT_REASON_STORAGE_ERROR = 7;
+  // F-12, additive within v1. The manifest isn't valid JSON or fails its schema.
+  CHUNK_REJECT_REASON_MANIFEST_INVALID = 8;
+  // The manifest changes or removes accepted entries, or adds after final.
+  CHUNK_REJECT_REASON_MANIFEST_CONFLICT = 9;
+  // No accepted manifest lists this data file, or it was declared lost.
+  CHUNK_REJECT_REASON_NOT_LISTED = 10;
+  // No sensor kit was attached when the run began, or a slot or output isn't
+  // on the run's kit.
+  CHUNK_REJECT_REASON_SENSOR_NOT_ATTACHED = 11;
 }

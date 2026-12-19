@@ -49,6 +49,19 @@ describe("live event schema", () => {
     expect(() => encodeLiveEvent(withoutRobot)).toThrow(LiveEventInvalid);
   });
 
+  it("carries robot.captures.changed with its robot, on the robot channel (F-12)", () => {
+    const event: LiveEvent = {
+      ...EVENT,
+      type: "robot.captures.changed",
+      robotId: "0b000000-0000-4000-8000-000000000001",
+    };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("robot.captures.changed")).toBe("hf_live_robot");
+    const withoutRobot: LiveEvent = { ...event };
+    delete withoutRobot.robotId;
+    expect(() => encodeLiveEvent(withoutRobot)).toThrow(LiveEventInvalid);
+  });
+
   it("carries robot.state with its robot, on the robot channel (F-08)", () => {
     const event: LiveEvent = {
       ...EVENT,

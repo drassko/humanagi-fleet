@@ -131,6 +131,8 @@ export default tseslint.config(
       "packages/shared/src/access/**/*.ts",
       // The browser-safe live-event module (F-09).
       "packages/shared/src/live/{events,bus,memory,index}.ts",
+      // F-12: the stored-file constants the console imports.
+      "packages/shared/src/files.ts",
     ],
     rules: {
       "no-restricted-imports": [

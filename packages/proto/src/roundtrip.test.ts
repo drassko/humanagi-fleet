@@ -1,7 +1,20 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EXAMPLES, HELLO_ENVELOPE_BIN, STATE_WITHOUT_LINK_BIN, helloEnvelope } from "./examples.js";
-import { AgentKind, Envelope, StateSnapshot } from "./index.js";
+import {
+  CHUNK_ACK_REASON_EXAMPLES,
+  EXAMPLES,
+  HELLO_ENVELOPE_BIN,
+  STATE_WITHOUT_LINK_BIN,
+  helloEnvelope,
+} from "./examples.js";
+import {
+  AgentKind,
+  ChunkAck,
+  ChunkRejectReason,
+  chunkRejectReasonToJSON,
+  Envelope,
+  StateSnapshot,
+} from "./index.js";
 
 const PROTO_DIR = new URL("../humanagi/robot/v1/", import.meta.url);
 
@@ -65,4 +78,17 @@ describe("a StateSnapshot from a robot that predates LinkInfo", () => {
     const expected = EXAMPLES["StateSnapshot"]?.value as StateSnapshot;
     expect({ ...decoded, link: undefined }).toEqual({ ...expected, link: undefined });
   });
+});
+
+// F-12: reasons 8–11 are additive within v1 (rule 18); numbers are never reused.
+describe("the ChunkRejectReason values added by F-12", () => {
+  it.each(CHUNK_ACK_REASON_EXAMPLES)(
+    "$name is $number and round-trips",
+    ({ name, number, value }) => {
+      expect(chunkRejectReasonToJSON(number as ChunkRejectReason)).toBe(name);
+      const decoded = ChunkAck.decode(ChunkAck.encode(value).finish());
+      expect(decoded.rejectReason).toBe(number);
+      expect(ChunkAck.toJSON(decoded)).toMatchObject({ rejectReason: name });
+    },
+  );
 });

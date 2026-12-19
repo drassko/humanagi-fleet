@@ -57,6 +57,10 @@ Analysis, report generation, map processing and customer exports run asynchronou
 
 - Job throughput loads PostgreSQL noticeably, or many independent consumers appear.
 
+## Amended by ADR-0046 (2026-12-19)
+
+[ADR-0046](0046-ready-for-analysis-rows.md) amends the second bullet of the Decision: `ingest` writes a ready-for-analysis row per verified capture in the upload's transaction, and the job queue (F-20) relays each row into jobs, keyed by capture and analyser. pg-boss is installed by F-20, not F-12.
+
 ## References
 
 - Architecture Design Document: Analysis, thresholds, alarms and reports (Job processing, External worker protocol); NFR-17; Risk R8

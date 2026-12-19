@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0045 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0046 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -55,7 +55,7 @@ Break none of these. If a task seems to require it, stop and ask.
 8. Every tenant-owned table has `tenant_id` and **PostgreSQL row-level security**. Set the tenant context on every request and every background job. Role checks in the API are a second layer, not a replacement.
 9. **No silent data loss.** The upload integrity chain (SHA-256 per chunk, per file, run manifest checksum, read-back verification) is mandatory; robots delete local data only after a "verified" acknowledgement.
 10. Object storage is accessed **only through the S3 API.** No RustFS-specific calls, no preview features (MinIO on-disk compatibility, S3 Tables). Browsers and robots only ever get short-lived signed links.
-11. Analysis jobs and their source data are written **in the same transaction**. Workers are idempotent.
+11. Analysis work and its source data are written **in the same transaction**: a job, or a ready-for-analysis row that becomes exactly one job per analyser (ADR-0046). Workers are idempotent.
 12. Nothing changes a **published map** without a person. Robot-reported obstacles become proposals (temporary closure or map change) that a site manager accepts or dismisses.
 
 **Security**
@@ -86,7 +86,7 @@ Phase 1 runs as about eleven containers on one Docker Compose host. People and o
 | `nginx` | Nginx | TLS for browsers; serves the console's static files; proxies REST and WebSocket to `api` |
 | `api` | Fastify, TypeScript | REST API, WebSocket live updates, login checks, roles and tenant scope, audit log, Worker API, Data API (`/data/v1`), short-lived file links. Domain modules: fleet, missions, maps, routes, sensors, alarms, reports, Meet & Greet, tenants, integrations |
 | `robot-link` | Node.js gRPC server, TypeScript | One stream per connected robot on port 8443 of the robot hostname (ADR-0042, F-08 amendment); commands with expiry and acknowledgement; status, position and events in; publishes live events. **The only component that talks to robots** |
-| `ingest` | Node.js gRPC server, TypeScript | Chunked uploads, checksum verification, files to object storage, metadata to PostgreSQL, analysis jobs |
+| `ingest` | Node.js gRPC server, TypeScript | Chunked uploads, checksum verification, files to object storage, metadata to PostgreSQL, ready-for-analysis records |
 | `worker` | Python | CPU analysis (vibration spectrum, thermal hotspots, acoustic leaks), reports, map processing, **route planning** (own high-priority queue) |
 | `worker-gpu` (optional, `gpu` profile) | Python, CUDA | Heavy vision models such as PPE detection |
 | `exporter` | Python | Push exports to customer cloud storage; outbound webhooks; application emails; outbound access to configured targets only (ADR-0028) |
@@ -410,7 +410,7 @@ Targets: ≤ 5 s for 100 POIs, ≤ 1 s to re-plan an edited leg (to confirm). Th
 - **Mission run states**: `Planned → Dispatched → Running ⇄ Paused → Completed | Aborted | Failed`.
 - **POI states**: `Pending → Captured → Uploaded → Analysed → Reviewed`, or `Skipped` with a reason.
 
-Data lifecycle: capture + manifest entry (run, POI, task, sensor unit, time, pose) → optional on-robot analysis → disk queue → upload (small items first; files in **1 MB chunks** on `Ingest.Upload`, separate port from control) → ingest (chunk/file checksums, manifest schema, write object + metadata, create analysis jobs in the same transaction) → platform analysis (measurements to TimescaleDB, outputs to object storage) → thresholds, alarms, report when all POIs are analysed.
+Data lifecycle: capture + manifest entry (run, POI, task, sensor unit, time, pose) → optional on-robot analysis → disk queue → upload (the run manifest before the files it lists; files in **chunks of up to 1 MiB** on `Ingest.Upload`, separate port from control) → ingest (chunk/file checksums, manifest schema, write object + metadata, record each verified capture as ready for analysis in the same transaction; the job queue turns these into jobs, ADR-0046) → platform analysis (measurements to TimescaleDB, outputs to object storage) → thresholds, alarms, report when all POIs are analysed.
 
 ```protobuf
 service Ingest {
@@ -421,15 +421,15 @@ message Chunk {
   string run_id = 1;
   string file_id = 2;   // from the run manifest
   uint32 index = 3;
-  bytes data = 4;       // 1 MB by default
+  bytes data = 4;       // up to 1 MiB
   bytes sha256 = 5;
   bool last = 6;
-  bytes file_sha256 = 7;  // last chunk only
-  uint64 file_size = 8;   // last chunk only
+  bytes file_sha256 = 7;  // last chunk; any chunk for an early VERIFIED
+  uint64 file_size = 8;   // as file_sha256
 }
 ```
 
-Integrity chain: SHA-256 per chunk (acked individually; resume from last ack), per file, run manifest checksum verified on completion; schema validation of every manifest entry; storage verified by read-back; robot deletes only after "verified"; `upload_chunks` and `captures` tables record every step so the console can show what is still on a robot. Each chunk is answered `RECEIVED` or `REJECTED` with a reason; the last chunk is answered `VERIFIED` after read-back, and a file already verified is answered `VERIFIED` without storing it again (`packages/proto/README.md`, "Uploads").
+Integrity chain: SHA-256 per chunk (acked individually once durably stored; resume from last ack), per file; the manifest is a file on `Ingest.Upload` under the `manifest.` prefix, sent before the files it lists, append-only; the run checksum is the SHA-256 of the final manifest; schema validation of every manifest entry; storage verified by a full read-back; robot deletes only after "verified"; `upload_chunks` rows exist while a file uploads and are deleted when it is verified; `captures` and the run's manifests show what a robot still owes. Each chunk is answered `RECEIVED` or `REJECTED` with a reason; the last chunk is answered `VERIFIED` after read-back, and any chunk of a file already verified is answered `VERIFIED` without storing it again (`packages/proto/README.md`, "Uploads"; ADR-0005 amendment).
 
 ---
 
@@ -551,17 +551,18 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 
 (`RobotModel` fields are to be confirmed with the robot specs, team input 4; listed as an open question in the design document.)
 
-Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in pg-boss tables and reference their capture or run.
+Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in pg-boss tables and reference their capture or run; until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
 
 ```text
 t/{tenant_id}/
   sites/{site_id}/maps/{map_id}/v{n}/        point cloud, tiles, occupancy grid
-  robots/{robot_id}/runs/{run_id}/
-    raw/{sensor}/                           images, thermal, audio, acoustic frames
+  robots/{robot_id}/runs/{run_uuid}/          {run_uuid}: the platform's run ID (F-12)
+    raw/{capture_uuid}                      capture files, one object per capture
+    manifests/{seq}.json                    accepted run manifests, in order
     processed/annotated/                    analysed and annotated outputs
     processed/features/
     reports/                                mission report PDF
-    manifest.json                           run manifest with checksums
+  staging/{upload_uuid}/{index}             chunks of files still uploading
   backups/                                  (self-hosted only, if chosen)
 ```
 

@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "humanagi.run-manifest.v1",
+  "title": "Run manifest (F-12, docs/designs/F-12-upload-integrity.md §2)",
+  "description": "Sent by a robot on Ingest.Upload under the file_id prefix \"manifest.\", before the files it lists. Append-only: each manifest repeats every accepted entry unchanged. Patterns are used instead of formats (as F-11's schemas). The 2 KiB metadata limit and unique identities are checked in code; the 1,000-file-entry run limit is checked when manifests are compared.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "run_id", "final", "entries"],
+  "properties": {
+    "schema": {
+      "const": "humanagi.run-manifest.v1"
+    },
+    "run_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "final": {
+      "type": "boolean"
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "fileId": {
+      "description": "No leading dot; the prefix \"manifest.\" is reserved for manifests.",
+      "type": "string",
+      "pattern": "^(?!manifest\\.)[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$"
+    },
+    "skipId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "ref": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "dateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "mapPose": {
+      "description": "As the robot's Pose (pose.proto): map frame, metres and degrees.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "x", "y", "heading", "map_version", "confidence"],
+      "properties": {
+        "frame": {
+          "const": "map"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "heading": {
+          "type": "number"
+        },
+        "map_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "geoPose": {
+      "description": "As the robot's Pose (pose.proto): WGS 84 degrees, accuracy in metres.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "lat", "lon", "heading", "accuracy"],
+      "properties": {
+        "frame": {
+          "const": "geo"
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "heading": {
+          "type": "number"
+        },
+        "accuracy": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "fileEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "file_id",
+        "slot",
+        "output",
+        "poi",
+        "task",
+        "captured_at",
+        "pose",
+        "size",
+        "sha256",
+        "metadata"
+      ],
+      "properties": {
+        "kind": {
+          "const": "file"
+        },
+        "file_id": {
+          "$ref": "#/$defs/fileId"
+        },
+        "slot": {
+          "$ref": "#/$defs/name"
+        },
+        "output": {
+          "$ref": "#/$defs/name"
+        },
+        "poi": {
+          "$ref": "#/$defs/ref"
+        },
+        "task": {
+          "$ref": "#/$defs/ref"
+        },
+        "captured_at": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "pose": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/mapPose"
+            },
+            {
+              "$ref": "#/$defs/geoPose"
+            }
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      }
+    },
+    "lostEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "file_id", "reason"],
+      "properties": {
+        "kind": {
+          "const": "lost"
+        },
+        "file_id": {
+          "$ref": "#/$defs/fileId"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      }
+    },
+    "skippedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "skip_id", "poi", "task", "slot", "reason"],
+      "properties": {
+        "kind": {
+          "const": "skipped"
+        },
+        "skip_id": {
+          "$ref": "#/$defs/skipId"
+        },
+        "poi": {
+          "$ref": "#/$defs/ref"
+        },
+        "task": {
+          "$ref": "#/$defs/ref"
+        },
+        "slot": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/name"
+            }
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      }
+    },
+    "entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/fileEntry"
+        },
+        {
+          "$ref": "#/$defs/lostEntry"
+        },
+        {
+          "$ref": "#/$defs/skippedEntry"
+        }
+      ]
+    }
+  }
+}

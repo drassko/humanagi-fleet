@@ -79,6 +79,10 @@ Rejected by author: a TLS 1.3 proxy (an Nginx sidecar sharing RustFS's network n
 - An audit or customer contract requires the server side to refuse TLS 1.2: then add the proxy option.
 - Phase 2 adds the warm standby or MQTT broker; both need certificates from the same CA.
 
+## Note from F-12 (2026-12-19)
+
+From F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §9, §12), Nginx is an object-storage client: its `/files/` location passes signed GET and HEAD requests to object storage with TLS 1.3 only and the internal CA verified, restricted to `/files/humanagi/t/<tenant>/…`. Browser-originated signed reads therefore reach RustFS through Nginx. `api` is no longer an object-storage client: it signs links with credentials and opens no connection. `ingest` connects with TLS 1.3 minimum. `check-isolation.sh` probes the Nginx hop.
+
 ## References
 
 - CLAUDE.md §2 rule 13; Architecture Design Document, Network and security (Table 8)

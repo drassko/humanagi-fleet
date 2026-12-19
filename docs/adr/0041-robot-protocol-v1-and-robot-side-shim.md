@@ -153,6 +153,10 @@ The design of F-41 ([`docs/designs/F-41-robot-shim.md`](../designs/F-41-robot-sh
 - Phase 2 MQTT work finds a body that cannot travel unchanged over MQTT.
 - A robot gains a reliable synchronised clock, making the round trip unnecessary.
 
+## Note from F-12 (2026-12-19)
+
+F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §4.6) adds `ChunkRejectReason` values 8 `MANIFEST_INVALID`, 9 `MANIFEST_CONFLICT`, 10 `NOT_LISTED` and 11 `SENSOR_NOT_ATTACHED`, additively, before the `robot-proto-v1-frozen` tag, and changes comments on `Chunk` and `ChunkAck` (no field changes). The run manifest schema `humanagi.run-manifest.v1` (`packages/shared/src/manifest/`) joins the freeze: once the tag exists, its v1 changes are additive only.
+
 ## References
 
 - CLAUDE.md §2 rules 1, 4, 9, 13, 18, 19, 20; §5.2; §7; §11

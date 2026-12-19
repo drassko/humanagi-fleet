@@ -75,6 +75,12 @@ The design of F-11 ([`docs/designs/F-11-sensor-registry.md`](../designs/F-11-sen
 9. **Loading.** Until F-28 adds screens, the super admin loads descriptors with a host command (`catalogue:import`). `pnpm dev` runs it; at install and upgrade it is run by hand until F-29's `humanagi install` and `upgrade` run it.
 10. **Spelling.** The descriptor field is `analysers`, as in the original example.
 
+## Amendment from F-12 (2026-12-19)
+
+The design of F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §3, review decision RD9) amends item 6 of the F-11 amendment above. Nothing above is rewritten.
+
+A minor version may also mark as unconfirmed an element it adds itself (for example a new output): an element that did not exist cannot have been confirmed. An element that already existed still cannot become unconfirmed in a minor version. Keyed arrays are matched on their key, so reordering doesn't count as adding. `luxonis.oak-camera` 1.1 uses this for its `image` output.
+
 ## References
 
 - Architecture Design Document: Sensor and sensor-platform registry; UC-18, UC-20

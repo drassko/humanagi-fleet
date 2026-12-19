@@ -234,3 +234,28 @@ export const EXAMPLES: Record<string, Example> = {
     rejectReason: ChunkRejectReason.CHUNK_REJECT_REASON_FILE_SHA256_CONFLICT,
   }),
 };
+
+/**
+ * One ChunkAck per reject reason added by F-12 (additive within v1). EXAMPLES
+ * stays one per message; these are checked by name and number in
+ * roundtrip.test.ts.
+ */
+export const CHUNK_ACK_REASON_EXAMPLES: readonly {
+  name: string;
+  number: number;
+  value: ChunkAck;
+}[] = [
+  ["CHUNK_REJECT_REASON_MANIFEST_INVALID", 8],
+  ["CHUNK_REJECT_REASON_MANIFEST_CONFLICT", 9],
+  ["CHUNK_REJECT_REASON_NOT_LISTED", 10],
+  ["CHUNK_REJECT_REASON_SENSOR_NOT_ATTACHED", 11],
+].map(([name, number]) => ({
+  name: name as string,
+  number: number as number,
+  value: {
+    fileId: "manifest.3fa9c2d1e0b4a7f6",
+    index: 0,
+    state: ChunkState.CHUNK_STATE_REJECTED,
+    rejectReason: number as ChunkRejectReason,
+  },
+}));

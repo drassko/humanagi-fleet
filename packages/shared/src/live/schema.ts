@@ -52,6 +52,7 @@ export const LiveEventSchema = Type.Object(
       Type.Literal("robot.command.changed"),
       Type.Literal("robot.pose"),
       Type.Literal("robot.sensors.changed"),
+      Type.Literal("robot.captures.changed"),
     ]),
     tenantId: Uuid,
     siteId: Uuid,
@@ -91,6 +92,8 @@ export function encodeLiveEvent(event: LiveEvent): string {
     throw new LiveEventInvalid("robot.pose needs robotId and pose");
   if (event.type === "robot.sensors.changed" && event.robotId === undefined)
     throw new LiveEventInvalid("robot.sensors.changed needs robotId");
+  if (event.type === "robot.captures.changed" && event.robotId === undefined)
+    throw new LiveEventInvalid("robot.captures.changed needs robotId");
   const payload = JSON.stringify(event);
   if (Buffer.byteLength(payload) > LIVE_EVENT_MAX_BYTES) {
     throw new LiveEventInvalid(`live event over ${LIVE_EVENT_MAX_BYTES} bytes`);

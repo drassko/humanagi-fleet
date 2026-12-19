@@ -12,7 +12,9 @@
     "./access-schema": "./src/access-schema/index.ts",
     "./live": "./src/live/index.ts",
     "./live/schema": "./src/live/schema.ts",
-    "./live/contract": "./src/live/contract.ts"
+    "./live/contract": "./src/live/contract.ts",
+    "./manifest": "./src/manifest/index.ts",
+    "./files": "./src/files.ts"
   },
   "files": [
     "src",
@@ -28,6 +30,7 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "ajv": "catalog:",
     "pino": "catalog:",
     "typebox": "catalog:"
   }
