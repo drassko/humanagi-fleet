@@ -75,7 +75,7 @@ def test_changed_token_fails(copy: Path) -> None:
 
 
 def test_changed_role_cell_fails_even_in_allowlisted_merge(copy: Path) -> None:
-    edit(copy, drift.DESIGN, "| Assign sensor units to tenants | Yes |", "| Assign sensor units to tenants | – |")
+    edit(copy, drift.DESIGN, "| Assign sensor kits to tenants | Yes |", "| Assign sensor kits to tenants | – |")
     assert any("allowlisted merge" in e for e in drift.run(copy))
 
 

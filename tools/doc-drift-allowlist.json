@@ -2,8 +2,8 @@
   "entries": [
     {
       "check": "roles",
-      "claude_row": "Tenants, licenses, sensor catalogue; assign sensor units",
-      "design_rows": ["Tenants, licenses, sensor catalogue", "Assign sensor units to tenants"],
+      "claude_row": "Tenants, licenses, sensor catalogue; assign sensor kits",
+      "design_rows": ["Tenants, licenses, sensor catalogue", "Assign sensor kits to tenants"],
       "reason": "CLAUDE.md §6 merges two rows of design document Table 9 that have identical cells, to keep the table short. The check still fails if either row's cells change."
     }
   ]

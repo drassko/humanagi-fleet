@@ -5,6 +5,7 @@
 - **Decision log:** D-15
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Amended by:** F-11 (2026-12-19; see the amendment below)
 
 ## Context
 
@@ -58,6 +59,21 @@ Descriptors are YAML/JSON validated against a JSON Schema. The edge agent runs o
 ## Revisit when
 
 - Sensors regularly need new data kinds (consider a viewer plug-in mechanism).
+
+## Amendment from F-11 (2026-12-19)
+
+The design of F-11 ([`docs/designs/F-11-sensor-registry.md`](../designs/F-11-sensor-registry.md), Technical Plan §2–§5) amends this record. Nothing above is rewritten.
+
+1. **The fielded models.** The Context names an Optris PI 450i and an OAK-4S. The robots in the field carry an Optris **PI 400** and a Luxonis camera that the robot code calls **OAK-D**; the microphone's model is not known ("Ultramic 384K" was an inference). The launch descriptors describe the fielded hardware (`docs/inputs/sensors/SOURCE.md`). A later model is a new descriptor.
+2. **Session actions.** An action has a scope (`poi` or `run`) and may open, close or require a named session, with the action to run if a run ends early (`onAbort`). The Luxonis camera's start, capture and stop are one such session.
+3. **Pan-tilt actuators.** A sensor platform type declares its pan-tilt units with their axis limits. A slot's mount is relative to the robot base or to an actuator. Where aim lives (the POI or the inspection task) is decided in F-15.
+4. **A `file` data kind.** Bytes to keep and offer for download, with no viewer and no analysis. When a real kind is defined for such an output, it is added as a new output; the `file` output stays.
+5. **Unconfirmed and design values.** A value the inputs do not give is stored as null or as the best stated value and listed by JSON Pointer in the descriptor's `unconfirmed`; values chosen in the design are marked as design values.
+6. **Immutable versions.** A stored version never changes; it is identified by ID, `MAJOR.MINOR` and SHA-256 over RFC 8785 canonical JSON. A minor version may only widen, add or confirm (the list is in the package README); anything else is a new major. Release IDs ship with a release; operators add sensor types on a running install with IDs that start with `local.`, which releases never use.
+7. **Units and kits.** Sensor units are identified by a vendor serial or, without one, an asset tag. Only sensor kits (sets of sensor units in a sensor platform type's slots) are assigned to tenants and attached to robots. Assignments and attachments are tenant rows; the units are platform rows (ADR-0031, ADR-0037 notes from F-11).
+8. **Calibration** is stored as metadata (file names, SHA-256, date, ranges, optic). The files stay on the robot until F-38.
+9. **Loading.** Until F-28 adds screens, the super admin loads descriptors with a host command (`catalogue:import`), which also runs at install and upgrade.
+10. **Spelling.** The descriptor field is `analysers`, as in the original example.
 
 ## References
 

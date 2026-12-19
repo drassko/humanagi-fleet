@@ -5,11 +5,27 @@
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts",
+    "./schema/*": "./schema/*",
+    "./descriptors/*": "./descriptors/*",
+    "./legacy-bindings.json": "./legacy-bindings.json"
   },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "schema",
+    "descriptors",
+    "legacy-bindings.json"
+  ],
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@humanagi/shared": "workspace:*",
+    "ajv": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../server.js";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
-import { canonicalJson } from "./commands.js";
+import { canonicalJson } from "@humanagi/shared/canonical-json";
 
 const SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01";
 const ROBOT = "0b000000-0000-4000-8000-000000000001";
@@ -263,13 +263,5 @@ describe("the rate limit", () => {
     expect((await send(a)).statusCode).toBe(429);
     // Another session at the same address has its own budget.
     expect((await send(b)).statusCode).toBe(400);
-  });
-});
-
-describe("canonicalJson", () => {
-  it("sorts keys at every level and drops undefined", () => {
-    expect(canonicalJson({ b: 1, a: { d: true, c: "x" }, e: undefined })).toBe(
-      '{"a":{"c":"x","d":true},"b":1}',
-    );
   });
 });

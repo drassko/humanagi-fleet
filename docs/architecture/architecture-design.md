@@ -269,7 +269,7 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | Capability | Super admin | Tenant admin | Site manager | Operator | Analyst | Viewer |
 | --- | --- | --- | --- | --- | --- | --- |
 | Tenants, licenses, sensor catalogue | Yes | – | – | – | – | – |
-| Assign sensor units to tenants | Yes | – | – | – | – | – |
+| Assign sensor kits to tenants | Yes | – | – | – | – | – |
 | Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
@@ -355,39 +355,49 @@ When a robot is offline, the console shows **Offline** with its last-seen time i
 
 ## Sensor and sensor-platform registry
 
-New sensors are added by uploading a descriptor, not by changing platform code. The descriptor tells the edge agent, the route editor, the analysis pipeline and the console what the sensor captures, what it produces and how to show it.
+New sensors are added by loading a descriptor (a host command until F-28), not by changing platform code. The descriptor tells the edge agent, the route editor, the analysis pipeline and the console what the sensor captures, what it produces and how to show it.
 
 1. **Sensor type** (catalogue entry, once per model): capture actions and parameters, outputs with data kind and unit, the edge driver image, applicable analyzers, and the viewer for each output.
-2. **Sensor platform type**: a set of sensor types plus a control unit (for example a Jetson Orin), with each sensor's mount pose relative to the robot base.
-3. **Physical unit**: a serial-numbered sensor or platform with calibration files. The super admin assigns it to a tenant, and the tenant admin attaches it to a robot.
+2. **Sensor platform type**: a set of sensor types plus a control unit (for example a Jetson Orin), with each sensor's mount pose relative to the robot base or to a pan-tilt actuator.
+3. **Physical unit**: a sensor unit (serial or asset tag, calibration metadata), grouped with others into a sensor kit. The super admin assigns kits to tenants, and the tenant admin attaches a kit to a robot.
 
-The flow: the descriptor is uploaded and validated against a JSON Schema → it joins the catalogue → units are registered and assigned to a customer → the tenant attaches them to robots → the route editor offers the sensor's capture actions at each POI → results show in the viewer the descriptor names.
+The flow: the descriptor is loaded and validated against a JSON Schema → it joins the catalogue → sensor units are registered into kits → kits are assigned to a customer → the tenant attaches a kit to a robot → the route editor offers the sensor's capture actions at each POI → results show in the viewer the descriptor names.
 
 ```yaml
+# Abridged; the full descriptor is packages/sensor-schema/descriptors/optris.pi-thermal.yaml (F-11)
 kind: SensorType
-id: optris.pi450i
+id: optris.pi-thermal
+version: "1.0"
 vendor: Optris
-model: PI 450i
+model: PI 400
+unconfirmed: []
+source: [docs/inputs/sensors/SOURCE.md]
 category: thermal
 driver:
-  image: registry.humanagi.io/drivers/optris-pi:1.2
+  legacy: true          # run by today's robot software; driver images (F-37) give { image: …@sha256:… }
 actions:
-  - id: capture_frame
+  - id: capture
+    scope: poi
     params:
-      emissivity: { type: number, min: 0.1, max: 1.0, default: 0.95 }
-      frames:     { type: integer, min: 1, max: 30, default: 5 }
+      thermal_range: { type: enum, values: [M20-100, 0-250, 150-900], default: 150-900 }
+      emissivity:    { type: number, exclusiveMin: 0.01, max: 1.0, default: 0.95, outOfRange: clamp }
+      frames:        { type: integer, min: 1, max: 20, default: 1, outOfRange: clamp }
 outputs:
   - id: radiometric_frame
     dataKind: thermal_image
+    unit: degC
+    cardinality: { min: 1, max: 20 }
     viewer: thermal
   - id: max_temp
     dataKind: scalar
     unit: degC
     thresholdable: true
-analysers: [hotspot_detect]
+    cardinality: { min: 1, max: 1 }
+    viewer: value
+analysers: []
 ```
 
-**Limits of "no code change".** A sensor whose outputs use an existing data kind needs only a descriptor and an edge driver container. The existing kinds are image, thermal image, audio, spectrum, acoustic map, scalar, time series, point cloud and detections. The driver is code, but it lives outside the platform and follows a small contract. A completely new data kind needs one new viewer in the console and, if it is analyzed on the platform, a new analyzer.
+**Limits of "no code change".** A sensor whose outputs use an existing data kind needs only a descriptor and an edge driver container. The existing kinds are image, thermal image, audio, spectrum, acoustic map, scalar, time series, point cloud, detections, and file (download only, F-11). The driver is code, but it lives outside the platform and follows a small contract. A completely new data kind needs one new viewer in the console and, if it is analyzed on the platform, a new analyzer.
 
 ## Maps, localization and live position
 
@@ -731,8 +741,10 @@ About thirty core entities cover both robot roles, maps and customer integration
 | RobotCertificate | serial, fingerprint, validity, issued for token; ended (superseded, revoked or retired), by whom; at most one current per robot | Robot |
 | RobotPresence | connected, online lease, last seen, activity, paused, run, error, battery, link type and signal; supported and allowed commands, error reason and message, maintenance reason, charging, mission name and progress (F-10); written by `robot-link` (F-08) | Robot |
 | EnrollmentToken | secret hash, expiry, issued by, cancelled, used, bound public key | Robot |
-| SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
-| SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |
+| SensorType, SensorPlatformType | descriptor (versioned JSON, immutable versions, release or operator origin) | Platform catalogue |
+| SensorUnit, SensorPlatformUnit | vendor, serial or asset tag, calibration metadata; kit label, slots, current holder | Platform |
+| SensorPlatformAssignment | sensor kit, period, snapshot | Tenant |
+| SensorAttachment | assignment, robot, period, detach reason | Tenant |
 | Map, MapVersion | point-cloud tiles, occupancy grid, frame and geo-reference | Site |
 | Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |

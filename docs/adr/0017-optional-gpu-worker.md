@@ -5,6 +5,7 @@
 - **Decision log:** D-17
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Amended by:** F-11 (2026-12-19; see the note below)
 
 ## Context
 
@@ -62,6 +63,10 @@ GPU jobs have their own queue, so they wait for a GPU worker and never block CPU
 ## Revisit when
 
 - Efficient CPU models make the GPU worker unnecessary, or most customers buy GPU analyses.
+
+## Note from F-11 (2026-12-19)
+
+The Context names the OAK-4S as the camera on the robot's Jetson. The camera fielded today is a Luxonis model that the robot code calls OAK-D (`docs/inputs/sensors/SOURCE.md`; F-11). The decision is unchanged.
 
 ## References
 

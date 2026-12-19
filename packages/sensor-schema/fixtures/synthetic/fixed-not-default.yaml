@@ -1,0 +1,20 @@
+# Synthetic fixture (not real hardware): fixed differs from default
+kind: SensorType
+id: synthetic.mic
+version: "1.0"
+vendor: Synthetic
+model: Mic 1
+unconfirmed: []
+source: [packages/sensor-schema/fixtures/synthetic/README.md]
+category: other
+driver: { legacy: true }
+actions:
+  - id: record
+    scope: poi
+    params:
+      seconds: { type: integer, min: 5, max: 15, default: 10, fixed: 15 }
+outputs:
+  - id: clip
+    dataKind: audio
+    cardinality: { min: 1, max: 1 }
+    viewer: audio

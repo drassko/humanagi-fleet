@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-04 ([`docs/designs/F-04-keycloak-login.md`](../designs/F-04-keycloak-login.md), Technical Plan §2 and §6); the decision was taken in the M0/M1 brainstorm (decision 7 in [`docs/designs/RFC-m1-identity-tenancy.md`](../designs/RFC-m1-identity-tenancy.md)). F-39 adds the tenant screen.
 - **Amends:** ADR-0026 (super admin and support access); CLAUDE.md §6 and design document Table 9 (the super admin row)
-- **Amended by:** ADR-0040 (the provisioning login; see the note below)
+- **Amended by:** ADR-0040 (the provisioning login; see the note below); F-11 (sensor kit assignment; see the note below)
 
 ## Context
 
@@ -82,6 +82,10 @@ F-39 ([`docs/designs/F-39-super-admin-create-tenant.md`](../designs/F-39-super-a
 - A second, narrower login, `humanagi_provisioner`, now writes platform rows for tenant creation. It belongs to `provision-broker`, which runs the provisioning service for the console. It cannot read `app.platform_grants`, make super admins or end sessions.
 - Both platform logins reach tenant tables only through the `app.prov_*` functions. `app.provision_tenant_admin` stays, with its grant to `humanagi_platform`, but nothing calls it since F-39.
 - Making a super admin stays a host command with `humanagi_platform`. Revoking one, assigned to F-39 here, is deferred (ADR-0040).
+
+## Note from F-11 (2026-12-19)
+
+The design of F-11 ([`docs/designs/F-11-sensor-registry.md`](../designs/F-11-sensor-registry.md), Technical Plan §4.3) adds a second way for `humanagi_platform` into tenant tables. Besides the `app.prov_*` functions, it executes `app.platform_assign_sensor_kit` and `app.platform_withdraw_sensor_kit`, which write the tenant's sensor kit assignments and attachments and its audit chain, cross-anchored to the platform chain as ADR-0040's invitation function is. They are named outside `app.prov_*` on purpose: `humanagi_provisioner` cannot execute them, so the broker's narrow verb set does not grow. The catalog test checks both grants.
 
 ## References
 

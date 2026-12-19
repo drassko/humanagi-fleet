@@ -1,0 +1,36 @@
+# Launch descriptor (F-11, Technical Plan §3). Values from docs/inputs/sensors/SOURCE.md;
+# the vendor and model are unconfirmed; duration_s reject is a design value.
+kind: SensorType
+id: generic.ultrasonic-microphone
+version: "1.0"
+vendor: null
+model: null
+unconfirmed:
+  - /vendor
+  - /model
+source:
+  - docs/inputs/sensors/SOURCE.md
+  - docs/inputs/sensors/edge-code/edge_navigation/src/sensors/microphone_sensor.cpp
+category: ultrasonic
+driver:
+  legacy: true
+analysers: []
+actions:
+  - id: record
+    scope: poi
+    durationS: { typical: 15, min: 15, max: 15 }
+    params:
+      duration_s:
+        type: integer
+        min: 15
+        max: 15
+        default: 15
+        fixed: 15
+        unit: s
+        outOfRange: reject
+outputs:
+  - id: recording
+    dataKind: audio
+    format: WAV, 384 kHz, mono, 16-bit
+    cardinality: { min: 1, max: 1 }
+    viewer: audio

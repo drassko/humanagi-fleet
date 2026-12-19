@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.humanagi.io/sensor/v1/assignment-snapshot.schema.json",
+  "title": "Sensor kit assignment snapshot (F-11, Technical Plan §4.2)",
+  "description": "Identity only: what the tenant may read about a kit it holds. Capabilities, models and mounts are read from the catalogue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["platformType", "label", "slots"],
+  "properties": {
+    "platformType": { "$ref": "#/$defs/typeRef" },
+    "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "slots": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slot",
+          "sensorUnitId",
+          "sensorType",
+          "vendor",
+          "identifierKind",
+          "identifier",
+          "calibration"
+        ],
+        "properties": {
+          "slot": { "$ref": "descriptor.schema.json#/$defs/name" },
+          "sensorUnitId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sensorType": { "$ref": "#/$defs/typeRef" },
+          "vendor": { "$ref": "descriptor.schema.json#/$defs/nullableText" },
+          "identifierKind": { "enum": ["vendor_serial", "asset_tag"] },
+          "identifier": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "calibration": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/calibration" }] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "typeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "major"],
+      "properties": {
+        "id": { "$ref": "descriptor.schema.json#/$defs/descriptorId" },
+        "major": { "$ref": "descriptor.schema.json#/$defs/major" }
+      }
+    },
+    "calibration": {
+      "description": "Calibration metadata only (files stay on the robot until F-38).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recordedAt", "files"],
+      "properties": {
+        "recordedAt": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}" },
+        "files": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "sha256"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "ranges": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        },
+        "optic": { "type": ["string", "null"], "maxLength": 64 }
+      }
+    }
+  }
+}

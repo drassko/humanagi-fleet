@@ -1,0 +1,9 @@
+{
+  "_comment": "Legacy sensor_type of each sensor type (names from docs/inputs/sensors/edge-code/edge_navigation/config/sensors.json). Retired with the last shim (F-41). F-11, Technical Plan §3.",
+  "bindings": {
+    "optris.pi-thermal@1": "thermal_camera",
+    "sorama.l642v-plus@1": "sound_imager",
+    "generic.ultrasonic-microphone@1": "microphone",
+    "luxonis.oak-camera@1": "luxonis_camera"
+  }
+}

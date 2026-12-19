@@ -1,0 +1,15 @@
+# Synthetic fixture (not real hardware): adds a robot model (incoming)
+kind: SensorPlatformType
+id: synthetic.kit
+version: "1.1"
+vendor: Synthetic
+model: Kit 1
+unconfirmed: []
+source: [packages/sensor-schema/fixtures/synthetic/README.md]
+robotModels: [A2-W, GO2-W]
+controlUnit: Synthetic computer
+actuators: []
+slots:
+  - slot: main
+    sensorType: { id: synthetic.camera, major: 1 }
+    mount: { parent: base, pose: { xyzM: [0, 0, 0.3], rpyDeg: [0, 0, 0] } }

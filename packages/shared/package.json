@@ -6,6 +6,7 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./canonical-json": "./src/canonical-json.ts",
     "./access": "./src/access/index.ts",
     "./access/fixtures": "./src/access/fixtures/synthetic/me.ts",
     "./access-schema": "./src/access-schema/index.ts",

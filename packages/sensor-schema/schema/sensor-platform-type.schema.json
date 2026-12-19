@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.humanagi.io/sensor/v1/sensor-platform-type.schema.json",
+  "title": "SensorPlatformType descriptor (F-11, Technical Plan §2.1, §2.3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "id",
+    "version",
+    "vendor",
+    "model",
+    "unconfirmed",
+    "source",
+    "robotModels",
+    "slots",
+    "controlUnit"
+  ],
+  "properties": {
+    "kind": { "const": "SensorPlatformType" },
+    "id": { "$ref": "descriptor.schema.json#/$defs/descriptorId" },
+    "version": { "$ref": "descriptor.schema.json#/$defs/version" },
+    "vendor": { "$ref": "descriptor.schema.json#/$defs/nullableText" },
+    "model": { "$ref": "descriptor.schema.json#/$defs/nullableText" },
+    "unconfirmed": { "$ref": "descriptor.schema.json#/$defs/unconfirmed" },
+    "source": { "$ref": "descriptor.schema.json#/$defs/source" },
+    "robotModels": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 16 }
+    },
+    "actuators": { "type": "array", "items": { "$ref": "#/$defs/actuator" }, "default": [] },
+    "slots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/slot" }
+    },
+    "controlUnit": { "type": "string", "minLength": 1, "maxLength": 100 }
+  },
+  "$defs": {
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minDeg", "maxDeg"],
+      "properties": { "minDeg": { "type": "number" }, "maxDeg": { "type": "number" } }
+    },
+    "actuator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "vendor", "model", "axes"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)*$", "maxLength": 64 },
+        "vendor": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "axes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "pan": { "$ref": "#/$defs/range" }, "tilt": { "$ref": "#/$defs/range" } },
+          "minProperties": 1
+        },
+        "speedDegS": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "type": "number", "minimum": 0 },
+            "max": { "type": "number", "minimum": 0 }
+          }
+        },
+        "positionToleranceDeg": { "type": "number", "minimum": 0 }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "sensorType", "mount"],
+      "properties": {
+        "slot": { "$ref": "descriptor.schema.json#/$defs/name" },
+        "sensorType": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "major"],
+          "properties": {
+            "id": { "$ref": "descriptor.schema.json#/$defs/descriptorId" },
+            "major": { "$ref": "descriptor.schema.json#/$defs/major" }
+          }
+        },
+        "mount": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parent", "pose"],
+          "properties": {
+            "parent": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
+            "pose": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["xyzM", "rpyDeg"],
+                  "properties": {
+                    "xyzM": {
+                      "type": "array",
+                      "items": { "type": "number" },
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "rpyDeg": {
+                      "type": "array",
+                      "items": { "type": "number" },
+                      "minItems": 3,
+                      "maxItems": 3
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
-- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below)
 
 ## Context
 
@@ -181,6 +181,15 @@ F-07 ([`docs/designs/F-07-robot-registration.md`](../designs/F-07-robot-registra
   - `app.robot_link_prune_telemetry()`.
 
   Each loops over tenants, setting `app.tenant_id` for each.
+
+## Note from F-11 (2026-12-19)
+
+The design of F-11 ([`docs/designs/F-11-sensor-registry.md`](../designs/F-11-sensor-registry.md), Technical Plan §4) adds:
+
+- **Platform functions** `app.platform_assign_sensor_kit` and `app.platform_withdraw_sensor_kit`, executable by `humanagi_platform` only (not by `humanagi_provisioner`). Each sets `app.tenant_id`, `app.actor_kind`, `app.actor_id` and `app.request_id` for the tenant-chain entry and restores the tenant afterwards.
+- **Tenant-callable definer functions** `app.attach_sensor_kit` and `app.detach_sensor_kit`, executable by `humanagi_tenant_rw` only. They take no tenant or person argument: they read `app.current_tenant()` and `app.current_person()` and raise if either is unset, and stay bound by forced RLS. They relax nothing in T2. The tenant role has SELECT only on `app.sensor_attachments`, so attaching and detaching go only through them.
+- **A trigger on `app.robots`**, `sensor_attachments_end_on_robot_retire` (definer), which ends a retiring robot's kit attachment and writes the audit entry with the session's actor.
+- **`SELECT` on `app.robot_models` for `humanagi_platform`**, for the descriptor import's robot-model check. The table is a platform catalogue with no tenant data.
 
 ## References
 

@@ -1,0 +1,25 @@
+# Launch descriptor (F-11, Technical Plan §3). Values from docs/inputs/sensors/SOURCE.md.
+kind: SensorType
+id: sorama.l642v-plus
+version: "1.0"
+vendor: Sorama
+model: L642V+
+unconfirmed: []
+source:
+  - docs/inputs/sensors/SOURCE.md
+  - docs/inputs/sensors/edge-code/edge_navigation/src/sensors/sound_imager_sensor.cpp
+  - docs/inputs/sensors/edge-code/docs/RobotAPI.yaml
+category: acoustic_camera
+driver:
+  legacy: true
+analysers: []
+actions:
+  - id: leak_detection
+    scope: poi
+    durationS: { typical: 4 }
+outputs:
+  - id: capture_bundle
+    dataKind: file
+    format: .sorx ZIP
+    cardinality: { min: 1, max: 1 }
+    viewer: download

@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.humanagi.io/sensor/v1/sensor-type.schema.json",
+  "title": "SensorType descriptor (F-11, Technical Plan \u00a72.1\u2013\u00a72.2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "id",
+    "version",
+    "vendor",
+    "model",
+    "unconfirmed",
+    "source",
+    "category",
+    "actions",
+    "outputs",
+    "driver"
+  ],
+  "properties": {
+    "kind": {
+      "const": "SensorType"
+    },
+    "id": {
+      "$ref": "descriptor.schema.json#/$defs/descriptorId"
+    },
+    "version": {
+      "$ref": "descriptor.schema.json#/$defs/version"
+    },
+    "vendor": {
+      "$ref": "descriptor.schema.json#/$defs/nullableText"
+    },
+    "model": {
+      "$ref": "descriptor.schema.json#/$defs/nullableText"
+    },
+    "unconfirmed": {
+      "$ref": "descriptor.schema.json#/$defs/unconfirmed"
+    },
+    "source": {
+      "$ref": "descriptor.schema.json#/$defs/source"
+    },
+    "category": {
+      "enum": ["thermal", "acoustic_camera", "ultrasonic", "visual", "other"]
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/output"
+      }
+    },
+    "analysers": {
+      "type": "array",
+      "items": {
+        "$ref": "descriptor.schema.json#/$defs/name"
+      },
+      "uniqueItems": true,
+      "default": []
+    },
+    "driver": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["image"],
+          "properties": {
+            "image": {
+              "type": "string",
+              "pattern": "^[^@\\s]+@sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["legacy"],
+          "properties": {
+            "legacy": {
+              "const": true
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "scope"],
+      "properties": {
+        "id": {
+          "$ref": "descriptor.schema.json#/$defs/name"
+        },
+        "scope": {
+          "enum": ["poi", "run"]
+        },
+        "idempotent": {
+          "type": "boolean",
+          "default": false
+        },
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "role"],
+          "properties": {
+            "name": {
+              "$ref": "descriptor.schema.json#/$defs/name"
+            },
+            "role": {
+              "enum": ["opens", "closes", "requires"]
+            }
+          }
+        },
+        "onAbort": {
+          "$ref": "descriptor.schema.json#/$defs/name"
+        },
+        "durationS": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["typical"],
+          "properties": {
+            "typical": {
+              "type": "number",
+              "minimum": 0
+            },
+            "min": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "descriptor.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/param"
+          },
+          "default": {}
+        }
+      },
+      "if": {
+        "type": "object",
+        "required": ["session"],
+        "properties": {
+          "session": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "const": "opens"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": ["onAbort"]
+      },
+      "else": {
+        "not": {
+          "required": ["onAbort"]
+        }
+      }
+    },
+    "param": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["number", "integer", "boolean", "enum", "string"]
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "exclusiveMin": {
+          "type": "number"
+        },
+        "exclusiveMax": {
+          "type": "number"
+        },
+        "default": {},
+        "unit": {
+          "$ref": "descriptor.schema.json#/$defs/unit"
+        },
+        "nullable": {
+          "type": "boolean",
+          "default": false
+        },
+        "outOfRange": {
+          "enum": ["clamp", "reject"]
+        },
+        "fixed": {}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "enum"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "required": ["values"]
+          },
+          "else": {
+            "not": {
+              "required": ["values"]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": ["number", "integer"]
+              }
+            },
+            "type": "object"
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["min"]
+                },
+                {
+                  "required": ["max"]
+                },
+                {
+                  "required": ["exclusiveMin"]
+                },
+                {
+                  "required": ["exclusiveMax"]
+                },
+                {
+                  "required": ["outOfRange"]
+                },
+                {
+                  "required": ["unit"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "dataKind", "cardinality", "viewer"],
+      "properties": {
+        "id": {
+          "$ref": "descriptor.schema.json#/$defs/name"
+        },
+        "dataKind": {
+          "$ref": "descriptor.schema.json#/$defs/dataKind"
+        },
+        "unit": {
+          "$ref": "descriptor.schema.json#/$defs/unit"
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "thresholdable": {
+          "type": "boolean",
+          "default": false
+        },
+        "cardinality": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            }
+          }
+        },
+        "viewer": {
+          "$ref": "descriptor.schema.json#/$defs/viewer"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "dataKind": {
+                "const": "scalar"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "required": ["unit"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "dataKind": {
+                "const": "file"
+              }
+            },
+            "type": "object"
+          },
+          "then": {
+            "not": {
+              "required": ["unit"]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

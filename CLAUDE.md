@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0045 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0045 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -215,7 +215,7 @@ Roles are granted per tenant and can be narrowed to sites; one person may hold d
 
 | Capability | Super admin | Tenant admin | Site manager | Operator | Analyst | Viewer |
 | --- | --- | --- | --- | --- | --- | --- |
-| Tenants, licenses, sensor catalogue; assign sensor units | Yes | – | – | – | – | – |
+| Tenants, licenses, sensor catalogue; assign sensor kits | Yes | – | – | – | – | – |
 | Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
@@ -296,35 +296,45 @@ Rules: robots send a full `StateSnapshot` after every reconnect; telemetry carri
 
 ## 8. Sensors (descriptor-driven)
 
-New sensors are added by **descriptor, not code**. Three levels: **Sensor type** (catalogue, per model) → **Sensor platform type** (set of sensor types + control unit, mount poses) → **Physical unit** (serial, calibration; super admin assigns to tenant, tenant admin attaches to robot).
+New sensors are added by **descriptor, not code**. Three levels: **Sensor type** (catalogue, per model) → **Sensor platform type** (set of sensor types + control unit, mount poses) → **Sensor units** (serial or asset tag, calibration metadata) grouped into **sensor kits**; the super admin assigns kits to tenants, and the tenant admin attaches them to robots (F-11).
 
 Descriptors are YAML/JSON validated against `packages/sensor-schema`. Example:
 
 ```yaml
+# Abridged; the full descriptor is packages/sensor-schema/descriptors/optris.pi-thermal.yaml (F-11)
 kind: SensorType
-id: optris.pi450i
+id: optris.pi-thermal
+version: "1.0"
 vendor: Optris
-model: PI 450i
+model: PI 400
+unconfirmed: []
+source: [docs/inputs/sensors/SOURCE.md]
 category: thermal
 driver:
-  image: registry.humanagi.io/drivers/optris-pi:1.2
+  legacy: true          # run by today's robot software; driver images (F-37) give { image: …@sha256:… }
 actions:
-  - id: capture_frame
+  - id: capture
+    scope: poi
     params:
-      emissivity: { type: number, min: 0.1, max: 1.0, default: 0.95 }
-      frames:     { type: integer, min: 1, max: 30, default: 5 }
+      thermal_range: { type: enum, values: [M20-100, 0-250, 150-900], default: 150-900 }
+      emissivity:    { type: number, exclusiveMin: 0.01, max: 1.0, default: 0.95, outOfRange: clamp }
+      frames:        { type: integer, min: 1, max: 20, default: 1, outOfRange: clamp }
 outputs:
   - id: radiometric_frame
     dataKind: thermal_image
+    unit: degC
+    cardinality: { min: 1, max: 20 }
     viewer: thermal
   - id: max_temp
     dataKind: scalar
     unit: degC
     thresholdable: true
-analysers: [hotspot_detect]
+    cardinality: { min: 1, max: 1 }
+    viewer: value
+analysers: []
 ```
 
-Existing data kinds: `image`, `thermal_image`, `audio`, `spectrum`, `acoustic_map`, `scalar`, `time_series`, `point_cloud`, `detections`. A new sensor using these needs only a descriptor and a driver container. A new data kind needs a console viewer and, if analysed on the platform, an analyzer.
+Existing data kinds: `image`, `thermal_image`, `audio`, `spectrum`, `acoustic_map`, `scalar`, `time_series`, `point_cloud`, `detections`, and `file` (download only, F-11). A new sensor using these needs only a descriptor and a driver container. A new data kind needs a console viewer and, if analysed on the platform, an analyzer.
 
 ---
 
@@ -508,8 +518,10 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | RobotCertificate | serial, fingerprint, validity, issued for token; ended (superseded, revoked or retired), by whom; at most one current per robot | Robot |
 | RobotPresence | connected, online lease, last seen, activity, paused, run, error, battery, link type and signal; supported and allowed commands, error reason and message, maintenance reason, charging, mission name and progress (F-10); written by `robot-link` (F-08) | Robot |
 | EnrollmentToken | secret hash, expiry, issued by, cancelled, used, bound public key | Robot |
-| SensorType, SensorPlatformType | descriptor (versioned JSON) | Platform catalogue |
-| SensorUnit, SensorPlatformUnit | serial, calibration, assigned tenant, attached robot | Platform → Tenant |
+| SensorType, SensorPlatformType | descriptor (versioned JSON, immutable versions, release or operator origin) | Platform catalogue |
+| SensorUnit, SensorPlatformUnit | vendor, serial or asset tag, calibration metadata; kit label, slots, current holder | Platform |
+| SensorPlatformAssignment | sensor kit, period, snapshot | Tenant |
+| SensorAttachment | assignment, robot, period, detach reason | Tenant |
 | Map, MapVersion | point-cloud tiles, occupancy grid, frame, geo-reference | Site |
 | Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |

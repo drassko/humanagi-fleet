@@ -1,0 +1,40 @@
+# Launch descriptor (F-11, Technical Plan §3). Pan-tilt values from the PTU-2 driver and the
+# robot's configuration (docs/inputs/sensors/SOURCE.md); every mount is unconfirmed.
+kind: SensorPlatformType
+id: humanagi.a2w-inspection-kit
+version: "1.0"
+vendor: HumanAGI
+model: A2-W inspection kit
+unconfirmed:
+  - /slots/0/mount
+  - /slots/1/mount
+  - /slots/2/mount
+  - /slots/3/mount
+source:
+  - docs/inputs/sensors/SOURCE.md
+  - docs/inputs/sensors/edge-code/edge_navigation/include/hardware/ptu_driver.hpp
+  - docs/inputs/sensors/edge-code/edge_navigation/config/sensors.json
+robotModels: [A2-W]
+controlUnit: Robot computer
+actuators:
+  - id: iqr.ptu-2
+    vendor: IQR
+    model: PTU-2
+    axes:
+      pan: { minDeg: -60, maxDeg: 60 }
+      tilt: { minDeg: -60, maxDeg: 60 }
+    speedDegS: { min: 0, max: 30 }
+    positionToleranceDeg: 1.5
+slots:
+  - slot: thermal
+    sensorType: { id: optris.pi-thermal, major: 1 }
+    mount: { parent: null, pose: null }
+  - slot: acoustic
+    sensorType: { id: sorama.l642v-plus, major: 1 }
+    mount: { parent: null, pose: null }
+  - slot: ultrasonic
+    sensorType: { id: generic.ultrasonic-microphone, major: 1 }
+    mount: { parent: null, pose: null }
+  - slot: visual
+    sensorType: { id: luxonis.oak-camera, major: 1 }
+    mount: { parent: null, pose: null }

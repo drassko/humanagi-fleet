@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.humanagi.io/sensor/v1/descriptor.schema.json",
+  "title": "Sensor descriptor (F-11, Technical Plan §2)",
+  "description": "A SensorType or a SensorPlatformType. Envelope fields and shared definitions live here; each kind's fields are in its own file.",
+  "oneOf": [{ "$ref": "sensor-type.schema.json" }, { "$ref": "sensor-platform-type.schema.json" }],
+  "$defs": {
+    "descriptorId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
+      "maxLength": 100
+    },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+$" },
+    "major": { "type": "integer", "minimum": 1 },
+    "nullableText": { "type": ["string", "null"], "minLength": 1, "maxLength": 100 },
+    "unconfirmed": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^(/[^/]*)+$" },
+      "uniqueItems": true
+    },
+    "source": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 },
+      "minItems": 1
+    },
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "dataKind": {
+      "enum": [
+        "image",
+        "thermal_image",
+        "audio",
+        "spectrum",
+        "acoustic_map",
+        "scalar",
+        "time_series",
+        "point_cloud",
+        "detections",
+        "file"
+      ]
+    },
+    "viewer": { "enum": ["thermal", "audio", "image", "value", "download"] },
+    "unit": { "enum": ["degC", "deg", "s", "ms", "m", "Hz", "dB", "ratio"] }
+  }
+}

@@ -1,0 +1,42 @@
+# Launch descriptor (F-11, Technical Plan §3). Values from docs/inputs/sensors/SOURCE.md;
+# the model, the roi format and the outputs are unconfirmed.
+kind: SensorType
+id: luxonis.oak-camera
+version: "1.0"
+vendor: Luxonis
+model: OAK-D
+unconfirmed:
+  - /model
+  - /actions/1/params/roi
+  - /outputs/0
+source:
+  - docs/inputs/sensors/SOURCE.md
+  - docs/inputs/sensors/edge-code/edge_navigation/src/sensors/luxonis_camera_sensor.cpp
+  - docs/inputs/sensors/luxonis/docs/vision_stack_capture_timeout_request.md
+category: visual
+driver:
+  legacy: true
+analysers: []
+actions:
+  - id: start
+    scope: run
+    session: { name: inspection, role: opens }
+    idempotent: true
+    onAbort: stop
+  - id: capture
+    scope: poi
+    session: { name: inspection, role: requires }
+    params:
+      roi:
+        type: string
+        nullable: true
+        default: null
+  - id: stop
+    scope: run
+    session: { name: inspection, role: closes }
+    idempotent: true
+outputs:
+  - id: capture_files
+    dataKind: file
+    cardinality: { min: 0, max: null }
+    viewer: download

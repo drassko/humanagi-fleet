@@ -1,0 +1,90 @@
+# Launch descriptor (F-11, Technical Plan §3). Values from docs/inputs/sensors/SOURCE.md;
+# frames min 1 and interval_ms min 0 and reject are design values.
+kind: SensorType
+id: optris.pi-thermal
+version: "1.0"
+vendor: Optris
+model: PI 400
+unconfirmed: []
+source:
+  - docs/inputs/sensors/SOURCE.md
+  - docs/inputs/sensors/optris-pi/docs/thermal_checkout.md
+  - docs/inputs/sensors/edge-code/edge_navigation/src/sensors/thermal_camera_sensor.cpp
+  - docs/inputs/edge-navigation/docs/THERMAL_SIDECAR_FORMAT.md
+category: thermal
+driver:
+  legacy: true
+analysers: []
+actions:
+  - id: capture
+    scope: poi
+    params:
+      thermal_range:
+        type: enum
+        values: [M20-100, 0-250, 150-900]
+        default: 150-900
+      emissivity:
+        type: number
+        exclusiveMin: 0.01
+        max: 1.0
+        default: 0.95
+        outOfRange: clamp
+      transmissivity:
+        type: number
+        exclusiveMin: 0.01
+        max: 1.0
+        default: 1.0
+        outOfRange: clamp
+      reflected_temp_c:
+        type: number
+        unit: degC
+        nullable: true
+        default: null
+      frames:
+        type: integer
+        min: 1
+        max: 20
+        default: 1
+        outOfRange: clamp
+      interval_ms:
+        type: integer
+        min: 0
+        default: 6000
+        unit: ms
+        outOfRange: reject
+outputs:
+  - id: radiometric_frame
+    dataKind: thermal_image
+    unit: degC
+    cardinality: { min: 1, max: 20 }
+    viewer: thermal
+  - id: max_temp
+    dataKind: scalar
+    unit: degC
+    thresholdable: true
+    cardinality: { min: 1, max: 1 }
+    viewer: value
+  - id: min_temp
+    dataKind: scalar
+    unit: degC
+    thresholdable: true
+    cardinality: { min: 1, max: 1 }
+    viewer: value
+  - id: mean_temp
+    dataKind: scalar
+    unit: degC
+    thresholdable: true
+    cardinality: { min: 1, max: 1 }
+    viewer: value
+  - id: center_temp
+    dataKind: scalar
+    unit: degC
+    thresholdable: true
+    cardinality: { min: 1, max: 1 }
+    viewer: value
+  - id: hotspot_temp
+    dataKind: scalar
+    unit: degC
+    thresholdable: true
+    cardinality: { min: 1, max: 1 }
+    viewer: value
