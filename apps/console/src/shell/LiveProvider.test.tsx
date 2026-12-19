@@ -10,7 +10,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sensorKitKey } from "../pages/robot/sensor-api";
 import { fakeLive } from "../test/fake-live";
-import { LIVE_DEBOUNCE_MS, LiveProvider, useWatchSites } from "./LiveProvider";
+import {
+  LIVE_DEBOUNCE_MS,
+  LiveProvider,
+  reloadSites,
+  STANDALONE_ROW_META,
+  useWatchSites,
+} from "./LiveProvider";
 
 const SITE_A = "5a1e0000-0000-4000-8000-000000000001";
 const SITE_B = "5a1e0000-0000-4000-8000-000000000002";
@@ -83,8 +89,25 @@ describe("LiveProvider", () => {
     live.last().siteReloaded(SITE_B);
     live.last().siteReloaded(null);
     await wait(LIVE_DEBOUNCE_MS + 100);
-    // A robot page that missed an event before its subscription reads again.
-    expect(invalidated).toEqual([["fleet"], ["fleet-robot"], ["robot-state"], ["sensor-kit"]]);
+    // A robot page that missed an event before its subscription reads again; of the fleet
+    // rows, only the standalone ones (screen 02's), which no fleet query fills.
+    expect(invalidated).toEqual([["fleet"], ["robot-state"], ["sensor-kit"], ["fleet-robot"]]);
+  });
+
+  it("reloads a standalone fleet row on a site reload, and leaves the fleet's card rows alone", () => {
+    const queryClient = new QueryClient();
+    const cache = queryClient.getQueryCache();
+    const card = cache.build(queryClient, { queryKey: ["fleet-robot", "card"] });
+    const page = cache.build(queryClient, {
+      queryKey: ["fleet-robot", "page"],
+      meta: STANDALONE_ROW_META,
+    });
+    const state = cache.build(queryClient, { queryKey: ["robot-state", "page"] });
+    for (const q of [card, page, state]) q.setData({});
+    reloadSites(queryClient);
+    expect(card.state.isInvalidated).toBe(false);
+    expect(page.state.isInvalidated).toBe(true);
+    expect(state.state.isInvalidated).toBe(true);
   });
 
   it("reloads the fleet and the Robots page's list on a certificate change, at once", async () => {

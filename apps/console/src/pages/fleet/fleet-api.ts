@@ -12,7 +12,7 @@
  *   corrects the lease check (lease.ts).
  */
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { fleetKey, fleetRobotKey } from "../../shell/LiveProvider";
+import { fleetKey, fleetRobotKey, STANDALONE_ROW_META } from "../../shell/LiveProvider";
 import { call } from "../people-api";
 
 /** One robot as `GET /v1/fleet` answers it. */
@@ -129,7 +129,8 @@ export function fleetRobotQueryOptions(robotId: string, reread = false) {
         : { robot, offsetMs: offsetOf(fleet.serverTime, Date.now()) };
     },
     staleTime: Number.POSITIVE_INFINITY,
-    ...(reread ? { refetchInterval: FLEET_REREAD_MS } : {}),
+    // A re-read row is screen 02's, which no fleet query fills: a site reload reloads it.
+    ...(reread ? { refetchInterval: FLEET_REREAD_MS, meta: STANDALONE_ROW_META } : {}),
   };
 }
 

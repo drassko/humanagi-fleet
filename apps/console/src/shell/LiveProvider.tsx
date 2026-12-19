@@ -49,18 +49,28 @@ export const fleetRobotKey = (robotId: string): QueryKey => ["fleet-robot", robo
 export const robotStateKey = (robotId: string): QueryKey => ["robot-state", robotId];
 
 /**
- * What a site's (re)established subscription reloads: the fleet, and every
- * robot's fleet row, state and sensor kit. An event that committed before the
- * subscription was in place is never sent (live.ts), so the screens read again;
- * only queries on screen refetch. The robot queries carry no site, so all of
- * them are reloaded.
+ * Marks a robot's fleet row that no fleet query fills (screen 02's): a site
+ * reload reloads it. The fleet's per-card rows are filled by the fleet read,
+ * so reloading them too would read every robot twice (the scale budget).
  */
-export const SITE_RELOAD_KEYS: readonly QueryKey[] = [
-  ["fleet"],
-  ["fleet-robot"],
-  ["robot-state"],
-  ["sensor-kit"],
-];
+export const STANDALONE_ROW_META = { standalone: true } as const;
+
+/**
+ * What a site's (re)established subscription reloads: the fleet, the
+ * standalone fleet rows, and every robot's state and sensor kit. An event that
+ * committed before the subscription was in place is never sent (live.ts), so
+ * the screens read again; only queries on screen refetch. The robot queries
+ * carry no site, so all of them are reloaded.
+ */
+export const SITE_RELOAD_KEYS: readonly QueryKey[] = [["fleet"], ["robot-state"], ["sensor-kit"]];
+
+export function reloadSites(queryClient: QueryClient): void {
+  invalidate(queryClient, [...SITE_RELOAD_KEYS]);
+  void queryClient.invalidateQueries({
+    queryKey: ["fleet-robot"],
+    predicate: (query) => query.meta?.["standalone"] === true,
+  });
+}
 
 /** The queries a robot's state or command event refreshes. */
 export const robotKeys = (robotId: string): QueryKey[] => [
@@ -147,8 +157,7 @@ export function LiveProvider({
         debounce.call(`robot:${robotId}`, () => invalidate(queryClient, robotKeys(robotId))),
       ),
       onStatus: setStatus,
-      onSiteReload: () =>
-        debounce.call("fleet", () => invalidate(queryClient, [...SITE_RELOAD_KEYS])),
+      onSiteReload: () => debounce.call("fleet", () => reloadSites(queryClient)),
     });
     client.current = c;
     for (const site of counts.current.keys()) releases.current.set(site, c.watch(site));
