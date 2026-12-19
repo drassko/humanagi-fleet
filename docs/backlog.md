@@ -220,7 +220,7 @@ Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 - The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and the pan-tilt limits; where the aim lives moved to F-15. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
 - Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
-### F-12 Upload and integrity chain — Full — todo
+### F-12 Upload and integrity chain — Full — approved
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
 Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payloads).
 **From F-11:** captures key on `(assignment_id, slot)`; shim uploads carry the legacy `sensor_type`, resolved through `packages/sensor-schema/legacy-bindings.json`; the thermal sidecar's actual range and its temperature fields are capture metadata, read by F-12.
