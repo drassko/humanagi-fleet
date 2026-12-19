@@ -109,6 +109,29 @@ def test_a_dispatched_mission_runs_to_the_end_in_order(h: Harness) -> None:
     assert state.run_id == RUN and state.mission.robot_mission.name == "inspection-a.json"
 
 
+def test_a_run_seen_before_its_command_result_is_answered_accepted_first(h: Harness) -> None:
+    # The agent's status stream and its CommandResult race: the status that
+    # shows the new run can arrive first. ACCEPTED still precedes MISSION_STARTED,
+    # and the late CommandResult sends nothing more.
+    online(h)
+    dispatch(h)
+    h.core.take_for_agent(0)
+    h.core.on_status(status(state=S.NAVIGATING, run_id="nav-1", mission_total_nodes=3, timestamp=2))
+    early = h.drain()
+    assert kinds(early)[:2] == ["ack:ACK_STATE_ACCEPTED", "event:EVENT_TYPE_MISSION_STARTED"]
+    assert acks(early)[0].run_id == RUN
+    started = next(p[1] for k, p in early if k == "event")
+    assert started.run_id == RUN
+
+    h.core.on_command_result(nav.CommandResult(request_id="c1", success=True, run_id="nav-1"))
+    assert acks(h.drain()) == []
+
+    h.core.on_status(status(state=S.IDLE, mission_result=nav.MISSION_RESULT_DONE, timestamp=3))
+    done = acks(h.drain())
+    assert [a.state for a in done] == [R.ACK_STATE_COMPLETED]
+    assert done[0].run_id == RUN
+
+
 def test_a_result_held_over_from_an_earlier_run_is_not_reported_again(h: Harness) -> None:
     online(h)
     h.core.on_status(status(state=S.IDLE, mission_result=nav.MISSION_RESULT_DONE, timestamp=5))

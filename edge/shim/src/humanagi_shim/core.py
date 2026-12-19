@@ -42,7 +42,11 @@ AGENT_TIMEOUT_EXPIRED_PREFIX = "expired:"
 
 @dataclass
 class Pending:
-    """A command handed to the agent, waiting for its CommandResult."""
+    """A command handed to the agent, waiting for its CommandResult.
+
+    answered: a dispatch already answered ACCEPTED because a status showed its
+    run before the CommandResult arrived (see _platform_run).
+    """
 
     cmd: commands_pb2.Command
     verb: int
@@ -344,12 +348,17 @@ class Core:
                     self._bind_run(res.run_id, p)
                     if self._dispatch is p:
                         self._dispatch = None
-                self._answer(p.cmd, R.ACK_STATE_ACCEPTED, run_id=p.run_id)
+                if not p.answered:
+                    self._answer(p.cmd, R.ACK_STATE_ACCEPTED, run_id=p.run_id)
                 if p.verb != V.COMMAND_VERB_DISPATCH:
                     self._awaiting[p.cmd.command_id] = Awaiting(p.cmd, p.verb, p.run_id)
                 self._complete_by_state()
                 if self.link_up and self._live is not None:
                     self._send_state(force=True)
+            elif p.answered:
+                # The run already started and was answered ACCEPTED; its outcome
+                # comes from the statuses (MISSION_FINISHED, then COMPLETED).
+                pass
             else:
                 if p is self._dispatch:
                     self._dispatch = None
@@ -546,8 +555,15 @@ class Core:
         if run is not None:
             return run.run_id
         if self._dispatch is not None:
+            # A status shows the dispatched run before the agent's CommandResult.
+            # The run has started, so the dispatch is answered ACCEPTED now: the
+            # ack goes out before the run's MISSION_STARTED, as when the result
+            # comes first. The late CommandResult then sends nothing.
             p, self._dispatch = self._dispatch, None
             self._bind_run(nav_run_id, p)
+            if not p.answered:
+                p.answered = True
+                self._answer(p.cmd, R.ACK_STATE_ACCEPTED, run_id=p.run_id)
             return p.run_id
         new = str(uuid.uuid4())
         self._store.add_run(nav_run_id, new, None, None)
