@@ -1,7 +1,7 @@
 # F-11 Sensor registry
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-19), after the brainstorm, the draft and two `/egm:egm-review` rounds (all findings resolved)
+*   **Status:** Done (2026-12-19; built in four phases, deviations in "Build notes"). Approved 2026-12-19, after the brainstorm, the draft and two `/egm:egm-review` rounds (all findings resolved)
 *   **Date:** 2026-12-19
 *   **Backlog item:** F-11 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1603,6 +1603,36 @@ Every function, trigger functions included, has `REVOKE ALL … FROM PUBLIC` and
     *   Running `pnpm catalogue:import` again prints `0 stored, 5 unchanged`.
     *   `pnpm sensor:list --json` lists four sensor types and one sensor platform type, and the dev kits with their tenant.
     *   An operator import through standard input is covered by item 18 and is not run by hand, because stored versions are permanent.
+
+## Build notes
+
+### P1: the descriptor package and the documents (2026-12-19, `e04899d`)
+
+Built as planned (items 1–8), with these choices:
+- **Ajv options.** Ajv 2020 runs in strict mode with two checks relaxed: `strictRequired: false` (a conditional `required` inside `then` or `else` is valid 2020-12) and `allowUnionTypes` (nullable fields are typed `["string", "null"]`). Every `if` schema states `type: object`, which strict types requires.
+- **Canonical JSON** moved from the commands route to `packages/shared/src/canonical-json.ts` (export `./canonical-json`), and refuses `NaN` and infinities; `routes/commands.ts` imports it. RFC 8785 vectors are in its test.
+- **Node types.** `packages/sensor-schema` sets `types: ["node"]` and `resolveJsonModule`; `loadDescriptorDir` and `LAUNCH_DESCRIPTORS_DIR` are in a separate `./node` export, so the browser bundle never imports `node:fs`.
+
+### P2: the database and the host commands (2026-12-19, `cec4aac`)
+
+Built as planned (items 9–18), with these choices:
+- **Refusals.** `ProvisionRefused` gains a `details` list, printed under the message; the sensor commands use 15 codes. The broker maps them to 422 and the platform tenants route to none, since neither calls a sensor command.
+- **The command line.** Sensor commands run without Keycloak (`runSensorCli`, `loadPlatformDbConfig`), with a flag table (required, optional, repeatable, one-of) and per-command hints. `sensor:list --json` prints the catalogue as JSON.
+- **The grant test** sorts in JavaScript: `ORDER BY 1 COLLATE "C"` fails on an integer column.
+
+### P3: the routes, the console and the dev fleet (2026-12-19, `9dc8703`)
+
+Built as planned (items 19–26), with these choices and deviations:
+- **Route schemas** carry no `$id`, so the OpenAPI snapshot gains no `def-0` component; it shows the two paths and four operations only. `DELETE …/sensor-kit` answers 204 with no body.
+- **Retirement's event.** The retire route publishes `robot.sensors.changed` when the retirement trigger ended an attachment in the same transaction (`detach_reason = 'robot_retired'`, `detached_at = now()`).
+- **Console test helper.** `apps/console/src/test/fake-api.ts` can answer a `null` body (a robot with no kit).
+- **Dev fleet re-runs.** A kit this tenant already holds is reused; when its robot has no attachment and the kit is unattached, the script attaches it instead of skipping the robot, so a run interrupted between assigning and attaching completes on the next run. A kit held by another tenant is skipped with a message. `dev-fleet.sh`'s usage line names `--kits`.
+- **The end-to-end spec** sets the theme through the account menu, since the stack stores the theme on the server, and sets it back to dark; it first detaches the spare kit if an earlier failed run left it attached.
+- **Checks:** lint, typecheck and unit tests (api 442, shared 98, sensor-schema 42, console 101); console component tests 163; `test:db` 526; `check:docs`, `check:migrations`, `check:audit-migrations` and `check:workspaces` pass; on the stack, `fleet/sensor-kit.spec.ts` and `fleet/commands.spec.ts` pass (18 with the sign-in setup). `test:db` empties the dev catalogue; `pnpm catalogue:import` reloads it.
+
+### P4: the backlog and the design record (2026-12-19)
+
+Items 27 and 28: F-11 is `done` in the backlog, with UC-18 and UC-20, F-10 as a dependency, and the forward notes of Technical Plan §9 in F-12, F-15, F-18, F-28, F-29, F-37 and F-39.
 
 --------------------------------------------------------------------------------
 

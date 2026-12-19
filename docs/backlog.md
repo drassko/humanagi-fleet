@@ -132,6 +132,7 @@ Decided in `docs/designs/RFC-m1-identity-tenancy.md`: the console screen sits on
 - The super admin can re-invite a tenant's first admin until someone has signed in (design D2); an active tenant's admins invite others (F-31); a locked-out admin is reset on the host with `person:reset-credentials`.
 - Tenant creation is written to the platform audit chain and to the new tenant's own chain (`app.audit_open_tenant_chain`); Keycloak calls use `runOutsideEffect` (F-05 design, Technical Plan §6).
 - Moves the Tenants preview descriptor into `productionFeatures` (F-02) with a real page and updates the pinned-list test.
+- Follow-up from F-11: `prov_invite_tenant_admin` should check its `p_platform_seq`, including `request_id`, the way the F-11 sensor functions do.
 
 ## M2 — Robots connect
 
@@ -210,9 +211,9 @@ Depends on: F-10. Inputs: none.
 
 ## M4 — Data from robots
 
-### F-11 Sensor registry — Full — building
-Implements: UC-18 (attach sensor platforms), UC-19 (sensor catalogue, shared with F-28); Sensor and sensor-platform registry; D-15.
-Depends on: F-03, F-07. Inputs: 6, 7.
+### F-11 Sensor registry — Full — done
+Implements: UC-18 (attach sensor kits), UC-20 (sensor types by descriptor, kits assigned to tenants; host commands, screens in F-28); Sensor and sensor-platform registry; D-15. Design: [`docs/designs/F-11-sensor-registry.md`](designs/F-11-sensor-registry.md).
+Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 - JSON Schema for descriptors in `packages/sensor-schema`; upload, validate, version.
 - Sensor units assigned to tenants (super admin) and attached to robots (tenant admin).
 - Descriptors for the launch sensors (from `docs/inputs/`).
@@ -222,6 +223,7 @@ Depends on: F-03, F-07. Inputs: 6, 7.
 ### F-12 Upload and integrity chain — Full — todo
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
 Depends on: F-06, F-11. Inputs: 6 (not blocking; upload tests use synthetic payloads).
+**From F-11:** captures key on `(assignment_id, slot)`; shim uploads carry the legacy `sensor_type`, resolved through `packages/sensor-schema/legacy-bindings.json`; the thermal sidecar's actual range and its temperature fields are capture metadata, read by F-12.
 **Stub until F-15–F-18 and F-20:** F-12 creates minimal `mission_runs` and `pois` tables (IDs, tenant, site, robot, status; RLS) that later items extend additively, never by renaming or dropping columns. It installs pg-boss and writes analysis job rows in the same transaction as the capture; F-20 processes them.
 - Run manifest JSON Schema defined in `packages/shared` (run, POI, task, sensor unit, time, pose, file list with size and SHA-256); every manifest entry validated against it.
 - `Ingest.Upload` with 1 MB chunks, SHA-256 per chunk and file, run manifest checksum, read-back verification, "verified" ack.
@@ -274,6 +276,7 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
   - neighbour pairs become undirected edges with cost = length;
   - named nodes become POI candidates, which a person confirms.
 - The sample data's defects are validation test cases: graph islands (isolated nodes), duplicate names, and a mission that targets nodes missing from the current graph.
+- From F-11 (deferred here): decide where the sensor aim lives (POI or inspection task), with its own ADR; decide the robot-model body-pitch limits; decide the aim check (confirmed limits block, unconfirmed limits warn). Evidence: legacy missions set pan and tilt per measurement and often reset them; `body_tilt` pitches the A2-W up to 34.4° nose-down, unconfirmed for every A2-W; the pan-tilt limits are on the sensor platform type (`humanagi.a2w-inspection-kit`).
 
 ## M6 — Routes and missions
 
@@ -298,6 +301,7 @@ Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
 - Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
 - Simulated robot runs a mission offline and uploads afterwards.
 - Robot dashboard (F-10) shows route progress (POI n of m) and adds Dispatch, Pause, Resume and Skip POI to the offered verbs.
+- From F-11: parameter renames and `body_tilt` entries for legacy missions, from the real mission files; the `TASK_SKIPPED` / `CAPTURE_FAILED` event, and skip inference at run close (rule 6 on legacy robots); refusing to detach a sensor kit during a run.
 - Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action.
 - Adds PoiProgress to `packages/design-system` under F-01's contribution contract.
 - For robots on the legacy stack, through the shim (F-41), a route version compiles to today's mission file. Its steps:
@@ -393,6 +397,7 @@ Depends on: F-04, F-31, F-39. Inputs: none.
 Implements: UC-19 (beyond creation), UC-20; Licensing; screen 07; D-15, D-18.
 Depends on: F-04, F-11, F-39. Inputs: none.
 - Tenant lifecycle beyond creation (F-39): suspend, licence assignment, the licence columns added with defaults and backfilled for tenants created before this item; signed license file checked offline (robots, sites, modules, retention, storage tier); sensor catalogue screen.
+- From F-11: screens and HTTP routes for the sensor catalogue, sensor units, kits and assignment (today host commands: `catalogue:import`, `sensor:*`); member swaps without re-registering, using member rows with validity periods; calibration edits; hiding a mistaken descriptor version.
 - Licence-tier retention skips the audit tables (`app.audit_events`, `app.platform_audit_events` and their heads): audit rows are never deleted (F-05).
 
 ### F-29 The `humanagi` tool, backups and restore — Full — todo
@@ -401,6 +406,7 @@ Depends on: F-03, F-04, F-12. Inputs: none.
 - `install` (unique credentials incl. RustFS keys; volume ownership UID 10001), `upgrade` (migrations as one-shot container), `backup`, `restore`, `status`, `logs`.
 - pgBackRest base backup + WAL archiving; object-store copy; restore on a clean host tested in CI.
 - `install` and `upgrade` write and verify the ADR-0028 `DOCKER-USER` firewall rules; `status` shows the effective egress table.
+- From F-11: `install` and `upgrade` run `catalogue:import`, and abort on a non-zero exit (until then `pnpm dev` runs it, and a field install runs it by hand).
 - `install` runs the realm provisioning script and the bootstrap command from F-04 to create the first super admin, and generates the F-04 secrets (`AUTH_COOKIE_KEY`, the Keycloak client secrets); `upgrade` reruns the realm script.
 - Key handling per ADR-0027 and ADR-0030: install generates the per-install keys (robot CA with offline root and intermediate, signing key and master key from ADR-0027; internal service CA from ADR-0030) and hands the robot root CA key to the operator; install issues one internal certificate per service and `upgrade` renews them before expiry; `status` shows each certificate's expiry; backup exports keys encrypted with an operator passphrase; intermediate and signing key rotation commands; restore tested with and without keys.
 - The provisioning broker (F-31): `install` generates its server certificate and `api`'s client certificate (client-authentication usage) and passes `KEYCLOAK_PROVISIONER_CLIENT_SECRET` to `provision-broker`; `upgrade` renews both certificates.
@@ -479,6 +485,7 @@ Depends on: F-11, F-34. Inputs: 6, 7, 13.
 - One driver container per sensor named in the robot's descriptor; `capture(action, params)` at each POI; manifest entry per capture.
 - Drivers for the launch sensors in `edge/drivers/`.
 - Analyzers marked edge-capable (for example thermal hotspot detection) run on the robot; their results travel with the upload.
+- From F-11: the robot-reported sensor inventory (the robot's report wins; the console warns, never blocks), with the F-11 brainstorm's findings on provenance and matching. Sensor units with only an asset tag cannot be matched to a robot's report.
 
 ### F-38 Config and update client — Full — todo
 Implements: Robot edge agent (config and update client); Map editor (sync to robots); NFR-21; D-23; ADR-0027.
