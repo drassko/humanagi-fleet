@@ -30,6 +30,7 @@ import { commandBar, stopEffectLine, type GateInput } from "./command-bar";
 import { CommandBar, NewStopDialog, useSendCommand, type CommandSender } from "./CommandBar";
 import { ResetConfirmation } from "./ResetConfirmation";
 import { useRobotState, type RobotState } from "./robot-api";
+import { CapturePanel } from "./CapturePanel";
 import { SensorKitPanel } from "./SensorKitPanel";
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
@@ -256,7 +257,7 @@ export function RobotPage() {
           <EmptyState icon={MapPin} title="No points of interest yet." />
         </Panel>
         <Panel title="Latest capture">
-          <EmptyState icon={Camera} title="No captures yet." />
+          <CapturePanel siteId={r.siteId} robotId={r.id} />
         </Panel>
         <Panel title="POIs waiting for analysis">
           <EmptyState icon={Camera} title="No captures yet." />

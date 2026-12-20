@@ -100,6 +100,7 @@ services:
       - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./nginx/includes/console-dev.conf:/etc/nginx/humanagi/console.conf:ro
       - ./nginx/includes/console-dev-headers.conf:/etc/nginx/humanagi/console-dev-headers.conf:ro
+      - ./nginx/includes/files-headers.conf:/etc/nginx/humanagi/files-headers.conf:ro
 
   # The console's Vite dev server (F-02), over TLS 1.3 to nginx (ADR-0030).
   # Source is mounted read-only and hot-reloads. After editing index.html or

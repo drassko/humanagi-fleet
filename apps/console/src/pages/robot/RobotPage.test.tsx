@@ -14,6 +14,7 @@ import { stubApi } from "../../test/fake-api";
 import { fakeLive } from "../../test/fake-live";
 import { renderApp, unmountApp } from "../../test/render-app";
 import { FLEET_RESPONSE, FLEET_ROBOTS, SERVER_TIME } from "../fleet/fixtures/synthetic/fleet";
+import { ALL_UPLOADED, NO_CAPTURES } from "./fixtures/synthetic/captures";
 
 const persona = (id: string) => {
   const p = personaById(id);
@@ -58,6 +59,9 @@ function routes(name: string, extra: Record<string, unknown> = {}) {
     },
     [`GET /v1/sites/${r.siteId}/robots/${r.id}/state`]: () => ({ body: stateOf(r, extra) }),
     [`GET /v1/sites/${r.siteId}/robots/${r.id}/sensor-kit`]: () => ({ body: null }),
+    // F-12: no captures yet, nothing left to upload.
+    [`GET /v1/sites/${r.siteId}/robots/${r.id}/captures`]: () => ({ body: NO_CAPTURES }),
+    [`GET /v1/sites/${r.siteId}/robots/${r.id}/uploads`]: () => ({ body: ALL_UPLOADED }),
   });
 }
 
@@ -125,6 +129,8 @@ for (const theme of ["dark", "light"] as const) {
       ]) {
         await expect.element(page.getByText(text)).toBeVisible();
       }
+      // This panel and the POIs panel, while the robot has no captures (F-12).
+      await expect.element(page.getByText("All uploaded")).toBeVisible();
       expect(page.getByText("No captures yet.").elements()).toHaveLength(2);
       expect(
         page

@@ -1,7 +1,15 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
+import { fileURLToPath } from "node:url";
+import { searchForWorkspaceRoot } from "vite";
 import { defineConfig } from "vitest/config";
+
+// The committed camera samples (F-12, CLAUDE.md §5.2), which the robot page's
+// capture fixtures import; outside this package, so Vite must be allowed to serve them.
+const SAMPLES = fileURLToPath(
+  new URL("../../docs/inputs/sensors/visual-samples/samples", import.meta.url),
+);
 
 // Pre-bundled before the first component test runs, as in the design system:
 // a dependency found mid-run reloads the page and loads a second React. The
@@ -48,6 +56,7 @@ export default defineConfig({
       {
         plugins: [react(), tailwindcss()],
         optimizeDeps: { include: BROWSER_DEPS },
+        server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), SAMPLES] } },
         test: {
           name: "components",
           include: ["src/**/*.test.tsx"],

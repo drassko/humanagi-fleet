@@ -216,6 +216,16 @@ export async function sendFile(client: IngestClient, o: SendOptions): Promise<St
   }
 }
 
+/** An Ingest.Upload client on a robot's certificate; `serverName` defaults to the target's host. */
+export function ingestClient(target: string, files: TlsFiles, serverName?: string): IngestClient {
+  const name = serverName ?? target.split(":")[0] ?? "localhost";
+  return new IngestClient(target, robotCredentials(files), {
+    "grpc.ssl_target_name_override": name,
+    "grpc.default_authority": name,
+    ...LINK_KEEPALIVE.client,
+  });
+}
+
 // --- the uploader -------------------------------------------------------------
 
 export interface UploaderOptions extends TlsFiles {
@@ -301,13 +311,7 @@ export class Uploader {
   private readonly worker: Promise<void>;
 
   constructor(private readonly opts: UploaderOptions) {
-    const host = opts.target.split(":")[0] ?? "localhost";
-    const serverName = opts.serverName ?? host;
-    this.client = new IngestClient(opts.target, robotCredentials(opts), {
-      "grpc.ssl_target_name_override": serverName,
-      "grpc.default_authority": serverName,
-      ...LINK_KEEPALIVE.client,
-    });
+    this.client = ingestClient(opts.target, opts, opts.serverName);
     this.chunkBytes = Math.min(opts.chunkBytes ?? MAX_CHUNK_BYTES, MAX_CHUNK_BYTES);
     this.log = opts.log ?? ((message) => console.warn(`robot-sim upload: ${message}`));
     this.worker = this.loop();

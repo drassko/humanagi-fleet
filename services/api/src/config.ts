@@ -1,3 +1,4 @@
+import type { ObjectStoreConfig } from "./storage/sign.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,6 +32,24 @@ export interface Config {
   users: UsersConfig;
   /** Robot registration and enrollment (F-07, Technical Plan §6, §8). */
   robots: RobotsConfig;
+  /**
+   * Object storage for signed file links (F-12 §9); undefined when S3_ENDPOINT
+   * is not set, and then capture links are null. api only signs: it opens no
+   * connection to object storage.
+   */
+  objectStore: ObjectStoreConfig | undefined;
+}
+
+/** All four S3_* settings, or none (F-12 §9). */
+function objectStore(env: Env): ObjectStoreConfig | undefined {
+  if (!env["S3_ENDPOINT"]) return undefined;
+  const endpoint = httpsUrl(env, "S3_ENDPOINT");
+  return {
+    endpoint,
+    bucket: required(env, "S3_BUCKET"),
+    accessKey: required(env, "S3_ACCESS_KEY"),
+    secretKey: required(env, "S3_SECRET_KEY"),
+  };
 }
 
 export interface RobotsConfig {
@@ -320,6 +339,7 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
           : "/etc/humanagi/robot-ca",
       enrollmentRatePerMin: intSetting(env, "ENROLLMENT_RATE_PER_MIN", 30, 1),
     },
+    objectStore: objectStore(env),
   };
 }
 

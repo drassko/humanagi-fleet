@@ -85,3 +85,23 @@ test("the console is served over HTTP/2", async ({ page }) => {
   );
   expect(protocol).toBe("h2");
 });
+
+test("signed file links (F-12 §9): only GET or HEAD under humanagi/t/<uuid>/ reaches object storage", async ({
+  request,
+}) => {
+  // Outside the tenant prefix: 404 at Nginx, never forwarded.
+  for (const path of [
+    "/files/",
+    "/files/minio/health",
+    "/files/humanagi/",
+    "/files/humanagi/t/not-a-tenant/x",
+    "/files/other-bucket/t/00000000-0000-4000-8000-000000000001/x",
+  ]) {
+    expect((await request.get(path)).status(), path).toBe(404);
+  }
+  // Writing methods are refused at Nginx.
+  const file = "/files/humanagi/t/00000000-0000-4000-8000-000000000001/robots/x";
+  expect((await request.post(file, { data: "x" })).status()).toBe(403);
+  expect((await request.put(file, { data: "x" })).status()).toBe(403);
+  expect((await request.delete(file)).status()).toBe(403);
+});

@@ -35,4 +35,4 @@ ENV ROBOT_HOSTNAME_NAME=robots.localhost
 ENV KEYCLOAK_LOGIN_RATE_PER_MIN=30
 COPY --from=build /repo/apps/console/dist /usr/share/nginx/html
 COPY deploy/compose/nginx/default.conf.template /etc/nginx/templates/default.conf.template
-COPY deploy/compose/nginx/includes/console.conf deploy/compose/nginx/includes/console-headers.conf /etc/nginx/humanagi/
+COPY deploy/compose/nginx/includes/console.conf deploy/compose/nginx/includes/console-headers.conf deploy/compose/nginx/includes/files-headers.conf /etc/nginx/humanagi/

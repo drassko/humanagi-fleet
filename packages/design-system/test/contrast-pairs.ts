@@ -28,6 +28,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { group: "Text", fg: "hf-primary", bg: "hf-accent-soft", min: 4.5 },
   { group: "Links", fg: "hf-accent", bg: "hf-surface", min: 4.5 },
   { group: "Links", fg: "hf-accent", bg: "hf-overlay", min: 4.5 },
+  // CaptureCard (F-12): the Download link in a file capture's media panel.
+  { group: "Links", fg: "hf-accent", bg: "hf-raised", min: 4.5 },
   { group: "Primary button", fg: "hf-on-accent", bg: "hf-accent", min: 4.5 },
   { group: "Control borders", fg: "hf-control", bg: "hf-surface", min: 3 },
   { group: "Control borders", fg: "hf-control", bg: "hf-raised", min: 3 },
@@ -35,6 +37,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { group: "Focus ring", fg: "hf-focus", bg: "hf-canvas", min: 3 },
   { group: "Focus ring", fg: "hf-focus", bg: "hf-surface", min: 3 },
   { group: "Focus ring", fg: "hf-focus", bg: "hf-overlay", min: 3 },
+  { group: "Focus ring", fg: "hf-focus", bg: "hf-raised", min: 3 },
   { group: "Field and Notice errors", fg: "hf-status-error", bg: "hf-surface", min: 4.5 },
   { group: "Field and Notice errors", fg: "hf-status-error", bg: "hf-raised", min: 4.5 },
   { group: "Field and Notice errors", fg: "hf-status-error", bg: "hf-overlay", min: 4.5 },

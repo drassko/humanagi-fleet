@@ -46,16 +46,22 @@ beforeAll(async () => {
   db = createDb(dbConfig("humanagi_api"));
   tables = await tenantTables(superuser);
   await resetTenantTables(superuser);
-  seed = await seedTwoTenants(platform, db);
-  // A hypertable with no chunks plans an empty scan, so its policy is never
-  // evaluated and nothing raises (nothing leaks either). With a row seeded, the
-  // telemetry policy fails closed like every other table (F-08).
-  await seedTelemetry(superuser, seed);
-  // F-12: rows in the upload tables too. A scan that meets no row never
-  // evaluates the policy, so an empty table cannot show that it fails closed.
-  const kits = await seedSensorKits(platform, superuser, db, seed);
-  await seedUploads(superuser, seed, kits);
+  seed = await seedAll();
 });
+
+/**
+ * The tenants, and rows in the tables no tenant seed fills. A scan that meets
+ * no row never evaluates the policy, so an empty table cannot show that it
+ * fails closed: a hypertable with no chunks plans an empty scan (F-08), and
+ * F-12's upload tables are empty until seeded.
+ */
+async function seedAll(): Promise<Seeded> {
+  const seeded = await seedTwoTenants(platform, db);
+  await seedTelemetry(superuser, seeded);
+  const kits = await seedSensorKits(platform, superuser, db, seeded);
+  await seedUploads(superuser, seeded, kits);
+  return seeded;
+}
 
 afterAll(async () => {
   await db.close();
@@ -78,7 +84,8 @@ describe("outside db.tx", () => {
         for (const sql of statements(table)) await expectSqlState(api.query(sql), "42501");
       }
     } finally {
-      seed = await seedTwoTenants(platform, db);
+      // Every table gets its rows back, so the tests after this one see them.
+      seed = await seedAll();
     }
   });
 

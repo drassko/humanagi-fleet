@@ -26,6 +26,8 @@ import { readPeople, REPO_ROOT } from "../auth/stack";
 const COMPOSE_DIR = join(REPO_ROOT, "deploy/compose");
 const OUT = join(COMPOSE_DIR, "certs/dev-fleet-out");
 const LINK_PORT = process.env["ROBOT_LINK_PORT"] ?? "9443";
+/** ingest's host port (F-12): the dev stack publishes it as INGEST_PORT, 9444. */
+export const INGEST_TARGET = `localhost:${process.env["INGEST_PORT"] ?? "9444"}`;
 export const SITE_NAME = "Fleet e2e";
 
 /** A mission the running robots hold; 200 waypoints, so a run outlasts a spec. */
@@ -89,6 +91,15 @@ export function registerRobots(
     ...(options.kits === true ? ["--kits"] : []),
   );
   return JSON.parse(readFileSync(join(OUT, "robots.json"), "utf8")) as Registered[];
+}
+
+/** A registered robot's certificate, key and the robot root, as robot-sim takes them. */
+export function robotFiles(r: Registered): { cert: string; key: string; ca: string } {
+  return {
+    cert: join(OUT, "robots", r.robotId, "cert.pem"),
+    key: join(OUT, "robots", r.robotId, "key.pem"),
+    ca: join(OUT, "root.pem"),
+  };
 }
 
 /** A SimRobot for a registered robot, dialling robot-link on the host. */

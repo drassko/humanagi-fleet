@@ -37,6 +37,8 @@ import { commandRoutes } from "./routes/commands.js";
 import { robotRoutes } from "./routes/robots.js";
 import { sensorKitRoutes } from "./routes/sensor-kits.js";
 import { fleetRoutes } from "./routes/fleet.js";
+import { captureRoutes } from "./routes/captures.js";
+import { fileSigner, type ObjectStoreConfig } from "./storage/sign.js";
 import type { SignerOrMissing } from "./robots/signer.js";
 import { LiveHub } from "./live/hub.js";
 import { liveRoutes, MAX_MESSAGE_BYTES, type LiveTimings } from "./live/route.js";
@@ -105,6 +107,11 @@ export interface ServerOptions {
    * tokens, and the enrollment rate per client address and minute.
    */
   robots?: { signer?: SignerOrMissing; hostname?: string; ratePerMin?: number };
+  /**
+   * Object storage for signed capture links (F-12 §9); absent, `fileUrl` is
+   * null (test harnesses need no object store).
+   */
+  objectStore?: ObjectStoreConfig | undefined;
 }
 
 export interface Lifecycle {
@@ -130,6 +137,7 @@ export async function buildServer({
   users = {},
   live = {},
   robots = {},
+  objectStore,
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -230,6 +238,9 @@ export async function buildServer({
   await app.register(commandRoutes({ bus, now }));
   await app.register(sensorKitRoutes({ bus, now }));
   await app.register(fleetRoutes());
+  await app.register(
+    captureRoutes({ signer: objectStore ? fileSigner(objectStore, { now }) : undefined }),
+  );
   await app.register(
     robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),
   );

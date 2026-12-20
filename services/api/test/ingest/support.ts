@@ -298,11 +298,20 @@ function inspect(format: string): string {
 
 export const restartCount = (): number => Number(inspect("{{.RestartCount}}"));
 
-/** Waits until ingest is running and healthy again. */
+/**
+ * Waits until ingest is running and ready: Docker's health status alone is
+ * not enough, because it turns unhealthy only after 20 failed checks (about
+ * 100 s), so it still reads healthy through a shorter outage. The readiness
+ * file says ready only with a fresh certificate list and a reachable bucket.
+ */
 export async function ingestHealthy(ms = 90_000): Promise<void> {
   await until(() => {
     try {
-      return inspect("{{.State.Running}} {{.State.Health.Status}}") === "true healthy";
+      if (inspect("{{.State.Running}} {{.State.Health.Status}}") !== "true healthy") return false;
+      const ready = JSON.parse(
+        execFileSync("docker", ["exec", containerOf("ingest"), "cat", "/tmp/ready"]).toString(),
+      ) as { ready?: boolean; at?: number };
+      return ready.ready === true && Date.now() - Number(ready.at) < 10_000;
     } catch {
       return false;
     }

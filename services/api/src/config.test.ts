@@ -211,6 +211,33 @@ describe("F-31 settings", () => {
     );
   });
 
+  // F-12 (§9): object storage for signed links is optional, all four settings or none.
+  it("reads the object store's settings only when S3_ENDPOINT is set, without printing the secret", () => {
+    expect(loadConfig(ENV, readFile).objectStore).toBeUndefined();
+    const s3 = {
+      S3_ENDPOINT: "https://objectstore:9000",
+      S3_BUCKET: "humanagi",
+      S3_ACCESS_KEY: "access-synthetic",
+      S3_SECRET_KEY: "s3-secret-marker",
+    };
+    expect(loadConfig({ ...ENV, ...s3 }, readFile).objectStore).toEqual({
+      endpoint: "https://objectstore:9000",
+      bucket: "humanagi",
+      accessKey: "access-synthetic",
+      secretKey: "s3-secret-marker",
+    });
+    expect(() => loadConfig({ ...ENV, ...s3, S3_SECRET_KEY: undefined }, readFile)).toThrow(
+      "S3_SECRET_KEY",
+    );
+    try {
+      loadConfig({ ...ENV, ...s3, S3_ENDPOINT: "http://s3-secret-marker" }, readFile);
+      throw new Error("not refused");
+    } catch (err) {
+      expect((err as Error).message).toContain("S3_ENDPOINT");
+      expect((err as Error).message).not.toContain("s3-secret-marker");
+    }
+  });
+
   // F-39 (plan item 20): the broker gains the provisioner login and the public origin.
   const brokerEnv = {
     TLS_DIR: "/etc/humanagi/tls",

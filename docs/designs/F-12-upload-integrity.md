@@ -1056,3 +1056,18 @@ Deviations found while building, by phase. The plan above is unchanged where a n
 *   **Test structure.** `services/ingest/test/fakes.ts` holds the in-memory database and storage twins, `test/harness.ts` drives `UploadStream` for `upload.test.ts` and `manifest.test.ts`. `@humanagi/robot-sim` exports `./payloads` and `SendOptions`; the link tests' support exports `containerOf`; `seedVisualKit` moved to `services/api/test/db/support/sensors.ts`.
 *   **`fail-closed.int.test.ts` seeds upload rows.** A scan of an empty table never evaluates the policy, so `app.captures` with no row cannot show that it fails closed (the hypertable note in that file says the same).
 *   **Not run:** `pnpm dev:fleet -- --uploads` end to end, because the database tests empty the dev tenants; the stack tests cover the same client against the real `ingest`.
+
+### P5 (2026-12-20)
+
+*   **A refusal records its run when the run exists (bug found in P5).** `ingest` passes no `runId` for most refusals, so §4.6's clearing rule "when its run becomes terminal", which deletes by run, never matched them. `recordRefusal` now finds the run from the robot's own run ID when none is given; `uploads.int.test.ts` covers a refusal that clears when its run ends. The uploads read matches refusals to the site's runs by the robot's run ID as well.
+*   **The uploads read counts runs awaiting files only:** `listedFiles`, `listedBytes` and `kitChanged` cover runs still `awaiting_files` (an abandoned run's files will never arrive). At most 50 refusals are listed, newest first.
+*   **`CaptureItemSchema` has `contentType`,** so the console can tell an image from a download without guessing from the data kind.
+*   **Times are in the browser's timezone,** with `clockTime` and the recency the rest of the robot page uses; the page does not load the site's timezone yet. The source line is "{slot} · {output}": the capture read has no sensor model name.
+*   **`CaptureCard`'s file `href` is optional** (no Download link without one, for an install with no object storage); `formatBytes` (decimal units) is exported. The guideline's props table says so.
+*   **Capture events are debounced per robot,** 250 ms after the last, through a second callback of `fleetRegistry`; both keys join `SITE_RELOAD_KEYS`.
+*   **HEAD on a signed link is refused by object storage:** the signature covers the method, and the links are signed for GET. Nginx allows HEAD as §9 says.
+*   **The expired-link check moves the link's `X-Amz-Date` back 10 minutes;** the test cannot wait out the 5-minute lifetime. Object storage refuses it.
+*   **`fail-closed.int.test.ts` reseeds every table** (tenants, telemetry, kits, uploads) after the test that empties them, so every later check meets rows.
+*   **`@humanagi/robot-sim` exports `ingestClient`;** the console's stack specs use it and need no protobuf dependency. `api` has `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` as runtime dependencies; the dev `api` image must be rebuilt after P5.
+*   **Local stack runs** need the dev CA trusted by Chromium, as CI's NSS step does; on macOS the specs were run with a scratch config that ignores certificate errors in the browser only. CI is unchanged.
+*   **The ingest stack tests wait for readiness, not only Docker's health status (CI fix).** Docker marks ingest unhealthy only after 20 failed checks (about 100 s), so after the PostgreSQL stop the status still read healthy while the certificate list was stale; on CI's slower runner the next upload came too early and got `UNAVAILABLE`, and the sweep tests after it failed the same way. `ingestHealthy` now also requires a recent readiness file that says ready, and the sweep tests check their manifests were accepted.

@@ -62,7 +62,8 @@ describe("the sweeper (§6)", () => {
     const r = robot(0);
     const run = newRunId();
     const data = payload(3 * 1024 * 1024, 1);
-    await sendManifest(r, run, (b) => b.addFile(entry("capture-1", data)));
+    const listed = await sendManifest(r, run, (b) => b.addFile(entry("capture-1", data)));
+    expect(listed.outcome).toEqual({ kind: "verified" });
     const dropped = await send(r, {
       runId: run,
       fileId: "capture-1",
@@ -110,7 +111,8 @@ describe("the sweeper (§6)", () => {
     const r = robot(1);
     const run = newRunId();
     const data = payload(1000, 3);
-    await sendManifest(r, run, (b) => b.addFile(entry("capture-1", data)));
+    const listed = await sendManifest(r, run, (b) => b.addFile(entry("capture-1", data)));
+    expect(listed.outcome).toEqual({ kind: "verified" });
     const cap = await captureRow(c, r.robotId, run, "capture-1");
     if (!cap) throw new Error("no capture");
     // A complete object whose commit never happened (a crash after the PUT).

@@ -22,6 +22,7 @@ export { syntheticMission } from "./mission.js";
 export {
   Uploader,
   sendFile,
+  ingestClient,
   MemoryFileStore,
   FolderFileStore,
   MAX_CHUNK_BYTES,

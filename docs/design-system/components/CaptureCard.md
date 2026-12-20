@@ -13,7 +13,7 @@ One sensor capture at one POI: the image or file, what it is, and when it arrive
 
 | Prop | Type | Meaning |
 | --- | --- | --- |
-| `media` | `{ kind: "image"; src: string; alt: string } \| { kind: "file"; href: string; fileName: string; sizeBytes: number }` | What the top of the card shows |
+| `media` | `{ kind: "image"; src: string; alt: string } \| { kind: "file"; href?: string; fileName: string; sizeBytes: number }` | What the top of the card shows; a file with no `href` (no link to offer) shows no Download link |
 | `poi` | `string \| null` | The POI as the robot named it; `null` shows "No POI" |
 | `source` | `string` | Sensor and output, for example "Visual camera · image" |
 | `receivedAt` | `string` | Already formatted in the site's timezone, with recency |

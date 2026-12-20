@@ -8,6 +8,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { robotCapturesKey, robotUploadsKey } from "../pages/robot/capture-api";
 import { sensorKitKey } from "../pages/robot/sensor-api";
 import { fakeLive } from "../test/fake-live";
 import {
@@ -91,7 +92,14 @@ describe("LiveProvider", () => {
     await wait(LIVE_DEBOUNCE_MS + 100);
     // A robot page that missed an event before its subscription reads again; of the fleet
     // rows, only the standalone ones (screen 02's), which no fleet query fills.
-    expect(invalidated).toEqual([["fleet"], ["robot-state"], ["sensor-kit"], ["fleet-robot"]]);
+    expect(invalidated).toEqual([
+      ["fleet"],
+      ["robot-state"],
+      ["sensor-kit"],
+      ["robot-captures"],
+      ["robot-uploads"],
+      ["fleet-robot"],
+    ]);
   });
 
   it("reloads a standalone fleet row on a site reload, and leaves the fleet's card rows alone", () => {
@@ -123,6 +131,18 @@ describe("LiveProvider", () => {
     live.last().event({ type: "robot.sensors.changed", siteId: SITE_A, robotId: ROBOT });
     // The shell names the key itself (it imports no page module); it must stay the page's key.
     expect(invalidated).toEqual([sensorKitKey(ROBOT)]);
+  });
+
+  it("refreshes the robot's captures and uploads once, 250 ms after its last capture event (F-12)", async () => {
+    const { live, invalidated } = mount();
+    await expect.poll(() => live.clients.length).toBe(1);
+    for (let i = 0; i < 5; i += 1) {
+      live.last().event({ type: "robot.captures.changed", siteId: SITE_A, robotId: ROBOT });
+    }
+    expect(invalidated).toEqual([]);
+    await wait(LIVE_DEBOUNCE_MS + 100);
+    // The shell names the keys itself; they must stay the page's keys.
+    expect(invalidated).toEqual([robotCapturesKey(ROBOT), robotUploadsKey(ROBOT)]);
   });
 
   it("passes pages' watches to the client, and releases them", async () => {

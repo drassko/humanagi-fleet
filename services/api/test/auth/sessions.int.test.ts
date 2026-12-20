@@ -603,6 +603,19 @@ describe("the permission matrix (§14)", () => {
       siteManager: 200,
       viewer: 200,
     },
+    // F-12: captures and uploads need fleet.view at the robot's site, as the state read.
+    "GET /v1/sites/:siteId/robots/:robotId/captures": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "GET /v1/sites/:siteId/robots/:robotId/uploads": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
     // F-08 commands: robots.command is held by the tenant admin and the site
     // manager (and the operator) at the robot's site. The POST runs first: the
     // tenant admin queues the command (202), the site manager repeats the same

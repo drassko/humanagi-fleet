@@ -58,6 +58,7 @@ export async function main(): Promise<void> {
     db,
     logger,
     live: { bus: liveBus },
+    objectStore: config.objectStore,
     robots: {
       signer,
       hostname: config.robots.hostname,

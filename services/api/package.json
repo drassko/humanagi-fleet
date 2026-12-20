@@ -23,7 +23,6 @@
     "test:ingest": "vitest run --config vitest.ingest.config.ts"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "catalog:",
     "@humanagi/robot-link": "workspace:*",
     "@humanagi/robot-sim": "workspace:*",
     "@types/node": "catalog:",
@@ -33,6 +32,8 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "catalog:",
+    "@aws-sdk/s3-request-presigner": "catalog:",
     "@fastify/cookie": "catalog:",
     "@fastify/rate-limit": "catalog:",
     "@fastify/swagger": "catalog:",

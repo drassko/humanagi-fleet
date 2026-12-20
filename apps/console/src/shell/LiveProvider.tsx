@@ -62,7 +62,24 @@ export const STANDALONE_ROW_META = { standalone: true } as const;
  * the screens read again; only queries on screen refetch. The robot queries
  * carry no site, so all of them are reloaded.
  */
-export const SITE_RELOAD_KEYS: readonly QueryKey[] = [["fleet"], ["robot-state"], ["sensor-kit"]];
+export const SITE_RELOAD_KEYS: readonly QueryKey[] = [
+  ["fleet"],
+  ["robot-state"],
+  ["sensor-kit"],
+  // F-12: the robot page's captures and uploads.
+  ["robot-captures"],
+  ["robot-uploads"],
+];
+
+/**
+ * F-12: the queries `robot.captures.changed` refreshes. The shell imports no
+ * page module, so the keys are written here; LiveProvider.test.tsx checks they
+ * equal robotCapturesKey and robotUploadsKey (capture-api.ts).
+ */
+export const captureKeys = (robotId: string): QueryKey[] => [
+  ["robot-captures", robotId],
+  ["robot-uploads", robotId],
+];
 
 export function reloadSites(queryClient: QueryClient): void {
   invalidate(queryClient, [...SITE_RELOAD_KEYS]);
@@ -83,7 +100,10 @@ export const robotKeys = (robotId: string): QueryKey[] => [
  * per-robot debounce); a certificate change reloads the fleet and the Robots
  * page's list at once.
  */
-export function fleetRegistry(later: (robotId: string) => void): LiveRegistry {
+export function fleetRegistry(
+  later: (robotId: string) => void,
+  capturesLater: (robotId: string) => void = () => undefined,
+): LiveRegistry {
   const robot = (event: ClientLiveEvent): QueryKey[] => {
     if (event.robotId !== undefined) later(event.robotId);
     return [];
@@ -97,6 +117,11 @@ export function fleetRegistry(later: (robotId: string) => void): LiveRegistry {
     // key is written here; LiveProvider.test.tsx checks it equals sensorKitKey (sensor-api.ts).
     "robot.sensors.changed": (event) =>
       event.robotId === undefined ? [] : [["sensor-kit", event.robotId]],
+    // F-12: one event per verified file, manifest and refusal; debounced per robot.
+    "robot.captures.changed": (event) => {
+      if (event.robotId !== undefined) capturesLater(event.robotId);
+      return [];
+    },
   };
 }
 
@@ -153,8 +178,11 @@ export function LiveProvider({
     const c = createClient({
       queryClient,
       context: () => contextOf(loadedHereNow()),
-      registry: fleetRegistry((robotId) =>
-        debounce.call(`robot:${robotId}`, () => invalidate(queryClient, robotKeys(robotId))),
+      registry: fleetRegistry(
+        (robotId) =>
+          debounce.call(`robot:${robotId}`, () => invalidate(queryClient, robotKeys(robotId))),
+        (robotId) =>
+          debounce.call(`captures:${robotId}`, () => invalidate(queryClient, captureKeys(robotId))),
       ),
       onStatus: setStatus,
       onSiteReload: () => debounce.call("fleet", () => reloadSites(queryClient)),

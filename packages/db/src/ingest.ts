@@ -366,7 +366,11 @@ export async function commitCaptureFile(
   }
 }
 
-/** Upserts a refusal row for the robot page (§4.6) and publishes. */
+/**
+ * Upserts a refusal row for the robot page (§4.6) and publishes. With no
+ * `runId`, the run is found by the robot's own run ID when it exists, so the
+ * row clears when the run ends (§4.6's clearing rule).
+ */
 export async function recordRefusal(
   core: CoreDb,
   live: LiveBus,
@@ -376,7 +380,9 @@ export async function recordRefusal(
   await inTx(core, s, async (q) => {
     await q.query(
       `INSERT INTO app.upload_refusals (tenant_id, robot_id, robot_run_id, file_id, reason, run_id)
-       VALUES ($1, $2, $3, $4, $5, $6)
+       VALUES ($1, $2, $3, $4, $5, coalesce($6::uuid,
+         (SELECT m.id FROM app.mission_runs m
+          WHERE m.tenant_id = $1 AND m.robot_id = $2 AND m.robot_run_id::text = $3)))
        ON CONFLICT (tenant_id, robot_id, robot_run_id, file_id, reason) DO UPDATE
          SET count = app.upload_refusals.count + 1, last_at = now(),
              run_id = coalesce(app.upload_refusals.run_id, EXCLUDED.run_id)`,

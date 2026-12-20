@@ -561,6 +561,38 @@ describe("refusals (§4.6)", () => {
   });
 });
 
+describe("refusals of a known run (§4.6, found in P5)", () => {
+  it("records the run found by the robot's run ID, and clears the refusal when the run ends", async () => {
+    const s = scope();
+    const runId = randomUUID();
+    await send(manifest(runId, [file("img-1")]), s);
+    await recordRefusal(ingest, live, s, {
+      robotRunId: runId,
+      fileId: "img-1",
+      reason: "FILE_SHA256_CONFLICT",
+      runId: null,
+    });
+    const run = await rows<{ id: string }>(
+      "SELECT id FROM app.mission_runs WHERE robot_run_id = $1",
+      [runId],
+    );
+    expect(await rows("SELECT run_id FROM app.upload_refusals")).toEqual([{ run_id: run[0]?.id }]);
+    // The robot declares the file lost and finishes the run: the run ends, its refusals go.
+    await send(
+      manifest(
+        runId,
+        [file("img-1"), { kind: "lost", file_id: "img-1", reason: "differs (synthetic)" }],
+        true,
+      ),
+      s,
+    );
+    expect(
+      await rows("SELECT data_status FROM app.mission_runs WHERE id = $1", [run[0]?.id]),
+    ).toEqual([{ data_status: "all_accounted_for" }]);
+    expect(await rows("SELECT 1 FROM app.upload_refusals")).toEqual([]);
+  });
+});
+
 describe("immutability (§5)", () => {
   it("refuses changing a manifest, a verified capture, or a relayed ready row", async () => {
     const runId = randomUUID();

@@ -382,3 +382,63 @@ export const FleetSchema = Type.Object(
   },
   { additionalProperties: false },
 );
+
+// --- Captures and uploads (F-12 §10) --------------------------------------------
+
+/** One verified capture; `fileUrl` is a signed same-origin link, null without object storage. */
+export const CaptureItemSchema = Type.Object(
+  {
+    id: Uuid,
+    runId: Uuid,
+    fileId: Type.String(),
+    poi: Type.Union([Type.String(), Type.Null()]),
+    task: Type.Union([Type.String(), Type.Null()]),
+    slot: Type.String(),
+    output: Type.String(),
+    dataKind: Type.String(),
+    contentType: Type.String(),
+    size: Type.Integer({ minimum: 0 }),
+    verifiedAt: Timestamp,
+    fileUrl: Type.Union([Type.String(), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
+export const CapturePageSchema = Type.Object(
+  {
+    items: Type.Array(CaptureItemSchema),
+    nextCursor: Type.Union([Type.String(), Type.Null()]),
+  },
+  { additionalProperties: false },
+);
+
+export const CaptureQuery = Type.Object(
+  {
+    cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 6 })),
+  },
+  { additionalProperties: false },
+);
+
+export const UploadRefusalSchema = Type.Object(
+  {
+    runId: Type.Union([Uuid, Type.Null()]),
+    fileId: Type.String(),
+    reason: Type.String(),
+    count: Type.Integer({ minimum: 1 }),
+    lastAt: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+/** What the robot still owes for its runs at the site (F-12 §10). */
+export const UploadStatusSchema = Type.Object(
+  {
+    listedFiles: Type.Integer({ minimum: 0 }),
+    listedBytes: Type.Integer({ minimum: 0 }),
+    runsAwaiting: Type.Integer({ minimum: 0 }),
+    kitChanged: Type.Boolean(),
+    refusals: Type.Array(UploadRefusalSchema),
+  },
+  { additionalProperties: false },
+);

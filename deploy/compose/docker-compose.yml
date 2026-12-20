@@ -200,6 +200,12 @@ services:
       ROBOT_HOSTNAME: ${ROBOT_HOSTNAME:?ROBOT_HOSTNAME is required}
       ROBOT_CA_DIR: /etc/humanagi/robot-ca
       ENROLLMENT_RATE_PER_MIN: ${ENROLLMENT_RATE_PER_MIN:-}
+      # Signed capture links (F-12 §9): api signs with the object store's key
+      # and opens no connection to it; Nginx forwards /files/ to the endpoint.
+      S3_ENDPOINT: https://objectstore:9000
+      S3_BUCKET: humanagi
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
     volumes:
       - ./certs/api:/etc/humanagi/tls:ro
       - ./certs/api-robot-ca:/etc/humanagi/robot-ca:ro
@@ -596,6 +602,10 @@ services:
       PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
       ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
       INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
+      S3_ENDPOINT: https://objectstore:9000
+      S3_BUCKET: humanagi
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
     volumes:
       - ./certs/api-test:/etc/humanagi/tls:ro
     networks: [internal]

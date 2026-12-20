@@ -83,7 +83,7 @@ const quiet = () =>
 
 export async function usersHarness(
   extra: Partial<
-    Pick<ServerOptions, "now" | "routes" | "users" | "robots" | "live" | "logger">
+    Pick<ServerOptions, "now" | "routes" | "users" | "robots" | "live" | "logger" | "objectStore">
   > = {},
 ): Promise<UsersHarness> {
   const superuser = await connect("postgres");

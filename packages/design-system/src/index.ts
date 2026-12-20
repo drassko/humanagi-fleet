@@ -6,6 +6,12 @@ export { ConfirmDialog, type ConfirmDialogProps } from "./components/ConfirmDial
 export { DataTable, type Column, type DataTableProps } from "./components/DataTable";
 export { Dialog, type DialogProps } from "./components/Dialog";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
+export {
+  CaptureCard,
+  formatBytes,
+  type CaptureCardProps,
+  type CaptureMedia,
+} from "./components/CaptureCard";
 export { Field, type FieldProps } from "./components/Field";
 export {
   FieldContext,
