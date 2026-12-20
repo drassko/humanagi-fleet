@@ -12,7 +12,13 @@ import { join } from "node:path";
 import { ingestClient, ManifestBuilder, sendFile } from "@humanagi/robot-sim";
 import { REPO_ROOT, statePath } from "../auth/stack";
 import { expect, test } from "../support/me";
-import { INGEST_TARGET, registerRobots, robotFiles, tenantContext } from "./support";
+import {
+  INGEST_TARGET,
+  registerRobots,
+  robotFiles,
+  tenantContext,
+  untilIngestAccepts,
+} from "./support";
 
 test.use({ storageState: statePath("tenantAdmin") });
 
@@ -25,6 +31,7 @@ test("a signed link returns the object with the files headers; unsigned, expired
 }) => {
   const [r] = registerRobots(2, "FILES", { kits: true });
   if (r === undefined) throw new Error("no robot registered");
+  await untilIngestAccepts(r);
   // One capture, uploaded as a robot does.
   const client = ingestClient(INGEST_TARGET, robotFiles(r));
   try {

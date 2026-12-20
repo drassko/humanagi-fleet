@@ -16,6 +16,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import {
+  ingestClient,
+  probeIngest,
   robotIdentity,
   SimRobot,
   syntheticMission,
@@ -188,5 +190,23 @@ export async function withRobotLinkFrozen<T>(fn: (frozenAt: number) => Promise<T
     return await fn(frozenAt);
   } finally {
     compose("unpause", "robot-link");
+  }
+}
+
+/**
+ * Waits until ingest accepts a newly registered robot (F-12): `dev-fleet`
+ * publishes robot.certificate.changed, and ingest reloads its certificate
+ * list a moment later. The probe records nothing the robot page shows.
+ */
+export async function untilIngestAccepts(r: Registered, timeoutMs = 60_000): Promise<void> {
+  const client = ingestClient(INGEST_TARGET, robotFiles(r));
+  try {
+    await until(async () => {
+      if ((await probeIngest(client)).accepted) return true;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return false;
+    }, timeoutMs);
+  } finally {
+    client.close();
   }
 }

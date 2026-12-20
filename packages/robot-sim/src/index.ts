@@ -23,6 +23,7 @@ export {
   Uploader,
   sendFile,
   ingestClient,
+  probeIngest,
   MemoryFileStore,
   FolderFileStore,
   MAX_CHUNK_BYTES,

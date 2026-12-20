@@ -21,6 +21,7 @@ import { IngestClient } from "@humanagi/proto";
 import {
   ManifestBuilder,
   MemoryFileStore,
+  probeIngest,
   robotCredentials,
   sendFile,
   Uploader,
@@ -324,22 +325,20 @@ export async function ingestHealthy(ms = 90_000): Promise<void> {
 /**
  * Waits until ingest accepts the robot's certificate. A robot seeded while
  * ingest's live-event listener is still reconnecting (after an outage) is
- * known only at the next reload, at most 30 s later. The probe names a run ID
- * that isn't a UUID: an accepted stream answers UNKNOWN_RUN (recorded as a
- * refusal of run "probe"), a refused one is closed.
+ * known only at the next reload, at most 30 s later. The probe records no
+ * refusal (robot-sim's probeIngest).
  */
 export async function ingestAccepts(r: LinkRobot, ms = 60_000): Promise<void> {
-  await until(async () => {
-    const outcome = await send(r, {
-      runId: "probe",
-      fileId: "probe",
-      data: Buffer.from("probe"),
-      startIndex: 0,
-    });
-    if (outcome.kind === "rejected") return true;
-    await sleep(1_000);
-    return false;
-  }, ms);
+  const client = ingestClient(r);
+  try {
+    await until(async () => {
+      if ((await probeIngest(client)).accepted) return true;
+      await sleep(1_000);
+      return false;
+    }, ms);
+  } finally {
+    client.close();
+  }
 }
 
 /**

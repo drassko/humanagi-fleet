@@ -15,7 +15,13 @@ import { ingestClient, ManifestBuilder, sendFile } from "@humanagi/robot-sim";
 import type { FileEntry } from "@humanagi/shared/manifest";
 import { REPO_ROOT, statePath } from "../auth/stack";
 import { expect, expectAccessible, test, THEMES } from "../support/me";
-import { INGEST_TARGET, registerRobots, robotFiles, type Registered } from "./support";
+import {
+  INGEST_TARGET,
+  registerRobots,
+  robotFiles,
+  untilIngestAccepts,
+  type Registered,
+} from "./support";
 
 test.use({ storageState: statePath("tenantAdmin") });
 test.describe.configure({ mode: "serial" });
@@ -26,9 +32,11 @@ const PORTRAIT = readFileSync(join(SAMPLES, "visual-portrait.jpg"));
 
 let robots: Registered[] = [];
 
-test.beforeAll(() => {
+test.beforeAll(async () => {
   // With --kits every robot but the last holds a kit; the first uploads.
   robots = registerRobots(2, "CAPT", { kits: true });
+  const [first] = robots;
+  if (first !== undefined) await untilIngestAccepts(first);
 });
 
 function uploader(r: Registered) {

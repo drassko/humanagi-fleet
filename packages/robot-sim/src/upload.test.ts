@@ -6,7 +6,13 @@ import { ChunkRejectReason, IngestClient } from "@humanagi/proto";
 import { MIB, syntheticBytes, syntheticJpeg } from "../fixtures/synthetic/payloads.js";
 import { TestIngestServer } from "./testing/ingest.js";
 import { robotCredentials } from "./tls.js";
-import { MemoryFileStore, sendFile, Uploader, type UploaderOptions } from "./upload.js";
+import {
+  MemoryFileStore,
+  probeIngest,
+  sendFile,
+  Uploader,
+  type UploaderOptions,
+} from "./upload.js";
 import { ROBOT_ID, robotFiles, SERVER, until } from "./test/helpers.js";
 
 const hex = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -191,6 +197,15 @@ describe("Uploader", () => {
     expect(server.run(ROBOT_ID, run)?.lost.get(fileId)?.reason).toBe("Sensor fault (synthetic)");
     expect(server.verified(ROBOT_ID, run, fileId)).toBeUndefined();
     expect(store.read(run, fileId)).toBeDefined();
+  });
+});
+
+describe("probeIngest", () => {
+  it("answers accepted for a robot the server takes, and records no refusal", async () => {
+    const client = new IngestClient(`localhost:${port}`, robotCredentials(robotFiles()), {});
+    expect(await probeIngest(client)).toEqual({ accepted: true });
+    expect(server.refusals).toEqual([]);
+    client.close();
   });
 });
 

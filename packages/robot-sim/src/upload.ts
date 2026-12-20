@@ -5,7 +5,7 @@
 // §4.4) and on the last (§4.3), resumes from OUT_OF_ORDER's index, deletes a
 // file only after VERIFIED (CLAUDE.md §2 rule 9), and answers every refusal as
 // §4.6 says, with no endless retries. Dev and CI only.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { status as grpcStatus, type ClientDuplexStream, type ServiceError } from "@grpc/grpc-js";
@@ -224,6 +224,33 @@ export function ingestClient(target: string, files: TlsFiles, serverName?: strin
     "grpc.default_authority": name,
     ...LINK_KEEPALIVE.client,
   });
+}
+
+/**
+ * Whether ingest accepts this robot's certificate now (tests): one manifest
+ * chunk with a wrong SHA-256 on a new run, then the stream is cancelled. An
+ * accepted stream answers CHUNK_SHA256_MISMATCH, which ingest does not record
+ * as a refusal (§4.6), so the robot page shows nothing; a refused stream is
+ * closed with its gRPC status. It leaves only an empty upload row.
+ */
+export async function probeIngest(
+  client: IngestClient,
+): Promise<{ accepted: true } | { accepted: false; code: number | undefined; message: string }> {
+  const call = client.upload();
+  const acks = new AckReader(call);
+  call.write({
+    runId: randomUUID(),
+    fileId: "manifest.probe",
+    index: 0,
+    data: new Uint8Array([0]),
+    sha256: new Uint8Array(32),
+    last: false,
+    fileSha256: new Uint8Array(0),
+    fileSize: 0n,
+  });
+  const ack = await acks.next();
+  call.cancel();
+  return ack ? { accepted: true } : { accepted: false, ...acks.end };
 }
 
 // --- the uploader -------------------------------------------------------------
