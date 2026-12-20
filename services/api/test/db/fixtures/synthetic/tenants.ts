@@ -522,7 +522,20 @@ export async function resetTenantTables(superuser: pg.Client): Promise<void> {
     )
     .map((name) => `app.${superuser.escapeIdentifier(name)}`)
     .join(", ");
-  if (tables !== "") await superuser.query(`TRUNCATE ${tables} CASCADE`);
+  if (tables !== "") {
+    // The dev stack's ingest sweeps every 2 s (F-12), taking locks on some of
+    // these tables; a TRUNCATE of all of them can then be a deadlock's victim
+    // (40P01). The victim is rolled back whole, so the TRUNCATE is retried.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await superuser.query(`TRUNCATE ${tables} CASCADE`);
+        break;
+      } catch (err) {
+        if ((err as { code?: string }).code !== "40P01" || attempt >= 5) throw err;
+        await new Promise((r) => setTimeout(r, 100 * attempt));
+      }
+    }
+  }
   await resetAudit(superuser);
 }
 

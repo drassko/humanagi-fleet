@@ -74,6 +74,7 @@ export async function seedUploadFleet(c: Clients, count: number, label: string):
       assignment,
     );
   }
+  for (const r of fleet.robots) await ingestAccepts(r);
   return fleet;
 }
 
@@ -299,22 +300,45 @@ function inspect(format: string): string {
 export const restartCount = (): number => Number(inspect("{{.RestartCount}}"));
 
 /**
- * Waits until ingest is running and ready: Docker's health status alone is
- * not enough, because it turns unhealthy only after 20 failed checks (about
- * 100 s), so it still reads healthy through a shorter outage. The readiness
- * file says ready only with a fresh certificate list and a reachable bucket.
+ * Waits until ingest is running and ready. Docker's health status alone is not
+ * enough: it turns unhealthy only after 20 failed checks (about 100 s). The
+ * readiness file says ready only with a fresh certificate list and a reachable
+ * bucket, and only a file written after this wait began counts, so one written
+ * before an outage cannot answer for after it.
  */
 export async function ingestHealthy(ms = 90_000): Promise<void> {
+  const since = Date.now();
   await until(() => {
     try {
       if (inspect("{{.State.Running}} {{.State.Health.Status}}") !== "true healthy") return false;
       const ready = JSON.parse(
         execFileSync("docker", ["exec", containerOf("ingest"), "cat", "/tmp/ready"]).toString(),
       ) as { ready?: boolean; at?: number };
-      return ready.ready === true && Date.now() - Number(ready.at) < 10_000;
+      return ready.ready === true && Number(ready.at) >= since;
     } catch {
       return false;
     }
+  }, ms);
+}
+
+/**
+ * Waits until ingest accepts the robot's certificate. A robot seeded while
+ * ingest's live-event listener is still reconnecting (after an outage) is
+ * known only at the next reload, at most 30 s later. The probe names a run ID
+ * that isn't a UUID: an accepted stream answers UNKNOWN_RUN (recorded as a
+ * refusal of run "probe"), a refused one is closed.
+ */
+export async function ingestAccepts(r: LinkRobot, ms = 60_000): Promise<void> {
+  await until(async () => {
+    const outcome = await send(r, {
+      runId: "probe",
+      fileId: "probe",
+      data: Buffer.from("probe"),
+      startIndex: 0,
+    });
+    if (outcome.kind === "rejected") return true;
+    await sleep(1_000);
+    return false;
   }, ms);
 }
 
