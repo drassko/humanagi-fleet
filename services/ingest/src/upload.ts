@@ -499,7 +499,11 @@ export class UploadStream {
       return this.refuse(chunk, R.CHUNK_REJECT_REASON_FILE_SHA256_CONFLICT, 0);
     }
     this.check();
-    await this.deps.storage.put(capture.objectKey, data, capture.contentType);
+    try {
+      await this.deps.storage.put(capture.objectKey, data, capture.contentType);
+    } catch (err) {
+      return this.storageFailed(chunk, file, capture, err);
+    }
     return this.verify(chunk, file, capture, digest, claimedSha);
   }
 
@@ -520,7 +524,12 @@ export class UploadStream {
       return this.refuse(chunk, R.CHUNK_REJECT_REASON_FILE_SHA256_CONFLICT, 0);
     }
     this.check();
-    const back = await this.deps.storage.hash(capture.objectKey);
+    let back: { sha256: Buffer; size: number };
+    try {
+      back = await this.deps.storage.hash(capture.objectKey);
+    } catch (err) {
+      return this.storageFailed(chunk, file, capture, err);
+    }
     if (!back.sha256.equals(digest) || back.size !== capture.size) {
       this.deps.stats.inc("readback_mismatches");
       this.log.error(
@@ -553,6 +562,26 @@ export class UploadStream {
     );
     this.answer(file.fileId, chunk.index, ChunkState.CHUNK_STATE_VERIFIED);
     await this.cleanup(file, undefined);
+  }
+
+  /**
+   * A store error while writing or reading back the final object (§4.3): the
+   * file is reset, so the robot resends it from chunk 0.
+   */
+  private async storageFailed(
+    chunk: Chunk,
+    file: FileState,
+    capture: UploadCapture,
+    err: unknown,
+  ): Promise<void> {
+    if (err instanceof Stop) throw err;
+    this.deps.stats.inc("storage_errors");
+    this.log.warn(
+      { event: "ingest.storage_failed", err },
+      "object storage failed; the file is reset",
+    );
+    await this.reset(file, capture);
+    return this.refuse(chunk, R.CHUNK_REJECT_REASON_STORAGE_ERROR, 0);
   }
 
   /**

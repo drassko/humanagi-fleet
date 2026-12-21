@@ -12,7 +12,7 @@ import { productionFeatures } from "../../features";
 import { stubApi, type Handler } from "../../test/fake-api";
 import { renderApp, unmountApp } from "../../test/render-app";
 import { FLEET_RESPONSE, FLEET_ROBOTS, SERVER_TIME } from "../fleet/fixtures/synthetic/fleet";
-import { refusalText, uploadLine } from "./CapturePanel";
+import { mediaOf, refusalText, uploadLine } from "./CapturePanel";
 import { ALL_UPLOADED, BACKLOG, CAPTURES, NO_CAPTURES } from "./fixtures/synthetic/captures";
 
 const viewer = () => {
@@ -59,6 +59,17 @@ describe("uploadLine and refusalText", () => {
     );
     expect(refusalText("FILE_SHA256_CONFLICT")).toBe("Checksum doesn't match the manifest");
     expect(refusalText("SENSOR_NOT_ATTACHED")).toBe("Sensor not on the run's kit");
+  });
+});
+
+describe("mediaOf", () => {
+  it("shows an image when the stored Content-Type is an image, whatever the data kind", () => {
+    const image = CAPTURES.items[0];
+    if (image === undefined) throw new Error("no capture");
+    expect(mediaOf(image).kind).toBe("image");
+    expect(mediaOf({ ...image, contentType: "application/octet-stream" }).kind).toBe("file");
+    expect(mediaOf({ ...image, dataKind: "file", contentType: "image/png" }).kind).toBe("image");
+    expect(mediaOf({ ...image, fileUrl: null })).toMatchObject({ kind: "file" });
   });
 });
 

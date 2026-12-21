@@ -181,6 +181,7 @@ export async function openUpload(
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (tenant_id, robot_id, robot_run_id, file_id) DO UPDATE
          SET stream_id = EXCLUDED.stream_id, correlation_id = EXCLUDED.correlation_id,
+             last_chunk_at = now(),
              run_id = coalesce(app.upload_files.run_id, EXCLUDED.run_id)
        RETURNING id, next_index, bytes_received, state`,
       [s.tenantId, s.robotId, a.robotRunId, a.fileId, a.kind, runId, a.streamId, s.correlationId],
@@ -613,7 +614,16 @@ export async function acceptManifest(
         s.tenantId,
         a.uploadId,
       ]);
+      // Any accepted manifest of the run, a duplicate too, clears the
+      // robot's refusals of the run's manifests (§4.6).
+      const cleared = await q.query(
+        `DELETE FROM app.upload_refusals
+         WHERE tenant_id = $1 AND robot_id = $2 AND robot_run_id = $3 AND file_id LIKE 'manifest.%'
+         RETURNING file_id`,
+        [s.tenantId, s.robotId, a.manifest.run_id],
+      );
       if (outcome.kind === "duplicate") {
+        if (cleared.length > 0) await publish(live, q, s, run.site_id);
         return { outcome: "duplicate" as const, runId: run.id, lostObjectKeys: [] };
       }
 
@@ -704,11 +714,6 @@ export async function acceptManifest(
              final_manifest_sha256 = CASE WHEN $3 THEN $4::bytea ELSE final_manifest_sha256 END
          WHERE tenant_id = $1 AND id = $2`,
         [s.tenantId, run.id, outcome.final, a.sha256],
-      );
-      await q.query(
-        `DELETE FROM app.upload_refusals
-         WHERE tenant_id = $1 AND robot_id = $2 AND robot_run_id = $3 AND file_id LIKE 'manifest.%'`,
-        [s.tenantId, s.robotId, a.manifest.run_id],
       );
       await recomputeStatus(q, s.tenantId, run.id);
       await a.writeObject(manifestKey);

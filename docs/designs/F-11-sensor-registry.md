@@ -434,6 +434,8 @@ A minor version may:
 *   A release that adds a schema field extends this list in the same change.
 *   change a value under an `unconfirmed` pointer, such as a model, vendor, mount or output field. Removing the pointer confirms the value. Nothing under an unconfirmed pointer may be removed: an unconfirmed output or parameter stays until a new major.
 
+> **Note from F-12 (2026-12-19, review decision RD9; [ADR-0015](../adr/0015-sensor-descriptors.md), "Amendment from F-12"):** a minor version may also mark as unconfirmed an element it adds itself, such as a new output. An element that already existed can't become unconfirmed. Keyed arrays are matched on their key, so reordering doesn't count as adding. The rule above is otherwise unchanged; [`packages/sensor-schema/README.md`](../../packages/sensor-schema/README.md) states the current list.
+
 **Which version is used.** Sensor units, kits and assignments pin a major version. Capabilities are read from the highest stored minor of that major.
 
 **Batches and ownership.**

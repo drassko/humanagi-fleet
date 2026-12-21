@@ -314,7 +314,14 @@ export class MemoryStorage implements Storage {
     return Promise.resolve(o.body);
   }
 
+  /** Throws from the next hash (a store error during read-back). */
+  failNextHash = false;
+
   async hash(key: string): Promise<{ sha256: Buffer; size: number }> {
+    if (this.failNextHash) {
+      this.failNextHash = false;
+      throw new Error("storage unavailable (synthetic)");
+    }
     const body = await this.get(key);
     return { sha256: sha(body), size: body.length };
   }

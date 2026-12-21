@@ -171,6 +171,35 @@ else
   known "objectstore accepts TLS 1.2; RustFS has no minimum-version option (ADR-0030)"
 fi
 
+# Signed file links (F-12 §9, §12): Nginx forwards only GET and HEAD under
+# humanagi/t/<uuid>/, object storage refuses an unsigned request, and Nginx's
+# hop to object storage is TLS 1.3 only. Object storage itself accepts TLS 1.2
+# (above), so Nginx's proxy_ssl_protocols is what enforces the version: the
+# running configuration's /files/ block must allow TLS 1.3 only and verify the
+# certificate. The console's specs (image/headers.spec.ts, fleet/files.spec.ts)
+# check the paths, methods, headers and signatures in more detail.
+files_tenant=00000000-0000-4000-8000-000000000001
+verified https://localhost/files/minio/health
+[ "$CODE" = 404 ] && pass "nginx /files/ outside a tenant prefix is not forwarded" \
+  || fail "nginx /files/minio/health returned $CODE; it must be 404"
+verified "https://localhost/files/humanagi/t/${files_tenant}/x"
+[ "$CODE" = 403 ] && pass "an unsigned /files/ request is refused by object storage" \
+  || fail "an unsigned /files/ request returned $CODE; it must be 403"
+out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code}' --max-time 8 -X POST \
+  --cacert /etc/humanagi/tls/ca.pem --tlsv1.3 "https://localhost/files/humanagi/t/${files_tenant}/x" \
+  2>/dev/null) || true
+[ "$out" = 403 ] && pass "nginx refuses writing methods on /files/" \
+  || fail "POST on /files/ returned '${out}'; it must be 403"
+files_block=$(docker exec "$nginx" nginx -T 2>/dev/null \
+  | awk '/location ~ "\^\/files\/humanagi\/t\//{inside=1} inside{print} inside && /^[[:space:]]*}/{exit}')
+[ -n "$files_block" ] || broken "the /files/ location is missing from nginx -T"
+if grep -Eq '^[[:space:]]*proxy_ssl_protocols[[:space:]]+TLSv1\.3;' <<<"$files_block" \
+  && grep -Eq '^[[:space:]]*proxy_ssl_verify[[:space:]]+on;' <<<"$files_block"; then
+  pass "nginx reaches object storage for /files/ over TLS 1.3 only, verifying its certificate"
+else
+  fail "nginx's /files/ location must set 'proxy_ssl_protocols TLSv1.3;' and 'proxy_ssl_verify on;'"
+fi
+
 # api → keycloak (F-04): the API's sign-in calls reach Keycloak over TLS 1.3 only.
 probe "$api" -k --tlsv1.2 --tls-max 1.2 https://keycloak:8443/auth/realms/humanagi
 [ "$CODE" = 000 ] && pass "keycloak refuses TLS 1.2 from api" || fail "keycloak accepts TLS 1.2 from api ($CODE)"

@@ -38,12 +38,15 @@ export interface SweepResult {
   reset: number;
   orphans: number;
   abandoned: number;
+  /** Staging folders (uploads with staged chunks) left after the pass. */
+  staging: number;
 }
 
 export class Sweeper {
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<SweepResult | undefined> | undefined;
   private since: Date;
+  private lastStaging: number | null = null;
   private readonly now: () => number;
 
   constructor(private readonly opts: SweeperOptions) {
@@ -58,6 +61,11 @@ export class Sweeper {
 
   stop(): void {
     clearInterval(this.timer);
+  }
+
+  /** Staging folders after the last pass that completed; null before the first (the `ingest.stats` line). */
+  stagingFolders(): number | null {
+    return this.lastStaging;
   }
 
   /** One pass; a pass already running is joined, not repeated. Never throws. */
@@ -85,7 +93,9 @@ export class Sweeper {
       );
       const cutoff = this.now() - this.opts.graceS * 1000;
       let orphans = 0;
+      let staging = 0;
       for (const [tenantId, folders] of listed) {
+        staging += folders.length;
         for (const f of folders) {
           if (receiving.has(f.uploadId) || f.newest.getTime() > cutoff) continue;
           await storage.deletePrefix(stagingPrefix(tenantId, f.uploadId));
@@ -98,7 +108,13 @@ export class Sweeper {
       for (const a of abandoned) await storage.deleteObject(a.objectKey);
       this.since = started;
 
-      const result = { reset: stale.length, orphans, abandoned: abandoned.length };
+      const result = {
+        reset: stale.length,
+        orphans,
+        abandoned: abandoned.length,
+        staging: staging - orphans,
+      };
+      this.lastStaging = result.staging;
       this.opts.stats.inc("sweep_reset", result.reset);
       this.opts.stats.inc("sweep_orphans", result.orphans);
       this.opts.stats.inc("sweep_abandoned", result.abandoned);

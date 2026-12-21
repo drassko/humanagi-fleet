@@ -1,7 +1,7 @@
 # F-12 Upload and integrity chain
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-19), after the brainstorm, the draft and `/egm:egm-review` Stages 5–9 (Stages 7 and 9 re-audited; review decisions RD1–RD11)
+*   **Status:** Done (2026-12-21; built in five phases, a manual check and a drift report, deviations in "Build notes"). Approved (2026-12-19), after the brainstorm, the draft and `/egm:egm-review` Stages 5–9 (Stages 7 and 9 re-audited; review decisions RD1–RD11)
 *   **Date:** 2026-12-19
 *   **Backlog item:** F-12 (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -106,7 +106,7 @@ The legacy path doesn't solve this either. Today's agent uploads 5 MiB chunks wi
 6.  **Refusals are visible, not silent.** Every refused file or manifest is answered with a reject reason, and the robot's next step for each reason is specified; refusals are logged, counted and shown on the robot page. (§4.6; CUJ 3a, 3b; `services/api/test/ingest/upload.ingest.test.ts`.)
 7.  **Only robots with a current certificate upload.** A stream is accepted only for a robot whose certificate is current, and closed within 60 s when it stops being current. During a database outage, `ingest` closes streams instead of accepting what it can't make durable. (§7; CUJ 4, `services/api/test/ingest/certs.ingest.test.ts`.)
 8.  **Operators see what arrived.** The robot page shows the latest verified captures (the image for visual captures, fetched through a short-lived signed link), the files and bytes still owed, and the refused count. (§10; `apps/console/e2e/fleet/captures.spec.ts`.)
-9.  **Every object-storage and database hop is TLS 1.3.** `ingest` → PostgreSQL (`verify-full`; `check-isolation.sh` checks `pg_stat_ssl`); `ingest` → object storage (TLS 1.3 minimum; a negative test against a TLS 1.2-only server); Nginx → object storage for `/files/` (TLS 1.3 only; `check-isolation.sh` probe). `api` signs links only (§9). (§9, §12; `deploy/compose/scripts/check-isolation.sh`, `services/ingest/src/storage.test.ts`.)
+9.  **Every object-storage and database hop is TLS 1.3.** `ingest` → PostgreSQL (`verify-full`; `check-isolation.sh` checks `pg_stat_ssl`); `ingest` → object storage (TLS 1.3 minimum; a negative test against a TLS 1.2-only server); Nginx → object storage for `/files/` (TLS 1.3 only; `check-isolation.sh` checks the running configuration). `api` signs links only (§9). (§9, §12; `deploy/compose/scripts/check-isolation.sh`, `services/ingest/src/storage.test.ts`, `apps/console/e2e/image/headers.spec.ts`, `apps/console/e2e/fleet/files.spec.ts`.)
 
 ## Non-Goals
 
@@ -187,7 +187,7 @@ Changed in the same PR, in `docs/architecture/architecture-design.md`, CLAUDE.md
 
 | Passage | Today | Becomes |
 | --- | --- | --- |
-| CLAUDE.md §2 rule 11 and its twin in the architecture's rules | "Analysis jobs and their source data are written in the same transaction." | "Analysis work and its source data are written in the same transaction: a job, or a ready-for-analysis row that becomes exactly one job per analyser (ADR-0046)." |
+| CLAUDE.md §2 rule 11 (the architecture document has no rules list; its data lifecycle step 5 carries the same change) | "Analysis jobs and their source data are written in the same transaction." | "Analysis work and its source data are written in the same transaction: a job, or a ready-for-analysis row that becomes exactly one job per analyser (ADR-0046)." |
 | Architecture "Data lifecycle" step 5; CLAUDE.md §11 | ingest "creates analysis jobs in the same transaction" | "…records each verified capture as ready for analysis in the same transaction; the job queue turns these into jobs (ADR-0046)." |
 | CLAUDE.md §11 (upload paragraph) and the architecture's upload section | "files in **1 MB chunks**" | "files in chunks of up to 1 MiB" |
 | CLAUDE.md §11 and the architecture's integrity chain | "`upload_chunks` and `captures` tables record every step so the console can show what is still on a robot" | "…`upload_chunks` rows exist while a file uploads and are deleted when it is verified; `captures` and the run's manifests show what a robot still owes" |
@@ -370,7 +370,7 @@ A manifest's chunks are staged like any file, so RECEIVED stays durable, but not
 *   If the manifest adds entries or sets `final`, the transaction allocates `seq` (the run's next number), inserts the entries, then, still inside the transaction, writes `manifests/{seq}.json` and reads it back, and commits. A crash before the commit leaves an object that the run's next manifest overwrites, since the same `seq` is allocated again; if no manifest follows, the small leftover object is accepted.
 *   If it is a subset, or refused, nothing beyond staging was written, and the staging objects are deleted.
 
-In every case the upload row is set `verified` (or reset, on a refusal), and VERIFIED or the refusal is answered. Any accepted manifest of a run also deletes that robot's refusal rows for the run's manifests.
+In every case the upload row is set `verified` (or reset, on a refusal), and VERIFIED or the refusal is answered. Any accepted manifest of a run, a duplicate too, also deletes that robot's refusal rows for the run's manifests.
 
 #### 4.6 Reject reasons and what the robot does
 
@@ -415,7 +415,7 @@ New migrations under `db/migrations/`, all tables in `app`, tenant-owned, `tenan
 | `upload_refusals` | `(tenant_id, robot_id, robot_run_id text, file_id, reason)`; `run_id` (FK, null when no run exists); `count`; `first_at`, `last_at` | `robot_run_id` is text, so a non-UUID `run_id` refused with `UNKNOWN_RUN` can be recorded. Upserted on each recorded refusal; deleted by §4.6's clearing rule or after 30 days. |
 | `analysis_ready` | `capture_id` (PK with `tenant_id`, FK); `run_id`; `correlation_id`; `ready_at`; `relayed_at` (null; F-20 sets it) | ADR-0046. |
 
-A trigger refuses UPDATE and DELETE on `run_manifests`, and on `captures` rows whose state is `verified` or `lost`; on `analysis_ready`, only `relayed_at` may be set, once, from null.
+A trigger refuses UPDATE and DELETE on `run_manifests`, UPDATE on `captures` rows whose state is `verified` or `lost`, and any DELETE on `captures` (a capture is never deleted); on `analysis_ready`, only `relayed_at` may be set, once, from null.
 
 **Run data status.** `awaiting_files` from creation; `all_accounted_for` when the run has a final manifest and every capture is `verified` or `lost`; `abandoned` when the robot is retired with the run still `awaiting_files` (a SECURITY DEFINER trigger on `app.robots.retired_at`, as F-11's `sensor_attachments_end_on_robot_retire`, recorded in the ADR-0037 note; it locks each run before changing it). Every recomputation of data status locks the run first. Both ends are terminal; on either, the run's `upload_refusals` rows are deleted and `ended_at` is set. An abandoned run's listed captures drop out of the backlog figure.
 
@@ -429,7 +429,7 @@ Bucket `humanagi`, path-style, keys as in "Departures from the architecture". Ev
 
 **Sweeper**, every 10 minutes in `ingest`, through two definer functions on a dedicated database connection (§8):
 
-*   `app.ingest_sweep_stale(p_idle interval)` iterates every tenant (as `app.robot_link_reset_presence()` does) and resets every upload in `receiving` with no chunk for 24 h: deletes its chunk rows, sets `next_index` to 0, and returns `(tenant_id, upload_id)` so `ingest` deletes its staging prefix. The robot still holds the bytes and is told `OUT_OF_ORDER` with index 0 when it returns.
+*   `app.ingest_sweep_stale(p_idle interval)` iterates every tenant (as `app.robot_link_reset_presence()` does) and resets every upload in `receiving` with no activity for 24 h (no chunk recorded and no stream opened on it), whatever its `next_index`: deletes its chunk rows, sets `next_index` to 0, changes the stream token (a stream still open on it is superseded), sets `last_chunk_at` to now so an upload the robot never resumes is visited again only after another 24 h, and returns `(tenant_id, upload_id)` so `ingest` deletes its staging prefix. The robot still holds the bytes and is told `OUT_OF_ORDER` with index 0 when it returns.
 *   Orphan staging: `app.ingest_receiving_uploads()` returns every tenant with its uploads in `receiving` (a null upload for a tenant with none). For each tenant, `ingest` first lists `t/{tenant}/staging/`, then reads that list, and deletes a prefix only if it has no such upload **and** its newest object is over 1 hour old, so an upload created between the two reads is never touched.
 *   Final objects that will never be verified are deleted by key, with no listing: `acceptManifest` returns the keys of captures a `LostEntry` makes `lost`, and `app.ingest_abandoned_captures(since)` returns the keys of listed captures in runs abandoned since the last pass.
 *   `app.ingest_sweep_stale` also removes `upload_refusals` rows older than 30 days.
@@ -439,7 +439,7 @@ Bucket `humanagi`, path-style, keys as in "Departures from the architecture". Ev
 
 *   **Identity** from the client certificate through `@humanagi/robot-identity`, as `robot-link` does. Chunks name only `run_id` and `file_id`; the tenant and robot always come from the certificate.
 *   **Certificate cache.** `robot-link`'s cache reloads the certificate list every 30 s and immediately on a `robot.certificate.changed` event; after each load it re-checks every open connection and closes those whose certificate is no longer current. With no successful load for 60 s it is **stale**; `robot-link` then keeps robots that were connected for up to a 15-minute **ceiling** (ADR-0045). `CertificateCache` and its identity checks move from `services/robot-link/src/certs/` into `@humanagi/robot-identity` (server-only export). The move adds one option, an event prefix (default `robot_link`, so `robot-link`'s logs and tests are unchanged; `ingest` uses `ingest`).
-*   `ingest` loads the list with the existing `certificateList(client)` over `app.robot_link_certificates()` (now also granted to `humanagi_ingest`), on a connection from `openDedicatedClient` so a busy pool can't starve it — both from `packages/db/src/robot-link.ts`, re-exported for `ingest`.
+*   `ingest` loads the list with the existing `certificateList(client)` over `app.robot_link_certificates()` (now also granted to `humanagi_ingest`), on a connection from `openDedicatedClient` so a busy pool can't starve it — both from `packages/db/src/robot-link.ts`, which `@humanagi/db` already exports (nothing is re-exported).
 *   **Fail closed** (ADR-0045 note): `ingest` sets the ceiling equal to the stale limit, 60 s, so the ceiling never extends past it. Like `robot-link`, `ingest` listens for `robot.certificate.changed` through the live bus, so a revocation acts at once; the 30 s reload is the backstop. With no successful load for 60 s, new streams are closed at connection (`UNAVAILABLE`) and open ones closed. After each load, open streams whose certificate is no longer current are closed with `UNAUTHENTICATED`, as `robot-link` does; each stream also closes at its certificate's `notAfter`. Database errors inside a stream end it with `STORAGE_ERROR`.
 
 ### 8. Database roles and entry points
@@ -485,7 +485,7 @@ A robot moved to another site shows, on each site's page, only the runs recorded
 *   `services/ingest/Dockerfile` and a compose service `ingest` (networks `internal` and `robot-edge`; health check; `restart: unless-stopped`). It listens on 8444 inside the container. Compose publishes it as `${INGEST_BIND:-127.0.0.1}:${INGEST_PORT:-9444}:8444`, the same pattern as `robot-link`'s `${ROBOT_LINK_PORT:-9443}:8443`: the dev stack uses host port 9444; an install sets the published port so robots reach 8444 on the robot hostname (ADR-0042 note).
 *   Robot-facing server certificate issued by the dev robot CA (`dev-robot-ca.sh ingest`), as for `robot-link`; internal clients verify the internal CA: PostgreSQL `verify-full`, object storage TLS 1.3 minimum.
 *   `INGEST_DB_PASSWORD` in `dev-secrets.sh`, `.env.example`, `provision-roles.sql`; `wait-healthy.sh` waits for `ingest`.
-*   `check-isolation.sh` probes: on `ingest`, TLS 1.2 refused and TLS 1.3 accepted on 8444, a client without a certificate refused, its PostgreSQL session encrypted (`pg_stat_ssl`), and no route out (rule 14); on Nginx, `/files/` paths outside `humanagi/t/<uuid>/` (for example `/files/minio/health`) and unsigned requests fail, and POST/PUT/DELETE are refused.
+*   `check-isolation.sh` probes: on `ingest`, TLS 1.2 refused and TLS 1.3 accepted on 8444, a client without a certificate refused, its PostgreSQL session encrypted (`pg_stat_ssl`), and no route out (rule 14); on Nginx, `/files/minio/health` is not forwarded (404), an unsigned request is refused by object storage (403), POST is refused, and the running configuration's `/files/` block sets `proxy_ssl_protocols TLSv1.3` and `proxy_ssl_verify on` (object storage itself accepts TLS 1.2, ADR-0030, so this setting is what enforces the version). `apps/console/e2e/image/headers.spec.ts` and `apps/console/e2e/fleet/files.spec.ts` check the paths, methods, headers and signatures in more detail.
 
 ### 13. ADR-0046: ready-for-analysis rows
 
@@ -500,8 +500,8 @@ Written in this PR, status Accepted, amending ADR-0010:
 
 ### 14. Observability
 
-*   Structured logs with tenant, robot, run, file and correlation ID: `ingest.stream.opened`, `ingest.stream.closed` (with reason: done, superseded, certificate, outage), `ingest.file.verified`, `ingest.file.reset`, `ingest.manifest.accepted`, `ingest.refused` (with reason), `ingest.readback.mismatch` (error), `ingest.file.diverged` (warning, RD7), `ingest.cache.*`, `ingest.sweep`.
-*   `ingest.stats` every 60 s: open streams, chunks and bytes received, files verified, files reset, refusals by reason, p95 time from last chunk to VERIFIED, read-back mismatches, storage errors, staging objects, certificate cache age.
+*   Structured logs with tenant, robot, run, file and correlation ID: `ingest.stream.opened`, `ingest.stream.closed` (with reason: done, superseded, certificate, outage), `ingest.file.verified`, `ingest.file.reset`, `ingest.manifest.accepted`, `ingest.refused` (with reason), `ingest.readback.mismatch` (error), `ingest.storage_failed` (warning: a store error on the final object, the file is reset), `ingest.file.diverged` (warning, RD7), `ingest.cache.*`, `ingest.sweep`. The build notes list the other events.
+*   `ingest.stats` every 60 s: open streams, chunks and bytes received, files verified, files reset, refusals by reason, p95 time from last chunk to VERIFIED, read-back mismatches, storage errors, staging folders left after the last sweep (`staging_folders`: uploads with staged chunks), certificate cache age.
 *   Correlation ID: taken from gRPC metadata `x-correlation-id` if it matches `^[A-Za-z0-9-]{1,64}$`, otherwise generated per stream; stored on the rows the stream writes (`upload_files`, `run_manifests`, `captures`, `analysis_ready`), so incident logs need no joins.
 *   Readiness: not ready while the certificate cache is empty or stale, or the bucket check fails.
 
@@ -1006,9 +1006,9 @@ The client exists before the service, so P4's integration tests can use it.
 | 6 Refusals visible | `services/api/test/ingest/upload.ingest.test.ts` (answers); `apps/console/e2e/fleet/captures.spec.ts` |
 | 7 Current certificates only | `services/api/test/ingest/certs.ingest.test.ts` |
 | 8 Operators see what arrived | `apps/console/e2e/fleet/captures.spec.ts`; `services/api/test/robots/captures.int.test.ts` |
-| 9 TLS 1.3 hops | `check-isolation.sh`; `services/ingest/src/storage.test.ts`; `apps/console/e2e/fleet/files.spec.ts` |
+| 9 TLS 1.3 hops | `check-isolation.sh`; `services/ingest/src/storage.test.ts`; `apps/console/e2e/image/headers.spec.ts`; `apps/console/e2e/fleet/files.spec.ts` |
 
-*   Every test above passes in CI; by hand, `pnpm dev:fleet --uploads` shows the uploaded images on the robot page and the upload line reaches "All uploaded".
+*   Every test above passes in CI; by hand, `pnpm dev:fleet -- --tenant "<tenant name>" --uploads` shows the uploaded images on the robot page and the upload line reaches "All uploaded".
 *   `docs/backlog.md` F-12 set to `done`; this design updated with build notes for any deviation.
 *   `/egm:egm-drift-report docs/designs/F-12-upload-integrity.md` run after P5 and its findings resolved (CLAUDE.md §5.1 step 7).
 
@@ -1073,3 +1073,31 @@ Deviations found while building, by phase. The plan above is unchanged where a n
 *   **The ingest stack tests wait for readiness, not only Docker's health status (CI fix).** Docker marks ingest unhealthy only after 20 failed checks (about 100 s), so after the PostgreSQL stop the status still read healthy while the certificate list was stale; on CI's slower runner the next upload came too early and got `UNAVAILABLE`, and the sweep tests after it failed the same way. `ingestHealthy` now also requires a recent readiness file that says ready, and the sweep tests check their manifests were accepted.
 *   **Second CI fix.** CI's logs showed the readiness file read right after the PostgreSQL restart had been written before the list went stale (58 s after its last load), so `ingestHealthy` now accepts only a file written after it began waiting. New robots seeded while ingest's live-event listener is still reconnecting are known only at the next 30 s reload, so `seedUploadFleet` waits until ingest accepts each one (`ingestAccepts`, a probe stream answered `UNKNOWN_RUN`). `resetTenantTables` retries a TRUNCATE chosen as a deadlock's victim: the dev stack's sweeper, every 2 s, locks some of the same tables.
 *   **Third CI fix.** The console's `files.spec.ts` uploaded right after registering its robot, before ingest had reloaded its certificate list on the `dev-fleet` event. Both stack specs, and the ingest stack tests, now wait with `probeIngest` (robot-sim): one manifest chunk with a wrong SHA-256, answered `CHUNK_SHA256_MISMATCH` once the robot is accepted, which ingest does not record as a refusal, so nothing appears on the robot page.
+
+### Manual check (2026-12-21)
+
+*   **Passed.** After `pnpm dev` (which imports the catalogue again, emptied by the database tests), `pnpm tenant:create` for a new tenant "Upload check" and the tenant admin's first sign-in, `pnpm dev:fleet -- --tenant "Upload check" --uploads` registered the fleet with SIM-13's sensor kit. SIM-13 ran its mission, captured at its three POIs and finished the run; its robot page showed the three camera images, correct, and the upload line reached "All uploaded", with no refusals.
+*   **`--tenant` takes the tenant's name or ID, not its alias** (aliases live only in Keycloak). `LOCAL_SETUP.md`, the robot-sim README and the F-43 design said `--tenant <alias>` or gave an alias; they now give the name.
+*   **An image capture has no separate link:** the card's image is loaded from the signed link itself. Only a `file` capture (download only) shows a Download link (§10).
+
+### Drift report (2026-12-21)
+
+`/egm:egm-drift-report` on this design ([`2026-12-21_DRIFT_REPORT.md`](../../2026-12-21_DRIFT_REPORT.md)) found no High finding. Fixed:
+
+*   **A store error on the final object resets the file.** A storage error while reading back a file, or during a one-chunk file's PUT, reached the stream's generic failure and was answered `STORAGE_ERROR` at the next index with no reset, leaving the object at the capture's key. It is now reset and answered at index 0, as §4.3 says (`ingest.storage_failed`); `upload.test.ts` covers both.
+*   **A duplicate manifest clears the run's manifest refusals,** as §4.5 says, and publishes `robot.captures.changed` when it cleared any.
+*   **Idle uploads with no chunk recorded are swept too** (migration `20261224100000_ingest_sweep_idle.sql`). `ingest_sweep_stale` reset only uploads with `next_index > 0`, so a staged chunk 0 never recorded, or objects left after a reset whose cleanup failed, stayed for ever. The reset now also sets `last_chunk_at`, so an abandoned upload is visited once per idle period, and opening a stream counts as activity (`openUpload` sets `last_chunk_at`), so the sweeper never resets an upload a robot has just reopened. The token change on a sweep, already in the code, is now in §6.
+*   **Tests the Contracts and P2 promised:** `uploads.int.test.ts` now checks that `acceptManifest` (accepted and refused manifests) and `resetUpload` refuse a stale stream token, that a forced failure in `commitCaptureFile` (its live event) leaves no capture change, ready row or status change, the duplicate-manifest clearing and the sweeper change.
+*   **`check-isolation.sh` probes `/files/`** (§12): path, unsigned request, POST, and the running configuration's TLS 1.3-only, verifying upstream.
+*   **The console picks image or download from `contentType`,** as the signer does (`mediaOf`, with a test).
+*   **`ingest.stats` reports `staging_folders`.**
+*   **Documents:** the F-11 design has the dated RD9 note; the F-20 backlog entry says it relays `analysis_ready` rows; the proto README's "Uploads" section has the clearing sentence; §1's rule-11 row, §5's trigger, §6, §7's export, §12, §14, Goal 9 and the Definition of done are corrected.
+
+*   **`fail-closed.int.test.ts` seeds presence and commands, and checks every table has rows first** (found while running the tests). Whether a scan of an empty table evaluates the tenant policy depends on the plan: an index scan does, a sequential scan does not. `robot_presence` was never seeded there and passed only while the planner chose an index scan; with fresh statistics it chose a sequential scan and the check failed.
+
+Accepted, already recorded in the P3 notes: only SIM-13 uploads in the dev scene, and the `skip` step's `skipId`.
+
+Guards and log events in `ingest` that the sections above do not list:
+
+*   A 0-byte chunk is refused `TOO_LARGE` (§4.2 says 1 byte to 1 MiB). An empty `file_id`, or one over 64 bytes, is refused `NOT_LISTED` on the first chunk. A chunk for a second file on the same stream closes it with gRPC `INVALID_ARGUMENT` ("one file per stream"). A refusal whose `run_id` or `file_id` is over 64 bytes, or whose `file_id` is empty, is answered but not recorded (the table's checks).
+*   Further log events: `ingest.stream.refused`, `ingest.stream.superseded`, `ingest.stream.error`, `ingest.assembly_failed`, `ingest.manifest.invalid`, `ingest.cleanup_failed`, `ingest.refusal_not_recorded`, `ingest.sweep_failed`, `ingest.bucket_ok` and `ingest.bucket_failed`, `ingest.started` and `ingest.stopping`, `ingest.config_invalid`, `ingest.test_hooks_on`.

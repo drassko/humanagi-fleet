@@ -220,7 +220,7 @@ Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 - The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and the pan-tilt limits; where the aim lives moved to F-15. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
 - Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
-### F-12 Upload and integrity chain — Full — building
+### F-12 Upload and integrity chain — Full — done
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
 Depends on: F-06, F-11. Inputs: 6 (partly present: two visual sample images; upload tests use synthetic payloads).
 Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.md) (approved 2026-12-19; review decisions RD1–RD11). Uploads come from simulated robots only; real robots upload from F-34 on.
@@ -331,7 +331,7 @@ Depends on: F-14, F-18. Inputs: 1, 3.
 Implements: Analysis (job processing); D-10, D-17.
 Depends on: F-12. Inputs: 6, 7, 8, 12.
 - pg-boss queues per type; lease, idempotent results, 3 retries with backoff, dead-letter view for admins; queue depth and oldest-job age shown per queue.
-- Every job runs through the F-03 tenant-context helper; processes the analysis jobs F-12 already writes.
+- Every job runs through the F-03 tenant-context helper; processes the jobs it relays from the `analysis_ready` rows F-12 writes (ADR-0046).
 - Jobs enqueued by `api` carry the request's correlation ID, and a test proves a worker logs it while processing the job.
 - First analyzers: thermal statistics/hotspot, vibration spectrum, acoustic leak localization (with sample data).
 - Optional GPU worker profile wired, with one sample model.

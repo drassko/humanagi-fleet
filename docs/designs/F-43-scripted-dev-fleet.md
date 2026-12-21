@@ -129,7 +129,7 @@ Decisions taken in the critique (alternatives: [egm_lite_alternatives.md](egm_li
   - The fleet wait in [cli.test.ts](packages/robot-sim/src/cli.test.ts) becomes 15 connected robots instead of 11 (review [3]).
   - In `--fleet` mode, a control line written to an injected input stream reaches the dispatcher: `SIM-01 battery 9` changes SIM-01's reported battery.
 - [x] Automated checks: `pnpm --filter @humanagi/robot-sim test`, `pnpm lint`, `pnpm typecheck`, `pnpm check:docs`.
-- [ ] Manual check (the deferred test; closes the two ACKs): `pnpm dev`, `pnpm dev:fleet -- --tenant <alias>`, and watch SIM-13 to SIM-16 cycle on the Fleet screen. Type `SIM-03 battery 9`, `SIM-04 offline 30` and `SIM-16 script off`, and confirm each on screen. Then press Ctrl-C and confirm the fleet stops.
+- [ ] Manual check (the deferred test; closes the two ACKs): `pnpm dev`, `pnpm dev:fleet -- --tenant "<tenant name>"`, and watch SIM-13 to SIM-16 cycle on the Fleet screen. Type `SIM-03 battery 9`, `SIM-04 offline 30` and `SIM-16 script off`, and confirm each on screen. Then press Ctrl-C and confirm the fleet stops.
 
 ## Deferred empirical tests
 - The manual Fleet-screen check above: the Offline timing for SIM-15 (Offline within the F-10 bound of 20 s for a dropped link, and recovery after reconnect), and the console showing the scripted transitions. It is not automated: the end-to-end fleet specs run their own robots and stay unchanged.

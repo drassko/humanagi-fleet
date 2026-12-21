@@ -52,8 +52,12 @@ export function uploadLine(u: UploadStatus): string {
   return `${files} · ${formatBytes(u.listedBytes)} listed, not yet verified`;
 }
 
-function mediaOf(c: CaptureItem): CaptureMedia {
-  if (c.dataKind === "image" && c.fileUrl !== null) {
+/**
+ * An image when its stored Content-Type is an image, as the signer decides
+ * (inline for images, attachment otherwise; F-12 §9); a download otherwise.
+ */
+export function mediaOf(c: CaptureItem): CaptureMedia {
+  if (c.contentType.startsWith("image/") && c.fileUrl !== null) {
     return { kind: "image", src: c.fileUrl, alt: `${c.output} at ${c.poi ?? "no POI"}` };
   }
   return {

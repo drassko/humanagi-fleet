@@ -12,6 +12,7 @@ import {
   recordChunk,
   recordRefusal,
   receivingUploads,
+  resetUpload,
   sweepStale,
   type CoreDb,
   type DedicatedClient,
@@ -427,6 +428,98 @@ describe("committing files (§4.3, §5)", () => {
     expect(await rows("SELECT state FROM app.captures")).toEqual([{ state: "listed" }]);
   });
 
+  it("refuses acceptManifest and resetUpload from a stream that lost the token", async () => {
+    const s = scope();
+    const runId = randomUUID();
+    const fileId = "manifest.stale";
+    const old = randomUUID();
+    const opened = await openUpload(ingest, s, {
+      robotRunId: runId,
+      fileId,
+      kind: "manifest",
+      streamId: old,
+    });
+    if ("refused" in opened) throw new Error(opened.refused);
+    await openUpload(ingest, s, {
+      robotRunId: runId,
+      fileId,
+      kind: "manifest",
+      streamId: randomUUID(),
+    });
+    const accept = (m: RunManifest) =>
+      acceptManifest(ingest, live, s, {
+        uploadId: opened.uploadId,
+        streamId: old,
+        siteId: s.siteId,
+        manifest: m,
+        sha256: createHash("sha256").update(JSON.stringify(m)).digest(),
+        size: 100,
+        fileId,
+        writeObject: () => Promise.resolve(),
+      });
+    // An acceptable manifest, and one refused (its reset is guarded too).
+    expect(await accept(manifest(runId, [file("img-1")]))).toBe("superseded");
+    expect(
+      await accept(
+        manifest(
+          runId,
+          Array.from({ length: 1001 }, (_, i) => file(`img-${i}`)),
+        ),
+      ),
+    ).toBe("superseded");
+    expect(await resetUpload(ingest, s, { uploadId: opened.uploadId, streamId: old })).toBe(
+      "superseded",
+    );
+    expect(await rows("SELECT 1 FROM app.mission_runs WHERE robot_run_id = $1", [runId])).toEqual(
+      [],
+    );
+    expect(
+      await rows("SELECT state FROM app.upload_files WHERE id = $1", [opened.uploadId]),
+    ).toEqual([{ state: "receiving" }]);
+  });
+
+  it("leaves no capture change, ready row or status change when the commit fails", async () => {
+    const runId = randomUUID();
+    const s = scope();
+    await send(manifest(runId, [file("img-1")], true), s);
+    const streamId = randomUUID();
+    const opened = await openUpload(ingest, s, {
+      robotRunId: runId,
+      fileId: "img-1",
+      kind: "capture",
+      streamId,
+    });
+    if ("refused" in opened || !opened.capture) throw new Error("not opened");
+    // The live event is the commit's last write: failing it rolls back everything before it.
+    const failing: LiveBus = {
+      ...live,
+      publish: () => Promise.reject(new Error("forced failure (synthetic)")),
+    };
+    await expect(
+      commitCaptureFile(ingest, failing, s, {
+        uploadId: opened.uploadId,
+        streamId,
+        captureId: opened.capture.id,
+      }),
+    ).rejects.toThrow("forced failure");
+    expect(await rows("SELECT state FROM app.captures")).toEqual([{ state: "listed" }]);
+    expect(await rows("SELECT 1 FROM app.analysis_ready")).toEqual([]);
+    expect(await rows("SELECT data_status FROM app.mission_runs")).toEqual([
+      { data_status: "awaiting_files" },
+    ]);
+    expect(
+      await rows("SELECT state FROM app.upload_files WHERE id = $1", [opened.uploadId]),
+    ).toEqual([{ state: "receiving" }]);
+    // The same stream can still commit.
+    expect(
+      await commitCaptureFile(ingest, live, s, {
+        uploadId: opened.uploadId,
+        streamId,
+        captureId: opened.capture.id,
+      }),
+    ).toBe("verified");
+  });
+
   it("finishes a run whose remaining file is declared lost, and returns its object key", async () => {
     const runId = randomUUID();
     await send(manifest(runId, [file("img-1"), file("img-2")]));
@@ -528,6 +621,35 @@ describe("retirement and the sweeper (§5, §6)", () => {
   });
 });
 
+describe("the sweeper and idle uploads with no chunk (§6, drift report 2026-12-21)", () => {
+  it("resets an idle upload at index 0 once per idle period; opening a stream counts as activity", async () => {
+    const s = scope();
+    const runId = randomUUID();
+    await send(manifest(runId, [file("img-1")]), s);
+    const open = () =>
+      openUpload(ingest, s, {
+        robotRunId: runId,
+        fileId: "img-1",
+        kind: "capture",
+        streamId: randomUUID(),
+      });
+    const opened = await open();
+    if ("refused" in opened) throw new Error(opened.refused);
+    const idle =
+      "UPDATE app.upload_files SET last_chunk_at = now() - interval '2 days' WHERE id = $1";
+    await superuser.query(idle, [opened.uploadId]);
+    expect(await sweepStale(sweeper, 86_400)).toEqual([
+      { tenantId: seed.A.tenantId, uploadId: opened.uploadId },
+    ]);
+    // Visited again only after another idle period.
+    expect(await sweepStale(sweeper, 86_400)).toEqual([]);
+    // A robot that opens a stream on an idle upload is not swept from under it.
+    await superuser.query(idle, [opened.uploadId]);
+    await open();
+    expect(await sweepStale(sweeper, 86_400)).toEqual([]);
+  });
+});
+
 describe("refusals (§4.6)", () => {
   it("records a run-less refusal with a text run ID and clears a file's refusal when it verifies", async () => {
     const s = scope();
@@ -590,6 +712,28 @@ describe("refusals of a known run (§4.6, found in P5)", () => {
       await rows("SELECT data_status FROM app.mission_runs WHERE id = $1", [run[0]?.id]),
     ).toEqual([{ data_status: "all_accounted_for" }]);
     expect(await rows("SELECT 1 FROM app.upload_refusals")).toEqual([]);
+  });
+});
+
+describe("refusals of a run's manifests (§4.6)", () => {
+  it("clears them when the robot resends a manifest already stored (a duplicate)", async () => {
+    const s = scope();
+    const runId = randomUUID();
+    const m = manifest(runId, [file("img-1")]);
+    expect((await send(m, s)).result).toMatchObject({ outcome: "appended" });
+    await recordRefusal(ingest, live, s, {
+      robotRunId: runId,
+      fileId: "manifest.refused",
+      reason: "MANIFEST_INVALID",
+      runId: null,
+    });
+    expect(await rows("SELECT file_id FROM app.upload_refusals")).toEqual([
+      { file_id: "manifest.refused" },
+    ]);
+    events = [];
+    expect((await send(m, s)).result).toMatchObject({ outcome: "duplicate" });
+    expect(await rows("SELECT 1 FROM app.upload_refusals")).toEqual([]);
+    expect(events.map((e) => e.type)).toEqual(["robot.captures.changed"]);
   });
 });
 

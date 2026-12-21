@@ -133,6 +133,7 @@ async function main(): Promise<void> {
     open_streams: server.streamCount(),
     cache_state: cache.state(),
     cache_age_ms: cache.ageMs(),
+    staging_folders: sweeper.stagingFolders(),
     bucket,
   }));
   log.info({ event: "ingest.started", port }, "ingest listening");

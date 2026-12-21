@@ -154,6 +154,39 @@ describe("UploadStream: data files (§4.1–§4.4)", () => {
     expect(h.db.capture(run, "capture-1")?.state).toBe("listed");
   });
 
+  it("resets on a store error during read-back: STORAGE_ERROR at index 0, no final object; then it verifies", async () => {
+    const h = harness();
+    const data = payload(10 * KB);
+    const run = await listed(h, { "capture-1": data });
+    h.storage.failNextHash = true;
+    const a = h.stream();
+    await h.send(a.s, chunks(run, "capture-1", data));
+    expect(states(a.acks)).toEqual(["RECEIVED", "RECEIVED", "STORAGE_ERROR"]);
+    expect(a.acks.at(-1)?.index).toBe(0);
+    expect(h.db.upload(run, "capture-1")?.nextIndex).toBe(0);
+    expect(h.storage.objects.has(h.db.capture(run, "capture-1")?.objectKey ?? "")).toBe(false);
+    expect(h.storage.keys(`t/${TENANT}/staging/`)).toEqual([]);
+    expect(h.db.capture(run, "capture-1")?.state).toBe("listed");
+    expect(states(await h.upload(run, "capture-1", data))).toEqual([
+      "RECEIVED",
+      "RECEIVED",
+      "VERIFIED",
+    ]);
+  });
+
+  it("answers a one-chunk file's failed PUT with STORAGE_ERROR at index 0; then it verifies", async () => {
+    const h = harness();
+    const data = payload(100);
+    const run = await listed(h, { "capture-1": data });
+    h.storage.failNextPut = true;
+    const a = h.stream();
+    await h.send(a.s, chunks(run, "capture-1", data));
+    expect(states(a.acks)).toEqual(["STORAGE_ERROR"]);
+    expect(a.acks[0]?.index).toBe(0);
+    expect(h.stats.get("storage_errors")).toBe(1);
+    expect(states(await h.upload(run, "capture-1", data))).toEqual(["VERIFIED"]);
+  });
+
   it("closes a superseded stream with nothing deleted; the newer stream finishes the file", async () => {
     const h = harness();
     const data = payload(12 * KB);

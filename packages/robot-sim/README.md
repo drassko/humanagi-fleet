@@ -37,11 +37,11 @@ pnpm --filter @humanagi/robot-sim sim -- --target localhost:7443 --cert robot.pe
 
 ## The dev fleet and its scripts (F-10, F-43)
 
-`pnpm dev:fleet -- --tenant <alias>` registers the robots of [`fixtures/synthetic/dev-fleet/dev-fleet.json`](fixtures/synthetic/dev-fleet/dev-fleet.json) and runs them with `--fleet` against `robot-link`. The scene is synthetic (CLAUDE.md §5.2) and never part of an install.
+`pnpm dev:fleet -- --tenant "<tenant name>"` (the name or the ID, not the alias) registers the robots of [`fixtures/synthetic/dev-fleet/dev-fleet.json`](fixtures/synthetic/dev-fleet/dev-fleet.json) and runs them with `--fleet` against `robot-link`. The scene is synthetic (CLAUDE.md §5.2) and never part of an install.
 
 - **SIM-01 to SIM-12** start in fixed states, one per status, for reviewing the fleet screens (F-10).
 - **SIM-13 to SIM-16** follow scripts (F-43): repeated runs, a pause and resume, an offline period during a run, and a latched error that is cleared later. Each loops for as long as the fleet runs. No drop or error comes before 60 s.
-- **Uploads (F-12)** are off by default. `pnpm dev:fleet -- --tenant <alias> --uploads` runs the fleet with `--uploads --ingest localhost:<INGEST_PORT>`: SIM-13, which has a sensor kit, then captures a camera sample at each of the mission's three POIs and finishes the run. Each robot keeps its files in its own temporary folder until the platform verifies them. Without `--uploads`, the upload steps do nothing.
+- **Uploads (F-12)** are off by default. `pnpm dev:fleet -- --tenant "<tenant name>" --uploads` runs the fleet with `--uploads --ingest localhost:<INGEST_PORT>`: SIM-13, which has a sensor kit, then captures a camera sample at each of the mission's three POIs and finishes the run. Each robot keeps its files in its own temporary folder until the platform verifies them. Without `--uploads`, the upload steps do nothing.
 
 **A script** is an optional `script` on a scene robot. Each step's `afterS` counts from the previous step (from the start for the first one), and `repeat` loops the whole script:
 

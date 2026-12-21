@@ -51,7 +51,9 @@ describe("Sweeper", () => {
       },
       storage,
     );
-    expect(await s.pass()).toEqual({ reset: 1, orphans: 0, abandoned: 0 });
+    expect(s.stagingFolders()).toBeNull();
+    expect(await s.pass()).toEqual({ reset: 1, orphans: 0, abandoned: 0, staging: 1 });
+    expect(s.stagingFolders()).toBe(1);
     expect(idle).toEqual([86_400]);
     expect(storage.keys(`t/${T1}/staging/`)).toEqual([`t/${T1}/staging/u2/0`]);
   });
@@ -73,7 +75,8 @@ describe("Sweeper", () => {
       },
       storage,
     );
-    expect(await s.pass()).toMatchObject({ orphans: 1 });
+    // Three folders listed, one orphan deleted: two staging folders left.
+    expect(await s.pass()).toMatchObject({ orphans: 1, staging: 2 });
     expect(storage.objects.has(`t/${T1}/staging/old/0`)).toBe(false);
     expect(storage.objects.has(`t/${T1}/staging/new/0`)).toBe(true);
     expect(storage.objects.has(`t/${T2}/staging/busy/0`)).toBe(true);

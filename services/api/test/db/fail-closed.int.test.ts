@@ -14,6 +14,8 @@ import { withJobTenant } from "../../src/db/jobs.js";
 import {
   newRequestId,
   resetTenantTables,
+  seedCommands,
+  seedPresence,
   seedTelemetry,
   seedTwoTenants,
   seedUploads,
@@ -58,6 +60,8 @@ beforeAll(async () => {
 async function seedAll(): Promise<Seeded> {
   const seeded = await seedTwoTenants(platform, db);
   await seedTelemetry(superuser, seeded);
+  await seedPresence(superuser, seeded);
+  await seedCommands(superuser, seeded);
   const kits = await seedSensorKits(platform, superuser, db, seeded);
   await seedUploads(superuser, seeded, kits);
   return seeded;
@@ -194,6 +198,16 @@ describe("inside the tenant role without a tenant", () => {
     expectSqlState(run, "P0001").catch((err: unknown) => {
       throw new Error(`app.${table}: ${(err as Error).message}`);
     });
+
+  // Whether a scan of an empty table evaluates the policy depends on the plan
+  // (an index scan does, a sequential scan does not), so every table must have
+  // rows for these checks to mean anything.
+  it("starts with rows in every plain tenant table", async () => {
+    for (const table of plainTables()) {
+      const { rows } = await superuser.query(`SELECT 1 FROM app.${table} LIMIT 1`);
+      expect(rows, `app.${table} has no row; seed it in seedAll()`).toHaveLength(1);
+    }
+  });
 
   it("raises 'tenant context not set' when no tenant is set", async () => {
     for (const table of plainTables()) {

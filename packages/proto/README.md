@@ -206,6 +206,8 @@ What the robot does on each `ChunkRejectReason`:
 | 10  | `NOT_LISTED`            | Sends a manifest listing the file, then retries; drops it if it listed it as `lost`                                            |
 | 11  | `SENSOR_NOT_ATTACHED`   | Retries with backoff (minutes); a person attaches the kit or fixes the robot's configuration                                   |
 
+The platform shows every refusal except 1, 4 and 7 on the robot's page. It clears one when the file it names is `VERIFIED`, when any manifest of its run is accepted (for a manifest's refusal, a resent duplicate too), or when its run ends, and after 30 days. The robot does nothing for this.
+
 ## The freeze rule
 
 - **Until the tag `robot-proto-v1-frozen` exists,** a breaking change passes CI only when one commit both contains `[proto-breaking-approved]` in its message and changes `docs/adr/0041-*.md`. The CI gate (`tools/proto_breaking_gate.py`) checks both, and only then skips `buf breaking`.
