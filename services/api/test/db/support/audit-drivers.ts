@@ -419,6 +419,25 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       204,
     );
   },
+  // P4: records an import at site 2 (freed by the cancel driver, which runs
+  // first: routes run in registration order) and reports its upload.
+  "POST /v1/sites/:siteId/map-imports/:importId/uploaded": async (h) => {
+    const site = h.seed.A.siteIds[1];
+    const headers = await h.headers(h.seed.persons.p1);
+    const res = await h.app.inject({
+      method: "POST",
+      url: `/v1/sites/${site}/map-imports`,
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: mapImportBody(),
+    });
+    if (res.statusCode !== 201) throw new Error(`map import answered ${res.statusCode}`);
+    const { importId } = res.json<{ importId: string }>();
+    return expectStatus(
+      h,
+      { method: "POST", url: `/v1/sites/${site}/map-imports/${importId}/uploaded`, headers },
+      200,
+    );
+  },
 };
 
 /** A register body with a fresh name and serial. */

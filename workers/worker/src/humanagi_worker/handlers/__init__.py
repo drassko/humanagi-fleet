@@ -14,11 +14,16 @@ from humanagi_worker.handlers.registry import (
     Registry,
 )
 
-PRODUCT_HANDLERS: tuple[Handler, ...] = ()
+
+def product_handlers(map_sensor_height_m: float | None = None) -> tuple[Handler, ...]:
+    """Every product queue's handler (F-13: map.import and map.grid)."""
+    from humanagi_worker.maps import grid_job, import_job
+
+    return (import_job.HANDLER, grid_job.handler(sensor_height_m=map_sensor_height_m))
 
 
-def build_registry(test_hooks: bool) -> Registry:
-    registry = Registry(PRODUCT_HANDLERS)
+def build_registry(test_hooks: bool, map_sensor_height_m: float | None = None) -> Registry:
+    registry = Registry(product_handlers(map_sensor_height_m))
     if test_hooks:
         from humanagi_worker.handlers.testing import HANDLERS
 
@@ -27,4 +32,12 @@ def build_registry(test_hooks: bool) -> Registry:
     return registry
 
 
-__all__ = ["AuditNone", "Audited", "Handler", "PermanentFailure", "Registry", "build_registry"]
+__all__ = [
+    "AuditNone",
+    "Audited",
+    "Handler",
+    "PermanentFailure",
+    "Registry",
+    "build_registry",
+    "product_handlers",
+]

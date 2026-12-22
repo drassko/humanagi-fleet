@@ -48,12 +48,22 @@ interface State {
   currentSha?: string;
   inserts: unknown[][];
   cancellable: boolean;
+  /** The import's state for POST …/uploaded. */
+  importState: string;
+  /** Jobs queued through app.job_enqueue: [queue, data, options]. */
+  jobs: unknown[][];
 }
 
 async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {}) {
   const db = new FakeDb();
   db.audits = [];
-  const state: State = { reasons: [], inserts: [], cancellable: true };
+  const state: State = {
+    reasons: [],
+    inserts: [],
+    cancellable: true,
+    importState: "awaiting_upload",
+    jobs: [],
+  };
   db.onQuery = (text, params) => {
     if (text.includes("app.current_grants()")) return undefined;
     if (text.includes("FROM app.sites WHERE id"))
@@ -71,6 +81,19 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
       state.inserts.push(params);
       return [];
     }
+    if (text.includes("UPDATE app.map_imports SET state = 'verifying'")) {
+      if (params[0] !== IMPORT || state.importState !== "awaiting_upload") return [];
+      state.importState = "verifying";
+      return [{ id: IMPORT }];
+    }
+    if (text.includes("SELECT state FROM app.map_imports WHERE id")) {
+      return params[0] === IMPORT ? [{ state: state.importState }] : [];
+    }
+    if (text.includes("app.job_enqueue")) {
+      state.jobs.push(params);
+      return [{ id: "9b000000-0000-4000-8000-000000000001" }];
+    }
+    if (text.includes("UPDATE app.map_imports SET job_id")) return [];
     if (text.includes("UPDATE app.map_imports SET state = 'cancelled'")) {
       return state.cancellable && params[0] === IMPORT ? [{ incoming_key: "k" }] : [];
     }
@@ -371,6 +394,42 @@ describe("POST …/map-imports", () => {
     const res = await send("POST", IMPORTS, body());
     expect(res.statusCode).toBe(503);
     expect(state.inserts).toEqual([]);
+  });
+});
+
+describe("POST …/map-imports/{importId}/uploaded (P4)", () => {
+  it("starts verification once: queues map.import with a 30-minute deadline, audited", async () => {
+    const { db, state, send, viewer } = await start();
+    const res = await send("POST", `${IMPORTS}/${IMPORT}/uploaded`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ importId: IMPORT, state: "verifying" });
+    expect(state.jobs).toHaveLength(1);
+    const [queue, data, options] = state.jobs[0] as [string, string, string];
+    expect(queue).toBe("map.import");
+    expect(JSON.parse(data)).toEqual({
+      importId: IMPORT,
+      requestedBy: expect.any(String) as unknown,
+    });
+    expect(JSON.parse(options)).toEqual({
+      uniqueKey: `map-import:${IMPORT}`,
+      expireInSeconds: 1800,
+    });
+    expect(db.audits).toEqual([
+      expect.objectContaining({
+        action: "maps.import.uploaded",
+        target: { kind: "map_import", id: IMPORT },
+        details: { site_id: SITE },
+      }),
+    ]);
+    // A second call answers the state and queues nothing.
+    const again = await send("POST", `${IMPORTS}/${IMPORT}/uploaded`);
+    expect(again.json()).toEqual({ importId: IMPORT, state: "verifying" });
+    expect(state.jobs).toHaveLength(1);
+    expect(db.audits).toHaveLength(1);
+    expect((await send("POST", `${IMPORTS}/${SITE}/uploaded`)).statusCode).toBe(404);
+    expect(
+      (await send("POST", `${IMPORTS}/${IMPORT}/uploaded`, undefined, viewer)).statusCode,
+    ).toBe(403);
   });
 });
 

@@ -5,6 +5,7 @@
  * commit of an import is the worker's (`app.map_import_commit`, from P4), and
  * make-current is P5's.
  */
+import { enqueue } from "@humanagi/db";
 import type { GraphHeader, MapWarning, RouteRows } from "@humanagi/shared/maps";
 import { ProblemError } from "../plugins/problem.js";
 import type { Query } from "./audited-tx.js";
@@ -167,6 +168,51 @@ export async function cancelImport(
     details: { site_id: siteId },
   });
   return { incomingKey: row.incoming_key };
+}
+
+/** The job's deadline: an import job never claimed within 30 minutes expires (§2 step 4). */
+export const IMPORT_JOB_EXPIRE_S = 1800;
+
+/**
+ * Starts verification (§2 step 4): moves an import from awaiting_upload to
+ * verifying and queues its map.import job in the same transaction, with the
+ * maps.import.uploaded audit row. A repeated call on an import already past
+ * awaiting_upload answers its state and queues nothing; not-found otherwise.
+ */
+export async function markUploaded(
+  q: Query,
+  siteId: string,
+  importId: string,
+  personId: string,
+): Promise<{ state: string; queued: boolean }> {
+  const moved = await q.query<{ id: string }>(
+    `UPDATE app.map_imports SET state = 'verifying', uploaded_at = now()
+     WHERE id = $1 AND site_id = $2 AND state = 'awaiting_upload'
+     RETURNING id`,
+    [importId, siteId],
+  );
+  if (moved[0] === undefined) {
+    const now = await q.query<{ state: string }>(
+      "SELECT state FROM app.map_imports WHERE id = $1 AND site_id = $2",
+      [importId, siteId],
+    );
+    const row = now[0];
+    if (row === undefined) throw new ProblemError("not-found");
+    return { state: row.state, queued: false };
+  }
+  const jobId = await enqueue(
+    q,
+    "map.import",
+    { importId, requestedBy: personId },
+    { uniqueKey: `map-import:${importId}`, expireInSeconds: IMPORT_JOB_EXPIRE_S },
+  );
+  await q.query("UPDATE app.map_imports SET job_id = $2 WHERE id = $1", [importId, jobId]);
+  q.audit({
+    action: "maps.import.uploaded",
+    target: { kind: "map_import", id: importId },
+    details: { site_id: siteId },
+  });
+  return { state: "verifying", queued: true };
 }
 
 export interface ImportStateRow {

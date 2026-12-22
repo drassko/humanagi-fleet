@@ -13,9 +13,11 @@ import psycopg
 from humanagi_db import Loop, LoopTick, job_cleanup, job_stats
 
 from humanagi_worker.logging import JobLogger, bind_loop, event
+from humanagi_worker.maps.expire import loop as imports_sweep
+from humanagi_worker.storage import ObjectStore
 
 
-def build_loops(log: logging.Logger) -> list[Loop]:
+def build_loops(log: logging.Logger, store: ObjectStore | None = None) -> list[Loop]:
     def cleanup(conn: psycopg.Connection[Any]) -> dict[str, Any]:
         summary = job_cleanup(conn)
         if summary.get("skipped") is True:
@@ -54,10 +56,14 @@ def build_loops(log: logging.Logger) -> list[Loop]:
             )
         return {"queues": len(rows)}
 
-    return [
+    loops = [
         Loop("jobs.cleanup", 30, cleanup, 20),
         Loop("jobs.stats", 60, stats, 20),
     ]
+    if store is not None:
+        # F-13: the imports sweep deletes incoming objects, so it needs storage.
+        loops.append(imports_sweep(store, log))
+    return loops
 
 
 def tick_logger(log: logging.Logger) -> Any:

@@ -1,13 +1,15 @@
-// F-13 (design §2–§5, plan P2): the map tables, the site checks and the commit
-// against the real database. Imports are recorded through api's tenant entry
-// point; the commit runs as humanagi_owner with the tenant set, under forced
-// row-level security as the worker will (its role arrives with F-20a). The route
-// rows come from the real reduced fixture of site C (CLAUDE.md §5.2); tenants,
-// sites, ids, keys and hashes are synthetic.
+// F-13 (design §2–§5, plans P2 and P4): the map tables, the site checks, the
+// commit and the imports sweep against the real database. Imports are recorded
+// through api's tenant entry point; the P2 commit tests run as humanagi_owner
+// with the tenant set, under forced row-level security; from P4 the worker's own
+// roles commit, fail and sweep. The route rows come from the real reduced
+// fixture of site C (CLAUDE.md §5.2); tenants, sites, ids, keys and hashes are
+// synthetic.
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkPoseGraph, type GraphCheck } from "@humanagi/shared/maps";
+import { createCoreDb, type CoreDb } from "@humanagi/db";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "../../src/db/index.js";
@@ -25,6 +27,7 @@ import {
   newRequestId,
   resetTenantTables,
   seedTwoTenants,
+  SEED,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
 import { connect, dbConfig, expectSqlState } from "./support/connections.js";
@@ -33,6 +36,8 @@ let superuser: pg.Client;
 let platform: pg.Client;
 let db: Db;
 let seed: Seeded;
+let workerLogin: pg.Client;
+let worker: CoreDb;
 
 const FIXTURES = fileURLToPath(
   new URL("../../../../packages/shared/fixtures/maps/", import.meta.url),
@@ -47,9 +52,17 @@ beforeAll(async () => {
   superuser = await connect("postgres");
   platform = await connect("humanagi_platform");
   db = createDb(dbConfig("humanagi_api"));
+  workerLogin = await connect("humanagi_worker");
+  worker = createCoreDb(dbConfig("humanagi_worker"), {
+    tenantRole: "humanagi_worker_rw",
+    applicationName: "maps-test",
+    max: 2,
+  });
 });
 
 afterAll(async () => {
+  await worker.close();
+  await workerLogin.end();
   await db.close();
   await platform.end();
   await superuser.end();
@@ -468,5 +481,231 @@ describe("append-only tables (§4)", () => {
       const err = await expectSqlState(superuser.query(sql), "P0001");
       expect(err.hint, sql).toBe("humanagi:immutable");
     }
+  });
+});
+
+// P4: the worker's own roles (design §7; the F-20a note) ---------------------
+
+/**
+ * Runs `sql` as the worker in tenant A's transaction, as the system. The
+ * TypeScript entry point's audit check counts only queued entries, so these
+ * calls pass the fixture exemption; the worker's own (Python) check also counts
+ * the rows these functions append (ADR-0051), and the tests read those rows.
+ */
+function asWorker<R extends object>(sql: string, params: unknown[]): Promise<R[]> {
+  return worker.tx(
+    { tenantId: A().tenantId, requestId: newRequestId(), actor: { kind: "system" } },
+    (q) => q.query<R>(sql, params),
+    SEED,
+  );
+}
+
+async function markVerifying(
+  importId: string,
+  uploadedAgo = "0 seconds",
+  jobId: string | null = null,
+) {
+  await superuser.query(
+    `UPDATE app.map_imports SET state = 'verifying', uploaded_at = now() - $2::interval, job_id = $3
+     WHERE id = $1`,
+    [importId, uploadedAgo, jobId],
+  );
+}
+
+interface Sweep {
+  skipped?: boolean;
+  expired?: number;
+  failed?: number;
+  cleanup?: { tenant_id: string; import_id: string; key: string }[];
+}
+
+async function sweep(): Promise<Sweep> {
+  const r = await workerLogin.query<{ s: Sweep }>(
+    "SELECT app.map_imports_sweep('1 hour', '30 minutes') AS s",
+  );
+  return r.rows[0]?.s ?? {};
+}
+
+async function outcome(
+  importId: string,
+): Promise<{ stage: string; reason: unknown; correlates: boolean }[]> {
+  return rows(
+    `SELECT e.stage, e.details -> 'failure_reason' AS reason,
+            e.correlates_seq IS NOT DISTINCT FROM i.requested_seq AS correlates
+     FROM app.audit_events e JOIN app.map_imports i ON i.id = e.target_id
+     WHERE e.target_id = $1 AND e.stage <> 'requested' ORDER BY e.seq`,
+    [importId],
+  );
+}
+
+/** A job in tenant A on a queue no worker serves, then dead with `reason`. */
+async function deadJob(reason: "failed" | "expired"): Promise<string> {
+  const id = await db.tx(
+    { tenantId: A().tenantId, requestId: newRequestId(), actor: { kind: "system" } },
+    async (q) => {
+      const r = await q.query<{ id: string }>("SELECT app.job_enqueue('dbtest.maps', '{}') AS id");
+      return r[0]?.id as string;
+    },
+    SEED,
+  );
+  await superuser.query(
+    `UPDATE app.job_slots SET state = 'dead', dead_reason = $2, finished_at = now() WHERE id = $1`,
+    [id, reason],
+  );
+  return id;
+}
+
+describe("the worker's commit and failure (P4)", () => {
+  it("the worker commits an import in the job's tenant; the commit's audit row satisfies its audit check", async () => {
+    const { importId, mapId } = await record();
+    await markVerifying(importId);
+    const n = await asWorker<{ n: number }>("SELECT app.map_import_commit($1, $2) AS n", [
+      importId,
+      {
+        object_key: `t/x/maps/${mapId}/bases/b.pcd`,
+        size: 1200,
+        point_count: 100,
+        bounds: { min_x: 0 },
+        pcd_header: { VERSION: "0.7" },
+        graph_file_key: `t/x/maps/${mapId}/graphs/${importId}.json`,
+      },
+    ]);
+    expect(n).toEqual([{ n: 1 }]);
+    expect(await outcome(importId)).toEqual([
+      { stage: "succeeded", reason: null, correlates: true },
+    ]);
+    await expectInvariant(A().siteIds[0]);
+  });
+
+  it("app.map_import_fail fails a verifying import once, audited; a retry changes nothing", async () => {
+    const { importId } = await record();
+    await markVerifying(importId);
+    const fail = () =>
+      asWorker<{ done: boolean }>("SELECT app.map_import_fail($1, 'upload_mismatch', $2) AS done", [
+        importId,
+        { detail: "SHA-256 differs" },
+      ]);
+    expect(await fail()).toEqual([{ done: true }]);
+    expect(await fail()).toEqual([{ done: false }]);
+    expect(
+      await rows(
+        "SELECT state, failure_reason, graph_bytes IS NULL AS cleared FROM app.map_imports WHERE id = $1",
+        [importId],
+      ),
+    ).toEqual([{ state: "failed", failure_reason: "upload_mismatch", cleared: true }]);
+    expect(await outcome(importId)).toEqual([
+      { stage: "failed", reason: "upload_mismatch", correlates: true },
+    ]);
+  });
+
+  it("every ending of an import with an upload leaves its incoming key to clean up", async () => {
+    const cancelled = await record();
+    await tx((q) => cancelImport(q, A().siteIds[0], cancelled.importId));
+    const committed = await importAndCommit({ site: A().siteIds[1] });
+    const pending = await rows<{ id: string; same: boolean }>(
+      "SELECT id, cleanup_pending = incoming_key AS same FROM app.map_imports ORDER BY created_at",
+    );
+    expect(pending).toEqual([
+      { id: cancelled.importId, same: true },
+      { id: committed.importId, same: true },
+    ]);
+  });
+
+  it("the worker's login reaches no map table outside a tenant transaction", async () => {
+    await expectSqlState(workerLogin.query("SELECT 1 FROM app.map_imports"), "42501");
+  });
+});
+
+describe("the imports sweep (§2; the F-20a note, app.map_imports_sweep)", () => {
+  it("expires an import whose link is older than an hour, audited, and hands its key out until cleaned", async () => {
+    const { importId } = await record();
+    await superuser.query(
+      "UPDATE app.map_imports SET link_signed_at = now() - interval '2 hours' WHERE id = $1",
+      [importId],
+    );
+    const first = await sweep();
+    expect(first).toMatchObject({ expired: 1, failed: 0 });
+    expect(
+      await rows("SELECT state, failure_reason FROM app.map_imports WHERE id = $1", [importId]),
+    ).toEqual([{ state: "expired", failure_reason: "expired" }]);
+    expect(await outcome(importId)).toEqual([
+      { stage: "failed", reason: "expired", correlates: true },
+    ]);
+    const key = first.cleanup?.find((c) => c.import_id === importId);
+    expect(key).toMatchObject({ tenant_id: A().tenantId });
+    // Not cleaned yet: handed out again on the next tick.
+    expect((await sweep()).cleanup?.some((c) => c.import_id === importId)).toBe(true);
+    const cleaned = await workerLogin.query<{ n: number }>(
+      "SELECT app.map_imports_cleaned($1) AS n",
+      [JSON.stringify([key])],
+    );
+    expect(cleaned.rows).toEqual([{ n: 1 }]);
+    expect((await sweep()).cleanup?.some((c) => c.import_id === importId)).toBe(false);
+  });
+
+  it("fails a verifying import whose job is dead (processing_error) or expired (expired)", async () => {
+    const failed = await record();
+    await markVerifying(failed.importId, "0 seconds", await deadJob("failed"));
+    const expired = await record({ site: A().siteIds[1] });
+    await markVerifying(expired.importId, "0 seconds", await deadJob("expired"));
+    expect(await sweep()).toMatchObject({ expired: 0, failed: 2 });
+    expect(
+      await rows(
+        "SELECT id, state, failure_reason FROM app.map_imports WHERE id = ANY($1::uuid[]) ORDER BY failure_reason",
+        [[failed.importId, expired.importId]],
+      ),
+    ).toEqual([
+      { id: expired.importId, state: "failed", failure_reason: "expired" },
+      { id: failed.importId, state: "failed", failure_reason: "processing_error" },
+    ]);
+    expect(await outcome(failed.importId)).toEqual([
+      { stage: "failed", reason: "processing_error", correlates: true },
+    ]);
+  });
+
+  it("fails a verifying import 30 minutes after its upload whatever its job (the backstop)", async () => {
+    const { importId } = await record();
+    await markVerifying(importId, "31 minutes");
+    expect(await sweep()).toMatchObject({ failed: 1 });
+    expect(
+      await rows("SELECT state, failure_reason FROM app.map_imports WHERE id = $1", [importId]),
+    ).toEqual([{ state: "failed", failure_reason: "processing_error" }]);
+  });
+
+  it("leaves recent imports alone, and other tenants' imports to their own tenant", async () => {
+    const waiting = await record();
+    const verifying = await record({ site: A().siteIds[1] });
+    await markVerifying(verifying.importId, "5 minutes");
+    expect(await sweep()).toMatchObject({ expired: 0, failed: 0, cleanup: [] });
+    expect(
+      await rows("SELECT state FROM app.map_imports WHERE id = ANY($1::uuid[]) ORDER BY state", [
+        [waiting.importId, verifying.importId],
+      ]),
+    ).toEqual([{ state: "awaiting_upload" }, { state: "verifying" }]);
+  });
+
+  it("is skipped while another session holds its lock", async () => {
+    const holder = await connect("postgres");
+    try {
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('humanagi.maps.imports-sweep', 0))",
+      );
+      expect(await sweep()).toEqual({ skipped: true });
+      await holder.query("COMMIT");
+    } finally {
+      await holder.end();
+    }
+    expect(await sweep()).toMatchObject({ expired: 0 });
+  });
+
+  it("only the worker's login may run the sweep", async () => {
+    await expectSqlState(
+      superuser.query(
+        "SET ROLE humanagi_api; SELECT app.map_imports_sweep('1 hour', '30 minutes')",
+      ),
+      "42501",
+    );
+    await superuser.query("RESET ROLE");
   });
 });

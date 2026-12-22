@@ -682,6 +682,11 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    "POST /v1/sites/:siteId/map-imports/:importId/uploaded": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
     "GET /v1/sites/:siteId/map-imports/:importId": {
       ...signedIn(403),
       tenantAdmin: 404,

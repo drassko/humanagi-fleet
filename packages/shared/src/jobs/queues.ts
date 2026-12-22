@@ -5,7 +5,15 @@
  * @humanagi/shared gen:queues`; `queues.test.ts` fails when it is stale).
  * Test queues are registered by the worker only when WORKER_TEST_HOOKS=1.
  */
-export const QUEUE_NAMES = ["test.echo", "test.fail", "test.slow", "test.spin"] as const;
+// map.import and map.grid: F-13 (design §7).
+export const QUEUE_NAMES = [
+  "map.grid",
+  "map.import",
+  "test.echo",
+  "test.fail",
+  "test.slow",
+  "test.spin",
+] as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[number];
 

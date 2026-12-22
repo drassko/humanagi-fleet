@@ -3,7 +3,14 @@ name = "humanagi-worker"
 version = "0.0.0"
 description = "HumanAGI Fleet worker: runs queued jobs and timed loops (F-20a)"
 requires-python = ">=3.12,<3.13"
-dependencies = ["humanagi-db", "minio==7.2.20", "urllib3==2.8.1"]
+dependencies = [
+    "humanagi-db",
+    "minio==7.2.20",
+    "numpy==2.5.5",
+    "pillow==13.0.0",
+    "scipy==1.18.1",
+    "urllib3==2.8.1",
+]
 
 [tool.uv.sources]
 humanagi-db = { path = "../../packages/db/python", editable = true }
@@ -31,3 +38,8 @@ python_version = "3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# scipy ships no type information (F-13 plan P4).
+[[tool.mypy.overrides]]
+module = ["scipy.*"]
+ignore_missing_imports = true

@@ -4,8 +4,8 @@
  * sites) imports; `fleet.view` reads. No map route needs a second factor:
  * these are site actions, not tenant administration. `api` checks the graph
  * and the site, records the import and signs one upload link; it never
- * connects to object storage. The worker's steps (`…/uploaded` and the jobs)
- * come with P4, make-current and the cloud export with P5.
+ * connects to object storage. `…/uploaded` queues the worker's map.import job
+ * (P4); make-current and the cloud export come with P5.
  */
 import { createHash, randomUUID } from "node:crypto";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
@@ -19,6 +19,7 @@ import {
   importInFlight,
   importState,
   listMaps,
+  markUploaded,
   recordImport,
   siteChecks,
   versionDetail,
@@ -38,6 +39,7 @@ import {
   ImportSchema,
   MAP_IMPORT_BODY_LIMIT,
   MapListSchema,
+  UploadedSchema,
   VersionParams,
   VersionSchema,
   type GraphHeaderSchema,
@@ -273,6 +275,44 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
           "map import cancelled",
         );
         return reply.code(204).send(null);
+      },
+    );
+
+    // After the cancel route: the audit coverage drivers run in this order, and
+    // the cancel driver frees site 2 before the upload driver records there.
+    r.post(
+      "/v1/sites/:siteId/map-imports/:importId/uploaded",
+      {
+        config: {
+          auth: { authority: "tenant", capability: manage },
+          audit: { action: "maps.import.uploaded" },
+        },
+        schema: {
+          summary: "Report a map import's upload and start its verification (F-13)",
+          security: [{ consoleSession: [] }],
+          params: ImportParams,
+          response: { 200: UploadedSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, importId } = request.params;
+        const personId = personOf(request);
+        const result = await request.tenantTx((q) => markUploaded(q, siteId, importId, personId));
+        if (result.queued) {
+          request.log.info(
+            {
+              event: "maps.import.uploaded",
+              tenant_id: tenantOf(request),
+              site_id: siteId,
+              import_id: importId,
+            },
+            "map import uploaded; verification queued",
+          );
+        }
+        return {
+          importId,
+          state: result.state as Static<typeof UploadedSchema>["state"],
+        };
       },
     );
 

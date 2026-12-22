@@ -223,7 +223,7 @@ An import is a row in `map_imports` with a state:
         *   inserts the grid's `pending` row, marks the import `committed`, clears `graph_bytes` and `route_rows`, and writes the `succeeded` audit row (actor: the system; `correlates_seq = requested_seq`; `requested_by` in details), returning N.
 
         In the same transaction the worker enqueues `map.grid` for a new base.
-    4.  After the commit: deletes the incoming object. If that fails, the import stays `committed`, and the expiry sweep deletes the object.
+    4.  After the commit: the incoming object is left to the imports sweep, which deletes the incoming objects of every ended import (P4 build note).
     5.  On a failure before the commit: marks the import `failed` with its reason, writes the `failed` audit row the same way, and deletes the incoming object, the graph file and a base this import created that nothing uses.
 
     The job is idempotent: a retry of a committed import only finishes the clean-up. F-20a's queue retries a job that fails or whose process crashes (4 attempts, ADR-0050) and expires it after 30 minutes (`expireInSeconds: 1800`) (F-20a note); if it never commits, the import is marked `failed` with reason `processing_error`.
@@ -369,7 +369,7 @@ The grid is a picture for people. Cells are classified only where the ground hei
 
 Every number above is a named parameter, stored with the grid, and checked once against the full sample sites. **Trust:** every F-13 grid has trust level `display`: it isn't put in any map bundle, the planner doesn't plan on it, and F-15's validation against it gives warnings only (ADR-0049, §11).
 
-**Acceptance** (fixtures A and C, real data): every route node lies on a free cell; at least 98 % of samples taken every 0.25 m along graph edges lie on free cells; at least 2 % of the reached area is occupied (these plants have walls, tanks and equipment beside the route). The thresholds are also checked once against the full sample sites on the owner's machine, with a look at each grid beside its `map_images` screenshot, and the results are recorded in the PR.
+**Acceptance** (fixtures A and C, real data; settled by the author in P4, see the P4 build note): at least 95 % of route nodes lie on free cells; at least 95 % of samples taken every 0.25 m along graph edges lie on free cells; at least 2 % of the reached area is occupied (these plants have walls, tanks and equipment beside the route). The thresholds are also checked once against the full sample sites on the owner's machine, with a look at each grid beside its `map_images` screenshot, and the results are recorded in the PR.
 
 ### 9. Export
 
@@ -977,3 +977,34 @@ In each phase that adds routes, the commit that adds the request and response sc
 *   **`check-isolation.sh` checks both `/files/` locations** (download and upload) for TLS 1.3 with verification, matching each block by a fixed string; before, its pattern would have matched the new upload block first.
 *   **The signer's download names allow up to 255 characters** of `[A-Za-z0-9._-]`; the import rule (128 characters plus the extension) stays within that.
 *   **P2's migration gained two `-- audit-reviewed:` markers** on its `app.audit_append` calls, which CI's `check-audit-migrations.sh` requires and the P2 run missed; comments only, no schema change.
+
+### P4 (2026-12-23)
+
+*   **Grid acceptance, settled by the author.** §8's figures failed on fixture A with the algorithm as written: 4 of 126 nodes on occupied cells and 96.4 % of edge samples free. The cause is real points 0.2–1.9 m above the ground within 0.1 m of the route at 29 nodes, probably something transient during mapping, such as the operator walking beside the robot. No obstacle band meets all three figures. The author chose to keep §8 as written and relax the acceptance to at least 95 % of nodes and 95 % of edge samples on free cells, with at least 2 % occupied. Measured: A 96.8 % / 96.4 % / 3.1 %; C 100 % / 98.8 % / 2.4 %. Clearing a corridor along the route was rejected, because it would make the node and edge checks pass by construction. §8 is updated.
+*   **The ground probe on the fixtures:** every node of A and C finds ground. The measured LiDAR height is 0.446 m (A) and 0.430 m (C). A graph moved by 500 m finds none.
+*   **Only the sweep deletes incoming objects.** A trigger, `app.map_imports_end_cleanup`, copies an ended import's incoming key into a new column, `cleanup_pending`, on every path that ends it: commit, failure, `api`'s cancel and the sweep. The sweep returns every pending key, at most 500 a tick, deletes the objects after its commit, and hands the deleted ones back to `app.map_imports_cleaned`, which clears them. A failed delete is handed out again on the next tick. §2 step 5.4 had the job delete the object after the commit; one deleter is simpler, and `api`'s cancel needed it anyway.
+*   **`app.map_import_fail(p_import, p_reason, p_detail)`** is a new invoker function. It fails a verifying import with its reason and writes the failed outcome row, as `app.map_import_commit` does for a site check. It returns false, and changes nothing, for an import that has already ended.
+*   **The sweep reads each job's state through `app.job_state`,** in the tenant it is visiting. ADR-0051 lets only the job functions read the slot table, and the catalog test checks it. A dead job ends its import as `failed`, with `processing_error`, or with `expired` when the job's `dead_reason` is `expired`.
+*   **`map_imports.job_id`** is set by `POST …/uploaded`. The job carries `{importId, requestedBy}`, with the unique key `map-import:<importId>`. The route is registered after the cancel route, so the audit-coverage drivers, which share one database and run in registration order, free site 2 before the upload driver records there.
+*   **A retry of an ended import only completes the job.** A result transaction that runs only `app.job_complete` still writes, so an `Audited` queue's audit check would refuse it. F-20a's `JobContext` gains `complete_only()`, the attempt's result transaction with nothing but `app.job_complete`, exempt as job bookkeeping.
+*   **The import's failure reasons:**
+    *   a missing incoming object is `upload_mismatch`;
+    *   the SHA-256 and the size are compared before a parse refusal counts, so a corrupted upload is always `upload_mismatch`;
+    *   a cloud whose point count differs from the browser's declaration is `pcd_invalid`;
+    *   any other error (object storage, the database) raises, and the queue retries.
+*   **The grid:**
+    *   the image covers the cloud's x/y extent;
+    *   a coarse cell's cluster height is its lowest point;
+    *   a seed cell with no cluster near its seed keeps the seed's height;
+    *   the seeds come from the newest version on the base;
+    *   the job is `maps/grid_job.py`, beside the algorithm in `maps/grid.py`.
+*   **The worker's counters are event lines:** `maps.import.committed`, `maps.import.failed` (with its reason), `maps.grid.ready` (with `duration_ms`) and `maps.grid.failed`, one per outcome. There is no aggregated counter.
+*   **`MAP_SENSOR_HEIGHT_M`** is optional and checked to be 0.05–3.0 m.
+*   **Dependencies:** numpy 2.5.5, Pillow 13.0.0 and scipy 1.18.1, resolved with a cut-off of 2026-12-08, so each is at least two weeks old.
+*   **The TypeScript database tests of the worker's functions pass the fixture exemption.** The TypeScript entry point's audit check counts only queued entries, while the worker's Python check also counts the rows these functions append. The tests read the audit rows directly, and the stack test runs the real worker.
+*   **`test:maps`:**
+    *   it sends `x-hf-context: tenant:<id>` as the console does;
+    *   `maps-test` carries the Keycloak settings `api-test` has;
+    *   the Nginx certificate now names `nginx`. On an existing dev checkout, delete `deploy/compose/certs/nginx/tls.*` so `dev-certs.sh` reissues it.
+
+    It covers fixtures A and C, C with its header on the same cloud (a new version, no upload), a corrupted upload, the retry of a committed import's job, `map_on_other_site` at commit, and a graph file of almost 4 MiB through Nginx.

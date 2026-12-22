@@ -357,6 +357,8 @@ jobs:
         run: pnpm test:link
       - name: Ingest stack tests (F-12)
         run: pnpm test:ingest
+      - name: Map import stack tests (F-13)
+        run: pnpm test:maps
       - name: The shim's environment
         working-directory: edge/shim
         run: |

@@ -64,3 +64,11 @@ def test_test_hooks_and_level() -> None:
         load({**SECRETS, "WORKER_TEST_HOOKS": "yes"})
     with pytest.raises(ConfigError):
         load({**SECRETS, "LOG_LEVEL": "loud"})
+
+
+def test_the_map_sensor_height_is_optional_and_checked() -> None:
+    assert load(SECRETS).map_sensor_height_m is None
+    assert load({**SECRETS, "MAP_SENSOR_HEIGHT_M": "0.45"}).map_sensor_height_m == 0.45
+    for bad in ("high", "0", "5"):
+        with pytest.raises(ConfigError, match="MAP_SENSOR_HEIGHT_M"):
+            load({**SECRETS, "MAP_SENSOR_HEIGHT_M": bad})

@@ -33,6 +33,9 @@ def test_the_registry_has_cleanup_and_stats_with_their_intervals(
         ("jobs.cleanup", 30, 20),
         ("jobs.stats", 60, 20),
     }
+    # The imports sweep (F-13) deletes objects, so it runs only with a store.
+    with_store = loops.build_loops(create_logger("worker", io.StringIO()), object())  # type: ignore[arg-type]
+    assert [lp.name for lp in with_store] == ["jobs.cleanup", "jobs.stats", "maps.imports_sweep"]
 
 
 def test_cleanup_logs_one_dead_line_per_job(monkeypatch: pytest.MonkeyPatch) -> None:

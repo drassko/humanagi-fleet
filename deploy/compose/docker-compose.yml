@@ -338,6 +338,9 @@ services:
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       WORKER_STOP_GRACE_S: "30"
       WORKER_TEST_HOOKS: "0"
+      # The A2-W LiDAR's height in metres, to cross-check each map's grid
+      # (F-13 §8); optional, no default (input 4).
+      MAP_SENSOR_HEIGHT_M: ${MAP_SENSOR_HEIGHT_M:-}
     # Optional limits; unset means none.
     cpus: ${WORKER_CPUS:-0}
     mem_limit: ${WORKER_MEM_LIMIT:-0}
@@ -686,6 +689,52 @@ services:
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required}
     volumes:
       - ./certs/worker-pytest:/etc/humanagi/tls:ro
+    networks: [internal]
+
+  # The map import stack tests (F-13 plan P4, `pnpm test:maps`): the console's
+  # calls through Nginx with a real session and a real signed PUT, and the
+  # worker's jobs. Tools profile only; never part of an install.
+  maps-test:
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+      target: maps-test
+    image: humanagi/maps-test:dev
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      CA_FILE: /etc/humanagi/tls/ca.pem
+      OIDC_INTERNAL_URL: https://keycloak:8443/auth
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN is required}
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:?KEYCLOAK_ADMIN_USER is required}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      KEYCLOAK_REALM_ADMIN_CLIENT_SECRET: ${KEYCLOAK_REALM_ADMIN_CLIENT_SECRET:?KEYCLOAK_REALM_ADMIN_CLIENT_SECRET is required}
+      KEYCLOAK_CONSOLE_CLIENT_SECRET: ${KEYCLOAK_CONSOLE_CLIENT_SECRET:?KEYCLOAK_CONSOLE_CLIENT_SECRET is required}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:?KEYCLOAK_PROVISIONER_CLIENT_SECRET is required}
+      AUTH_COOKIE_KEY: ${AUTH_COOKIE_KEY:?AUTH_COOKIE_KEY is required}
+      TEST_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      MAPS_BASE_URL: https://nginx
+    volumes:
+      - ./certs/maps-test:/etc/humanagi/tls:ro
     networks: [internal]
 
   # The worker stack tests (F-20a item 60, `pnpm test:worker`): jobs added as

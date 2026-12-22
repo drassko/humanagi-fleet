@@ -1782,6 +1782,11 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 *   **CUJ 6 also checks the stats line,** because the restart starts the stats loop at once, so Goal 8 needs no separate wait.
 *   **`pnpm test:worker`** builds `worker-pytest` and `worker-test`, then runs them in that order, as item 60 says. CI runs them as two steps of the `compose-stack` job.
 
+### Note from F-13 P4 (2026-12-23)
+
+*   **`JobContext.complete_only()`.** A handler whose work is already done, such as a retry of an import that already committed, completes the job with a result transaction that runs only `app.job_complete`. It is exempt as job bookkeeping, as extend, fail and release are. Without it, an `Audited` queue's audit check would refuse the completion, because `app.job_complete` writes. It counts as the attempt's one result transaction (§9).
+*   **The supervisor's storage client** now serves the first loop that deletes objects, `maps.imports_sweep` (§7).
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

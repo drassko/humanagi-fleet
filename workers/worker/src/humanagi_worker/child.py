@@ -20,7 +20,14 @@ from logging import ERROR
 from multiprocessing.connection import Connection
 from typing import Any, TypeVar
 
-from humanagi_db import ClaimedJob, JobClient, TenantDb, TenantQuery, connect_pool
+from humanagi_db import (
+    JOB_BOOKKEEPING,
+    ClaimedJob,
+    JobClient,
+    TenantDb,
+    TenantQuery,
+    connect_pool,
+)
 
 from humanagi_worker.config import Config
 from humanagi_worker.handlers.registry import Audited, Handler, PermanentFailure, Registry
@@ -73,6 +80,23 @@ class JobContext:
     def read_tx(self, fn: Callable[[TenantQuery], T]) -> T:
         """A read-only transaction in the job's tenant; a write raises ReadOnlyViolated."""
         return self._db.tx(self.claim.context(), fn, read_only=True)
+
+    def complete_only(self) -> None:
+        """Completes the job and writes nothing else: its work is already done (a retry).
+
+        Job bookkeeping, exempt from the audit check as extend, fail and
+        release are (ADR-0051); it counts as the attempt's result transaction.
+        """
+        if self.result_started:
+            raise RuntimeError("result_tx runs at most once per attempt")
+        self.result_started = True
+        self._notify(ENTERING_RESULT)
+        self._db.tx(
+            self.claim.context(),
+            lambda q: self._client.complete(q, self.claim),
+            audit_exempt=JOB_BOOKKEEPING,
+        )
+        self.result_committed = True
 
     def result_tx(self, fn: Callable[[TenantQuery], T]) -> T:
         """The attempt's one result transaction: completes the job and writes `fn`'s results."""
@@ -155,7 +179,7 @@ def main(claim: ClaimedJob, conn: Connection, config: Config) -> None:
 
         report = run_job(
             claim,
-            build_registry(config.test_hooks),
+            build_registry(config.test_hooks, config.map_sensor_height_m),
             TenantDb(pool),
             JobClient(pool),
             ObjectStore.from_config(config),

@@ -35,6 +35,8 @@ class Config:
     stop_grace_s: float
     log_level: str
     test_hooks: bool
+    map_sensor_height_m: float | None = None
+    """The A2-W LiDAR's height, to cross-check each map's measured one (F-13 §8); optional."""
 
     @property
     def ca_file(self) -> Path:
@@ -93,4 +95,18 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         stop_grace_s=float(_int(env, "WORKER_STOP_GRACE_S", 30, 1, 600)),
         log_level=log_level,
         test_hooks=hooks == "1",
+        map_sensor_height_m=_height(env),
     )
+
+
+def _height(env: Mapping[str, str]) -> float | None:
+    raw = env.get("MAP_SENSOR_HEIGHT_M", "")
+    if raw == "":
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigError("MAP_SENSOR_HEIGHT_M must be a number of metres") from None
+    if not 0.05 <= value <= 3.0:
+        raise ConfigError("MAP_SENSOR_HEIGHT_M must be from 0.05 to 3.0")
+    return value

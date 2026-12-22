@@ -21,7 +21,8 @@
     "openapi:update": "UPDATE_OPENAPI=1 vitest run src/openapi.test.ts",
     "test:link": "vitest run --config vitest.link.config.ts",
     "test:ingest": "vitest run --config vitest.ingest.config.ts",
-    "test:worker": "vitest run --config vitest.worker.config.ts"
+    "test:worker": "vitest run --config vitest.worker.config.ts",
+    "test:maps": "vitest run --config vitest.maps.config.ts"
   },
   "devDependencies": {
     "@humanagi/robot-link": "workspace:*",

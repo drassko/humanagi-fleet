@@ -8399,6 +8399,99 @@
         }
       }
     },
+    "/v1/sites/{siteId}/map-imports/{importId}/uploaded": {
+      "post": {
+        "summary": "Report a map import's upload and start its verification (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "importId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "importId",
+                    "state"
+                  ],
+                  "properties": {
+                    "importId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "awaiting_upload"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "verifying"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "committed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sites/{siteId}/maps": {
       "get": {
         "summary": "A site's maps, the current one first, with their versions (F-13)",

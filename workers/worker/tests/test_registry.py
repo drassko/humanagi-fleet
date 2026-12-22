@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from humanagi_worker.handlers import PRODUCT_HANDLERS, build_registry
+from humanagi_worker.handlers import build_registry, product_handlers
 from humanagi_worker.handlers.registry import Audited, AuditNone, Handler, Registry
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -40,8 +40,11 @@ def test_audit_none_needs_a_reason() -> None:
 
 
 def test_the_test_queues_register_only_with_the_flag() -> None:
-    assert build_registry(test_hooks=False).queues == sorted(h.queue for h in PRODUCT_HANDLERS)
+    assert build_registry(test_hooks=False).queues == sorted(h.queue for h in product_handlers())
+    assert build_registry(test_hooks=False).queues == ["map.grid", "map.import"]
     assert build_registry(test_hooks=True).queues == [
+        "map.grid",
+        "map.import",
         "test.echo",
         "test.fail",
         "test.slow",
@@ -51,7 +54,16 @@ def test_the_test_queues_register_only_with_the_flag() -> None:
 
 def test_the_test_queues_are_exempt_as_test_queues() -> None:
     for handler in build_registry(test_hooks=True).handlers():
-        assert handler.audit == AuditNone("test queue")
+        if handler.queue.startswith("test."):
+            assert handler.audit == AuditNone("test queue")
+
+
+def test_the_map_queues_declare_their_audit() -> None:
+    registry = build_registry(test_hooks=False)
+    imp, grid = registry.get("map.import"), registry.get("map.grid")
+    assert imp is not None and grid is not None
+    assert imp.audit == Audited("maps.import.requested", "map_import", ("succeeded", "failed"))
+    assert grid.audit == AuditNone("derived display data")
 
 
 def test_every_declared_audit_action_matches_actions_json() -> None:

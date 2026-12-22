@@ -9,6 +9,6 @@ from __future__ import annotations
 
 from typing import Literal, get_args
 
-QueueName = Literal["test.echo", "test.fail", "test.slow", "test.spin"]
+QueueName = Literal["map.grid", "map.import", "test.echo", "test.fail", "test.slow", "test.spin"]
 
 QUEUE_NAMES: tuple[QueueName, ...] = get_args(QueueName)

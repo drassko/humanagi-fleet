@@ -184,3 +184,24 @@ def test_errors_are_cut_to_2000_characters(length: int) -> None:
 
     report, _, _ = run(boom)
     assert len(report.error) == min(length, 2000)
+
+
+def test_complete_only_completes_the_job_as_bookkeeping_and_counts_as_the_result() -> None:
+    def retry(job: JobContext) -> None:
+        job.complete_only()
+
+    report, db, notes = run(retry, Audited("maps.import.requested", "map_import", ("succeeded",)))
+    assert report == child.Report(child.COMPLETED)
+    assert db.txs[1] == {"audit_exempt": "job bookkeeping"}
+    assert db.calls[-3:] == ["BEGIN", "complete", "COMMIT"]
+    assert notes == [child.ENTERING_RESULT]
+
+
+def test_complete_only_after_a_result_is_refused() -> None:
+    def twice(job: JobContext) -> None:
+        job.complete_only()
+        job.complete_only()
+
+    report, _, _ = run(twice)
+    # The first completion committed; the misuse is logged and the job stays completed.
+    assert report.outcome == child.COMPLETED

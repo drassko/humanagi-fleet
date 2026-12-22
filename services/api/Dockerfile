@@ -51,6 +51,11 @@ RUN apk add --no-cache docker-cli
 ENV COREPACK_ENABLE_NETWORK=0
 CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:worker"]
 
+# The map import stack tests (F-13 plan P4): the browser's calls through Nginx.
+FROM install AS maps-test
+ENV COREPACK_ENABLE_NETWORK=0
+CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:maps"]
+
 FROM install AS deploy
 # --legacy: pnpm 10's default deploy needs injectWorkspacePackages, which would
 # also stop local edits to packages/shared from reaching services/api in dev.

@@ -101,6 +101,12 @@ export const ImportSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** The answer to POST …/uploaded: the import's state after the call. */
+export const UploadedSchema = Type.Object(
+  { importId: Uuid, state: ImportStateName },
+  { additionalProperties: false },
+);
+
 export const MapListSchema = Type.Object(
   {
     currentMapId: NullableUuid,

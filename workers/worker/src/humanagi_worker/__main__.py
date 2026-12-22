@@ -13,6 +13,7 @@ from humanagi_worker.config import ConfigError, load
 from humanagi_worker.handlers import build_registry
 from humanagi_worker.logging import create_logger, event
 from humanagi_worker.loops import build_loops, tick_logger
+from humanagi_worker.storage import ObjectStore
 from humanagi_worker.supervisor import SpawnedChild, Supervisor
 
 
@@ -25,7 +26,7 @@ def main() -> int:
         )
         return 2
     log = create_logger("worker", level=config.log_level)
-    registry = build_registry(config.test_hooks)
+    registry = build_registry(config.test_hooks, config.map_sensor_height_m)
     # Two connections: one for claims and extends, one for the loops (§2).
     pool = connect_pool(
         host=config.db_host,
@@ -45,7 +46,9 @@ def main() -> int:
         concurrency=config.concurrency,
         stop_grace_s=config.stop_grace_s,
     )
-    loops = LoopRunner(pool, build_loops(log), tick_logger(log))
+    # The supervisor's storage client, for loops that delete objects (§7).
+    store = ObjectStore.from_config(config)
+    loops = LoopRunner(pool, build_loops(log, store), tick_logger(log))
 
     def on_signal(signum: int, frame: FrameType | None) -> None:
         event(log, "stop_requested", signal=signal.Signals(signum).name)

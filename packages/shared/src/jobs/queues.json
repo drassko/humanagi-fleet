@@ -1,4 +1,6 @@
 [
+  "map.grid",
+  "map.import",
   "test.echo",
   "test.fail",
   "test.slow",

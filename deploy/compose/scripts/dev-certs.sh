@@ -38,7 +38,8 @@ issue() {
   echo "dev-certs: issued $svc."
 }
 
-issue nginx "DNS:localhost,IP:127.0.0.1"
+# "nginx": the stack tests reach Nginx by its service name (F-13 plan P4).
+issue nginx "DNS:localhost,DNS:nginx,IP:127.0.0.1"
 issue postgres "DNS:postgres,DNS:localhost"
 issue keycloak "DNS:keycloak,DNS:localhost"
 issue objectstore "DNS:objectstore,DNS:localhost" rustfs_cert.pem rustfs_key.pem
@@ -50,7 +51,7 @@ issue console-dev "DNS:console-dev"
 # The isolation check's throwaway TLS 1.2 server (F-20a §12).
 issue tls12-probe "DNS:tls12-probe"
 # Clients only: trust the CA, no certificate of their own.
-for client in migrate db-provision api-test realm-provision provision robot-link robot-link-test dev-fleet ingest ingest-test worker worker-pytest worker-test objectstore-provision; do
+for client in migrate db-provision api-test realm-provision provision robot-link robot-link-test dev-fleet ingest ingest-test worker worker-pytest worker-test objectstore-provision maps-test; do
   mkdir -p "$certs/$client"
   cp "$ca/ca.pem" "$certs/$client/ca.pem"
 done

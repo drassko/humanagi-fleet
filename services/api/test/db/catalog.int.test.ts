@@ -21,8 +21,12 @@ const ROBOT_LINK_TABLES = "('robot_presence', 'commands', 'telemetry_samples')";
 const INGEST_TABLES =
   "('mission_runs', 'run_manifests', 'captures', 'run_skips', 'upload_files', 'upload_chunks', 'upload_refusals', 'analysis_ready', 'robots', 'sensor_attachments', 'sensor_platform_assignments')";
 
-/** Tenant tables the worker's tenant role reaches (F-20a): their policy also names humanagi_worker_rw. */
-const WORKER_TABLES = "('jobs')";
+/**
+ * Tenant tables the worker's tenant role reaches (F-20a; the map tables from
+ * F-13 P4): their policy also names humanagi_worker_rw.
+ */
+const WORKER_TABLES =
+  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids')";
 
 /**
  * Tables with a tenant_id that are not tenant tables: app.job_slots, ADR-0051's
@@ -152,11 +156,11 @@ async function findCatalogGaps(c: pg.Client): Promise<Gap[]> {
        CROSS JOIN LATERAL aclexplode(c.relacl) a
        WHERE a.grantee = 'humanagi_ingest_rw'::regrole AND t.relname NOT IN ${INGEST_TABLES}
        UNION ALL
-       SELECT 'app.' || t.relname, 'humanagi_worker_rw has ' || a.privilege_type || ' on a tenant table (F-20a grants none)'
+       SELECT 'app.' || t.relname, 'humanagi_worker_rw has ' || a.privilege_type || ' on a table outside its designed set'
        FROM (${TENANT_TABLES}) t
        JOIN pg_class c ON c.oid = t.oid
        CROSS JOIN LATERAL aclexplode(c.relacl) a
-       WHERE a.grantee = 'humanagi_worker_rw'::regrole`,
+       WHERE a.grantee = 'humanagi_worker_rw'::regrole AND t.relname NOT IN ${WORKER_TABLES}`,
       [],
     ],
     // SECURITY DEFINER functions: fixed search_path; owner neither superuser nor BYPASSRLS.
@@ -796,6 +800,8 @@ describe("catalog and roles", () => {
     );
     // api reads every map table, records and cancels imports, and (P5) makes
     // versions current; it never writes bases or grids, and nothing deletes.
+    // The worker (P4) reads every map table and writes what an import commit
+    // and a grid write; its UPDATE is limited to named columns (below).
     const writes: Record<string, string[]> = {
       map_bases: [],
       map_grids: [],
@@ -806,12 +812,67 @@ describe("catalog and roles", () => {
       route_nodes: ["INSERT"],
       site_maps: ["INSERT", "UPDATE"],
     };
+    const workerWrites: Record<string, string[]> = {
+      map_bases: ["INSERT"],
+      map_grids: ["INSERT"],
+      map_imports: [],
+      map_versions: ["INSERT"],
+      maps: ["INSERT"],
+      route_edges: ["INSERT"],
+      route_nodes: ["INSERT"],
+      site_maps: ["INSERT"],
+    };
     const expected = Object.keys(writes)
       .sort()
-      .flatMap((t) =>
-        [...(writes[t] ?? []), "SELECT"].sort().map((priv) => `${t}:humanagi_tenant_rw:${priv}`),
-      );
-    expect(result.rows.map((r) => r.grant)).toEqual(expected);
+      .flatMap((t) => [
+        ...[...(writes[t] ?? []), "SELECT"].sort().map((priv) => `${t}:humanagi_tenant_rw:${priv}`),
+        ...[...(workerWrites[t] ?? []), "SELECT"]
+          .sort()
+          .map((priv) => `${t}:humanagi_worker_rw:${priv}`),
+      ])
+      .sort();
+    expect(result.rows.map((r) => r.grant).sort()).toEqual(expected);
+    // The worker's UPDATE rights are column grants: exactly these columns (design §7).
+    const columns = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || '.' || att.attname AS grant
+       FROM pg_class c JOIN pg_attribute att ON att.attrelid = c.oid AND att.attnum > 0
+       CROSS JOIN LATERAL aclexplode(att.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND r.rolname = 'humanagi_worker_rw'
+         AND a.privilege_type = 'UPDATE'
+       ORDER BY 1`,
+    );
+    expect(columns.rows.map((r) => r.grant)).toEqual(
+      [
+        "map_grids.counts",
+        "map_grids.failure_reason",
+        "map_grids.height",
+        "map_grids.object_key",
+        "map_grids.origin_x",
+        "map_grids.origin_y",
+        "map_grids.params",
+        "map_grids.resolution_m",
+        "map_grids.state",
+        "map_grids.warnings",
+        "map_grids.width",
+        "map_imports.ended_at",
+        "map_imports.failure_detail",
+        "map_imports.failure_reason",
+        "map_imports.frame_params",
+        "map_imports.graph_bytes",
+        "map_imports.route_rows",
+        "map_imports.state",
+        "map_imports.version_id",
+        "maps.current_version_id",
+        "maps.replaced_at",
+        "maps.replaced_by_map_id",
+        "maps.robot_graph_id",
+        "maps.robot_graph_name",
+        "maps.robot_map_id",
+        "maps.robot_map_name",
+        "site_maps.current_map_id",
+        "site_maps.next_version",
+      ].sort(),
+    );
   });
 
   it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {
@@ -828,17 +889,43 @@ describe("catalog and roles", () => {
                    WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
        FROM pg_proc p
        WHERE p.pronamespace = 'app'::regnamespace
-         AND p.proname IN ('map_site_checks', 'map_import_commit', 'maps_append_only')
+         AND p.proname IN ('map_site_checks', 'map_import_commit', 'map_import_fail', 'maps_append_only',
+                           'map_imports_end_cleanup', 'map_imports_sweep', 'map_imports_cleaned')
        ORDER BY p.proname`,
     );
     expect(result.rows).toEqual([
-      // The worker gets it from P4, after F-20a creates its roles.
-      { proname: "map_import_commit", prosecdef: false, search_path: true, grantees: [] },
+      // P4: the worker commits and fails imports in the job's tenant.
+      {
+        proname: "map_import_commit",
+        prosecdef: false,
+        search_path: true,
+        grantees: ["humanagi_worker_rw"],
+      },
+      {
+        proname: "map_import_fail",
+        prosecdef: false,
+        search_path: true,
+        grantees: ["humanagi_worker_rw"],
+      },
+      // P4: the sweep loop, as the worker's login, across tenants (definers).
+      {
+        proname: "map_imports_cleaned",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_worker"],
+      },
+      { proname: "map_imports_end_cleanup", prosecdef: false, search_path: true, grantees: [] },
+      {
+        proname: "map_imports_sweep",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_worker"],
+      },
       {
         proname: "map_site_checks",
         prosecdef: false,
         search_path: true,
-        grantees: ["humanagi_tenant_rw"],
+        grantees: ["humanagi_tenant_rw", "humanagi_worker_rw"],
       },
       { proname: "maps_append_only", prosecdef: false, search_path: true, grantees: [] },
     ]);
