@@ -606,7 +606,7 @@ A queue is registered in `workers/worker/src/humanagi_worker/handlers/` with `Ha
     *   A one-shot `objectstore-provision` service (tools profile) runs RustFS's CLI `rc` (image `rustfs/rc@sha256:2efea3a709947d58b6d501aa62272dad09970de8225664875e7b3f733d558f43`, rc 0.1.40; Build notes, P1). Its `sh` script:
         1.  sets an alias with the root keys, read from the environment and never echoed;
         2.  creates the bucket if it is missing (`rc bucket create --ignore-existing`);
-        3.  adds or updates the user `humanagi-worker`;
+        3.  adds or updates the worker's user, whose name is its access key `RUSTFS_WORKER_ACCESS_KEY` (P4 build note);
         4.  creates the policy `humanagi-worker-maps`, which allows `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::${S3_BUCKET}/t/*/sites/*/maps/*` and nothing else;
         5.  attaches the policy to the user.
 
@@ -1559,9 +1559,9 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
     *   **The script** (`sh`, `set -eu`), in order:
         1.  the alias `root` comes from `RC_HOST_root`, built from the root keys in the environment and never echoed;
         2.  `rc bucket create root/${S3_BUCKET} --ignore-existing`;
-        3.  `rc admin user add root humanagi-worker --secret-from-env …`, or `rc admin user passwd` when the user exists;
-        4.  `rc admin policy create root humanagi-worker-maps <file>`, after `rc admin policy rm` of an existing one;
-        5.  `rc admin policy attach root humanagi-worker-maps --user humanagi-worker`.
+        3.  `rc admin user add root "$RUSTFS_WORKER_ACCESS_KEY" --secret-from-env RUSTFS_WORKER_SECRET_KEY`, which also sets the secret of an existing user (P4 build note);
+        4.  `rc admin policy create root humanagi-worker-maps <file>`, which replaces an existing one;
+        5.  `rc admin policy attach root humanagi-worker-maps --user "$RUSTFS_WORKER_ACCESS_KEY"`; when the policy is already attached, `rc admin user info` confirms it.
 
         It prints only "worker user ready", or the step that failed. Running it again changes nothing.
 
@@ -1733,6 +1733,42 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 *   **Loops.** `Loop.run` receives a login connection. A tick past `timeout_s` has its query cancelled (`cancel_safe`) and is logged as `failed`. Missed intervals are skipped, not run in a burst. `app.job_stats` returns no rows when its lock is held, so a skipped stats tick logs as `ran` with no queue lines.
 *   **Pinned:** psycopg 3.3.10 (binary) and psycopg-pool 3.3.4. Pool connections are checked at checkout (`ConnectionPool.check_connection`), so a connection lost while idle is replaced rather than handed to a job.
 *   **Tests:** 112 unit tests with a fake connection; no database. The database tests are P4's `tests_db`.
+
+### P4 (2026-12-22)
+
+*   **Verified on the dev stack.**
+    *   The worker starts healthy, and both loops tick.
+    *   A `test.echo` job completed. A permanent `test.fail` became dead (`permanent`) with one error-level `dead` line.
+    *   `docker stop` during a 60 s `test.spin` released the job after the 30 s grace, with the slot back in `queued` and its attempt refunded (CUJ 5).
+    *   `check-isolation.sh` passes, with five new checks: no route out, TLS 1.3 to postgres, TLS 1.2 refused by the storage client, the storage key limited to maps, and no published ports.
+    *   As a sanity check, `tlsprobe` against object storage, which offers TLS 1.3, returns 1, so the probe tells the cases apart.
+    *   `worker-pytest` passes 16 tests, and `pnpm test:db` still passes 683.
+*   **The storage user is named by its access key.** In RustFS, as in MinIO, a user's name is its access key, so the user is `RUSTFS_WORKER_ACCESS_KEY`, not `humanagi-worker`. rc 0.1.40 has no `user passwd`:
+    *   `user add` on an existing user sets its secret;
+    *   `policy create` replaces an existing policy;
+    *   an attach that is refused because the policy is already attached is accepted after `user info` shows the policy.
+
+    Running the step twice was checked. §10 and item 50 are updated.
+*   **The harness table belongs to `humanagi_owner`.** The catalog test requires everything in `app` to belong to `humanagi_owner`. The first run of `tests_db` created `app.zz_test_job_results` as the superuser, and `pnpm test:db` then reported it. The harness now sets the owner after `CREATE TABLE IF NOT EXISTS`, and writes the policy as `tenant_id = (SELECT app.current_tenant())`. **P5's stack-test setup (item 59) must do the same.**
+*   **Health counts progress, not only claims and extends.** Each slot thread records progress on every pass of its loop: a successful claim, or every 0.2 s while it supervises a child. Extends come only every 100 s, so counting them alone would mark a long job unhealthy, contrary to §2. A claim that raises (the database is down) does not count, so the worker turns unhealthy while it cannot claim. The heartbeat requires every slot to have progressed within 15 s.
+*   **`retry_scheduled` has no `run_after`.** `app.job_fail` returns nothing (P2). The line carries `last_error` and `duration_ms`. The time can be read from `app.job_slots`.
+*   **Supervisor details beyond §2:**
+    *   a stale extend before "entering result" logs `lease_lost` and stops the child, with neither `fail` nor `release`, because the job is another worker's;
+    *   an error raised after the result transaction committed is logged as `after_result_failed`, and the job stays completed;
+    *   a child that exits 0 without a report counts as a crash.
+
+    Further event lines: `started`, `stop_requested`, `stopped`, `claim_failed`, `extend_failed`, `fail_failed`, `release_failed`, `heartbeat_failed` and `loop_tick`.
+*   **`Audited(action, target_kind, stages)`** carries the spec that `TenantDb.tx` needs (P3 note). `test_registry.py` checks it against `actions.json`.
+*   **Compose:**
+    *   `cpus` and `mem_limit` read `WORKER_CPUS` and `WORKER_MEM_LIMIT`, with a default of `0`, meaning no limit, because Compose can't leave a key out conditionally;
+    *   `.env.example` adds `WORKER_CONCURRENCY`;
+    *   `worker-pytest` depends on postgres only, because the database tests don't use the running worker.
+*   **Image:**
+    *   the runtime stage copies only the two `src` folders and the virtual environment;
+    *   `UV_PYTHON_DOWNLOADS=never` keeps the image's own Python;
+    *   Python caches are added to `.dockerignore`.
+*   **`tests_db` gives each test its own queue** (`dbtest.p<hex>`), so a claim never sees another test's job. It also checks that PostgreSQL refuses two commands in a prepared statement, the second guard of P3.
+*   **Tests:** 84 worker unit tests, including the 8 logging tests kept from `test_smoke.py`.
 
 --------------------------------------------------------------------------------
 

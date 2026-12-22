@@ -14,7 +14,10 @@ import uuid
 from collections.abc import Mapping, MutableMapping
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
+
+if TYPE_CHECKING:
+    from humanagi_db import ClaimedJob
 
 # A key is redacted when its lower-cased name contains any of these fragments,
 # so "Authorization", "access_token", "client_secret" and "x-api-key" are covered.
@@ -29,7 +32,17 @@ SECRET_KEY_PARTS = (
     "api-key",
     "apikey",
 )
-CONTEXT_KEYS = ("request_id", "correlation_id", "tenant_id", "robot_id")
+# job_id, queue, attempt and loop: the worker's jobs and loops (F-20a).
+CONTEXT_KEYS = (
+    "request_id",
+    "correlation_id",
+    "tenant_id",
+    "robot_id",
+    "job_id",
+    "queue",
+    "attempt",
+    "loop",
+)
 # Keys the formatter writes itself; a payload field with one of these names is
 # written as "field_<name>" so it cannot replace them.
 RESERVED_KEYS = frozenset({"time", "level", "service", "message", "exception", *CONTEXT_KEYS})
@@ -105,13 +118,15 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(line, default=str)
 
 
-def create_logger(service: str, stream: TextIO | None = None) -> logging.Logger:
+def create_logger(
+    service: str, stream: TextIO | None = None, level: str = "info"
+) -> logging.Logger:
     logger = logging.getLogger(f"humanagi.{service}")
     logger.handlers.clear()
     handler = logging.StreamHandler(stream or sys.stdout)
     handler.setFormatter(JsonFormatter(service))
     logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
+    logger.setLevel(level.upper())
     logger.propagate = False
     return logger
 
@@ -135,8 +150,36 @@ class JobLogger(logging.LoggerAdapter[logging.Logger]):
         return msg, kwargs
 
 
-def bind_job(logger: logging.Logger, payload: Mapping[str, Any]) -> JobLogger:
-    """A logger that carries the job payload's context on every line."""
-    context = {key: payload[key] for key in CONTEXT_KEYS if payload.get(key) is not None}
-    context["correlation_id"] = correlation_id(payload.get("correlation_id"))
-    return JobLogger(logger, context)
+def bind_job(logger: logging.Logger, job: ClaimedJob) -> JobLogger:
+    """A logger that carries the claimed job's context on every line (F-20a §11).
+
+    The correlation ID comes from the claim, never from the payload, and the
+    payload itself is never logged.
+    """
+    return JobLogger(
+        logger,
+        {
+            "job_id": job.job_id,
+            "queue": job.queue,
+            "attempt": job.attempt,
+            "tenant_id": job.tenant_id,
+            "correlation_id": job.correlation_id,
+        },
+    )
+
+
+def bind_loop(logger: logging.Logger, loop: str) -> JobLogger:
+    """A logger that carries a loop's name on every line."""
+    return JobLogger(logger, {"loop": loop})
+
+
+def event(
+    log: logging.Logger | JobLogger, name: str, level: int = logging.INFO, **fields: Any
+) -> None:
+    """One event line: the message and the `event` field are both `name`.
+
+    Fields named like a context key (job_id, tenant_id, queue, …) are written
+    as those keys; a bound logger's own context wins over them.
+    """
+    context = {key: fields.pop(key) for key in list(fields) if key in CONTEXT_KEYS}
+    log.log(level, name, extra={**context, "fields": {"event": name, **fields}})

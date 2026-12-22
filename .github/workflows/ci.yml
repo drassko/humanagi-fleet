@@ -299,7 +299,7 @@ jobs:
   # Docker Desktop cannot prove nginx has no route out; this job does.
   compose-stack:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: deploy/compose
@@ -315,6 +315,10 @@ jobs:
         run: >
           docker compose -f docker-compose.yml -f docker-compose.dev.yml build api-test &&
           docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm api-test
+      - name: Worker database tests (F-20a)
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml build worker-pytest &&
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker-pytest
       - name: Logs on failure
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color --tail 100

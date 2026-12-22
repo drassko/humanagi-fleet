@@ -18,7 +18,7 @@ bash scripts/dev-robot-ca.sh ingest "$robot_hostname"
 bash scripts/dev-robot-ca.sh probe-client
 compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 "${compose[@]}" pull --quiet --ignore-buildable
-"${compose[@]}" build api robot-link ingest nginx console-dev
+"${compose[@]}" build api robot-link ingest worker nginx console-dev
 # The 120 s budget starts here: image pulls and builds are excluded.
 started=$(date +%s)
 # Migrations and role provisioning are explicit steps (F-03, T6). Each starts
@@ -26,6 +26,8 @@ started=$(date +%s)
 # the step's output.
 "${compose[@]}" run --rm migrate up
 "${compose[@]}" run --rm db-provision
+# The worker's storage key (F-20a §10): before `up`, so the worker has it when it starts.
+"${compose[@]}" run --rm objectstore-provision
 "${compose[@]}" up -d
 bash scripts/wait-healthy.sh 120 "$started"
 # The realm script (F-04, Technical Plan §7). Exit 3: the volumes hold the old

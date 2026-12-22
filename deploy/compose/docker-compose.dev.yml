@@ -86,6 +86,21 @@ services:
       - ../../packages/robot-identity/src:/app/node_modules/@humanagi/robot-identity/src:ro
       - ingest-fault:/run/ingest-fault:ro
 
+  # The worker (F-20a) with its source and humanagi_db's mounted read-only and
+  # the test queues on. Edits take effect after `docker compose restart worker`.
+  worker:
+    environment:
+      WORKER_TEST_HOOKS: "1"
+    volumes:
+      - ../../workers/worker/src:/app/workers/worker/src:ro
+      - ../../packages/db/python/src:/app/packages/db/python/src:ro
+
+  worker-pytest:
+    volumes:
+      - ../../workers/worker/src:/app/workers/worker/src:ro
+      - ../../packages/db/python/src:/app/packages/db/python/src:ro
+      - ../../packages/db/python/tests_db:/app/packages/db/python/tests_db:ro
+
   # Plain Nginx with the configuration mounted from the repository: an edit needs
   # only `docker compose restart nginx`. Its own tag, so it never replaces the
   # production image built as humanagi/nginx:dev (F-02).

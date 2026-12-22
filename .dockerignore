@@ -20,3 +20,8 @@ egm_lite_checklist.md
 **/.venv
 packages/proto/gen
 packages/proto/python/src
+# Python caches (F-20a): never part of an image.
+**/__pycache__
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache

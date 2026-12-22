@@ -47,8 +47,10 @@ issue api "DNS:api"
 issue api "DNS:api" client.pem client.key clientAuth
 issue provision-broker "DNS:provision-broker"
 issue console-dev "DNS:console-dev"
+# The isolation check's throwaway TLS 1.2 server (F-20a §12).
+issue tls12-probe "DNS:tls12-probe"
 # Clients only: trust the CA, no certificate of their own.
-for client in migrate db-provision api-test realm-provision provision robot-link robot-link-test dev-fleet ingest ingest-test; do
+for client in migrate db-provision api-test realm-provision provision robot-link robot-link-test dev-fleet ingest ingest-test worker worker-pytest worker-test objectstore-provision; do
   mkdir -p "$certs/$client"
   cp "$ca/ca.pem" "$certs/$client/ca.pem"
 done

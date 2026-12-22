@@ -305,6 +305,54 @@ services:
     stop_grace_period: 10s
     networks: [internal, robot-edge]
 
+  # The worker (F-20a Technical Plan §2): runs queued jobs and timed loops.
+  # On `internal` only, which has no route out (ADR-0028); no published port.
+  # The database login humanagi_worker may only switch to humanagi_worker_rw
+  # and call the job functions (ADR-0051); its storage key reaches map files
+  # only (objectstore-provision).
+  worker:
+    build:
+      context: ../..
+      dockerfile: workers/worker/Dockerfile
+      target: runtime
+    image: humanagi/worker:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+    environment:
+      LOG_LEVEL: info
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      DB_USER: humanagi_worker
+      DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required}
+      TLS_DIR: /etc/humanagi/tls
+      S3_ENDPOINT: https://objectstore:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: humanagi
+      S3_ACCESS_KEY: ${RUSTFS_WORKER_ACCESS_KEY:?RUSTFS_WORKER_ACCESS_KEY is required}
+      S3_SECRET_KEY: ${RUSTFS_WORKER_SECRET_KEY:?RUSTFS_WORKER_SECRET_KEY is required}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WORKER_STOP_GRACE_S: "30"
+      WORKER_TEST_HOOKS: "0"
+    # Optional limits; unset means none.
+    cpus: ${WORKER_CPUS:-0}
+    mem_limit: ${WORKER_MEM_LIMIT:-0}
+    volumes:
+      - ./certs/worker:/etc/humanagi/tls:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "humanagi_worker.health"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    # The supervisor waits up to WORKER_STOP_GRACE_S (30 s) for running jobs,
+    # then releases them; Docker's SIGKILL comes only if it hangs.
+    stop_grace_period: 40s
+    networks: [internal]
+
   # The provisioning broker (F-31 Technical Plan §3, ADR-0034 amendment): holds
   # the provisioning secret and serves the six invitee verbs to api only, over
   # mutual TLS 1.3. No published port; on the `provision` network only, where
@@ -614,6 +662,52 @@ services:
       S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
     volumes:
       - ./certs/api-test:/etc/humanagi/tls:ro
+    networks: [internal]
+
+  # humanagi_db's database tests (F-20a item 37), run as the worker's login
+  # against the running database: `pnpm test:worker` and CI.
+  worker-pytest:
+    build:
+      context: ../..
+      dockerfile: workers/worker/Dockerfile
+      target: test
+    image: humanagi/worker-pytest:dev
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      CA_FILE: /etc/humanagi/tls/ca.pem
+      TEST_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required}
+    volumes:
+      - ./certs/worker-pytest:/etc/humanagi/tls:ro
+    networks: [internal]
+
+  # The worker's storage key (F-20a Technical Plan §10, ADR-0051): a user whose
+  # policy reaches t/*/sites/*/maps/* only, created with RustFS's CLI (rc). A
+  # one-shot step of `pnpm dev`, and of `humanagi install` and `upgrade` (F-29).
+  objectstore-provision:
+    image: rustfs/rc@sha256:2efea3a709947d58b6d501aa62272dad09970de8225664875e7b3f733d558f43 # rc 0.1.40
+    profiles: [tools]
+    depends_on:
+      objectstore:
+        condition: service_healthy
+    entrypoint: ["sh", "/provision/provision-worker-user.sh"]
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
+      RUSTFS_WORKER_ACCESS_KEY: ${RUSTFS_WORKER_ACCESS_KEY:?RUSTFS_WORKER_ACCESS_KEY is required}
+      RUSTFS_WORKER_SECRET_KEY: ${RUSTFS_WORKER_SECRET_KEY:?RUSTFS_WORKER_SECRET_KEY is required}
+      S3_BUCKET: humanagi
+      SSL_CERT_FILE: /etc/humanagi/tls/ca.pem
+    volumes:
+      - ./objectstore:/provision:ro
+      - ./certs/objectstore-provision:/etc/humanagi/tls:ro
     networks: [internal]
 
 networks:

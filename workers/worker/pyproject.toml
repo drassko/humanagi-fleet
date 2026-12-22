@@ -1,9 +1,12 @@
 [project]
 name = "humanagi-worker"
 version = "0.0.0"
-description = "HumanAGI Fleet worker (skeleton; built in its backlog item)"
+description = "HumanAGI Fleet worker: runs queued jobs and timed loops (F-20a)"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = ["humanagi-db", "minio==7.2.20", "urllib3==2.8.1"]
+
+[tool.uv.sources]
+humanagi-db = { path = "../../packages/db/python", editable = true }
 
 [dependency-groups]
 dev = ["mypy==2.4.1", "pytest==9.2.0", "ruff==0.17.7"]

@@ -26,6 +26,10 @@
 # certificate (deploy/compose/certs/probe-client, from dev-robot-ca.sh
 # probe-client), has no route out, and reaches PostgreSQL over TLS 1.3.
 #
+# The worker (F-20a §12) has no route out and publishes no port, reaches
+# postgres over TLS 1.3, its storage client refuses TLS 1.2 (a throwaway
+# TLS-1.2-only server, tls12-probe), and its storage key reaches map files only.
+#
 # Known, recorded exceptions (reported, not failed):
 #   - nginx, robot-link and ingest reach the internet on Docker Desktop, which ignores
 #     the edge and robot-edge networks' masquerade setting (ADR-0025). On Linux
@@ -106,13 +110,14 @@ consoledev=$(id_of console-dev)
 broker=$(id_of provision-broker)
 link=$(id_of robot-link)
 ingest=$(id_of ingest)
+worker=$(id_of worker)
 
 desktop=false
 docker info --format '{{.OperatingSystem}}' | grep -qi 'docker desktop' && desktop=true
 
 echo "== Outbound access (ADR-0028), probing $outside"
-for svc in postgres objectstore nginx api console-dev provision-broker robot-link ingest; do
-  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; provision-broker) id=$broker ;; robot-link) id=$link ;; ingest) id=$ingest ;; esac
+for svc in postgres objectstore nginx api console-dev provision-broker robot-link ingest worker; do
+  case $svc in postgres) id=$pg ;; objectstore) id=$store ;; nginx) id=$nginx ;; api) id=$api ;; console-dev) id=$consoledev ;; provision-broker) id=$broker ;; robot-link) id=$link ;; ingest) id=$ingest ;; worker) id=$worker ;; esac
   probe "$id" "$outside"
   if [ "$CODE" = 000 ]; then
     pass "$svc has no route out"
@@ -317,6 +322,41 @@ for target in robot-link:8443:humanagi_robot_link ingest:8444:humanagi_ingest; d
     || fail "$svc's postgres connections use '${out}'; expected TLSv1.3"
 done
 
+# The worker (F-20a §12): postgres over TLS 1.3, the storage client refuses
+# TLS 1.2, and the storage key reaches map files only. Exit 2 from a probe
+# means it could not run, which counts as broken, never as a pass.
+ssl_sql="select string_agg(distinct coalesce(s.version, 'none'), ',') from pg_stat_ssl s join pg_stat_activity a on a.pid = s.pid where a.usename = 'humanagi_worker'"
+out=$(docker exec -e Q="$ssl_sql" "$pg" sh -c 'psql -U postgres -d "$POSTGRES_DB" -tA -c "$Q"' 2>&1 || true)
+[ "$out" = TLSv1.3 ] && pass "worker reaches postgres over TLS 1.3 only" \
+  || fail "worker's postgres connections use '${out}'; expected TLSv1.3"
+tls12_image=alpine/openssl@sha256:72ac6c059a033219aa3360ed623af5f77e875f03e8ed652c6a122b40c940e272
+tls12_dir="$(pwd)/certs/tls12-probe"
+[ -f "$tls12_dir/tls.pem" ] || broken "no tls12-probe certificate: run dev-certs.sh"
+project=${COMPOSE_PROJECT_NAME:-humanagi}
+tls12=$(docker run -d --rm --network "${project}_internal" --network-alias tls12-probe \
+  -v "$tls12_dir:/c:ro" "$tls12_image" s_server -tls1_2 -accept 9443 -quiet \
+  -cert /c/tls.pem -key /c/tls.key) || broken "cannot start the TLS 1.2 probe server"
+rc=2
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  rc=0
+  docker exec "$worker" python -m humanagi_worker.tlsprobe tls12-probe 9443 >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 2 ] && break
+  sleep 1
+done
+docker rm -f "$tls12" >/dev/null 2>&1 || true
+case $rc in
+  0) pass "worker's storage client refuses TLS 1.2" ;;
+  1) fail "worker's storage client completed a TLS 1.2 handshake" ;;
+  *) broken "the worker's TLS 1.2 probe could not run (exit $rc)" ;;
+esac
+rc=0
+out=$(docker exec "$worker" python -m humanagi_worker.storageprobe 2>&1) || rc=$?
+case $rc in
+  0) pass "worker's storage key reaches map files only ($out)" ;;
+  1) fail "worker's storage key policy is wrong: $out" ;;
+  *) broken "the worker's storage probe could not run: $out" ;;
+esac
+
 # PostgreSQL is probed with psql inside its own container, over TCP to its
 # service name; both attempts must fail before any password is asked for.
 pg_try() {
@@ -357,10 +397,10 @@ for path in /auth/admin/ /auth/realms/master/ /auth/realms/humanagi/account; do
 done
 # The one-shot tools publish no port (they are not running, so read their definition).
 if "${compose[@]}" config --format json 2>/dev/null \
-  | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; sys.exit(any(s.get(n,{}).get("ports") for n in ("realm-provision","provision","provision-broker")))'; then
-  pass "realm-provision, provision and provision-broker publish no port"
+  | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; sys.exit(any(s.get(n,{}).get("ports") for n in ("realm-provision","provision","provision-broker","worker","worker-pytest","objectstore-provision")))'; then
+  pass "realm-provision, provision, provision-broker, worker, worker-pytest and objectstore-provision publish no port"
 else
-  fail "realm-provision, provision or provision-broker publishes a port"
+  fail "realm-provision, provision, provision-broker, worker, worker-pytest or objectstore-provision publishes a port"
 fi
 
 for path in /v1/ready /v1/does-not-exist; do
