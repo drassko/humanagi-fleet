@@ -15,6 +15,7 @@ import {
   newRequestId,
   resetTenantTables,
   seedCommands,
+  seedMaps,
   seedPresence,
   seedTelemetry,
   seedTwoTenants,
@@ -64,6 +65,7 @@ async function seedAll(): Promise<Seeded> {
   await seedCommands(superuser, seeded);
   const kits = await seedSensorKits(platform, superuser, db, seeded);
   await seedUploads(superuser, seeded, kits);
+  await seedMaps(superuser, seeded);
   return seeded;
 }
 

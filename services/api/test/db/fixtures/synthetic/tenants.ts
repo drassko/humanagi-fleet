@@ -376,7 +376,134 @@ export const rowBuilders: Record<
           VALUES ($1, gen_random_uuid(), gen_random_uuid(), 'c')`,
     params: [tenantId],
   }),
+  // F-13: api records imports and (P5) makes versions current; the worker
+  // writes bases and grids. Refused for another tenant (42501) either way.
+  site_maps: (seed, tenantId) => ({
+    sql: `INSERT INTO app.site_maps (tenant_id, site_id) VALUES ($1, $2)`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1]],
+  }),
+  maps: (seed, tenantId) => ({
+    sql: `INSERT INTO app.maps (id, tenant_id, site_id, import_id, created_by)
+          VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3) RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  map_bases: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.map_bases (tenant_id, map_id, object_key, file_name, size, sha256, point_count,
+            bounds, pcd_header)
+          VALUES ($1, gen_random_uuid(), 'k', 'x.pcd', 1, ${RANDOM_32}, 1, '{}', '{}') RETURNING id`,
+    params: [tenantId],
+  }),
+  map_versions: (seed, tenantId) => ({
+    sql: `INSERT INTO app.map_versions (tenant_id, site_id, map_id, base_id, number, origin, graph_file_name,
+            graph_file_key, graph_file_sha256, graph_header, created_by)
+          VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), 99, 'import', 'x.json', 'k', ${RANDOM_32},
+            '{}', $3) RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  route_nodes: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.route_nodes (tenant_id, version_id, node_id, position, q_w, q_x, q_y, q_z, neighbors)
+          VALUES ($1, gen_random_uuid(), 0, public.ST_SetSRID(public.ST_MakePoint(0, 0, 0), 0), 1, 0, 0, 0, '{}')`,
+    params: [tenantId],
+  }),
+  route_edges: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.route_edges (tenant_id, version_id, node_a, node_b, length_m)
+          VALUES ($1, gen_random_uuid(), 0, 1, 1)`,
+    params: [tenantId],
+  }),
+  map_imports: (seed, tenantId) => ({
+    sql: MAP_IMPORT_INSERT,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  map_grids: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.map_grids (tenant_id, base_id, algo_version) VALUES ($1, gen_random_uuid(), 1)
+          RETURNING id`,
+    params: [tenantId],
+  }),
 };
+
+/** A synthetic import awaiting its upload: $1 tenant, $2 site, $3 created by. */
+const MAP_IMPORT_INSERT = `INSERT INTO app.map_imports (id, tenant_id, site_id, map_id, pcd_file_name, pcd_size,
+    pcd_sha256, pcd_points, graph_file_name, graph_sha256, graph_header, requested_seq, created_by,
+    correlation_id)
+  VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'x.pcd', 1, ${RANDOM_32}, 1, 'x.json', ${RANDOM_32},
+    '{}', 1, $3, 'c') RETURNING id`;
+
+/**
+ * One complete map per tenant on its first site (F-13), written as the
+ * superuser: a current Map with its base, version 1, a two-node route graph,
+ * a pending grid, and its committed import. Synthetic: made-up keys and hashes.
+ */
+export async function seedMaps(superuser: pg.Client, seed: Seeded): Promise<void> {
+  for (const key of ["A", "B"] as const) {
+    const t = seed[key];
+    const site = t.siteIds[0];
+    const [mapId, importId, baseId, versionId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    await superuser.query("BEGIN");
+    try {
+      await superuser.query(
+        `INSERT INTO app.maps (id, tenant_id, site_id, current_version_id, import_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [mapId, t.tenantId, site, versionId, importId, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.site_maps (tenant_id, site_id, current_map_id, next_version) VALUES ($1, $2, $3, 2)`,
+        [t.tenantId, site, mapId],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_bases (id, tenant_id, map_id, object_key, file_name, size, sha256, point_count,
+           bounds, pcd_header)
+         VALUES ($1, $2, $3, $4, 'seed.pcd', 1200, ${RANDOM_32}, 100, '{}', '{}')`,
+        [baseId, t.tenantId, mapId, `t/${t.tenantId}/sites/${site}/maps/${mapId}/bases/seed.pcd`],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_versions (id, tenant_id, site_id, map_id, base_id, number, origin, graph_file_name,
+           graph_file_key, graph_file_sha256, graph_header, created_by)
+         VALUES ($1, $2, $3, $4, $5, 1, 'import', 'seed.json', $6, ${RANDOM_32}, '{}', $7)`,
+        [
+          versionId,
+          t.tenantId,
+          site,
+          mapId,
+          baseId,
+          `t/${t.tenantId}/sites/${site}/maps/${mapId}/graphs/${importId}.json`,
+          seed.persons.p1,
+        ],
+      );
+      for (const node of [0, 1]) {
+        await superuser.query(
+          `INSERT INTO app.route_nodes (tenant_id, version_id, node_id, position, q_w, q_x, q_y, q_z, neighbors)
+           VALUES ($1, $2, $3, public.ST_SetSRID(public.ST_MakePoint($3::integer, 0, 0), 0), 1, 0, 0, 0, $4)`,
+          [t.tenantId, versionId, node, [1 - node]],
+        );
+      }
+      await superuser.query(
+        `INSERT INTO app.route_edges (tenant_id, version_id, node_a, node_b, length_m) VALUES ($1, $2, 0, 1, 1)`,
+        [t.tenantId, versionId],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_grids (tenant_id, base_id, algo_version) VALUES ($1, $2, 1)`,
+        [t.tenantId, baseId],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_imports (id, tenant_id, site_id, map_id, state, pcd_file_name, pcd_size, pcd_sha256,
+           pcd_points, graph_file_name, graph_sha256, graph_header, requested_seq, version_id, created_by,
+           correlation_id, ended_at)
+         VALUES ($1, $2, $3, $4, 'committed', 'seed.pcd', 1200, ${RANDOM_32}, 100, 'seed.json', ${RANDOM_32},
+           '{}', 1, $5, $6, 'seed', now())`,
+        [importId, t.tenantId, site, mapId, versionId, seed.persons.p1],
+      );
+      await superuser.query("COMMIT");
+    } catch (err) {
+      await superuser.query("ROLLBACK");
+      throw err;
+    }
+  }
+}
 
 /**
  * One row in each F-12 upload table per tenant, written as the superuser: only

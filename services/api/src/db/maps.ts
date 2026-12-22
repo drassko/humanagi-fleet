@@ -1,0 +1,317 @@
+/**
+ * `api`'s map methods (F-13 design §2–§5, §10; plan P2), under
+ * humanagi_tenant_rw inside a tenant transaction. The writes (recording and
+ * cancelling an import) queue their audit rows in the same transaction; the
+ * commit of an import is the worker's (`app.map_import_commit`, from P4), and
+ * make-current is P5's.
+ */
+import type { GraphHeader, MapWarning, RouteRows } from "@humanagi/shared/maps";
+import { ProblemError } from "../plugins/problem.js";
+import type { Query } from "./audited-tx.js";
+
+/** The site-check reasons (§3), as `app.map_site_checks` returns them. */
+export type SiteCheckReason =
+  | "import_in_progress"
+  | "map_on_other_site"
+  | "replaced_map"
+  | "map_id_conflict"
+  | "second_graph"
+  | "already_current";
+
+export interface SiteCheckInput {
+  siteId: string;
+  pcdSha256: Buffer | null;
+  graphSha256: Buffer | null;
+  robotMapId: string | null;
+  robotGraphId: string | null;
+  excludeImport: string | null;
+}
+
+/** §3's site checks; make-current passes null hashes and ids (only import_in_progress applies). */
+export async function siteChecks(q: Query, c: SiteCheckInput): Promise<SiteCheckReason[]> {
+  const rows = await q.query<{ reasons: SiteCheckReason[] }>(
+    "SELECT app.map_site_checks($1, $2, $3, $4, $5, $6) AS reasons",
+    [c.siteId, c.pcdSha256, c.graphSha256, c.robotMapId, c.robotGraphId, c.excludeImport],
+  );
+  return rows[0]?.reasons ?? [];
+}
+
+/** The site, or not-found (row-level security hides other tenants' sites). */
+export async function assertSite(q: Query, siteId: string): Promise<void> {
+  const rows = await q.query("SELECT 1 FROM app.sites WHERE id = $1", [siteId]);
+  if (rows.length === 0) throw new ProblemError("not-found");
+}
+
+/** The site's current Map and the SHA-256 of its base, if it has one. */
+export async function currentBase(
+  q: Query,
+  siteId: string,
+): Promise<{ mapId: string; sha256: Buffer } | null> {
+  const rows = await q.query<{ map_id: string; sha256: Buffer }>(
+    `SELECT m.id AS map_id, b.sha256
+     FROM app.site_maps s JOIN app.maps m ON m.id = s.current_map_id
+     JOIN app.map_bases b ON b.map_id = m.id
+     WHERE s.site_id = $1
+     ORDER BY b.created_at LIMIT 1`,
+    [siteId],
+  );
+  const row = rows[0];
+  return row ? { mapId: row.map_id, sha256: row.sha256 } : null;
+}
+
+export interface NewImport {
+  importId: string;
+  siteId: string;
+  /** The current Map's id when the cloud is its base; otherwise the new Map's id, allocated now. */
+  mapId: string;
+  pcd: { fileName: string; size: number; sha256: Buffer; points: number };
+  graph: {
+    fileName: string;
+    bytes: Buffer;
+    sha256: Buffer;
+    header: GraphHeader;
+    edgeSettings: unknown;
+    rows: RouteRows;
+    warnings: MapWarning[];
+  };
+  /** Null when no upload is needed (the cloud is the current Map's base). */
+  incomingKey: string | null;
+  linkSignedAt: Date | null;
+  createdBy: string;
+  correlationId: string;
+}
+
+const hex = (b: Buffer): string => b.toString("hex");
+
+/**
+ * Records an import in `awaiting_upload`, with its `maps.import.requested`
+ * audit row; the import row is written after the audit row, so it keeps the
+ * row's sequence number (`requested_seq`) for the outcome the worker writes.
+ */
+export function recordImport(q: Query, i: NewImport): void {
+  const ref = q.audit({
+    action: "maps.import.requested",
+    stage: "requested",
+    target: { kind: "map_import", id: i.importId },
+    details: {
+      site_id: i.siteId,
+      pcd_sha256: hex(i.pcd.sha256),
+      graph_sha256: hex(i.graph.sha256),
+    },
+  });
+  q.afterAudit(async (tail) => {
+    await tail.query(
+      `INSERT INTO app.map_imports (id, tenant_id, site_id, map_id, pcd_file_name, pcd_size, pcd_sha256,
+         pcd_points, incoming_key, graph_file_name, graph_bytes, graph_sha256, graph_header, edge_settings,
+         route_rows, warnings, requested_seq, created_by, correlation_id, link_signed_at)
+       VALUES ($1, app.current_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+         $17, $18, $19)`,
+      [
+        i.importId,
+        i.siteId,
+        i.mapId,
+        i.pcd.fileName,
+        i.pcd.size,
+        i.pcd.sha256,
+        i.pcd.points,
+        i.incomingKey,
+        i.graph.fileName,
+        i.graph.bytes,
+        i.graph.sha256,
+        JSON.stringify(i.graph.header),
+        i.graph.edgeSettings === undefined ? null : JSON.stringify(i.graph.edgeSettings),
+        JSON.stringify(i.graph.rows),
+        JSON.stringify(i.graph.warnings),
+        tail.seqOf(ref).toString(),
+        i.createdBy,
+        i.correlationId,
+        i.linkSignedAt,
+      ],
+    );
+  });
+}
+
+/** Cancels an import still awaiting its upload; not-found otherwise. Returns its incoming key. */
+export async function cancelImport(
+  q: Query,
+  siteId: string,
+  importId: string,
+): Promise<{ incomingKey: string | null }> {
+  const rows = await q.query<{ incoming_key: string | null }>(
+    `UPDATE app.map_imports SET state = 'cancelled', ended_at = now(), graph_bytes = NULL, route_rows = NULL
+     WHERE id = $1 AND site_id = $2 AND state = 'awaiting_upload'
+     RETURNING incoming_key`,
+    [importId, siteId],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new ProblemError("not-found");
+  q.audit({
+    action: "maps.import.cancelled",
+    target: { kind: "map_import", id: importId },
+    details: { site_id: siteId },
+  });
+  return { incomingKey: row.incoming_key };
+}
+
+export interface ImportStateRow {
+  id: string;
+  state: string;
+  failure_reason: string | null;
+  failure_detail: unknown;
+  version_number: number | null;
+}
+
+export async function importState(
+  q: Query,
+  siteId: string,
+  importId: string,
+): Promise<ImportStateRow> {
+  const rows = await q.query<ImportStateRow>(
+    `SELECT i.id, i.state, i.failure_reason, i.failure_detail, v.number AS version_number
+     FROM app.map_imports i LEFT JOIN app.map_versions v ON v.id = i.version_id
+     WHERE i.id = $1 AND i.site_id = $2`,
+    [importId, siteId],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new ProblemError("not-found");
+  return row;
+}
+
+export interface MapListRow {
+  id: string;
+  robot_map_id: string | null;
+  robot_graph_id: string | null;
+  replaced_by_map_id: string | null;
+  current_version: number | null;
+  is_current: boolean;
+  versions: { number: number; origin: string; createdAt: string; createdBy: string }[];
+}
+
+/** The site's Maps, the current one first, then the newest; each with its versions, newest first. */
+export async function listMaps(q: Query, siteId: string): Promise<MapListRow[]> {
+  return q.query<MapListRow>(
+    `SELECT m.id, m.robot_map_id, m.robot_graph_id, m.replaced_by_map_id,
+       cv.number AS current_version,
+       (s.current_map_id = m.id) IS TRUE AS is_current,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('number', v.number, 'origin', v.origin,
+                   'createdAt', v.created_at, 'createdBy', v.created_by) ORDER BY v.number DESC)
+                 FROM app.map_versions v WHERE v.map_id = m.id), '[]'::jsonb) AS versions
+     FROM app.maps m
+     LEFT JOIN app.site_maps s ON s.site_id = m.site_id
+     LEFT JOIN app.map_versions cv ON cv.id = m.current_version_id
+     WHERE m.site_id = $1
+     ORDER BY (s.current_map_id = m.id) IS TRUE DESC, m.created_at DESC`,
+    [siteId],
+  );
+}
+
+export interface VersionDetailRow {
+  id: string;
+  number: number;
+  map_id: string;
+  origin: string;
+  made_current_from: number | null;
+  graph_header: GraphHeader;
+  edge_settings: unknown;
+  warnings: MapWarning[];
+  graph_file_name: string;
+  graph_file_key: string;
+  base_file_name: string;
+  base_size: string;
+  base_sha256: Buffer;
+  base_points: number;
+  base_key: string;
+  node_count: number;
+  edge_count: number;
+  blind_edges: [number, number][];
+  speed_edges: { a: number; b: number; speed: number }[];
+  grid: {
+    state: string;
+    warnings: MapWarning[];
+    object_key: string | null;
+    width: number | null;
+    height: number | null;
+    resolution_m: number | null;
+    origin_x: number | null;
+    origin_y: number | null;
+  } | null;
+}
+
+/** A version of the site, by its per-site number; not-found otherwise. */
+export async function versionDetail(
+  q: Query,
+  siteId: string,
+  number: number,
+): Promise<VersionDetailRow> {
+  const rows = await q.query<VersionDetailRow>(
+    `SELECT v.id, v.number, v.map_id, v.origin, v.made_current_from, v.graph_header, v.edge_settings,
+       v.warnings, v.graph_file_name, v.graph_file_key,
+       b.file_name AS base_file_name, b.size AS base_size, b.sha256 AS base_sha256,
+       b.point_count AS base_points, b.object_key AS base_key,
+       (SELECT count(*)::int FROM app.route_nodes n WHERE n.version_id = v.id) AS node_count,
+       (SELECT count(*)::int FROM app.route_edges e WHERE e.version_id = v.id) AS edge_count,
+       coalesce((SELECT jsonb_agg(jsonb_build_array(e.node_a, e.node_b) ORDER BY e.node_a, e.node_b)
+                 FROM app.route_edges e WHERE e.version_id = v.id AND e.blind), '[]'::jsonb) AS blind_edges,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('a', e.node_a, 'b', e.node_b, 'speed', e.speed)
+                   ORDER BY e.node_a, e.node_b)
+                 FROM app.route_edges e WHERE e.version_id = v.id AND e.speed IS NOT NULL), '[]'::jsonb)
+         AS speed_edges,
+       (SELECT jsonb_build_object('state', g.state, 'warnings', g.warnings, 'object_key', g.object_key,
+                 'width', g.width, 'height', g.height, 'resolution_m', g.resolution_m,
+                 'origin_x', g.origin_x, 'origin_y', g.origin_y)
+        FROM app.map_grids g WHERE g.base_id = b.id ORDER BY g.algo_version DESC LIMIT 1) AS grid
+     FROM app.map_versions v JOIN app.map_bases b ON b.id = v.base_id
+     WHERE v.site_id = $1 AND v.number = $2`,
+    [siteId, number],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new ProblemError("not-found");
+  return row;
+}
+
+export interface GraphNodeRow {
+  id: number;
+  name: string | null;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  qw: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  neighbors: number[];
+}
+export interface GraphEdgeRow {
+  a: number;
+  b: number;
+  lengthM: number;
+  blind: boolean;
+  speed: number | null;
+}
+
+/** A version's route graph (for F-14 and F-15); not-found for an unknown version. */
+export async function versionGraph(
+  q: Query,
+  siteId: string,
+  number: number,
+): Promise<{ nodes: GraphNodeRow[]; edges: GraphEdgeRow[] }> {
+  const versions = await q.query<{ id: string }>(
+    "SELECT id FROM app.map_versions WHERE site_id = $1 AND number = $2",
+    [siteId, number],
+  );
+  const version = versions[0];
+  if (version === undefined) throw new ProblemError("not-found");
+  const nodes = await q.query<GraphNodeRow>(
+    `SELECT node_id AS id, name, public.ST_X(position) AS x, public.ST_Y(position) AS y,
+       public.ST_Z(position) AS z, heading, q_w AS qw, q_x AS qx, q_y AS qy, q_z AS qz, neighbors
+     FROM app.route_nodes WHERE version_id = $1 ORDER BY node_id`,
+    [version.id],
+  );
+  const edges = await q.query<GraphEdgeRow>(
+    `SELECT node_a AS a, node_b AS b, length_m AS "lengthM", blind, speed
+     FROM app.route_edges WHERE version_id = $1 ORDER BY node_a, node_b`,
+    [version.id],
+  );
+  return { nodes, edges };
+}

@@ -12,6 +12,7 @@ import {
   SEED,
   seedCommands,
   seedPresence,
+  seedMaps,
   seedTelemetry,
   seedUploads,
   seedTwoTenants,
@@ -50,6 +51,7 @@ beforeEach(async () => {
   await seedTelemetry(superuser, seed);
   const kits = await seedSensorKits(platform, superuser, db, seed);
   await seedUploads(superuser, seed, kits);
+  await seedMaps(superuser, seed);
 });
 
 /**
@@ -63,6 +65,10 @@ const KEY: Record<string, string> = {
   upload_chunks: "upload_file_id",
   analysis_ready: "capture_id",
   upload_refusals: "robot_id",
+  // F-13: one row per site; route rows keyed by their version.
+  site_maps: "site_id",
+  route_nodes: "version_id",
+  route_edges: "version_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -89,6 +95,18 @@ const UPLOAD_TABLES = [
   "analysis_ready",
 ];
 
+/** F-13's map tables (design §4). */
+const MAP_TABLES = [
+  "site_maps",
+  "maps",
+  "map_bases",
+  "map_versions",
+  "route_nodes",
+  "route_edges",
+  "map_imports",
+  "map_grids",
+];
+
 /**
  * Tenant tables that grant no DELETE (F-07: robots, their certificates and
  * tokens are history). A DELETE on them is refused outright (42501) instead of
@@ -106,6 +124,8 @@ const NO_DELETE = new Set([
   "sensor_attachments",
   // F-12: ingest writes the upload tables; api only reads them.
   ...UPLOAD_TABLES,
+  // F-13: maps are history; nothing deletes them.
+  ...MAP_TABLES,
 ]);
 
 /**
@@ -122,6 +142,12 @@ const NO_UPDATE = new Set([
   "sensor_attachments",
   // F-12: ingest writes them.
   ...UPLOAD_TABLES,
+  // F-13: append-only, or written by the worker.
+  "map_bases",
+  "map_versions",
+  "route_nodes",
+  "route_edges",
+  "map_grids",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

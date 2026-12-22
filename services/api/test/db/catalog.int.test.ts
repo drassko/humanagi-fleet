@@ -755,6 +755,66 @@ describe("catalog and roles", () => {
     expect(result.rows.map((r) => r.grant)).toEqual(expected);
   });
 
+  it("grants on the F-13 tables are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges',
+                           'map_imports', 'map_grids')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    // api reads every map table, records and cancels imports, and (P5) makes
+    // versions current; it never writes bases or grids, and nothing deletes.
+    const writes: Record<string, string[]> = {
+      map_bases: [],
+      map_grids: [],
+      map_imports: ["INSERT", "UPDATE"],
+      map_versions: ["INSERT"],
+      maps: ["INSERT", "UPDATE"],
+      route_edges: ["INSERT"],
+      route_nodes: ["INSERT"],
+      site_maps: ["INSERT", "UPDATE"],
+    };
+    const expected = Object.keys(writes)
+      .sort()
+      .flatMap((t) =>
+        [...(writes[t] ?? []), "SELECT"].sort().map((priv) => `${t}:humanagi_tenant_rw:${priv}`),
+      );
+    expect(result.rows.map((r) => r.grant)).toEqual(expected);
+  });
+
+  it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('map_site_checks', 'map_import_commit', 'maps_append_only')
+       ORDER BY p.proname`,
+    );
+    expect(result.rows).toEqual([
+      // The worker gets it from P4, after F-20a creates its roles.
+      { proname: "map_import_commit", prosecdef: false, search_path: true, grantees: [] },
+      {
+        proname: "map_site_checks",
+        prosecdef: false,
+        search_path: true,
+        grantees: ["humanagi_tenant_rw"],
+      },
+      { proname: "maps_append_only", prosecdef: false, search_path: true, grantees: [] },
+    ]);
+  });
+
   it("humanagi_provisioner may execute exactly the provisioning functions and has no table privileges", async () => {
     const functions = await superuser.query<{ proname: string }>(
       `SELECT p.proname FROM pg_proc p

@@ -952,3 +952,8 @@ In each phase that adds routes, the commit that adds the request and response sc
 *   **The July samples carry only the `graph` key:** no `next_node_id`, no identity header and no other top-level keys (the copies in the edge repository are newer). So fixtures A and C import with `identity_missing` and `next_node_id` null; `site-c-header` is the only fixture with a header and `edge_settings`, and it computes `next_node_id` as the highest id + 1 (38).
 *   **Node names:** every non-empty name except `home` is replaced with `asset-NN`, in order of first appearance; site A had 25, site C 9. No original site or asset name remains in the fixtures.
 *   **`routeRows` and JSON numbers:** `JSON.parse` can't tell `1` from `1.0`, which the robot's parser treats as a non-integer id in `edge_settings`; both count as integers on the platform. Noted in the code.
+
+### P2 (2026-12-23)
+
+*   **`map_imports` carries `graph_header jsonb NOT NULL`, `edge_settings jsonb NULL` and `warnings jsonb NOT NULL DEFAULT '[]'`** beyond the table in §7. The request-time check reads them from the graph file; `app.map_import_commit` copies them into the new `map_versions` row and reads the robot map and graph ids and names from `graph_header`, so the commit doesn't parse `graph_bytes` again.
+*   **`app.map_import_commit` has no grant yet.** The database tests call it as `humanagi_owner` (the superuser connection with `SET LOCAL ROLE`, and `app.tenant_id`, `app.actor_kind = system` and `app.request_id` set), so no test role is needed; P4's worker migration grants it to `humanagi_worker_rw`.
