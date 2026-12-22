@@ -239,7 +239,7 @@ Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.
 
 ## M5 — Maps
 
-### F-13 Map upload and processing — Full — todo
+### F-13 Map upload and processing — Full — approved
 Implements: Maps, localization and live position; D-12, D-19.
 Depends on: F-03, F-12 (map files arrive through Ingest). Inputs: 5.
 - Upload of point cloud, occupancy grid (PNG + YAML) and frame metadata; map versions; tiling job.
