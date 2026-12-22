@@ -54,6 +54,8 @@ interface State {
   jobs: unknown[][];
   /** P5: the INSERTs make-current ran. */
   copies: string[];
+  /** Another import of the site was recorded meanwhile: the INSERT meets the unique index. */
+  raced?: boolean;
 }
 
 async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {}) {
@@ -75,12 +77,13 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
     if (text.includes("app.tenant_people()")) {
       return [{ started_by: "Ana Example", created_at: new Date("2026-12-23T09:42:00Z") }];
     }
-    if (text.includes("JOIN app.map_bases b ON b.map_id = m.id")) {
+    if (text.includes("JOIN app.map_versions v ON v.id = m.current_version_id")) {
       return state.currentSha === undefined
         ? []
         : [{ map_id: CURRENT_MAP, sha256: Buffer.from(state.currentSha, "hex") }];
     }
     if (text.includes("INSERT INTO app.map_imports")) {
+      if (state.raced) throw Object.assign(new Error("duplicate key"), { code: "23505" });
       state.inserts.push(params);
       return [];
     }
@@ -387,6 +390,16 @@ describe("POST …/map-imports", () => {
     expect(problem).not.toHaveProperty("reasons");
   });
 
+  it("answers a race with another import as 409, still naming who started it", async () => {
+    const { state, send } = await start();
+    state.raced = true;
+    const res = await send("POST", IMPORTS, body());
+    expect(res.statusCode).toBe(409);
+    expect(res.json<ProblemBody>().detail).toBe(
+      "Started by Ana Example at 2026-12-23T09:42:00.000Z.",
+    );
+  });
+
   it.each<SiteCheckReason>([
     "map_on_other_site",
     "replaced_map",
@@ -517,6 +530,7 @@ describe("the map reads", () => {
             {
               number: 2,
               origin: "import",
+              note: null,
               createdAt: "2026-12-23T09:00:00.123Z",
               createdBy: "0e000000-0000-4000-8000-000000000001",
             },

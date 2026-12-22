@@ -123,6 +123,7 @@ export const MapListSchema = Type.Object(
               {
                 number: Type.Integer(),
                 origin: Type.Union([Type.Literal("import"), Type.Literal("made_current")]),
+                note: Type.Union([Type.String(), Type.Null()]),
                 createdAt: Timestamp,
                 createdBy: Uuid,
               },

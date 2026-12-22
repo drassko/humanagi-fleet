@@ -157,6 +157,8 @@ async function commit(importId: string, mapId: string): Promise<number | null> {
       ],
     );
     await superuser.query("COMMIT");
+    // §5: the invariant holds after every import, committed or refused at commit.
+    await expectInvariant();
     return result.rows[0]?.n ?? null;
   } catch (err) {
     await superuser.query("ROLLBACK");
@@ -175,17 +177,17 @@ async function rows<R extends object>(sql: string, params: unknown[] = []): Prom
   return (await superuser.query<R>(sql, params)).rows;
 }
 
-/** Technical Plan §5's invariant until F-15. */
-async function expectInvariant(site: string): Promise<void> {
+/** Technical Plan §5's invariant until F-15, at one site or at every site. */
+async function expectInvariant(site: string | null = null): Promise<void> {
   const bad = await rows(
     `SELECT m.id FROM app.maps m
      JOIN app.map_versions cv ON cv.id = m.current_version_id
-     WHERE m.site_id = $1
+     WHERE ($1::uuid IS NULL OR m.site_id = $1)
        AND cv.number <> (SELECT max(v.number) FROM app.map_versions v WHERE v.map_id = m.id)
      UNION ALL
      SELECT s.site_id FROM app.site_maps s JOIN app.maps m ON m.id = s.current_map_id
      JOIN app.map_versions cv ON cv.id = m.current_version_id
-     WHERE s.site_id = $1
+     WHERE ($1::uuid IS NULL OR s.site_id = $1)
        AND cv.number <> (SELECT max(v.number) FROM app.map_versions v WHERE v.site_id = s.site_id)`,
     [site],
   );
@@ -412,6 +414,18 @@ describe("the site checks (§3, app.map_site_checks)", () => {
     expect(await check({ cloud: "cloud-1", graph: "graph-2" })).toEqual([]);
   });
 
+  it("compares with the base the current version uses, not the Map's oldest base", async () => {
+    const { mapId } = await importAndCommit();
+    // An older base on the same Map that no version uses (as F-15's derived bases will be).
+    await superuser.query(
+      `INSERT INTO app.map_bases (tenant_id, map_id, object_key, file_name, size, sha256,
+         point_count, bounds, pcd_header, created_at)
+       VALUES ($1, $2, 'k', 'older.pcd', 1, $3, 1, '{}', '{}', now() - interval '1 day')`,
+      [A().tenantId, mapId, sha("cloud-older")],
+    );
+    expect(await check({ cloud: "cloud-1", graph: "graph-1" })).toEqual(["already_current"]);
+  });
+
   it("refuses a replaced Map's cloud or robot map id (replaced_map)", async () => {
     const robotMap = randomUUID();
     await importAndCommit({ robotMapId: robotMap });
@@ -518,6 +532,14 @@ interface Sweep {
   expired?: number;
   failed?: number;
   cleanup?: { tenant_id: string; import_id: string; key: string }[];
+  ended?: {
+    tenant_id: string;
+    site_id: string;
+    import_id: string;
+    correlation_id: string;
+    state: string;
+    reason: string;
+  }[];
 }
 
 async function sweep(): Promise<Sweep> {
@@ -626,6 +648,16 @@ describe("the imports sweep (§2; the F-20a note, app.map_imports_sweep)", () =>
     );
     const first = await sweep();
     expect(first).toMatchObject({ expired: 1, failed: 0 });
+    // Each import it ends is returned, for the worker's maps.import.failed line.
+    expect(first.ended).toHaveLength(1);
+    expect(first.ended?.[0]).toMatchObject({
+      tenant_id: A().tenantId,
+      site_id: A().siteIds[0],
+      import_id: importId,
+      state: "expired",
+      reason: "expired",
+    });
+    expect(first.ended?.[0]?.correlation_id).toMatch(/.+/);
     expect(
       await rows("SELECT state, failure_reason FROM app.map_imports WHERE id = $1", [importId]),
     ).toEqual([{ state: "expired", failure_reason: "expired" }]);
@@ -649,7 +681,14 @@ describe("the imports sweep (§2; the F-20a note, app.map_imports_sweep)", () =>
     await markVerifying(failed.importId, "0 seconds", await deadJob("failed"));
     const expired = await record({ site: A().siteIds[1] });
     await markVerifying(expired.importId, "0 seconds", await deadJob("expired"));
-    expect(await sweep()).toMatchObject({ expired: 0, failed: 2 });
+    const ended = await sweep();
+    expect(ended).toMatchObject({ expired: 0, failed: 2 });
+    expect(ended.ended?.map((e) => [e.import_id, e.state, e.reason]).sort()).toEqual(
+      [
+        [failed.importId, "failed", "processing_error"],
+        [expired.importId, "failed", "expired"],
+      ].sort(),
+    );
     expect(
       await rows(
         "SELECT id, state, failure_reason FROM app.map_imports WHERE id = ANY($1::uuid[]) ORDER BY failure_reason",
@@ -677,7 +716,7 @@ describe("the imports sweep (§2; the F-20a note, app.map_imports_sweep)", () =>
     const waiting = await record();
     const verifying = await record({ site: A().siteIds[1] });
     await markVerifying(verifying.importId, "5 minutes");
-    expect(await sweep()).toMatchObject({ expired: 0, failed: 0, cleanup: [] });
+    expect(await sweep()).toMatchObject({ expired: 0, failed: 0, cleanup: [], ended: [] });
     expect(
       await rows("SELECT state FROM app.map_imports WHERE id = ANY($1::uuid[]) ORDER BY state", [
         [waiting.importId, verifying.importId],
@@ -725,10 +764,11 @@ describe("make-current (§5)", () => {
         map_id: string;
         origin: string;
         made_current_from: number | null;
+        note: string | null;
         nodes: number;
         edges: number;
       }>(
-        `SELECT v.map_id, v.origin, v.made_current_from,
+        `SELECT v.map_id, v.origin, v.made_current_from, v.note,
            (SELECT count(*)::int FROM app.route_nodes n WHERE n.version_id = v.id) AS nodes,
            (SELECT count(*)::int FROM app.route_edges e WHERE e.version_id = v.id) AS edges
          FROM app.map_versions v WHERE v.site_id = $1 AND v.number = $2`,
@@ -753,7 +793,12 @@ describe("make-current (§5)", () => {
     await importAndCommit({ graph: "graph-2", mapId: first.mapId });
     expect(await make(1)).toEqual({ number: 3, mapId: first.mapId });
     const v1 = await version(1);
-    expect(await version(3)).toEqual({ ...v1, origin: "made_current", made_current_from: 1 });
+    expect(await version(3)).toEqual({
+      ...v1,
+      origin: "made_current",
+      made_current_from: 1,
+      note: "Made current again from version 1",
+    });
     expect(await current()).toEqual({ map_id: first.mapId, number: 3 });
     expect(
       await rows<{ action: string; details: unknown }>(

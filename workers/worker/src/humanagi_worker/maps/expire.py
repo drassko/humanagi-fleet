@@ -2,7 +2,8 @@
 
 Every 60 s it calls `app.map_imports_sweep('1 hour', '30 minutes')`, which ends
 imports whose link expired or whose job died, with their audit rows, and
-returns every incoming key still to delete. The loop deletes those objects
+returns those imports (each logged as `maps.import.failed` with its reason) and
+every incoming key still to delete. The loop deletes those objects
 after the sweep's commit and hands back the ones deleted, so their
 `cleanup_pending` is cleared; a key whose delete failed is handed out again on
 the next tick. Only this loop deletes incoming objects.
@@ -37,6 +38,19 @@ def sweep(conn: psycopg.Connection[Any], store: ObjectStore, log: logging.Logger
     summary: dict[str, Any] = dict(row[0]) if row and row[0] else {}
     if summary.get("skipped") is True:
         return {"skipped": True}
+    # One line per import the sweep ended, as the job logs the imports it ends.
+    for ended in summary.get("ended") or []:
+        event(
+            log,
+            "maps.import.failed",
+            logging.WARNING,
+            tenant_id=ended.get("tenant_id"),
+            site_id=ended.get("site_id"),
+            import_id=ended.get("import_id"),
+            correlation_id=ended.get("correlation_id"),
+            state=ended.get("state"),
+            reason=ended.get("reason"),
+        )
     done: list[dict[str, str]] = []
     failed = 0
     for item in summary.get("cleanup") or []:

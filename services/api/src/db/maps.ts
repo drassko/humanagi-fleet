@@ -54,6 +54,17 @@ export async function importInFlight(
   return row ? { startedBy: row.started_by, startedAt: row.created_at } : null;
 }
 
+/** The import-in-progress refusal, naming who started the import in flight and when (§2). */
+export async function importInProgress(q: Query, siteId: string): Promise<ProblemError> {
+  const inFlight = await importInFlight(q, siteId);
+  return new ProblemError(
+    "import-in-progress",
+    inFlight === null
+      ? undefined
+      : `Started by ${inFlight.startedBy ?? "a former member"} at ${inFlight.startedAt.toISOString()}.`,
+  );
+}
+
 /** The site, or not-found (row-level security hides other tenants' sites). */
 export async function assertSite(q: Query, siteId: string): Promise<void> {
   const rows = await q.query("SELECT 1 FROM app.sites WHERE id = $1", [siteId]);
@@ -68,9 +79,9 @@ export async function currentBase(
   const rows = await q.query<{ map_id: string; sha256: Buffer }>(
     `SELECT m.id AS map_id, b.sha256
      FROM app.site_maps s JOIN app.maps m ON m.id = s.current_map_id
-     JOIN app.map_bases b ON b.map_id = m.id
-     WHERE s.site_id = $1
-     ORDER BY b.created_at LIMIT 1`,
+     JOIN app.map_versions v ON v.id = m.current_version_id
+     JOIN app.map_bases b ON b.id = v.base_id
+     WHERE s.site_id = $1`,
     [siteId],
   );
   const row = rows[0];
@@ -247,7 +258,13 @@ export interface MapListRow {
   replaced_by_map_id: string | null;
   current_version: number | null;
   is_current: boolean;
-  versions: { number: number; origin: string; createdAt: string; createdBy: string }[];
+  versions: {
+    number: number;
+    origin: string;
+    note: string | null;
+    createdAt: string;
+    createdBy: string;
+  }[];
 }
 
 /** The site's Maps, the current one first, then the newest; each with its versions, newest first. */
@@ -257,7 +274,8 @@ export async function listMaps(q: Query, siteId: string): Promise<MapListRow[]> 
        cv.number AS current_version,
        (s.current_map_id = m.id) IS TRUE AS is_current,
        coalesce((SELECT jsonb_agg(jsonb_build_object('number', v.number, 'origin', v.origin,
-                   'createdAt', v.created_at, 'createdBy', v.created_by) ORDER BY v.number DESC)
+                   'note', v.note, 'createdAt', v.created_at, 'createdBy', v.created_by)
+                   ORDER BY v.number DESC)
                  FROM app.map_versions v WHERE v.map_id = m.id), '[]'::jsonb) AS versions
      FROM app.maps m
      LEFT JOIN app.site_maps s ON s.site_id = m.site_id
@@ -437,13 +455,7 @@ export async function makeCurrent(
       })
     ).includes("import_in_progress")
   ) {
-    const inFlight = await importInFlight(q, siteId);
-    throw new ProblemError(
-      "import-in-progress",
-      inFlight === null
-        ? undefined
-        : `Started by ${inFlight.startedBy ?? "a former member"} at ${inFlight.startedAt.toISOString()}.`,
-    );
+    throw await importInProgress(q, siteId);
   }
   if (source.current) {
     throw new ProblemError(
@@ -459,9 +471,10 @@ export async function makeCurrent(
   ]);
   await q.query(
     `INSERT INTO app.map_versions (id, tenant_id, site_id, map_id, base_id, number, origin, made_current_from,
-       graph_file_name, graph_file_key, graph_file_sha256, graph_header, edge_settings, warnings, created_by)
+       graph_file_name, graph_file_key, graph_file_sha256, graph_header, edge_settings, warnings, note, created_by)
      SELECT $2, v.tenant_id, v.site_id, v.map_id, v.base_id, $3, 'made_current', v.number,
-       v.graph_file_name, v.graph_file_key, v.graph_file_sha256, v.graph_header, v.edge_settings, v.warnings, $4
+       v.graph_file_name, v.graph_file_key, v.graph_file_sha256, v.graph_header, v.edge_settings, v.warnings,
+       'Made current again from version ' || v.number, $4
      FROM app.map_versions v WHERE v.id = $1`,
     [source.id, versionId, newNumber, personId],
   );

@@ -82,3 +82,33 @@ def test_a_skipped_sweep_is_reported_as_skipped() -> None:
 def test_the_loop_runs_every_60_s() -> None:
     loop = expire.loop(MemoryStore(), create_logger("worker", io.StringIO()))  # type: ignore[arg-type]
     assert (loop.name, loop.interval_s, loop.timeout_s) == ("maps.imports_sweep", 60, 50)
+
+
+def test_each_ended_import_is_logged_with_its_reason() -> None:
+    ended = [
+        {
+            "tenant_id": "t",
+            "site_id": "s",
+            "import_id": "a",
+            "correlation_id": "r1",
+            "state": "expired",
+            "reason": "expired",
+        },
+        {
+            "tenant_id": "t",
+            "site_id": "s",
+            "import_id": "b",
+            "correlation_id": "r2",
+            "state": "failed",
+            "reason": "processing_error",
+        },
+    ]
+    conn = FakeConn({"cleanup": [], "ended": ended, "expired": 1, "failed": 1})
+    log = io.StringIO()
+    expire.sweep(conn, MemoryStore(), create_logger("worker", log))  # type: ignore[arg-type]
+    lines = [json.loads(x) for x in log.getvalue().splitlines()]
+    failed = [x for x in lines if x.get("event") == "maps.import.failed"]
+    assert [(x["import_id"], x["reason"], x["site_id"]) for x in failed] == [
+        ("a", "expired", "s"),
+        ("b", "processing_error", "s"),
+    ]

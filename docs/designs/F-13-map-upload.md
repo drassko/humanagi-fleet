@@ -220,7 +220,7 @@ An import is a row in `map_imports` with a state:
         *   creates the site's `site_maps` row if missing (`INSERT … ON CONFLICT DO NOTHING`), locks it (`FOR UPDATE`) and calls `app.map_site_checks` again, excluding this import; a failed re-check fails the import with the site code as its reason;
         *   creates the Map (for a new cloud) and its base, version N (the site's next number) and the route graph rows from `route_rows`;
         *   makes the version the Map's current version and the Map the site's current Map, marking the previous current Map, if any, as replaced by it; fills a Map's null `robot_*` ids from the graph's header (§4);
-        *   inserts the grid's `pending` row, marks the import `committed`, clears `graph_bytes` and `route_rows`, and writes the `succeeded` audit row (actor: the system; `correlates_seq = requested_seq`; `requested_by` in details), returning N.
+        *   inserts the grid's `pending` row, marks the import `committed`, clears `graph_bytes` and `route_rows`, and writes the `succeeded` audit row (actor: the system; `correlates_seq = requested_seq`; `requested_by` in details), returning N; when the re-check fails, it fails the import and returns null.
 
         In the same transaction the worker enqueues `map.grid` for a new base.
     4.  After the commit: the incoming object is left to the imports sweep, which deletes the incoming objects of every ended import (P4 build note).
@@ -259,7 +259,7 @@ The site checks are one SQL function, `app.map_site_checks(p_site, p_pcd_sha256,
 | If the current Map came from the same `map_id`, the graph's `graph_id` is the same (one graph per Map) | `second_graph` |
 | The `.pcd`'s SHA-256 and the graph file's SHA-256 aren't both those of the current version | `already_current` |
 
-Without a `map_id`, `map_on_other_site`, `replaced_map` and `second_graph` are skipped, and the `identity_missing` warning says so; the `.pcd` SHA-256 rule (§2 step 2) still decides between a new version and a new Map.
+Without a `map_id`, `map_on_other_site`, `second_graph` and the `map_id` half of `replaced_map` are skipped (`replaced_map` still matches by the `.pcd`'s SHA-256); without a `graph_id` on either side, `second_graph` is skipped, and the `identity_missing` warning says so; the `.pcd` SHA-256 rule (§2 step 2) still decides between a new version and a new Map.
 
 **Warnings** (stored on the version with their code, shown on the Maps page):
 
@@ -295,7 +295,7 @@ All tables are tenant-owned, with `tenant_id`, row-level security under the exis
 | `map_versions` | `id`, `site_id`, `map_id`, `number` (unique per site), `base_id`, `origin` (`import` or `made_current`), `made_current_from`, `graph_file_name`, `graph_file_key`, `graph_file_sha256`, `graph_header` (identity keys and `next_node_id`), `edge_settings` (the list as uploaded, shown in the console), `warnings`, `note`, `created_by`, `created_at` | Immutable once written. A version made current again points at its source's graph file. |
 | `route_nodes` | `version_id`, `node_id` (the robot's integer), `name`, `position` (`geometry(PointZ, 0)`), `q_w`, `q_x`, `q_y`, `q_z`, `neighbors` (`int[]`, in file order) | What F-14, F-15 and F-16 query. `heading` (yaw, radians) is a generated column. Everything else in the file (key order, unknown keys) stays in the stored graph file, which F-15's generator reads (RV4). |
 | `route_edges` | `version_id`, `node_a`, `node_b` (`node_a < node_b`), `length_m`, `blind`, `speed` | Undirected, as on the robot. `blind` and `speed` are derived from the first valid `edge_settings` entry for the edge, as the robot reads them; the list itself stays on the version. |
-| `map_imports` | `id`, `site_id`, `map_id` (allocated up front, or the current Map's), `state`, `pcd_file_name`, `pcd_size`, `pcd_sha256`, `pcd_points`, `incoming_key`, `graph_bytes` (`bytea`), `graph_sha256`, `route_rows` (`jsonb`), `graph_file_name`, `frame_params`, `requested_seq`, `failure_reason`, `failure_detail`, `version_id`, `created_by`, `correlation_id`, `created_at`, `expires_at` | One row per attempt; kept as history. `graph_bytes` and `route_rows` are cleared when the import ends. A partial unique index on `(tenant_id, site_id)` where the state is `awaiting_upload` or `verifying` allows one import in flight per site. |
+| `map_imports` | `id`, `site_id`, `map_id` (allocated up front, or the current Map's), `state`, `pcd_file_name`, `pcd_size`, `pcd_sha256`, `pcd_points`, `incoming_key`, `graph_bytes` (`bytea`), `graph_sha256`, `route_rows` (`jsonb`), `graph_file_name`, `frame_params`, `requested_seq`, `failure_reason`, `failure_detail`, `version_id`, `created_by`, `correlation_id`, `link_signed_at`, `uploaded_at`, `created_at`, `ended_at` | One row per attempt; kept as history. `graph_bytes` and `route_rows` are cleared when the import ends. A partial unique index on `(tenant_id, site_id)` where the state is `awaiting_upload` or `verifying` allows one import in flight per site. |
 | `map_grids` | `id`, `base_id`, `trust` (checked to be `display`), `algo_version`, `params`, `state` (`pending`, `ready`, `failed`), `object_key`, `width`, `height`, `resolution_m`, `origin_x`, `origin_y`, `counts`, `warnings`, `failure_reason`, `created_at` | Unique per (base, algorithm version). The commit inserts the `pending` row; `map.grid` fills it. Grid warnings (`sensor_height_differs`) live here, not on the version. |
 
 Node ids are kept exactly; F-13 mints none. The pose graph's `next_node_id` is kept in `graph_header`. Making a version current again copies its rows unchanged under a new number. `map_bases`, `map_versions`, `route_nodes` and `route_edges` are append-only: triggers refuse `UPDATE` and `DELETE` (P0001), on the pattern of `audit_events_append_only_row`. `map_imports.map_id` has no foreign key (the Map doesn't exist yet; `app.map_import_commit` checks it), and `maps.current_version_id` is `DEFERRABLE INITIALLY DEFERRED`. `heading` is `atan2(2(q_w·q_z + q_x·q_y), 1 − 2(q_y² + q_z²))`. The implementation plan gives each table's columns, types and checks.
@@ -411,7 +411,7 @@ Every number above is a named parameter, stored with the grid, and checked once 
 *   the current Map and version, with the grid as an image, its warnings with their codes, the base's file name, size and SHA-256, and the graph's node and edge counts, blind edges and speed-limited edges listed;
 *   replaced Maps, each with its versions;
 *   Import: two file pickers, the upload progress, the state, and refusal reasons in plain words;
-*   design-system components only (DataTable, Button, Field, Notice, Tag); no reserved status colours.
+*   design-system components only (for example DataTable, Button, Field, Select, Notice, Dialog, ProgressBar, FileInput); no reserved status colours.
 
 ### 11. Departures from the architecture, ADRs and documents
 
@@ -607,7 +607,7 @@ A short document, `docs/designs/F-13-edge-team-note.md`, sent to the edge team, 
     *   The graph checks answer within 1 s for 10,000 nodes.
     *   **Import target:** `map.import` commits within 60 s of "uploaded" for a cloud of up to 20 MB, with the worker idle (the copy, one full read with the checks, and the commit).
     *   **Grid target:** `map.grid` is ready within 2 minutes, measured on site B, the most points (1.69 M; 123 × 145 m, about 2,460 × 2,900 cells at 0.05 m), and site E, the widest (0.67 M; 173 × 115 m, about 3,460 × 2,300 cells).
-*   **Capacity.** `.pcd` at most 64 MiB (`MAP_MAX_PCD_BYTES`), graph file at most 4 MiB, 10,000 nodes, 50,000 edges, a grid image at most 8,192 cells a side. The browser hashes in 8 MiB slices and the worker reads in streamed blocks, so neither holds the whole file at once.
+*   **Capacity.** `.pcd` at most 64 MiB (`MAP_MAX_PCD_BYTES`), graph file at most 4 MiB, 10,000 nodes, 50,000 edges, a grid image at most 8,192 cells a side. The browser hashes in 8 MiB slices, so it never holds the whole file; the worker reads in streamed blocks into one buffer and holds the points once (the probe and the grid need every point), about 64 MiB at the cap.
 *   **Rollout and rollback.**
     *   Additive tables and endpoints; no existing behaviour changes except the new Nginx `PUT` location.
     *   Forward-only migration (ADR-0025). Disabling imports means removing the Nginx location and the capability grant; stored maps stay readable.
@@ -1059,3 +1059,36 @@ In each phase that adds routes, the commit that adds the request and response sc
     *   the `auth` stack project (13 specs, onboarding included) and the console's 45 shell specs still pass;
     *   the bundle budget holds, with Maps in its own route chunk.
 *   **Not yet done for F-13:** the definition of done also needs the author's manual results on the reference server (sites A–E, the three NFR measurements) and `/egm:egm-drift-report`. F-13 stays `building` until then.
+
+### Drift report (2026-12-22)
+
+`/egm:egm-drift-report` on this design after P6 found 27 differences (`2026-12-22_DRIFT_REPORT.md`). They were resolved as follows.
+
+*   **Code changes:**
+    *   the Maps page shows any version for reading and export ("Show version N", then "Show the current version"), names Maps "Map 1", "Map 2" in the order they were created, and heads a replaced Map "Map 1 · replaced by Map 2" (CUJ 3, CUJ 5);
+    *   make-current writes the note "Made current again from version N" on the new version; `GET …/maps` lists each version's `note` (additive), and the page shows it;
+    *   after make-current, the page shows "Version N is current" with the reminder that the robots still drive on the files they hold, above the export buttons (CUJ 4);
+    *   speed limits are shown in m/s;
+    *   the pose-graph schema no longer types `next_node_id`, `graph_name` and `map_name`: a bad value is an `identity_invalid` warning and is stored as unknown, as §3 says;
+    *   a `speed: null` entry and an entry left with no effect are named in `edge_settings_ignored`;
+    *   migration `20261229100000_maps_drift_fixes.sql`: `app.map_site_checks` reads the current Map's base through its current version (so do `api`'s `currentBase`), and `app.map_imports_sweep` also returns the imports it ended, `ended: [{tenant_id, site_id, import_id, correlation_id, state, reason}]`;
+    *   the worker logs one `maps.import.failed` line per import the sweep ends; a site check failing at commit is logged with the site's code; the worker's import and grid lines carry `site_id`, and `api`'s cancel line `tenant_id`;
+    *   the race path of `import-in-progress` (two imports recorded at once) also names who started the import and when;
+    *   the PCD reader no longer copies the points (`np.frombuffer` over the read buffer);
+    *   CUJ 2's sentence is the console's text;
+    *   tests: the node and edge limits of `graph_too_large`; §5's invariant after every commit in the database tests; the base lookup with an older base on the Map; the sweep's `ended` list; the worker's new log lines; the page's version view and reminder; the stack spec checks the reminder and the note.
+*   **Design corrections** (the text above changed where marked; the rest is recorded here):
+    *   §4 lists `map_imports`' time columns as P2 has them; there is no `expires_at`;
+    *   §3: `replaced_map` matches by the cloud's SHA-256 whatever the `map_id`; `second_graph` needs a `graph_id` on both sides;
+    *   §2 step 5.3: `app.map_import_commit` returns null when the re-check fails;
+    *   an import that needed no upload link expires 1 h after it was recorded (`coalesce(link_signed_at, created_at)`);
+    *   the NFR capacity line: the worker holds the points once;
+    *   §10's component list was illustrative; the page also uses Select, ConfirmDialog, Dialog, ProgressBar and FileInput, and plain `img`, `dl` and `ul` markup;
+    *   the `requested` audit row has no `requested_by`: its actor is the requester; the outcome rows carry it;
+    *   the worker's `EXECUTE` on `app.audit_append` comes from F-20a's `20261227100000_worker_roles.sql`, not from P4's migration;
+    *   the 409/422 order is decided in TypeScript and tested in `routes/maps.test.ts`;
+    *   the migrations add constraints P2's table doesn't list: foreign keys from `route_edges` to `route_nodes`, defaults on `map_imports.state`, `map_grids.params` and `map_grids.state`, name and size checks, state consistency checks, `map_bases.created_at`, and indexes for the site, the robot map, the base hash and the sweep;
+    *   `site-c-header/` holds only its graph and uses `../site-c/cloud.pcd`; its identity UUIDs are fixed UUIDv5 values, so the fixture is reproducible (its `SOURCE.md` says so);
+    *   the worker's test fakes are `tests/maps/maps_fakes.py` with `map_data.py`, and the corrupted-upload case is in `test_import_job.py`, since the PCD reader never sees the declared hash;
+    *   `maps-test` needs only the `internal` network and its own certificate volume, not `ingest-test`'s robot network and fault volume.
+*   **Still owed for done:** the author's manual results on the reference server (sites A–E, the three NFR measurements, among them the 1 s graph-check target).

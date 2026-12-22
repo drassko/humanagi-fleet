@@ -48,6 +48,8 @@ export interface ImportState {
 export interface MapVersionSummary {
   number: number;
   origin: "import" | "made_current";
+  /** "Made current again from version N" on a version made current again. */
+  note: string | null;
   createdAt: string;
   createdBy: string;
 }
@@ -286,8 +288,7 @@ const REASON_TEXT: Record<string, string> = {
   replaced_map: "This map was replaced by a newer one. Make that map current first.",
   map_id_conflict: "The point cloud is the current map's, but the graph names a different map.",
   second_graph: "The current map already has a different graph. A map has one graph.",
-  upload_mismatch:
-    "The uploaded point cloud differs from the file chosen. Choose it again and retry.",
+  upload_mismatch: "The stored point cloud doesn't match the file you chose. Upload it again.",
   pcd_invalid: "The point cloud is not a PCD v0.7 binary x y z file, or it is damaged.",
   frame_mismatch: "The graph's nodes don't lie on the point cloud: they are in another map frame.",
   processing_error:

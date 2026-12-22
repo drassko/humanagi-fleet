@@ -78,6 +78,7 @@ def run(
     store: MemoryStore,
     number: int | None = 1,
     data: dict[str, Any] | None = None,
+    log: io.StringIO | None = None,
 ) -> tuple[RecordingDb, list[str]]:
     def respond(sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]] | None:
         if sql == import_job.READ_IMPORT:
@@ -88,6 +89,8 @@ def run(
             return [{"id": "77777777-7777-4777-8777-777777777777"}]
         if sql == import_job.FAIL:
             return [{"done": True}]
+        if sql == import_job.FAILURE_REASON:
+            return [{"failure_reason": "map_on_other_site"}]
         return None
 
     db = RecordingDb(respond)
@@ -99,7 +102,7 @@ def run(
         db,  # type: ignore[arg-type]
         RecordingJobs(db),  # type: ignore[arg-type]
         store,  # type: ignore[arg-type]
-        bind_job(create_logger("worker", io.StringIO()), CLAIM),
+        bind_job(create_logger("worker", log if log is not None else io.StringIO()), CLAIM),
         notes.append,
     )
     import_job.run(ctx)
@@ -184,9 +187,13 @@ def test_a_cloud_with_another_point_count_than_declared_is_pcd_invalid() -> None
 
 def test_a_site_check_failing_at_commit_deletes_the_new_objects() -> None:
     store = MemoryStore({INCOMING: CLOUD})
-    db, _ = run(import_row(), store, number=None)
+    log = io.StringIO()
+    db, _ = run(import_row(), store, number=None, log=log)
     assert "map_import_commit" in db.names() and "enqueue" not in db.names()
     assert BASE not in store.objects and GRAPH_KEY not in store.objects
+    # The log line carries the site's code, as the import row does (§2 step 5.3, §13).
+    [line] = [json.loads(x) for x in log.getvalue().splitlines() if "maps.import.failed" in x]
+    assert line["reason"] == "map_on_other_site" and line["site_id"] == import_row()["site_id"]
 
 
 @pytest.mark.parametrize("state", ["committed", "failed", "cancelled", "expired"])

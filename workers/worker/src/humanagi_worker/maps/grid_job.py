@@ -98,7 +98,7 @@ def run(
         cloud = read_pcd(response)  # type: ignore[arg-type]
     except PcdRefused as err:
         # The base passed this check at import; a refusal now means it changed.
-        _failed(job, grid_id, "base_unreadable", p, err.detail)
+        _failed(job, row, grid_id, "base_unreadable", p, err.detail)
         return
     finally:
         response.close()
@@ -106,7 +106,7 @@ def run(
     try:
         grid = build_grid(cloud.points, nodes, edges, p, sensor_height_m)
     except NoGround as err:
-        _failed(job, grid_id, "no_ground", p, str(err))
+        _failed(job, row, grid_id, "no_ground", p, str(err))
         return
 
     key = f"t/{row['tenant_id']}/sites/{row['site_id']}/maps/{row['map_id']}/grids/{grid_id}.png"
@@ -134,6 +134,8 @@ def run(
     event(
         job.log,
         "maps.grid.ready",
+        site_id=row["site_id"],
+        map_id=row["map_id"],
         grid_id=grid_id,
         width=grid.width,
         height=grid.height,
@@ -144,14 +146,24 @@ def run(
     )
 
 
-def _failed(job: JobContext, grid_id: str, reason: str, p: GridParams, detail: str) -> None:
+def _failed(
+    job: JobContext, row: dict[str, Any], grid_id: str, reason: str, p: GridParams, detail: str
+) -> None:
     stored = {**p.as_dict(), "failure_detail": detail}
 
     def write(q: TenantQuery) -> None:
         q.query(FAILED, (reason, json.dumps(stored), grid_id))
 
     job.result_tx(write)
-    event(job.log, "maps.grid.failed", logging.WARNING, grid_id=grid_id, reason=reason)
+    event(
+        job.log,
+        "maps.grid.failed",
+        logging.WARNING,
+        site_id=row["site_id"],
+        map_id=row["map_id"],
+        grid_id=grid_id,
+        reason=reason,
+    )
 
 
 def handler(params: GridParams | None = None, sensor_height_m: float | None = None) -> Handler:

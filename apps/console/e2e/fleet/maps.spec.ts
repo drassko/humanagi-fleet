@@ -83,6 +83,8 @@ test("a site manager imports a map, sees its grid, exports both files and makes 
   await page.getByRole("button", { name: "Make current" }).click();
   await page.getByRole("button", { name: "Make version 1 current" }).click();
   await expect(page.getByRole("heading", { name: "Current map · version 3" })).toBeVisible();
+  await expect(page.getByText("Version 3 is current")).toBeVisible();
+  await expect(page.getByText("Made current again from version 1")).toBeVisible();
 
   await expectAccessible(page);
   await useTheme(page, "Light");

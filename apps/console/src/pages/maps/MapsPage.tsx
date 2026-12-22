@@ -96,13 +96,19 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
   const [importing, setImporting] = useState(false);
   const [confirm, setConfirm] = useState<MapVersionSummary | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
+  /** The version shown in detail; the current one unless a person chose another. */
+  const [chosen, setChosen] = useState<number | null>(null);
+  /** The version just made current, for the reminder that robots keep their files. */
+  const [madeCurrent, setMadeCurrent] = useState<number | null>(null);
   const maps = useQuery({ queryKey: ["maps", site.id], queryFn: () => mapsApi.listMaps(site.id) });
   const current = maps.data?.maps.find((m) => m.id === maps.data?.currentMapId) ?? null;
   const currentNumber = current?.currentVersion ?? null;
+  const shown = chosen ?? currentNumber;
+  const labels = mapLabels(maps.data?.maps ?? []);
   const version = useQuery({
-    queryKey: ["map-version", site.id, currentNumber],
-    queryFn: () => mapsApi.versionDetail(site.id, currentNumber ?? 0),
-    enabled: currentNumber !== null,
+    queryKey: ["map-version", site.id, shown],
+    queryFn: () => mapsApi.versionDetail(site.id, shown ?? 0),
+    enabled: shown !== null,
     // The grid is derived after the import: poll while it is pending (§2 step 7).
     refetchInterval: (q) => (q.state.data?.grid?.state === "pending" ? 2000 : false),
   });
@@ -150,15 +156,28 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
         </p>
       ) : null}
       {version.data === undefined ? null : (
-        <CurrentVersion site={site} version={version.data} canManage={canManage} run={run} />
+        <VersionDetail
+          site={site}
+          version={version.data}
+          isCurrent={version.data.number === currentNumber}
+          mapLabel={labels.get(version.data.mapId) ?? "Map"}
+          justMadeCurrent={madeCurrent === version.data.number}
+          canManage={canManage}
+          run={run}
+          onShowCurrent={() => setChosen(null)}
+        />
       )}
       {(maps.data?.maps ?? []).map((m) => (
         <MapVersions
           key={m.id}
           map={m}
+          label={labels.get(m.id) ?? "Map"}
+          replacedBy={m.replacedBy === null ? null : (labels.get(m.replacedBy) ?? "another map")}
           isCurrent={m.id === maps.data?.currentMapId}
+          shown={version.data?.number ?? null}
           site={site}
           canManage={canManage}
+          onShow={(n) => setChosen(n === currentNumber ? null : n)}
           onMakeCurrent={setConfirm}
         />
       ))}
@@ -179,12 +198,15 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
         confirmLabel={`Make version ${confirm?.number ?? ""} current`}
         onConfirm={async () => {
           if (confirm === null) return;
+          let made: number;
           try {
-            await mapsApi.makeCurrent(site.id, confirm.number);
+            made = (await mapsApi.makeCurrent(site.id, confirm.number)).number;
           } catch (err) {
             throw new Error(mapsRefusalText(err), { cause: err });
           }
           setConfirm(null);
+          setChosen(null);
+          setMadeCurrent(made);
           await refresh();
         }}
       />
@@ -234,26 +256,61 @@ function Findings({ title, findings }: { title: string; findings: Finding[] }) {
   );
 }
 
-function CurrentVersion({
+/**
+ * "Map 1", "Map 2", … in the order the site's Maps were created, which is the
+ * order of their first version numbers (numbers count per site and only grow).
+ */
+export function mapLabels(maps: SiteMap[]): Map<string, string> {
+  const first = (m: SiteMap) => Math.min(...m.versions.map((v) => v.number));
+  return new Map(
+    [...maps].sort((a, b) => first(a) - first(b)).map((m, i) => [m.id, `Map ${i + 1}`]),
+  );
+}
+
+function VersionDetail({
   site,
   version: v,
+  isCurrent,
+  mapLabel,
+  justMadeCurrent,
   canManage,
   run,
+  onShowCurrent,
 }: {
   site: Site;
   version: MapVersion;
+  isCurrent: boolean;
+  mapLabel: string;
+  justMadeCurrent: boolean;
   canManage: boolean;
   run: (fn: () => Promise<unknown>) => Promise<void>;
+  onShowCurrent: () => void;
 }) {
   const grid = v.grid;
   return (
     <section
       className="flex flex-col gap-4 rounded-lg bg-hf-surface p-4"
-      aria-labelledby="current-map"
+      aria-labelledby="shown-version"
     >
-      <h2 id="current-map" className="text-h2 text-hf-primary">
-        Current map · version {v.number}
+      <h2 id="shown-version" className="text-h2 text-hf-primary">
+        {isCurrent ? `Current map · version ${v.number}` : `${mapLabel} · version ${v.number}`}
       </h2>
+      {isCurrent ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-body text-hf-secondary">
+            This version isn't current. It is shown for reading and export.
+          </p>
+          <Button variant="ghost" size="sm" onClick={onShowCurrent}>
+            Show the current version
+          </Button>
+        </div>
+      )}
+      {justMadeCurrent ? (
+        <Notice tone="info" title={`Version ${v.number} is current`}>
+          The robots still drive on the files they hold. Export the point cloud and the pose graph
+          below and copy them onto each robot.
+        </Notice>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
           icon={Download}
@@ -340,7 +397,7 @@ function EdgeLists({ version: v }: { version: MapVersion }) {
         <section className="flex flex-col gap-2" aria-label="Speed-limited edges">
           <h3 className="text-h3 text-hf-primary">Speed-limited edges</h3>
           <p className="font-data text-data text-hf-primary">
-            {v.speedEdges.map((e) => `${e.a}–${e.b} at ${e.speed}`).join(", ")}
+            {v.speedEdges.map((e) => `${e.a}–${e.b} at ${e.speed} m/s`).join(", ")}
           </p>
         </section>
       )}
@@ -350,15 +407,23 @@ function EdgeLists({ version: v }: { version: MapVersion }) {
 
 function MapVersions({
   map,
+  label,
+  replacedBy,
   isCurrent,
+  shown,
   site,
   canManage,
+  onShow,
   onMakeCurrent,
 }: {
   map: SiteMap;
+  label: string;
+  replacedBy: string | null;
   isCurrent: boolean;
+  shown: number | null;
   site: Site;
   canManage: boolean;
+  onShow: (number: number) => void;
   onMakeCurrent: (v: MapVersionSummary) => void;
 }) {
   const columns: Column<MapVersionSummary>[] = [
@@ -373,7 +438,7 @@ function MapVersions({
     {
       key: "origin",
       header: "Origin",
-      cell: (v) => (v.origin === "import" ? "Imported" : "Made current again"),
+      cell: (v) => v.note ?? (v.origin === "import" ? "Imported" : "Made current again"),
     },
     {
       key: "created",
@@ -387,23 +452,31 @@ function MapVersions({
       cell: (v) => (isCurrent && v.number === map.currentVersion ? "Current" : ""),
     },
   ];
-  if (canManage) {
-    columns.push({
-      key: "actions",
-      header: "Actions",
-      align: "end",
-      width: "10rem",
-      cell: (v) =>
-        isCurrent && v.number === map.currentVersion ? null : (
+  columns.push({
+    key: "actions",
+    header: "Actions",
+    align: "end",
+    width: canManage ? "18rem" : "10rem",
+    cell: (v) => (
+      <div className="flex justify-end gap-2">
+        {v.number === shown ? null : (
+          <Button variant="ghost" size="sm" onClick={() => onShow(v.number)}>
+            {`Show version ${v.number}`}
+          </Button>
+        )}
+        {!canManage || (isCurrent && v.number === map.currentVersion) ? null : (
           <Button size="sm" onClick={() => onMakeCurrent(v)}>
             Make current
           </Button>
-        ),
-    });
-  }
-  const title = isCurrent ? "Current map" : "Replaced map";
+        )}
+      </div>
+    ),
+  });
+  const title = isCurrent
+    ? `${label} · current`
+    : `${label} · replaced${replacedBy === null ? "" : ` by ${replacedBy}`}`;
   return (
-    <section className="flex flex-col gap-2" aria-label={`${title} ${map.id}`}>
+    <section className="flex flex-col gap-2" aria-label={title}>
       <h2 className="text-h2 text-hf-primary">
         {title}
         {map.robotMapId === null ? null : (

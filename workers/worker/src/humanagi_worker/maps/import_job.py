@@ -57,6 +57,7 @@ FROM app.map_imports i WHERE i.id = %s
 SET_FRAME = "UPDATE app.map_imports SET frame_params = %s::jsonb WHERE id = %s"
 COMMIT = "SELECT app.map_import_commit(%s, %s::jsonb) AS number"
 FAIL = "SELECT app.map_import_fail(%s, %s, %s::jsonb) AS done"
+FAILURE_REASON = "SELECT failure_reason FROM app.map_imports WHERE id = %s"
 PENDING_GRID = """
 SELECT g.id::text AS id FROM app.map_grids g JOIN app.map_bases b ON b.id = g.base_id
 WHERE b.map_id = %s AND b.sha256 = decode(%s, 'hex') AND g.algo_version = %s AND g.state = 'pending'
@@ -201,9 +202,19 @@ def run(job: JobContext) -> None:
 
     number = job.result_tx(commit)
     if number is None:
-        # A site check failed at commit: the import is failed, with its audit row.
+        # A site check failed at commit: the import is failed with the site's
+        # code as its reason, and its audit row (app.map_import_commit).
         _delete_all(store, created, job.log)
-        event(job.log, "maps.import.failed", logging.WARNING, import_id=imp.id, reason="site_check")
+        rows = job.read_tx(lambda q: q.query(FAILURE_REASON, (imp.id,)))
+        reason = rows[0]["failure_reason"] if rows else None
+        event(
+            job.log,
+            "maps.import.failed",
+            logging.WARNING,
+            import_id=imp.id,
+            site_id=imp.site_id,
+            reason=reason or "site_check",
+        )
         return
     event(
         job.log,
@@ -283,7 +294,14 @@ def _fail(job: JobContext, imp: ImportRow, reason: str, detail: dict[str, Any]) 
         q.query(FAIL, (imp.id, reason, json.dumps(detail)))
 
     job.result_tx(write)
-    event(job.log, "maps.import.failed", logging.WARNING, import_id=imp.id, reason=reason)
+    event(
+        job.log,
+        "maps.import.failed",
+        logging.WARNING,
+        import_id=imp.id,
+        site_id=imp.site_id,
+        reason=reason,
+    )
 
 
 def _delete_all(store: ObjectStore, keys: list[str], log: Any) -> None:  # noqa: ARG001

@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   checkPoseGraph,
+  MAX_GRAPH_EDGES,
   MAX_GRAPH_FILE_BYTES,
+  MAX_GRAPH_NODES,
   validateRouteRows,
   validateWarnings,
   type GraphCheck,
@@ -134,6 +136,34 @@ describe("refusals (what the platform can't represent)", () => {
     const r = checkPoseGraph(new Uint8Array(MAX_GRAPH_FILE_BYTES + 1));
     expect(r).toMatchObject({ ok: false, refusals: [{ code: "graph_too_large" }] });
   });
+
+  it("accepts 10,000 nodes and refuses one more", () => {
+    expect(checkPoseGraph(bytes(line(MAX_GRAPH_NODES))).ok).toBe(true);
+    const r = checkPoseGraph(bytes(line(MAX_GRAPH_NODES + 1)));
+    expect(r).toMatchObject({ ok: false, refusals: [{ code: "graph_too_large" }] });
+  });
+
+  it("accepts 50,000 edges and refuses one more", () => {
+    // 317 nodes fully connected have 50,086 edges; drop the surplus from the last nodes.
+    const dense = (edges: number): PoseGraph => {
+      const n = 317;
+      const neighbours: number[][] = Array.from({ length: n }, () => []);
+      let count = 0;
+      for (let a = 0; a < n && count < edges; a++) {
+        for (let b = a + 1; b < n && count < edges; b++) {
+          neighbours[a]!.push(b);
+          neighbours[b]!.push(a);
+          count++;
+        }
+      }
+      const g = line(n);
+      g.graph.forEach((node, i) => (node.neighbors = neighbours[i]!));
+      return g;
+    };
+    expect(checkPoseGraph(bytes(dense(MAX_GRAPH_EDGES))).ok).toBe(true);
+    const r = checkPoseGraph(bytes(dense(MAX_GRAPH_EDGES + 1)));
+    expect(r).toMatchObject({ ok: false, refusals: [{ code: "graph_too_large" }] });
+  });
 });
 
 describe("edge_settings, read as the robot's parseEdgeSettings reads them", () => {
@@ -166,13 +196,24 @@ describe("edge_settings, read as the robot's parseEdgeSettings reads them", () =
     ]);
   });
 
+  it("drops a null speed, and says so", () => {
+    const { edges, r } = effective([{ nodes: [0, 1], blind: true, speed: null }]);
+    expect(edges[0]).toEqual([0, 1, true, null]);
+    expect(r.warnings.find((w) => w.code === "edge_settings_ignored")?.detail).toContain(
+      '"speed" is not a number',
+    );
+  });
+
   it("drops an entry with no effect, which doesn't count as the first", () => {
-    const { edges } = effective([
+    const { edges, r } = effective([
       { nodes: [0, 1] },
       { nodes: [1, 0], blind: true },
       { nodes: [0, 1], speed: 0.2 },
     ]);
     expect(edges[0]).toEqual([0, 1, true, null]);
+    expect(r.warnings.find((w) => w.code === "edge_settings_ignored")?.detail).toContain(
+      "no effect",
+    );
   });
 
   it("ignores unknown nodes, unconnected nodes, a self-edge and bad entries, without refusing", () => {
@@ -208,6 +249,17 @@ describe("warnings", () => {
     expect(r.header.graph_id).toBeNull();
     expect(r.warnings.find((w) => w.code === "next_node_id_stale")?.detail).toContain("use 3");
     expect(validateWarnings(r.warnings)).toBe(true);
+  });
+
+  it("warns about header values the robot tolerates, and stores them as unknown", () => {
+    const g = line(3, { graph_name: 7, map_name: ["x"], next_node_id: 2.5 });
+    const r = ok(checkPoseGraph(bytes(g)));
+    expect(r.warnings.filter((w) => w.code === "identity_invalid")).toHaveLength(3);
+    expect(r.header).toMatchObject({ graph_name: null, map_name: null, next_node_id: null });
+    const negative = ok(checkPoseGraph(bytes(line(2, { next_node_id: -1 }))));
+    expect(codes(negative)).toEqual(["identity_invalid"]);
+    const text = ok(checkPoseGraph(bytes(line(2, { next_node_id: "3" }))));
+    expect(text.header.next_node_id).toBeNull();
   });
 
   it("lists unknown top-level keys, which stay in the stored file", () => {

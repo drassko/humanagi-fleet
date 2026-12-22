@@ -67,10 +67,10 @@ export interface PoseGraphNode {
 export interface PoseGraph {
   graph: PoseGraphNode[];
   graph_id?: unknown;
-  graph_name?: string;
+  graph_name?: unknown;
   map_id?: unknown;
-  map_name?: string;
-  next_node_id?: number;
+  map_name?: unknown;
+  next_node_id?: unknown;
   edge_settings?: unknown;
   [key: string]: unknown;
 }
@@ -224,12 +224,33 @@ function readHeader(graph: PoseGraph, warnings: MapWarning[]): GraphHeader {
     });
     return null;
   };
+  const name = (key: "graph_name" | "map_name"): string | null => {
+    const value = graph[key];
+    if (value === undefined) return null;
+    if (typeof value === "string") return value;
+    warnings.push({
+      code: "identity_invalid",
+      detail: `${key} is not text; it is stored as unknown`,
+    });
+    return null;
+  };
+  const nextNodeId = (): number | null => {
+    const value = graph.next_node_id;
+    if (value === undefined) return null;
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+    warnings.push({
+      code: "identity_invalid",
+      detail:
+        "next_node_id is not a whole number of 0 or more; it is stored as unknown, and the robot will use the highest id + 1",
+    });
+    return null;
+  };
   const header: GraphHeader = {
     graph_id: id("graph_id"),
-    graph_name: typeof graph.graph_name === "string" ? graph.graph_name : null,
+    graph_name: name("graph_name"),
     map_id: id("map_id"),
-    map_name: typeof graph.map_name === "string" ? graph.map_name : null,
-    next_node_id: typeof graph.next_node_id === "number" ? graph.next_node_id : null,
+    map_name: name("map_name"),
+    next_node_id: nextNodeId(),
   };
   if (
     graph.graph_id === undefined ||
@@ -320,7 +341,7 @@ function routeRowsOf(
       else ignored.push(`${label}: "blind" is not true/false; treated as false`);
     }
     let speed: number | null = null;
-    if ("speed" in e && e.speed !== null) {
+    if ("speed" in e) {
       if (typeof e.speed === "number" && Number.isFinite(e.speed)) {
         const clamped = Math.min(Math.max(e.speed, EDGE_SPEED_MIN), EDGE_SPEED_MAX);
         if (clamped !== e.speed) {
@@ -332,6 +353,7 @@ function routeRowsOf(
       }
     }
     if (blind || speed !== null) settings.set(key, { blind, speed });
+    else ignored.push(`${label}: no effect (not blind, no speed); dropped`);
   }
 
   const nodes: RouteNodeRow[] = graph.graph.map((n) => ({

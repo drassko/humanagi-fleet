@@ -30,9 +30,6 @@
           }
         }
       }
-    },
-    "graph_name": { "type": "string" },
-    "map_name": { "type": "string" },
-    "next_node_id": { "type": "integer", "minimum": 0 }
+    }
   }
 }

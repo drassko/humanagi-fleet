@@ -125,7 +125,8 @@ def read_pcd(stream: BinaryIO, *, min_points: int = MIN_POINTS) -> PointCloud:
         buffer.extend(block)
     if len(buffer) != expected:
         raise PcdRefused("pcd_invalid", f"{len(buffer)} data bytes, POINTS promises {expected}")
-    points = np.frombuffer(bytes(buffer), dtype="<f4").reshape(count, 3)
+    # A view over the buffer, not a copy: the points are held once.
+    points = np.frombuffer(buffer, dtype="<f4").reshape(count, 3)
     if not np.isfinite(points).all():
         raise PcdRefused("pcd_invalid", "NaN or infinite coordinates")
     if count < min_points:

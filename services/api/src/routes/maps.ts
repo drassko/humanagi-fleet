@@ -17,7 +17,7 @@ import {
   cancelImport,
   currentBase,
   exportCloud,
-  importInFlight,
+  importInProgress,
   importState,
   listMaps,
   makeCurrent,
@@ -172,13 +172,7 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
               excludeImport: null,
             });
             if (reasons.includes("import_in_progress")) {
-              const inFlight = await importInFlight(q, siteId);
-              throw new ProblemError(
-                "import-in-progress",
-                inFlight === null
-                  ? undefined
-                  : `Started by ${inFlight.startedBy ?? "a former member"} at ${inFlight.startedAt.toISOString()}.`,
-              );
+              throw await importInProgress(q, siteId);
             }
             for (const reason of reasons) {
               if (reason !== "already_current" && reason !== "import_in_progress") {
@@ -249,7 +243,9 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
           });
         } catch (err) {
           // Another import of the site was recorded meanwhile (the partial unique index).
-          if (pgCode(err) === "23505") throw new ProblemError("import-in-progress");
+          if (pgCode(err) === "23505") {
+            throw await request.tenantTx((q) => importInProgress(q, siteId));
+          }
           throw err;
         }
       },
@@ -274,7 +270,12 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
         // The expiry sweep (P4) deletes any object uploaded to the incoming key.
         await request.tenantTx((q) => cancelImport(q, siteId, importId));
         request.log.info(
-          { event: "maps.import.cancelled", site_id: siteId, import_id: importId },
+          {
+            event: "maps.import.cancelled",
+            tenant_id: tenantOf(request),
+            site_id: siteId,
+            import_id: importId,
+          },
           "map import cancelled",
         );
         return reply.code(204).send(null);
@@ -371,6 +372,7 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
             versions: m.versions.map((v) => ({
               number: v.number,
               origin: v.origin as "import" | "made_current",
+              note: v.note ?? null,
               createdAt: iso(v.createdAt),
               createdBy: v.createdBy,
             })),

@@ -32,8 +32,13 @@ export const MAP_LIST = {
       replacedBy: null,
       currentVersion: 2,
       versions: [
-        { number: 2, origin: "import", createdAt: "2026-12-23T09:00:00.000Z", createdBy: PERSON },
-        { number: 1, origin: "import", createdAt: "2026-12-22T08:30:00.000Z", createdBy: PERSON },
+        {
+          number: 2,
+          origin: "import",
+          note: null,
+          createdAt: "2026-12-23T09:00:00.000Z",
+          createdBy: PERSON,
+        },
       ],
     },
     {
@@ -41,8 +46,16 @@ export const MAP_LIST = {
       robotMapId: null,
       robotGraphId: null,
       replacedBy: MAP_CURRENT,
-      currentVersion: 0,
-      versions: [],
+      currentVersion: 1,
+      versions: [
+        {
+          number: 1,
+          origin: "import",
+          note: null,
+          createdAt: "2026-12-22T08:30:00.000Z",
+          createdBy: PERSON,
+        },
+      ],
     },
   ],
 };
