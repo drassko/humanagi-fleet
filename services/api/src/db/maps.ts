@@ -5,6 +5,7 @@
  * commit of an import is the worker's (`app.map_import_commit`, from P4), and
  * make-current is P5's.
  */
+import { randomUUID } from "node:crypto";
 import { enqueue } from "@humanagi/db";
 import type { GraphHeader, MapWarning, RouteRows } from "@humanagi/shared/maps";
 import { ProblemError } from "../plugins/problem.js";
@@ -391,4 +392,137 @@ export async function versionGraphFile(
   const row = rows[0];
   if (row === undefined) throw new ProblemError("not-found");
   return { fileName: row.graph_file_name, key: row.graph_file_key };
+}
+
+/**
+ * Makes any version of any Map of the site current again (§5, plan P5): copies
+ * its rows unchanged into a new version of the same Map with the site's next
+ * number (`origin = made_current`), makes that the Map's current version and,
+ * if the Map isn't the site's current Map, makes it current, clears its
+ * `replaced_by` and marks the Map that was current as replaced by it. Under the
+ * lock on the site's `site_maps` row; refused while an import is in flight
+ * (`import-in-progress`) and for the site's current version (`already-current`).
+ */
+export async function makeCurrent(
+  q: Query,
+  siteId: string,
+  number: number,
+  personId: string,
+): Promise<{ number: number; mapId: string }> {
+  const site = await q.query<{ current_map_id: string | null; next_version: number }>(
+    "SELECT current_map_id, next_version FROM app.site_maps WHERE site_id = $1 FOR UPDATE",
+    [siteId],
+  );
+  const lock = site[0];
+  if (lock === undefined) throw new ProblemError("not-found");
+  const source = (
+    await q.query<{ id: string; map_id: string; current: boolean }>(
+      `SELECT v.id, v.map_id,
+         (m.current_version_id = v.id AND m.id = $3) AS current
+       FROM app.map_versions v JOIN app.maps m ON m.id = v.map_id
+       WHERE v.site_id = $1 AND v.number = $2`,
+      [siteId, number, lock.current_map_id],
+    )
+  )[0];
+  if (source === undefined) throw new ProblemError("not-found");
+  if (
+    (
+      await siteChecks(q, {
+        siteId,
+        pcdSha256: null,
+        graphSha256: null,
+        robotMapId: null,
+        robotGraphId: null,
+        excludeImport: null,
+      })
+    ).includes("import_in_progress")
+  ) {
+    const inFlight = await importInFlight(q, siteId);
+    throw new ProblemError(
+      "import-in-progress",
+      inFlight === null
+        ? undefined
+        : `Started by ${inFlight.startedBy ?? "a former member"} at ${inFlight.startedAt.toISOString()}.`,
+    );
+  }
+  if (source.current) {
+    throw new ProblemError(
+      "already-current",
+      "This version is already the site's current version.",
+    );
+  }
+
+  const newNumber = lock.next_version;
+  const versionId = randomUUID();
+  await q.query("UPDATE app.site_maps SET next_version = next_version + 1 WHERE site_id = $1", [
+    siteId,
+  ]);
+  await q.query(
+    `INSERT INTO app.map_versions (id, tenant_id, site_id, map_id, base_id, number, origin, made_current_from,
+       graph_file_name, graph_file_key, graph_file_sha256, graph_header, edge_settings, warnings, created_by)
+     SELECT $2, v.tenant_id, v.site_id, v.map_id, v.base_id, $3, 'made_current', v.number,
+       v.graph_file_name, v.graph_file_key, v.graph_file_sha256, v.graph_header, v.edge_settings, v.warnings, $4
+     FROM app.map_versions v WHERE v.id = $1`,
+    [source.id, versionId, newNumber, personId],
+  );
+  await q.query(
+    `INSERT INTO app.route_nodes (tenant_id, version_id, node_id, name, position, q_w, q_x, q_y, q_z, neighbors)
+     SELECT n.tenant_id, $2, n.node_id, n.name, n.position, n.q_w, n.q_x, n.q_y, n.q_z, n.neighbors
+     FROM app.route_nodes n WHERE n.version_id = $1`,
+    [source.id, versionId],
+  );
+  await q.query(
+    `INSERT INTO app.route_edges (tenant_id, version_id, node_a, node_b, length_m, blind, speed)
+     SELECT e.tenant_id, $2, e.node_a, e.node_b, e.length_m, e.blind, e.speed
+     FROM app.route_edges e WHERE e.version_id = $1`,
+    [source.id, versionId],
+  );
+  await q.query(
+    "UPDATE app.maps SET current_version_id = $2, replaced_by_map_id = NULL, replaced_at = NULL WHERE id = $1",
+    [source.map_id, versionId],
+  );
+  if (lock.current_map_id !== source.map_id) {
+    if (lock.current_map_id !== null) {
+      await q.query(
+        "UPDATE app.maps SET replaced_by_map_id = $2, replaced_at = now() WHERE id = $1",
+        [lock.current_map_id, source.map_id],
+      );
+    }
+    await q.query("UPDATE app.site_maps SET current_map_id = $2 WHERE site_id = $1", [
+      siteId,
+      source.map_id,
+    ]);
+  }
+  q.audit({
+    action: "maps.version.made_current",
+    target: { kind: "map_version", id: versionId },
+    details: { site_id: siteId, map_id: source.map_id, from_number: number, new_number: newNumber },
+  });
+  return { number: newNumber, mapId: source.map_id };
+}
+
+/**
+ * The point cloud of a version, for its export (§9): audited first
+ * (`maps.cloud.exported`); the caller then signs the link. Not-found for an
+ * unknown version.
+ */
+export async function exportCloud(
+  q: Query,
+  siteId: string,
+  number: number,
+): Promise<{ key: string; fileName: string }> {
+  const rows = await q.query<{ id: string; object_key: string; file_name: string; sha256: Buffer }>(
+    `SELECT v.id, b.object_key, b.file_name, b.sha256
+     FROM app.map_versions v JOIN app.map_bases b ON b.id = v.base_id
+     WHERE v.site_id = $1 AND v.number = $2`,
+    [siteId, number],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new ProblemError("not-found");
+  q.audit({
+    action: "maps.cloud.exported",
+    target: { kind: "map_version", id: row.id },
+    details: { site_id: siteId, number, sha256: row.sha256.toString("hex") },
+  });
+  return { key: row.object_key, fileName: row.file_name };
 }

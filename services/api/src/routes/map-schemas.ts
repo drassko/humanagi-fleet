@@ -241,6 +241,12 @@ export const GraphSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** The answer to make-current: the new version's number (§5). */
+export const MadeCurrentSchema = Type.Object(
+  { number: Type.Integer({ minimum: 1 }) },
+  { additionalProperties: false },
+);
+
 export const DownloadLinkSchema = Type.Object(
   { url: Type.String() },
   { additionalProperties: false },

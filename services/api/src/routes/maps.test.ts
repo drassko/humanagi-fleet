@@ -52,6 +52,8 @@ interface State {
   importState: string;
   /** Jobs queued through app.job_enqueue: [queue, data, options]. */
   jobs: unknown[][];
+  /** P5: the INSERTs make-current ran. */
+  copies: string[];
 }
 
 async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {}) {
@@ -63,6 +65,7 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
     cancellable: true,
     importState: "awaiting_upload",
     jobs: [],
+    copies: [],
   };
   db.onQuery = (text, params) => {
     if (text.includes("app.current_grants()")) return undefined;
@@ -79,6 +82,38 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
     }
     if (text.includes("INSERT INTO app.map_imports")) {
       state.inserts.push(params);
+      return [];
+    }
+    // P5: make-current and the cloud export.
+    if (text.includes("FROM app.site_maps WHERE site_id = $1 FOR UPDATE")) {
+      return params[0] === SITE ? [{ current_map_id: CURRENT_MAP, next_version: 3 }] : [];
+    }
+    if (text.includes("FROM app.map_versions v JOIN app.maps m ON m.id = v.map_id")) {
+      if (params[1] === 1)
+        return [
+          { id: "4b000000-0000-4000-8000-000000000000", map_id: CURRENT_MAP, current: false },
+        ];
+      if (params[1] === 2)
+        return [{ id: "4b000000-0000-4000-8000-000000000001", map_id: CURRENT_MAP, current: true }];
+      return [];
+    }
+    if (text.includes("SELECT v.id, b.object_key, b.file_name, b.sha256")) {
+      return params[1] === 2
+        ? [
+            {
+              id: "4b000000-0000-4000-8000-000000000001",
+              object_key: "t/x/bases/b.pcd",
+              file_name: "site-c.pcd",
+              sha256: Buffer.from(PCD_SHA, "hex"),
+            },
+          ]
+        : [];
+    }
+    if (
+      text.startsWith("INSERT INTO app.map_versions") ||
+      text.includes("INSERT INTO app.route_")
+    ) {
+      state.copies.push(text.split("(")[0] ?? "");
       return [];
     }
     if (text.includes("UPDATE app.map_imports SET state = 'verifying'")) {
@@ -524,5 +559,79 @@ describe("the map reads", () => {
     expect(new URL(url, "https://c.example").searchParams.get("response-content-disposition")).toBe(
       'attachment; filename="site-c.json"',
     );
+  });
+});
+
+describe("make-current and the cloud export (P5)", () => {
+  it("makes version 1 current again under the next number, copying its rows, audited", async () => {
+    const { db, state, send, viewer } = await start();
+    const res = await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ number: 3 });
+    expect(state.copies.map((c) => c.trim())).toEqual([
+      "INSERT INTO app.map_versions",
+      "INSERT INTO app.route_nodes",
+      "INSERT INTO app.route_edges",
+    ]);
+    expect(db.audits).toEqual([
+      expect.objectContaining({
+        action: "maps.version.made_current",
+        target: { kind: "map_version", id: expect.any(String) as unknown },
+        details: { site_id: SITE, map_id: CURRENT_MAP, from_number: 1, new_number: 3 },
+      }),
+    ]);
+    expect(
+      (await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`, undefined, viewer))
+        .statusCode,
+    ).toBe(403);
+  });
+
+  it("refuses the current version (already-current), an import in flight, and an unknown version", async () => {
+    const { state, send } = await start();
+    const current = await send("POST", `/v1/sites/${SITE}/map-versions/2/make-current`);
+    expect(current.statusCode).toBe(409);
+    expect(current.json<ProblemBody>().type).toMatch(/already-current$/);
+    expect((await send("POST", `/v1/sites/${SITE}/map-versions/9/make-current`)).statusCode).toBe(
+      404,
+    );
+    state.reasons = ["import_in_progress"];
+    const busy = await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`);
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json<ProblemBody>().type).toMatch(/import-in-progress$/);
+    expect(state.copies).toEqual([]);
+  });
+
+  it("signs the cloud export as a download under its original file name, audited first", async () => {
+    const { db, send, viewer } = await start();
+    const res = await send("POST", `/v1/sites/${SITE}/map-versions/2/export/cloud`);
+    expect(res.statusCode).toBe(200);
+    const url = new URL(res.json<{ url: string }>().url, "https://c.example");
+    expect(url.pathname).toBe("/files/humanagi/t/x/bases/b.pcd");
+    expect(url.searchParams.get("response-content-disposition")).toBe(
+      'attachment; filename="site-c.pcd"',
+    );
+    expect(url.searchParams.get("response-content-type")).toBe("application/octet-stream");
+    expect(db.audits).toEqual([
+      expect.objectContaining({
+        action: "maps.cloud.exported",
+        details: { site_id: SITE, number: 2, sha256: PCD_SHA },
+      }),
+    ]);
+    // maps.manage only: a viewer may export the graph, not the cloud.
+    expect(
+      (await send("POST", `/v1/sites/${SITE}/map-versions/2/export/cloud`, undefined, viewer))
+        .statusCode,
+    ).toBe(403);
+    expect((await send("POST", `/v1/sites/${SITE}/map-versions/9/export/cloud`)).statusCode).toBe(
+      404,
+    );
+  });
+
+  it("answers 503 for the cloud export without object storage, recording nothing", async () => {
+    const { db, send } = await start({ objectStore: false });
+    expect((await send("POST", `/v1/sites/${SITE}/map-versions/2/export/cloud`)).statusCode).toBe(
+      503,
+    );
+    expect(db.audits).toEqual([]);
   });
 });

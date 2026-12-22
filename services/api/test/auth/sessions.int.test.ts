@@ -687,6 +687,17 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    // P5: version 1 doesn't exist at the matrix site (404) for maps.manage holders.
+    "POST /v1/sites/:siteId/map-versions/:number/export/cloud": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/map-versions/:number/make-current": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
     "GET /v1/sites/:siteId/map-imports/:importId": {
       ...signedIn(403),
       tenantAdmin: 404,

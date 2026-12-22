@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BASE,
   call,
+  download,
   ended,
   fixture,
   gridDone,
@@ -165,5 +166,78 @@ describe("importing a map through the stack", () => {
     expect(
       (await call(t, "DELETE", `/v1/sites/${t.sites[0]}/map-imports/${res.body.importId}`)).status,
     ).toBe(204);
+  });
+
+  it("exports both files byte for byte under their original names (A, C and C with its header) (P5)", async () => {
+    const t = await tenant(s);
+    const cases = [
+      {
+        site: t.sites[0],
+        cloud: cloudA,
+        graph: graphA,
+        names: { pcd: "site-a.pcd", graph: "site-a.json" },
+      },
+      {
+        site: t.sites[1],
+        cloud: cloudC,
+        graph: graphC,
+        names: { pcd: "site-c.pcd", graph: "site-c.json" },
+      },
+      // On C's cloud: version 2 of the same Map, with the header graph.
+      {
+        site: t.sites[1],
+        cloud: cloudC,
+        graph: graphCHeader,
+        names: { pcd: "site-c.pcd", graph: "site-c-header.json" },
+      },
+    ];
+    for (const c of cases) {
+      const { result } = await importMap(t, c.site, c.cloud, c.graph, c.cloud, c.names);
+      expect(result.state).toBe("committed");
+      const n = result.versionNumber as number;
+      const cloud = await call<{ url: string }>(
+        t,
+        "POST",
+        `/v1/sites/${c.site}/map-versions/${n}/export/cloud`,
+      );
+      expect(cloud.status).toBe(200);
+      const pcd = await download(cloud.body.url);
+      expect(pcd.status).toBe(200);
+      expect(pcd.bytes.equals(c.cloud)).toBe(true);
+      // The base keeps the name of the import that created it.
+      expect(pcd.disposition).toBe(
+        `attachment; filename="${c === cases[2] ? "site-c.pcd" : c.names.pcd}"`,
+      );
+      const graph = await call<{ url: string }>(
+        t,
+        "GET",
+        `/v1/sites/${c.site}/map-versions/${n}/export/graph`,
+      );
+      const json = await download(graph.body.url);
+      expect(json.bytes.equals(c.graph)).toBe(true);
+      expect(json.disposition).toBe(`attachment; filename="${c.names.graph}"`);
+    }
+  });
+
+  it("makes an earlier version current again under the next number (P5)", async () => {
+    const t = await tenant(s);
+    const site = t.sites[0];
+    await importMap(t, site, cloudC, graphC);
+    await importMap(t, site, cloudC, graphCHeader);
+    const made = await call<{ number: number }>(
+      t,
+      "POST",
+      `/v1/sites/${site}/map-versions/1/make-current`,
+    );
+    expect(made).toMatchObject({ status: 200, body: { number: 3 } });
+    // Version 3 is version 1's graph: its export is graph C exactly.
+    const graph = await call<{ url: string }>(
+      t,
+      "GET",
+      `/v1/sites/${site}/map-versions/3/export/graph`,
+    );
+    expect((await download(graph.body.url)).bytes.equals(graphC)).toBe(true);
+    const again = await call(t, "POST", `/v1/sites/${site}/map-versions/3/make-current`);
+    expect(again.status).toBe(409);
   });
 });

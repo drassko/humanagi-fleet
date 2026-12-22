@@ -1008,3 +1008,22 @@ In each phase that adds routes, the commit that adds the request and response sc
     *   the Nginx certificate now names `nginx`. On an existing dev checkout, delete `deploy/compose/certs/nginx/tls.*` so `dev-certs.sh` reissues it.
 
     It covers fixtures A and C, C with its header on the same cloud (a new version, no upload), a corrupted upload, the retry of a committed import's job, `map_on_other_site` at commit, and a graph file of almost 4 MiB through Nginx.
+
+### P5 (2026-12-23)
+
+*   **Make-current runs in `api`'s tenant transaction, as queries, not as a SQL function.** In order, it:
+    1.  locks the site's `site_maps` row (`FOR UPDATE`; a site with no maps is `not-found`);
+    2.  reads the source version;
+    3.  runs `app.map_site_checks` with null hashes, for `import-in-progress`;
+    4.  refuses the site's current version (`already-current`);
+    5.  copies the version row, its route nodes and its edges under the next number, with `origin = made_current` and `made_current_from` set to the source's number (the column holds a number);
+    6.  moves the pointers as §5 says.
+
+    The new version points at the source's graph file and base, so the graph export of a version made current serves the same bytes.
+*   **The cloud export checks for object storage before it writes its audit row.** Without object storage it answers 503 and records nothing.
+*   **A base keeps the file name of the import that created it.** A later import on the same cloud under another `.pcd` name adds a version, but the cloud export still names the original file. The stack test checks this.
+*   **The audit-coverage harness gains `seedMapSite()`:** a new site of tenant A with versions 1 and 2, committed as the worker commits (`test/db/support/maps.ts`). The two P5 drivers each use a site of their own, because the other map drivers leave imports in flight at the tenant's two seeded sites.
+*   **Tests:**
+    *   route tests: make-current, both refusals, not-found, the cloud export's link and its 503;
+    *   database tests: a version of the current Map, a replaced Map made current again and back, both refusals, not-found, and §5's invariant after each;
+    *   `test:maps`: both exports byte for byte on A, C and C with its header, with their file names, and make-current through the stack.

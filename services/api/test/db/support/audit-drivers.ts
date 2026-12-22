@@ -23,6 +23,8 @@ export interface DriverHarness {
   headers(personId: string, stepUp?: boolean): Promise<Record<string, string>>;
   /** F-11: a fresh sensor kit assigned to tenant A (in its pool); returns the assignment ID. */
   seedKit(): Promise<string>;
+  /** F-13 P5: a new site of tenant A with versions 1 and 2 of one Map; returns the site. */
+  seedMapSite(): Promise<string>;
 }
 
 /** Sends one request and fails unless it answered `status`; returns its request ID. */
@@ -435,6 +437,32 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
     return expectStatus(
       h,
       { method: "POST", url: `/v1/sites/${site}/map-imports/${importId}/uploaded`, headers },
+      200,
+    );
+  },
+  // P5: each on a site of its own with two committed versions, away from the
+  // imports the other map drivers leave in flight.
+  "POST /v1/sites/:siteId/map-versions/:number/export/cloud": async (h) => {
+    const site = await h.seedMapSite();
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${site}/map-versions/1/export/cloud`,
+        headers: await h.headers(h.seed.persons.p1),
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/map-versions/:number/make-current": async (h) => {
+    const site = await h.seedMapSite();
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${site}/map-versions/1/make-current`,
+        headers: await h.headers(h.seed.persons.p1),
+      },
       200,
     );
   },

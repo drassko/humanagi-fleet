@@ -5,7 +5,7 @@
  * these are site actions, not tenant administration. `api` checks the graph
  * and the site, records the import and signs one upload link; it never
  * connects to object storage. `…/uploaded` queues the worker's map.import job
- * (P4); make-current and the cloud export come with P5.
+ * (P4); make-current and the cloud export are P5's.
  */
 import { createHash, randomUUID } from "node:crypto";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
@@ -16,9 +16,11 @@ import {
   assertSite,
   cancelImport,
   currentBase,
+  exportCloud,
   importInFlight,
   importState,
   listMaps,
+  makeCurrent,
   markUploaded,
   recordImport,
   siteChecks,
@@ -37,6 +39,7 @@ import {
   GraphSchema,
   ImportParams,
   ImportSchema,
+  MadeCurrentSchema,
   MAP_IMPORT_BODY_LIMIT,
   MapListSchema,
   UploadedSchema,
@@ -464,6 +467,62 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
             fileName: file.fileName,
           }),
         };
+      },
+    );
+
+    r.post(
+      "/v1/sites/:siteId/map-versions/:number/export/cloud",
+      {
+        config: {
+          auth: { authority: "tenant", capability: manage },
+          audit: { action: "maps.cloud.exported" },
+        },
+        schema: {
+          summary: "A signed link to a map version's point cloud, exactly as uploaded (F-13)",
+          security: [{ consoleSession: [] }],
+          params: VersionParams,
+          response: { 200: DownloadLinkSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, number } = request.params;
+        const link = needSigner(signer);
+        const file = await request.tenantTx((q) => exportCloud(q, siteId, number));
+        return {
+          url: await link.sign(file.key, "application/octet-stream", { fileName: file.fileName }),
+        };
+      },
+    );
+
+    r.post(
+      "/v1/sites/:siteId/map-versions/:number/make-current",
+      {
+        config: {
+          auth: { authority: "tenant", capability: manage },
+          audit: { action: "maps.version.made_current" },
+        },
+        schema: {
+          summary: "Make an earlier map version current again, under the site's next number (F-13)",
+          security: [{ consoleSession: [] }],
+          params: VersionParams,
+          response: { 200: MadeCurrentSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, number } = request.params;
+        const personId = personOf(request);
+        const made = await request.tenantTx((q) => makeCurrent(q, siteId, number, personId));
+        request.log.info(
+          {
+            event: "maps.version.made_current",
+            tenant_id: tenantOf(request),
+            site_id: siteId,
+            from_number: number,
+            new_number: made.number,
+          },
+          "map version made current",
+        );
+        return { number: made.number };
       },
     );
   };

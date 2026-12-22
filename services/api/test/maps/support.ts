@@ -215,12 +215,13 @@ export async function importMap(
   cloud: Buffer,
   graph: Buffer,
   put: Buffer = cloud,
+  names?: { pcd: string; graph: string },
 ) {
   const created = await call<Created>(
     t,
     "POST",
     `/v1/sites/${site}/map-imports`,
-    importBody(cloud, graph),
+    importBody(cloud, graph, names),
   );
   if (created.status !== 201) {
     throw new Error(`import answered ${created.status}: ${JSON.stringify(created.body)}`);
@@ -267,4 +268,16 @@ export async function gridDone(
       throw new Error(`grid of version ${number} still pending`);
     await new Promise((r) => setTimeout(r, 500));
   }
+}
+
+/** Fetches a signed download link through Nginx: its bytes and its Content-Disposition. */
+export async function download(
+  url: string,
+): Promise<{ status: number; bytes: Buffer; disposition: string | null }> {
+  const res = await fetch(`${BASE}${url}`);
+  return {
+    status: res.status,
+    bytes: Buffer.from(await res.arrayBuffer()),
+    disposition: res.headers.get("content-disposition"),
+  };
 }

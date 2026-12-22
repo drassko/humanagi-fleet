@@ -22,6 +22,7 @@ import { resetTenantTables, seedTwoTenants, type Seeded } from "./fixtures/synth
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
 import { connect, dbConfig } from "./support/connections.js";
 import { assignKit, ensureLaunchCatalogue, seedKit } from "./support/sensors.js";
+import { seedMapSite } from "./support/maps.js";
 import { makeTestCa } from "@humanagi/robot-identity/testing";
 import { robotSigner } from "../../src/robots/signer.js";
 
@@ -81,6 +82,8 @@ function harness(app: FastifyInstance): DriverHarness {
       return { cookie: `__Host-hf_session=${cookie}`, "x-hf-context": `tenant:${seed.A.tenantId}` };
     },
     seedKit: async () => assignKit(platform, await seedKit(superuser), seed.A.tenantId),
+    seedMapSite: async () =>
+      (await seedMapSite(superuser, db, seed.A.tenantId, seed.persons.p1)).siteId,
     // Drivers act as the console: same-origin requests (the CSRF guard, F-04 §4).
     inject: (options: InjectOptions, requestId: string) =>
       app.inject({
