@@ -364,7 +364,7 @@ The grid is a picture for people. Cells are classified only where the ground hei
 1.  **Ground at the nodes, measured.** The ground probe (§3) gives each route node its ground height. The median of (node height − ground) across all nodes is the LiDAR's height above the ground for this map; it and its spread are stored in the grid's `params`. If `MAP_SENSOR_HEIGHT_M` is set and differs by more than 0.15 m, the grid gets the warning `sensor_height_differs`, shown with the grid; without the setting there is no cross-check. Each node's ground is a seed; a node with no ground takes its height minus that median. Along every edge, seeds are added every 0.25 m, with heights interpolated between its nodes.
 2.  **Coarse cells.** The cloud is binned into 0.5 m cells, and each cell's points are grouped into height clusters (gaps over 0.1 m separate clusters).
 3.  **Growing the ground.** Starting from the seeded cells, ground spreads to a neighbouring cell when that cell has a cluster within 0.25 m of the height carried from the current cell (a step the robot could take); that cluster becomes the cell's ground, and its height is carried on. A walkway over a yard stays on the walkway when the route is on it. Cells the ground never reaches are unknown.
-4.  **Classification** at 0.05 m: in a reached cell, a point between 0.15 m and 1.8 m above the local ground marks its fine cell occupied. Points below 0.15 m are ground; points above 1.8 m (pipe racks, roofs) are ignored. Fine cells in the reached area with no obstacle point are free. Everything else is unknown.
+4.  **Classification** at 0.05 m: in a reached cell, a point between 0.15 m and 1.8 m above the local ground is an obstacle point. A fine cell holding one is occupied when its 3 × 3 neighbourhood holds at least 3 obstacle points, so a lone point (dust, a reflection, a person walking beside the robot while it mapped) marks nothing (algorithm version 2, the manual-check build note). Points below 0.15 m are ground; points above 1.8 m (pipe racks, roofs) are ignored. Fine cells in the reached area with no obstacle point are free. Everything else is unknown.
 5.  **Output.** An 8-bit greyscale PNG with three values (0 free, 100 occupied, 255 unknown; row 0 at the top, maximum y), and in `map_grids`: trust `display`, resolution, the map-frame position of the image's lower-left corner, size, the algorithm version, every parameter, and the counts of each class. If the cloud's extent exceeds 8,192 cells at 0.05 m (about 410 m), the resolution doubles until it fits.
 
 Every number above is a named parameter, stored with the grid, and checked once against the full sample sites. **Trust:** every F-13 grid has trust level `display`: it isn't put in any map bundle, the planner doesn't plan on it, and F-15's validation against it gives warnings only (ADR-0049, §11).
@@ -1092,3 +1092,45 @@ In each phase that adds routes, the commit that adds the request and response sc
     *   the worker's test fakes are `tests/maps/maps_fakes.py` with `map_data.py`, and the corrupted-upload case is in `test_import_job.py`, since the PCD reader never sees the declared hash;
     *   `maps-test` needs only the `internal` network and its own certificate volume, not `ingest-test`'s robot network and fault volume.
 *   **Still owed for done:** the author's manual results on the reference server (sites A–E, the three NFR measurements, among them the 1 s graph-check target).
+
+### Manual check (2026-12-23)
+
+The author ran the Verification Plan's manual check on the reference machine. For now that is the author's Mac: Apple M4 Pro, 14 cores, 24 GB, macOS 27.0.1, with Docker given 14 CPUs and 7.65 GiB. It used the dev stack at `726034f` and the full sample sites A–E. Two helper scripts were added under `tools/maps/`, run by hand and never in CI:
+*   `site_report.py` runs the worker's own code on each full site and prints the frame check, the measured LiDAR height, the grid acceptance figures and the build time, and writes each grid image;
+*   `tile_graph.py` builds the 10,000-node graph from fixture C's graph.
+
+*   **Performance targets: all met.**
+
+    | Target | Limit | Measured |
+    | --- | --- | --- |
+    | Graph checks, 10,000 nodes | 1 s | 29 ms (server response to `POST map-imports`) |
+    | Import of site B (20.3 MB) | 60 s | 1.3 s from "uploaded" to committed |
+    | Grid, site B | 2 min | 1.6 s |
+    | Grid, site E | 2 min | 0.7 s |
+
+*   **Imports:** every site was committed with its warnings. Every node of every site found ground in the frame check. The measured LiDAR height is 0.36–0.41 m.
+*   **The grid acceptance failed on sites A, D and E with algorithm version 1.**
+    *   The figures (nodes free / edge samples free / occupied):
+        *   A: 94.4 / 93.9 / 7.1 %;
+        *   D: 89.8 / 95.5 / 7.9 %;
+        *   E: 95.2 / 93.1 / 4.2 %.
+    *   The cause: single stray points. One obstacle point in a 5 cm cell marked it occupied, and on these sites isolated points lie on the route.
+    *   Requiring 2 points in the cell removed them, but thinned walls, which leave about one point per cell when seen from a distance.
+    *   Version 2 requires at least 3 obstacle points in the cell's 3 × 3 neighbourhood. Walls and equipment stay; isolated points go.
+    *   With version 2, every site passes:
+
+        | Site | Nodes free | Edge samples free | Occupied |
+        | --- | --- | --- | --- |
+        | A | 96.8 % | 96.9 % | 5.5 % |
+        | B | 97.3 % | 97.9 % | 4.6 % |
+        | C | 97.4 % | 99.3 % | 5.3 % |
+        | D | 98.3 % | 98.3 % | 6.3 % |
+        | E | 98.4 % | 97.4 % | 3.2 % |
+
+    *   The reduced fixtures keep one point per 0.25 m voxel, too few for any 3 × 3 rule. Their CI acceptance test runs with one point enough (`obstacle_min_points_3x3=1`). A second test, on fixture C, checks that the rule only removes isolated cells and leaves them free. The full-density rule is checked here, by hand.
+    *   Grids already stored keep version 1. A new import derives version 2.
+*   **The ground probe finds a layer above the node at some nodes.**
+    *   §3's window reaches 0.5 m above the node, and the probe takes the highest dense layer. Beside a wall or a bush, that layer is the wall or the bush, not the ground.
+    *   On sites A, B, D and E this spreads the measured LiDAR height over about 0.9 m. The median is unaffected.
+    *   Limiting the window to below the node cuts the spread to about 0.3 m. With display grids that made the acceptance figures slightly worse, so the window is unchanged. Revisit it with a planning-grade grid.
+*   **The Maps page showed the stored grid image as it is,** codes 0, 100 and 255 as greys. The grid's free area was black and obstacles barely visible, in both themes. The page now paints each cell with the theme's map tokens (`--map-free`, `--map-obstacle`, `--map-unknown`) on a canvas, and repaints it when the theme changes (`GridCanvas.tsx`).

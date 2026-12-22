@@ -107,12 +107,18 @@ ACCEPT_NODES_FREE = 0.95
 ACCEPT_EDGES_FREE = 0.95
 ACCEPT_OCCUPIED = 0.02
 
+# The fixtures keep one point per 0.25 m voxel (P1 build note), so no 0.15 m
+# neighbourhood holds 3 obstacle points there; at the robot's full density it
+# does. The fixtures run with one point enough; the full sites run with the
+# default, by hand (tools/maps/site_report.py, the F-13 manual check).
+FIXTURE_PARAMS = GridParams(obstacle_min_points_3x3=1)
+
 
 @pytest.mark.parametrize("site", ["site-a", "site-c"])
 def test_acceptance_on_the_real_fixtures(map_fixtures: Path, site: str) -> None:
     points = read_pcd((map_fixtures / site / "cloud.pcd").open("rb")).points
     nodes, edges = graph_of(site)
-    grid = build_grid(points, nodes, edges)
+    grid = build_grid(points, nodes, edges, FIXTURE_PARAMS)
     nodes_free = sum(grid.state_at(n.x, n.y) == FREE for n in nodes) / len(nodes)
     by_id = {n.node_id: n for n in nodes}
     samples = edge_samples(by_id, {n.node_id: 0.0 for n in nodes}, edges, 0.25)
@@ -124,3 +130,16 @@ def test_acceptance_on_the_real_fixtures(map_fixtures: Path, site: str) -> None:
     assert occupied >= ACCEPT_OCCUPIED, occupied
     # Every route node is at least inside the reached area.
     assert all(grid.state_at(n.x, n.y) != UNKNOWN for n in nodes)
+
+
+def test_a_lone_obstacle_point_marks_no_cell(cloud_c: np.ndarray) -> None:
+    """The 3 × 3 rule only removes cells: every cell it keeps is occupied
+    with one point enough, and isolated points are dropped."""
+    nodes, edges = graph_of("site-c")
+    one = build_grid(cloud_c, nodes, edges, GridParams(obstacle_min_points_3x3=1)).image
+    two = build_grid(cloud_c, nodes, edges, GridParams(obstacle_min_points_3x3=2)).image
+    kept, before = two == OCCUPIED, one == OCCUPIED
+    assert kept.sum() < before.sum()
+    assert not (kept & ~before).any()
+    # The cells it drops become free, not unknown.
+    assert (two[before & ~kept] == FREE).all()

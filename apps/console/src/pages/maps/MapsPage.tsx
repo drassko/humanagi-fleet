@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useMe } from "../../shell/registry";
 import { ShellPage } from "../../shell/states/states";
 import { ApiError, peopleApi, refreshOnForbidden, type Site } from "../people-api";
+import { GridCanvas } from "./GridCanvas";
 import { ImportDialog } from "./ImportDialog";
 import {
   mapsApi,
@@ -356,7 +357,8 @@ function VersionDetail({
       <section className="flex flex-col gap-2" aria-label="Display grid">
         <h3 className="text-h3 text-hf-primary">Display grid</h3>
         <p className="text-small text-hf-secondary">
-          A picture of the map for people: free, occupied and unknown. Nothing plans on it.
+          A picture of the map for people: free ground, obstacles, and what the robot's route
+          doesn't reach. Nothing plans on it.
         </p>
         {grid === null || grid.state === "pending" ? (
           <p role="status" className="text-body text-hf-secondary">
@@ -367,10 +369,9 @@ function VersionDetail({
             The grid could not be derived from this point cloud. The map can still be used.
           </Notice>
         ) : grid.url === null ? null : (
-          <img
-            src={grid.url}
-            alt={`Display grid of version ${v.number}: ${grid.width ?? "?"} × ${grid.height ?? "?"} cells of ${grid.resolutionM ?? "?"} m`}
-            className="max-h-160 w-auto max-w-full self-start rounded-md border border-hf-subtle"
+          <GridCanvas
+            url={grid.url}
+            label={`Display grid of version ${v.number}: ${grid.width ?? "?"} × ${grid.height ?? "?"} cells of ${grid.resolutionM ?? "?"} m`}
           />
         )}
         {grid === null ? null : <Findings title="Grid warnings" findings={grid.warnings} />}

@@ -10,8 +10,10 @@ known from the route graph; elsewhere they are unknown:
    clusters (gaps over 0.1 m separate clusters);
 3. ground grows from the seeded cells to a neighbouring cell with a cluster
    whose base is within 0.25 m of the height carried there;
-4. at 0.05 m, a point 0.15–1.8 m above its cell's ground marks its fine cell
-   occupied; other fine cells of a reached cell are free; the rest unknown;
+4. at 0.05 m, a point 0.15–1.8 m above its cell's ground is an obstacle point;
+   a fine cell holding one is occupied when its 3 × 3 neighbourhood holds at
+   least 3 (a lone point is noise); other fine cells of a reached cell are
+   free; the rest unknown;
 5. an 8-bit PNG (0 free, 100 occupied, 255 unknown; row 0 at the top,
    maximum y), with the resolution doubled until the image fits 8,192 cells.
 
@@ -31,10 +33,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
+from scipy import ndimage
 
 from humanagi_worker.maps.probe import GroundProbe, Node, ProbeParams
 
-ALGO_VERSION = 1
+# 2: a cell is occupied only when its 3 × 3 neighbourhood holds enough obstacle
+# points (F-13 manual check, 2026-12-23): single stray points no longer count.
+ALGO_VERSION = 2
 
 FREE = 0
 OCCUPIED = 100
@@ -50,6 +55,11 @@ class GridParams:
     resolution_m: float = 0.05
     obstacle_min_m: float = 0.15
     obstacle_max_m: float = 1.8
+    obstacle_min_points_3x3: int = 3
+    """Obstacle points a cell's 3 × 3 neighbourhood must hold for the cell, itself
+    holding one, to be occupied: a lone point (dust, a reflection, a person
+    walking beside the robot while it mapped) is not an obstacle; a wall, a
+    line of points, is."""
     max_cells: int = 8192
     sensor_height_tolerance_m: float = 0.15
     probe: ProbeParams = field(default_factory=ProbeParams)
@@ -227,11 +237,12 @@ def build_grid(
     reached_fine = reached[np.ix_(col_coarse, row_coarse)]
     rel = pts[:, 2] - ground_z[ci, cj]
     obstacle = (rel > p.obstacle_min_m) & (rel < p.obstacle_max_m)
-    occ = np.zeros((width, height), dtype=bool)
+    hits = np.zeros((width, height), dtype=np.int32)
     fx = np.minimum(np.floor((pts[obstacle, 0] - min_x) / res).astype(np.int64), width - 1)
     fy = np.minimum(np.floor((pts[obstacle, 1] - min_y) / res).astype(np.int64), height - 1)
-    occ[fx, fy] = True
-    occ &= reached_fine
+    np.add.at(hits, (fx, fy), 1)
+    hood = ndimage.convolve(hits, np.ones((3, 3), dtype=np.int32), mode="constant")
+    occ = (hits > 0) & (hood >= p.obstacle_min_points_3x3) & reached_fine
 
     grid_xy = np.full((width, height), UNKNOWN, dtype=np.uint8)
     grid_xy[reached_fine] = FREE
