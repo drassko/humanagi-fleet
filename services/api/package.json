@@ -20,7 +20,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "openapi:update": "UPDATE_OPENAPI=1 vitest run src/openapi.test.ts",
     "test:link": "vitest run --config vitest.link.config.ts",
-    "test:ingest": "vitest run --config vitest.ingest.config.ts"
+    "test:ingest": "vitest run --config vitest.ingest.config.ts",
+    "test:worker": "vitest run --config vitest.worker.config.ts"
   },
   "devDependencies": {
     "@humanagi/robot-link": "workspace:*",

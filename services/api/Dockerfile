@@ -43,6 +43,14 @@ RUN apk add --no-cache docker-cli
 ENV COREPACK_ENABLE_NETWORK=0
 CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:ingest"]
 
+# The worker stack tests (F-20a item 57): root, with the Docker CLI, so the
+# tests can stop and start the worker through the mounted Docker socket.
+FROM install AS worker-test
+USER root
+RUN apk add --no-cache docker-cli
+ENV COREPACK_ENABLE_NETWORK=0
+CMD ["pnpm", "--filter", "@humanagi/api", "run", "test:worker"]
+
 FROM install AS deploy
 # --legacy: pnpm 10's default deploy needs injectWorkspacePackages, which would
 # also stop local edits to packages/shared from reaching services/api in dev.

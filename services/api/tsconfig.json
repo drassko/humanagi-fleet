@@ -7,6 +7,7 @@
     "vitest.config.ts",
     "vitest.int.config.ts",
     "vitest.link.config.ts",
-    "vitest.ingest.config.ts"
+    "vitest.ingest.config.ts",
+    "vitest.worker.config.ts"
   ]
 }

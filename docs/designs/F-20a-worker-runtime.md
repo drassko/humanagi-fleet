@@ -1770,6 +1770,18 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 *   **`tests_db` gives each test its own queue** (`dbtest.p<hex>`), so a claim never sees another test's job. It also checks that PostgreSQL refuses two commands in a prepared statement, the second guard of P3.
 *   **Tests:** 84 worker unit tests, including the 8 logging tests kept from `test_smoke.py`.
 
+### P5 (2026-12-22)
+
+*   **The done check passes.** `pnpm test:worker` exits 0 on the dev stack:
+    *   `worker-pytest`: 16 passed;
+    *   `worker-test`: 7 passed in 90 s, covering CUJs 1, 2, 3, 5, 6 and 7, a two-tenant echo, and Goal 8's `claimed`, `completed`, `dead` and `queue_stats` lines.
+*   **The manual log look.** The worker's log during the run held `claimed` (13), `completed` (7), `retry_scheduled` (3), `released` (1), `dead` (3) and `queue_stats` (30) lines. None of them carried a payload field.
+*   **The harness table belongs to `humanagi_owner`** in `test/worker/support.ts`, as in `tests_db` (P4 note). Its policy uses `(SELECT app.current_tenant())`.
+*   **The producer's audit row.** `addJob` writes a test-only action, `test.job.queued`, through `withTestActions`. That makes `NODE_ENV=test` necessary in `worker-test`'s environment. This is how a feature's request transaction would audit its own change beside the job.
+*   **CUJ 5 uses a 40 s spin, not 60 s.** It still outlasts the 30 s grace, and the run is 20 s shorter. The release is checked within 35 s of the stop.
+*   **CUJ 6 also checks the stats line,** because the restart starts the stats loop at once, so Goal 8 needs no separate wait.
+*   **`pnpm test:worker`** builds `worker-pytest` and `worker-test`, then runs them in that order, as item 60 says. CI runs them as two steps of the `compose-stack` job.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

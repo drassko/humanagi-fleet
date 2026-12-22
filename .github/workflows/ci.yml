@@ -319,6 +319,10 @@ jobs:
         run: >
           docker compose -f docker-compose.yml -f docker-compose.dev.yml build worker-pytest &&
           docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker-pytest
+      - name: Worker stack tests (F-20a)
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml build worker-test &&
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm worker-test
       - name: Logs on failure
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color --tail 100

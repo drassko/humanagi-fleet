@@ -688,6 +688,37 @@ services:
       - ./certs/worker-pytest:/etc/humanagi/tls:ro
     networks: [internal]
 
+  # The worker stack tests (F-20a item 60, `pnpm test:worker`): jobs added as
+  # api adds them, against the running worker; the Docker socket stops and
+  # starts it (CUJs 5 and 6). Tools profile only; never part of an install.
+  worker-test:
+    build:
+      context: ../..
+      dockerfile: services/api/Dockerfile
+      target: worker-test
+    image: humanagi/worker-test:dev
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
+      CA_FILE: /etc/humanagi/tls/ca.pem
+      TEST_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?API_DB_PASSWORD is required}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-humanagi}
+    volumes:
+      - ./certs/worker-test:/etc/humanagi/tls:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [internal]
+
   # The worker's storage key (F-20a Technical Plan §10, ADR-0051): a user whose
   # policy reaches t/*/sites/*/maps/* only, created with RustFS's CLI (rc). A
   # one-shot step of `pnpm dev`, and of `humanagi install` and `upgrade` (F-29).

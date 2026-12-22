@@ -37,6 +37,7 @@
     "test:stack": "pnpm --filter @humanagi/console test:stack",
     "check:live": "python3 tools/check_live_events.py",
     "test:link": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build robot-link-test && docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm -e LINK_OUT_OWNER=$(id -u):$(id -g) robot-link-test",
+    "test:worker": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build worker-pytest worker-test && docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm worker-pytest && docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm worker-test",
     "test:ingest": "docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build ingest-test && docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml run --rm ingest-test"
   },
   "devDependencies": {
