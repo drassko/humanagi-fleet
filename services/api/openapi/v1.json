@@ -8041,6 +8041,1112 @@
         }
       }
     },
+    "/v1/sites/{siteId}/map-imports": {
+      "post": {
+        "summary": "Check a robot's point cloud and pose graph and start their import (F-13)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pcd",
+                  "graph"
+                ],
+                "properties": {
+                  "pcd": {
+                    "type": "object",
+                    "required": [
+                      "fileName",
+                      "size",
+                      "sha256",
+                      "points"
+                    ],
+                    "properties": {
+                      "fileName": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._-]{1,128}\\.pcd$"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "points": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "graph": {
+                    "type": "object",
+                    "required": [
+                      "fileName",
+                      "fileBase64"
+                    ],
+                    "properties": {
+                      "fileName": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._-]{1,128}\\.json$"
+                      },
+                      "fileBase64": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 6291456
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "importId",
+                    "state",
+                    "upload",
+                    "warnings"
+                  ],
+                  "properties": {
+                    "importId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "awaiting_upload"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "verifying"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "committed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    },
+                    "upload": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "url",
+                            "method",
+                            "headers"
+                          ],
+                          "properties": {
+                            "url": {
+                              "type": "string"
+                            },
+                            "method": {
+                              "type": "string",
+                              "enum": [
+                                "PUT"
+                              ]
+                            },
+                            "headers": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "detail"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "nodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/map-imports/{importId}": {
+      "delete": {
+        "summary": "Cancel a map import still awaiting its upload (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "importId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          }
+        }
+      },
+      "get": {
+        "summary": "A map import's state and failure reason (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "importId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "importId",
+                    "state",
+                    "failureReason",
+                    "failureDetail",
+                    "versionNumber"
+                  ],
+                  "properties": {
+                    "importId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "awaiting_upload"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "verifying"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "committed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    },
+                    "failureReason": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "failureDetail": {},
+                    "versionNumber": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/maps": {
+      "get": {
+        "summary": "A site's maps, the current one first, with their versions (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "currentMapId",
+                    "maps"
+                  ],
+                  "properties": {
+                    "currentMapId": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      ]
+                    },
+                    "maps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "robotMapId",
+                          "robotGraphId",
+                          "replacedBy",
+                          "currentVersion",
+                          "versions"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "robotMapId": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            ]
+                          },
+                          "robotGraphId": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            ]
+                          },
+                          "replacedBy": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            ]
+                          },
+                          "currentVersion": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "integer"
+                              }
+                            ]
+                          },
+                          "versions": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "number",
+                                "origin",
+                                "createdAt",
+                                "createdBy"
+                              ],
+                              "properties": {
+                                "number": {
+                                  "type": "integer"
+                                },
+                                "origin": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "import"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "made_current"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "createdAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                "createdBy": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/map-versions/{number}": {
+      "get": {
+        "summary": "A map version: header, warnings, base, display grid and route graph counts (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "number",
+                    "mapId",
+                    "origin",
+                    "madeCurrentFrom",
+                    "graphHeader",
+                    "warnings",
+                    "base",
+                    "grid",
+                    "nodeCount",
+                    "edgeCount",
+                    "blindEdges",
+                    "speedEdges"
+                  ],
+                  "properties": {
+                    "number": {
+                      "type": "integer"
+                    },
+                    "mapId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "origin": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "import"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "made_current"
+                          ]
+                        }
+                      ]
+                    },
+                    "madeCurrentFrom": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    },
+                    "graphHeader": {
+                      "type": "object",
+                      "required": [
+                        "graphId",
+                        "graphName",
+                        "mapId",
+                        "mapName",
+                        "nextNodeId"
+                      ],
+                      "properties": {
+                        "graphId": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          ]
+                        },
+                        "graphName": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "mapId": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          ]
+                        },
+                        "mapName": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "nextNodeId": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "integer"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "detail"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "nodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "base": {
+                      "type": "object",
+                      "required": [
+                        "fileName",
+                        "size",
+                        "sha256",
+                        "points"
+                      ],
+                      "properties": {
+                        "fileName": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "points": {
+                          "type": "integer"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "grid": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "state",
+                            "warnings",
+                            "url",
+                            "width",
+                            "height",
+                            "resolutionM",
+                            "originX",
+                            "originY"
+                          ],
+                          "properties": {
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "pending"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "ready"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed"
+                                  ]
+                                }
+                              ]
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "code",
+                                  "detail"
+                                ],
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  },
+                                  "nodes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer"
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "url": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "width": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "integer"
+                                }
+                              ]
+                            },
+                            "height": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "integer"
+                                }
+                              ]
+                            },
+                            "resolutionM": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            },
+                            "originX": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            },
+                            "originY": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "nodeCount": {
+                      "type": "integer"
+                    },
+                    "edgeCount": {
+                      "type": "integer"
+                    },
+                    "blindEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "a",
+                          "b"
+                        ],
+                        "properties": {
+                          "a": {
+                            "type": "integer"
+                          },
+                          "b": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "speedEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "a",
+                          "b",
+                          "speed"
+                        ],
+                        "properties": {
+                          "a": {
+                            "type": "integer"
+                          },
+                          "b": {
+                            "type": "integer"
+                          },
+                          "speed": {
+                            "type": "number"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/map-versions/{number}/graph": {
+      "get": {
+        "summary": "A map version's route graph: nodes and undirected edges (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "nodes",
+                    "edges"
+                  ],
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "x",
+                          "y",
+                          "z",
+                          "heading",
+                          "qw",
+                          "qx",
+                          "qy",
+                          "qz",
+                          "neighbors"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "name": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "z": {
+                            "type": "number"
+                          },
+                          "heading": {
+                            "type": "number"
+                          },
+                          "qw": {
+                            "type": "number"
+                          },
+                          "qx": {
+                            "type": "number"
+                          },
+                          "qy": {
+                            "type": "number"
+                          },
+                          "qz": {
+                            "type": "number"
+                          },
+                          "neighbors": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "a",
+                          "b",
+                          "lengthM",
+                          "blind",
+                          "speed"
+                        ],
+                        "properties": {
+                          "a": {
+                            "type": "integer"
+                          },
+                          "b": {
+                            "type": "integer"
+                          },
+                          "lengthM": {
+                            "type": "number"
+                          },
+                          "blind": {
+                            "type": "boolean"
+                          },
+                          "speed": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/map-versions/{number}/export/graph": {
+      "get": {
+        "summary": "A signed link to a map version's graph file, exactly as uploaded (F-13)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sites/{siteId}/robots/{robotId}/enrollment-token": {
       "post": {
         "summary": "Issue a one-time enrollment token (returned once; valid 24 hours)",

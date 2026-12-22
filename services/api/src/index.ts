@@ -59,6 +59,7 @@ export async function main(): Promise<void> {
     logger,
     live: { bus: liveBus },
     objectStore: config.objectStore,
+    maps: { maxPcdBytes: config.maps.maxPcdBytes },
     robots: {
       signer,
       hostname: config.robots.hostname,

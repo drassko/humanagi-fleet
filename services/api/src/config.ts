@@ -38,7 +38,12 @@ export interface Config {
    * connection to object storage.
    */
   objectStore: ObjectStoreConfig | undefined;
+  /** Map imports (F-13 §6): the largest point cloud a signed upload accepts, in bytes. */
+  maps: { maxPcdBytes: number };
 }
+
+/** 64 MiB, about three times the largest sample point cloud (F-13 §6). */
+export const DEFAULT_MAP_MAX_PCD_BYTES = 67_108_864;
 
 /** All four S3_* settings, or none (F-12 §9). */
 function objectStore(env: Env): ObjectStoreConfig | undefined {
@@ -340,6 +345,7 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
       enrollmentRatePerMin: intSetting(env, "ENROLLMENT_RATE_PER_MIN", 30, 1),
     },
     objectStore: objectStore(env),
+    maps: { maxPcdBytes: intSetting(env, "MAP_MAX_PCD_BYTES", DEFAULT_MAP_MAX_PCD_BYTES, 1) },
   };
 }
 

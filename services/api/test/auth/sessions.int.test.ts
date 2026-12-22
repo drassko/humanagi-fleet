@@ -6,6 +6,7 @@
  * stale_authentication) are covered by src/auth tests and the end-to-end tests.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Writable } from "node:stream";
 import { createLogger } from "@humanagi/shared";
 import type { FastifyInstance, InjectOptions } from "fastify";
@@ -104,6 +105,13 @@ beforeAll(async () => {
     now,
     noAuditRoutes: NO_AUDIT_ROUTES,
     routes: testRoutes,
+    // F-13: map imports sign an upload; signing opens no connection.
+    objectStore: {
+      endpoint: "https://objectstore:9000",
+      bucket: "humanagi",
+      accessKey: "access-synthetic",
+      secretKey: "secret-synthetic",
+    },
   });
   await app.ready();
 });
@@ -661,6 +669,48 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 409,
       siteManager: 409,
     },
+    // F-13 maps (plan P3): maps.manage imports, fleet.view reads. The tenant
+    // admin's import is recorded (201); the site manager's then finds it in
+    // flight (409). The matrix import ID and version 1 do not exist (404).
+    "POST /v1/sites/:siteId/map-imports": {
+      ...signedIn(403),
+      tenantAdmin: 201,
+      siteManager: 409,
+    },
+    "DELETE /v1/sites/:siteId/map-imports/:importId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/map-imports/:importId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/maps": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "GET /v1/sites/:siteId/map-versions/:number": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/map-versions/:number/graph": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/map-versions/:number/export/graph": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
     "GET /v1/robot-enrollment/ca": all(503),
     "POST /v1/robot-enrollment": all(503),
     // Run after the routes above: the tenant admin retires the robot; it then
@@ -679,6 +729,7 @@ describe("the permission matrix (§14)", () => {
   };
 
   const MATRIX_COMMAND = "6f0b9a0c-0000-4000-8000-0000000000c1";
+  const MATRIX_IMPORT = "6f0b9a0c-0000-4000-8000-0000000000e1";
   /** Request bodies of the routes that need one, keyed "METHOD url". */
   let targetEmail = "";
   const PAYLOADS: Record<string, unknown> = {
@@ -738,6 +789,16 @@ describe("the permission matrix (§14)", () => {
     },
     "PUT /v1/sites/:siteId/robots/:robotId/sensor-kit": {
       assignmentId: "6f0b9a0c-0000-4000-8000-0000000000d1",
+    },
+    // F-13: the real site C graph (CLAUDE.md §5.2) and a synthetic point cloud's metadata.
+    "POST /v1/sites/:siteId/map-imports": {
+      pcd: { fileName: "cloud.pcd", size: 1_666_840, sha256: "ab".repeat(32), points: 138_882 },
+      graph: {
+        fileName: "graph.json",
+        fileBase64: readFileSync(
+          new URL("../../../../packages/shared/fixtures/maps/site-c/graph.json", import.meta.url),
+        ).toString("base64"),
+      },
     },
   };
   let matrixModelId = "";
@@ -818,6 +879,8 @@ describe("the permission matrix (§14)", () => {
         .replace(":membershipId", membershipId)
         .replace(":robotId", matrixRobot.robotId)
         .replace(":commandId", MATRIX_COMMAND)
+        .replace(":importId", MATRIX_IMPORT)
+        .replace(":number", "1")
         .replace(
           ":grantId",
           method === "DELETE" && url.startsWith("/v1/sites/")

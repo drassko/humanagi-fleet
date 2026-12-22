@@ -107,6 +107,14 @@ async function assertAudited(route: RegisteredRoute, tenantId: string, requestId
   }
 }
 
+/** Synthetic object-store settings: the signer only computes links (F-12 §9, F-13 §6). */
+const SYNTHETIC_OBJECT_STORE = {
+  endpoint: "https://objectstore:9000",
+  bucket: "humanagi",
+  accessKey: "access-synthetic",
+  secretKey: "secret-synthetic",
+};
+
 /** A signer over an in-memory test robot CA (F-07). */
 async function testSigner() {
   const ca = await makeTestCa();
@@ -127,6 +135,8 @@ describe("route coverage", () => {
       users: { broker: new FakeBroker() },
       // F-07: enrollment needs a robot CA; one made in memory.
       robots: { signer: await testSigner() },
+      // F-13: map imports sign an upload; signing opens no connection.
+      objectStore: SYNTHETIC_OBJECT_STORE,
     });
     try {
       await app.ready();

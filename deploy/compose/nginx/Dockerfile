@@ -26,9 +26,12 @@ RUN pnpm install --frozen-lockfile --filter "@humanagi/console..." \
  && rm -rf apps/console/dist/.vite
 
 FROM nginx:1.30.9-alpine AS runtime
-# Only HTTPS_PORT, KEYCLOAK_LOGIN_RATE_PER_MIN and ROBOT_HOSTNAME_NAME are substituted in the
-# template, as in Compose, so the image run alone (CI's console-image job) behaves the same.
-ENV NGINX_ENVSUBST_FILTER=^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME)$
+# Only HTTPS_PORT, KEYCLOAK_LOGIN_RATE_PER_MIN, ROBOT_HOSTNAME_NAME and MAP_MAX_PCD_BYTES are
+# substituted in the template, as in Compose, so the image run alone (CI's console-image job)
+# behaves the same.
+ENV NGINX_ENVSUBST_FILTER=^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME|MAP_MAX_PCD_BYTES)$
+# The largest map point cloud a signed upload accepts, in bytes (F-13 §6); Compose may override it.
+ENV MAP_MAX_PCD_BYTES=67108864
 # The robot hostname (F-07, ADR-0042); Compose sets it from .env.
 ENV ROBOT_HOSTNAME_NAME=robots.localhost
 # Keycloak's sign-in form posts per minute per client IP (F-04 §12); Compose may override it.

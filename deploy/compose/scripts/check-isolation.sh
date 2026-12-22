@@ -190,15 +190,35 @@ out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code}' --max-time 8 -
   2>/dev/null) || true
 [ "$out" = 403 ] && pass "nginx refuses writing methods on /files/" \
   || fail "POST on /files/ returned '${out}'; it must be 403"
-files_block=$(docker exec "$nginx" nginx -T 2>/dev/null \
-  | awk '/location ~ "\^\/files\/humanagi\/t\//{inside=1} inside{print} inside && /^[[:space:]]*}/{exit}')
-[ -n "$files_block" ] || broken "the /files/ location is missing from nginx -T"
-if grep -Eq '^[[:space:]]*proxy_ssl_protocols[[:space:]]+TLSv1\.3;' <<<"$files_block" \
-  && grep -Eq '^[[:space:]]*proxy_ssl_verify[[:space:]]+on;' <<<"$files_block"; then
-  pass "nginx reaches object storage for /files/ over TLS 1.3 only, verifying its certificate"
-else
-  fail "nginx's /files/ location must set 'proxy_ssl_protocols TLSv1.3;' and 'proxy_ssl_verify on;'"
-fi
+# Map uploads (F-13 §6, ADR-0048): PUT is forwarded only to an import's
+# incoming key, and object storage refuses it there without a valid signature.
+out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code}' --max-time 8 -X PUT \
+  --data-binary x --cacert /etc/humanagi/tls/ca.pem --tlsv1.3 \
+  "https://localhost/files/humanagi/t/${files_tenant}/x" 2>/dev/null) || true
+[ "$out" = 403 ] && pass "nginx refuses PUT on /files/ outside an incoming map key" \
+  || fail "PUT on /files/ outside an incoming key returned '${out}'; it must be 403"
+incoming="t/${files_tenant}/sites/${files_tenant}/maps/${files_tenant}/incoming/${files_tenant}.pcd"
+out=$(docker exec "$nginx" curl -s -o /dev/null -w '%{http_code}' --max-time 8 -X PUT \
+  -H 'Content-Type: application/octet-stream' --data-binary x \
+  --cacert /etc/humanagi/tls/ca.pem --tlsv1.3 "https://localhost/files/humanagi/${incoming}" \
+  2>/dev/null) || true
+[ "$out" = 403 ] && pass "an unsigned PUT on an incoming map key is refused by object storage" \
+  || fail "an unsigned PUT on an incoming map key returned '${out}'; it must be 403"
+# Both /files/ locations reach object storage over TLS 1.3 only, verifying it.
+for which in download upload; do
+  # Fixed strings (awk index), so no regular-expression escaping is involved.
+  if [ "$which" = upload ]; then start='/incoming/[0-9a-f-]{36}'
+  else start='location ~ "^/files/humanagi/t/[0-9a-f-]{36}/" {'; fi
+  files_block=$(docker exec "$nginx" nginx -T 2>/dev/null \
+    | awk -v p="$start" 'index($0, p) && /location/ {inside=1} inside{print} inside && /^[[:space:]]*}/{exit}')
+  [ -n "$files_block" ] || broken "the /files/ ${which} location is missing from nginx -T"
+  if grep -Eq '^[[:space:]]*proxy_ssl_protocols[[:space:]]+TLSv1\.3;' <<<"$files_block" \
+    && grep -Eq '^[[:space:]]*proxy_ssl_verify[[:space:]]+on;' <<<"$files_block"; then
+    pass "nginx reaches object storage for /files/ ${which}s over TLS 1.3 only, verifying its certificate"
+  else
+    fail "nginx's /files/ ${which} location must set 'proxy_ssl_protocols TLSv1.3;' and 'proxy_ssl_verify on;'"
+  fi
+done
 
 # api → keycloak (F-04): the API's sign-in calls reach Keycloak over TLS 1.3 only.
 probe "$api" -k --tlsv1.2 --tls-max 1.2 https://keycloak:8443/auth/realms/humanagi

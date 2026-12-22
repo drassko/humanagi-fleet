@@ -17,6 +17,7 @@ import {
   COMMIT_UNKNOWN_DETAIL,
   INTERNAL_DETAIL,
   PROBLEM_TYPES,
+  ProblemError,
   RETRY_DETAIL,
 } from "./plugins/problem.js";
 import { listRoutes } from "./plugins/route-registry.js";
@@ -190,6 +191,43 @@ describe("problems", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ type: PROBLEM_TYPES["bad-request"].type, status: 400 });
+  });
+
+  it("the F-13 map problems carry their reasons", async () => {
+    const reasons = [
+      { code: "bad_neighbour", detail: "Node 3 lists 9, which does not exist.", nodes: [3, 9] },
+      { code: "replaced_map", detail: "Make that Map current first." },
+    ];
+    const { app } = await build({
+      routes: (a) => {
+        a.get("/v1/test/refused", { config: { auth: "public", audit: "none" } }, () => {
+          throw new ProblemError("map-import-refused", undefined, reasons);
+        });
+        a.get("/v1/test/in-progress", { config: { auth: "public", audit: "none" } }, () => {
+          throw new ProblemError("import-in-progress", "Started by A. Person at 10:42.");
+        });
+        a.get("/v1/test/current", { config: { auth: "public", audit: "none" } }, () => {
+          throw new ProblemError("already-current");
+        });
+      },
+    });
+    const refused = await app.inject({ method: "GET", url: "/v1/test/refused" });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json()).toMatchObject({
+      type: "urn:humanagi:problem:map-import-refused",
+      status: 422,
+      reasons,
+    });
+    const inProgress = await app.inject({ method: "GET", url: "/v1/test/in-progress" });
+    expect(inProgress.statusCode).toBe(409);
+    expect(inProgress.json()).toMatchObject({
+      type: "urn:humanagi:problem:import-in-progress",
+      detail: "Started by A. Person at 10:42.",
+    });
+    expect(inProgress.json()).not.toHaveProperty("reasons");
+    const current = await app.inject({ method: "GET", url: "/v1/test/current" });
+    expect(current.statusCode).toBe(409);
+    expect(current.json()).toMatchObject({ type: "urn:humanagi:problem:already-current" });
   });
 });
 

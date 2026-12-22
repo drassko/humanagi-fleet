@@ -202,6 +202,17 @@ describe("F-31 settings", () => {
     expect(set.robots).toEqual({ hostname: "[fd00::1]:443", caDir: "/x", enrollmentRatePerMin: 5 });
   });
 
+  // F-13 (§6): the largest point cloud a signed upload accepts.
+  it("reads the map upload limit, with its 64 MiB default", () => {
+    expect(loadConfig(ENV, readFile).maps).toEqual({ maxPcdBytes: 67_108_864 });
+    expect(loadConfig({ ...ENV, MAP_MAX_PCD_BYTES: "1048576" }, readFile).maps).toEqual({
+      maxPcdBytes: 1_048_576,
+    });
+    expect(() => loadConfig({ ...ENV, MAP_MAX_PCD_BYTES: "0" }, readFile)).toThrow(
+      "MAP_MAX_PCD_BYTES",
+    );
+  });
+
   it("refuses a missing robot hostname, or one without a port", () => {
     expect(() => loadConfig({ ...ENV, ROBOT_HOSTNAME: undefined }, readFile)).toThrow(
       "ROBOT_HOSTNAME",

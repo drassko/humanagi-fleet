@@ -36,6 +36,22 @@ export async function siteChecks(q: Query, c: SiteCheckInput): Promise<SiteCheck
   return rows[0]?.reasons ?? [];
 }
 
+/** Who started the site's import in flight, and when, for the import-in-progress refusal (§2). */
+export async function importInFlight(
+  q: Query,
+  siteId: string,
+): Promise<{ startedBy: string | null; startedAt: Date } | null> {
+  const rows = await q.query<{ started_by: string | null; created_at: Date }>(
+    `SELECT p.out_name AS started_by, i.created_at
+     FROM app.map_imports i LEFT JOIN app.tenant_people() p ON p.out_person_id = i.created_by
+     WHERE i.site_id = $1 AND i.state IN ('awaiting_upload', 'verifying')
+     ORDER BY i.created_at LIMIT 1`,
+    [siteId],
+  );
+  const row = rows[0];
+  return row ? { startedBy: row.started_by, startedAt: row.created_at } : null;
+}
+
 /** The site, or not-found (row-level security hides other tenants' sites). */
 export async function assertSite(q: Query, siteId: string): Promise<void> {
   const rows = await q.query("SELECT 1 FROM app.sites WHERE id = $1", [siteId]);
@@ -314,4 +330,19 @@ export async function versionGraph(
     [version.id],
   );
   return { nodes, edges };
+}
+
+/** A version's graph file as uploaded, for its export (§9); not-found for an unknown version. */
+export async function versionGraphFile(
+  q: Query,
+  siteId: string,
+  number: number,
+): Promise<{ fileName: string; key: string }> {
+  const rows = await q.query<{ graph_file_name: string; graph_file_key: string }>(
+    "SELECT graph_file_name, graph_file_key FROM app.map_versions WHERE site_id = $1 AND number = $2",
+    [siteId, number],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new ProblemError("not-found");
+  return { fileName: row.graph_file_name, key: row.graph_file_key };
 }

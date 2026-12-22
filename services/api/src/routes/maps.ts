@@ -1,0 +1,430 @@
+/**
+ * Map imports, maps, versions and the graph export (F-13 design §2, §3, §9,
+ * §10; plan P3). `maps.manage` (tenant admins and site managers at their
+ * sites) imports; `fleet.view` reads. No map route needs a second factor:
+ * these are site actions, not tenant administration. `api` checks the graph
+ * and the site, records the import and signs one upload link; it never
+ * connects to object storage. The worker's steps (`…/uploaded` and the jobs)
+ * come with P4, make-current and the cloud export with P5.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
+import { checkPoseGraph, type GraphHeader, type Refusal } from "@humanagi/shared/maps";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Static } from "typebox";
+import {
+  assertSite,
+  cancelImport,
+  currentBase,
+  importInFlight,
+  importState,
+  listMaps,
+  recordImport,
+  siteChecks,
+  versionDetail,
+  versionGraph,
+  versionGraphFile,
+  type SiteCheckReason,
+} from "../db/maps.js";
+import { ProblemError, type ProblemReason } from "../plugins/problem.js";
+import { pgCode } from "../robots/store.js";
+import type { FileSigner } from "../storage/sign.js";
+import {
+  CreatedImportSchema,
+  CreateMapImportBody,
+  DownloadLinkSchema,
+  GraphSchema,
+  ImportParams,
+  ImportSchema,
+  MAP_IMPORT_BODY_LIMIT,
+  MapListSchema,
+  VersionParams,
+  VersionSchema,
+  type GraphHeaderSchema,
+} from "./map-schemas.js";
+import { NoContent, SiteParams } from "./schemas.js";
+
+export interface MapRouteOptions {
+  /** Signs the upload and download links; without one, routes that need a link answer 503. */
+  signer?: FileSigner | undefined;
+  /** The largest point cloud a signed upload accepts, in bytes (MAP_MAX_PCD_BYTES). */
+  maxPcdBytes: number;
+}
+
+const manage = { name: "maps.manage" as const, level: "site" as const, siteParam: "siteId" };
+const view = { name: "fleet.view" as const, level: "site" as const, siteParam: "siteId" };
+
+/** The sentences of §3's site refusals; `import_in_progress` and `already_current` have their own problem types. */
+const SITE_REASON_DETAIL: Record<
+  Exclude<SiteCheckReason, "import_in_progress" | "already_current">,
+  string
+> = {
+  map_on_other_site: "The graph's map_id belongs to a map of another site.",
+  replaced_map: "This map was replaced by a newer one. Make that map current first.",
+  map_id_conflict: "The point cloud is the current map's, but the graph names a different map_id.",
+  second_graph: "The current map already has a different graph (graph_id). A map has one graph.",
+};
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+function personOf(request: FastifyRequest): string {
+  const id = request.principal?.personId;
+  if (id === undefined) throw new Error("map route without a person");
+  return id;
+}
+
+function tenantOf(request: FastifyRequest): string {
+  const id = request.principal?.tenantId;
+  if (id === undefined || id === null) throw new Error("map route without a tenant");
+  return id;
+}
+
+function needSigner(signer: FileSigner | undefined): FileSigner {
+  if (signer === undefined) {
+    throw new ProblemError("service-unavailable", "Object storage is not configured.");
+  }
+  return signer;
+}
+
+/** The graph file's bytes, or a graph_invalid refusal; the size is checked by checkPoseGraph. */
+function decodeGraph(fileBase64: string): Buffer | Refusal {
+  if (fileBase64.length % 4 !== 0 || !BASE64.test(fileBase64)) {
+    return { code: "graph_invalid", detail: "The graph file is not valid base64." };
+  }
+  return Buffer.from(fileBase64, "base64");
+}
+
+function refused(reasons: ProblemReason[]): ProblemError {
+  return new ProblemError("map-import-refused", undefined, reasons);
+}
+
+function headerOut(h: GraphHeader): Static<typeof GraphHeaderSchema> {
+  return {
+    graphId: h.graph_id,
+    graphName: h.graph_name,
+    mapId: h.map_id,
+    mapName: h.map_name,
+    nextNodeId: h.next_node_id,
+  };
+}
+
+const iso = (value: string | Date): string => new Date(value).toISOString();
+
+export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
+  return (app: FastifyInstance) => {
+    const r = app.withTypeProvider<TypeBoxTypeProvider>();
+
+    r.post(
+      "/v1/sites/:siteId/map-imports",
+      {
+        bodyLimit: MAP_IMPORT_BODY_LIMIT,
+        config: {
+          auth: { authority: "tenant", capability: manage },
+          audit: { action: "maps.import.requested" },
+        },
+        schema: {
+          summary: "Check a robot's point cloud and pose graph and start their import (F-13)",
+          security: [{ consoleSession: [] }],
+          params: SiteParams,
+          body: CreateMapImportBody,
+          response: { 201: CreatedImportSchema },
+        },
+      },
+      async (request, reply) => {
+        const { siteId } = request.params;
+        const { pcd, graph } = request.body;
+        const tenantId = tenantOf(request);
+        const personId = personOf(request);
+
+        // The graph checks (§3) run before the transaction: they read only the body.
+        const refusals: ProblemReason[] = [];
+        if (pcd.size > maxPcdBytes) {
+          refusals.push({
+            code: "pcd_too_large",
+            detail: `The point cloud is ${pcd.size} bytes; the limit is ${maxPcdBytes} bytes.`,
+          });
+        }
+        const decoded = decodeGraph(graph.fileBase64);
+        const bytes = Buffer.isBuffer(decoded) ? decoded : null;
+        const check = bytes === null ? null : checkPoseGraph(bytes);
+        if (!Buffer.isBuffer(decoded)) refusals.push(decoded);
+        else if (check !== null && !check.ok) refusals.push(...check.refusals);
+        const parsed = check !== null && check.ok ? check : null;
+
+        const pcdSha256 = Buffer.from(pcd.sha256, "hex");
+        const graphSha256 = bytes === null ? null : createHash("sha256").update(bytes).digest();
+
+        const importId = randomUUID();
+        try {
+          const created = await request.tenantTx(async (q) => {
+            await assertSite(q, siteId);
+            const reasons = await siteChecks(q, {
+              siteId,
+              pcdSha256,
+              graphSha256,
+              robotMapId: parsed?.header.map_id ?? null,
+              robotGraphId: parsed?.header.graph_id ?? null,
+              excludeImport: null,
+            });
+            if (reasons.includes("import_in_progress")) {
+              const inFlight = await importInFlight(q, siteId);
+              throw new ProblemError(
+                "import-in-progress",
+                inFlight === null
+                  ? undefined
+                  : `Started by ${inFlight.startedBy ?? "a former member"} at ${inFlight.startedAt.toISOString()}.`,
+              );
+            }
+            for (const reason of reasons) {
+              if (reason !== "already_current" && reason !== "import_in_progress") {
+                refusals.push({ code: reason, detail: SITE_REASON_DETAIL[reason] });
+              }
+            }
+            if (refusals.length > 0 || parsed === null || bytes === null || graphSha256 === null) {
+              throw refused(refusals);
+            }
+            if (reasons.includes("already_current")) {
+              throw new ProblemError(
+                "already-current",
+                "This point cloud and graph are already the current version.",
+              );
+            }
+
+            // The current Map's base: a new version of that Map, nothing to upload (§2).
+            const current = await currentBase(q, siteId);
+            const sameCloud = current !== null && current.sha256.equals(pcdSha256);
+            const mapId = sameCloud ? current.mapId : randomUUID();
+            const incomingKey = sameCloud
+              ? null
+              : `t/${tenantId}/sites/${siteId}/maps/${mapId}/incoming/${importId}.pcd`;
+            const upload =
+              incomingKey === null
+                ? null
+                : await needSigner(signer).signUpload(incomingKey, pcd.size);
+            recordImport(q, {
+              importId,
+              siteId,
+              mapId,
+              pcd: {
+                fileName: pcd.fileName,
+                size: pcd.size,
+                sha256: pcdSha256,
+                points: pcd.points,
+              },
+              graph: {
+                fileName: graph.fileName,
+                bytes,
+                sha256: graphSha256,
+                header: parsed.header,
+                edgeSettings: parsed.graph.edge_settings,
+                rows: parsed.rows,
+                warnings: parsed.warnings,
+              },
+              incomingKey,
+              linkSignedAt: upload === null ? null : new Date(),
+              createdBy: personId,
+              correlationId: request.id,
+            });
+            return { upload, warnings: parsed.warnings };
+          });
+          request.log.info(
+            {
+              event: "maps.import.requested",
+              tenant_id: tenantId,
+              site_id: siteId,
+              import_id: importId,
+            },
+            "map import requested",
+          );
+          return await reply.code(201).send({
+            importId,
+            state: "awaiting_upload" as const,
+            upload: created.upload,
+            warnings: created.warnings,
+          });
+        } catch (err) {
+          // Another import of the site was recorded meanwhile (the partial unique index).
+          if (pgCode(err) === "23505") throw new ProblemError("import-in-progress");
+          throw err;
+        }
+      },
+    );
+
+    r.delete(
+      "/v1/sites/:siteId/map-imports/:importId",
+      {
+        config: {
+          auth: { authority: "tenant", capability: manage },
+          audit: { action: "maps.import.cancelled" },
+        },
+        schema: {
+          summary: "Cancel a map import still awaiting its upload (F-13)",
+          security: [{ consoleSession: [] }],
+          params: ImportParams,
+          response: { 204: NoContent },
+        },
+      },
+      async (request, reply) => {
+        const { siteId, importId } = request.params;
+        // The expiry sweep (P4) deletes any object uploaded to the incoming key.
+        await request.tenantTx((q) => cancelImport(q, siteId, importId));
+        request.log.info(
+          { event: "maps.import.cancelled", site_id: siteId, import_id: importId },
+          "map import cancelled",
+        );
+        return reply.code(204).send(null);
+      },
+    );
+
+    r.get(
+      "/v1/sites/:siteId/map-imports/:importId",
+      {
+        config: { auth: { authority: "tenant", capability: manage }, audit: "none" },
+        schema: {
+          summary: "A map import's state and failure reason (F-13)",
+          security: [{ consoleSession: [] }],
+          params: ImportParams,
+          response: { 200: ImportSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, importId } = request.params;
+        const row = await request.tenantTx((q) => importState(q, siteId, importId));
+        return {
+          importId: row.id,
+          state: row.state as Static<typeof ImportSchema>["state"],
+          failureReason: row.failure_reason,
+          failureDetail: row.failure_detail ?? null,
+          versionNumber: row.version_number,
+        };
+      },
+    );
+
+    r.get(
+      "/v1/sites/:siteId/maps",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A site's maps, the current one first, with their versions (F-13)",
+          security: [{ consoleSession: [] }],
+          params: SiteParams,
+          response: { 200: MapListSchema },
+        },
+      },
+      async (request) => {
+        const { siteId } = request.params;
+        const rows = await request.tenantTx(async (q) => {
+          await assertSite(q, siteId);
+          return listMaps(q, siteId);
+        });
+        return {
+          currentMapId: rows.find((m) => m.is_current)?.id ?? null,
+          maps: rows.map((m) => ({
+            id: m.id,
+            robotMapId: m.robot_map_id,
+            robotGraphId: m.robot_graph_id,
+            replacedBy: m.replaced_by_map_id,
+            currentVersion: m.current_version,
+            versions: m.versions.map((v) => ({
+              number: v.number,
+              origin: v.origin as "import" | "made_current",
+              createdAt: iso(v.createdAt),
+              createdBy: v.createdBy,
+            })),
+          })),
+        };
+      },
+    );
+
+    r.get(
+      "/v1/sites/:siteId/map-versions/:number",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary:
+            "A map version: header, warnings, base, display grid and route graph counts (F-13)",
+          security: [{ consoleSession: [] }],
+          params: VersionParams,
+          response: { 200: VersionSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, number } = request.params;
+        const v = await request.tenantTx((q) => versionDetail(q, siteId, number));
+        const g = v.grid;
+        const gridUrl =
+          g !== null && g.state === "ready" && g.object_key !== null && signer !== undefined
+            ? await signer.sign(g.object_key, "image/png")
+            : null;
+        return {
+          number: v.number,
+          mapId: v.map_id,
+          origin: v.origin as "import" | "made_current",
+          madeCurrentFrom: v.made_current_from,
+          graphHeader: headerOut(v.graph_header),
+          warnings: v.warnings,
+          base: {
+            fileName: v.base_file_name,
+            size: Number(v.base_size),
+            sha256: v.base_sha256.toString("hex"),
+            points: v.base_points,
+          },
+          grid:
+            g === null
+              ? null
+              : {
+                  state: g.state as "pending" | "ready" | "failed",
+                  warnings: g.warnings,
+                  url: gridUrl,
+                  width: g.width,
+                  height: g.height,
+                  resolutionM: g.resolution_m,
+                  originX: g.origin_x,
+                  originY: g.origin_y,
+                },
+          nodeCount: v.node_count,
+          edgeCount: v.edge_count,
+          blindEdges: v.blind_edges.map(([a, b]) => ({ a, b })),
+          speedEdges: v.speed_edges,
+        };
+      },
+    );
+
+    r.get(
+      "/v1/sites/:siteId/map-versions/:number/graph",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A map version's route graph: nodes and undirected edges (F-13)",
+          security: [{ consoleSession: [] }],
+          params: VersionParams,
+          response: { 200: GraphSchema },
+        },
+      },
+      (request) =>
+        request.tenantTx((q) => versionGraph(q, request.params.siteId, request.params.number)),
+    );
+
+    r.get(
+      "/v1/sites/:siteId/map-versions/:number/export/graph",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A signed link to a map version's graph file, exactly as uploaded (F-13)",
+          security: [{ consoleSession: [] }],
+          params: VersionParams,
+          response: { 200: DownloadLinkSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, number } = request.params;
+        const file = await request.tenantTx((q) => versionGraphFile(q, siteId, number));
+        return {
+          url: await needSigner(signer).sign(file.key, "application/json", {
+            fileName: file.fileName,
+          }),
+        };
+      },
+    );
+  };
+}

@@ -2,7 +2,8 @@
 // route. Each later item that adds a route adds its driver here; a route
 // without one fails the coverage test. Writers outside routes need no driver:
 // the commit check in db.tx covers them.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { makeTestCsr } from "@humanagi/robot-identity/testing";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import type { Seeded } from "../fixtures/synthetic/tenants.js";
@@ -387,6 +388,37 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-13 (plan P3): a map import of the real site C graph at site 1 (the
+  // coverage server signs with a synthetic object store); the cancel records
+  // a second import at site 2, so the two never meet in flight.
+  "POST /v1/sites/:siteId/map-imports": async (h) =>
+    expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${h.seed.A.siteIds[0]}/map-imports`,
+        headers: await h.headers(h.seed.persons.p1),
+        payload: mapImportBody(),
+      },
+      201,
+    ),
+  "DELETE /v1/sites/:siteId/map-imports/:importId": async (h) => {
+    const site = h.seed.A.siteIds[1];
+    const headers = await h.headers(h.seed.persons.p1);
+    const res = await h.app.inject({
+      method: "POST",
+      url: `/v1/sites/${site}/map-imports`,
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+      payload: mapImportBody(),
+    });
+    if (res.statusCode !== 201) throw new Error(`map import answered ${res.statusCode}`);
+    const { importId } = res.json<{ importId: string }>();
+    return expectStatus(
+      h,
+      { method: "DELETE", url: `/v1/sites/${site}/map-imports/${importId}`, headers },
+      204,
+    );
+  },
 };
 
 /** A register body with a fresh name and serial. */
@@ -444,4 +476,20 @@ async function issueToken(h: DriverHarness, robotId: string): Promise<string> {
     headers: { ...(await h.headers(h.seed.persons.p1, true)), "sec-fetch-site": "same-origin" },
   });
   return res.json<{ token: string }>().token;
+}
+
+/** A map import's body: the real site C graph (CLAUDE.md §5.2) and a synthetic point cloud's metadata. */
+function mapImportBody() {
+  const graph = readFileSync(
+    new URL("../../../../../packages/shared/fixtures/maps/site-c/graph.json", import.meta.url),
+  );
+  return {
+    pcd: {
+      fileName: "cloud.pcd",
+      size: 1_666_840,
+      sha256: randomBytes(32).toString("hex"),
+      points: 138_882,
+    },
+    graph: { fileName: "graph.json", fileBase64: graph.toString("base64") },
+  };
 }

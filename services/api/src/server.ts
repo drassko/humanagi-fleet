@@ -14,7 +14,12 @@ import type { Logger } from "@humanagi/shared";
 import { authenticatePlugin } from "./auth/authenticate.js";
 import { createOidc, type Oidc } from "./auth/oidc.js";
 import { authRoutes } from "./auth/routes.js";
-import { PLATFORM_ACTIONS_PER_HOUR, type AuthConfig, type TlsConfig } from "./config.js";
+import {
+  DEFAULT_MAP_MAX_PCD_BYTES,
+  PLATFORM_ACTIONS_PER_HOUR,
+  type AuthConfig,
+  type TlsConfig,
+} from "./config.js";
 import type { Db } from "./db/index.js";
 import { openapiPlugin } from "./plugins/openapi.js";
 import { problemPlugin } from "./plugins/problem.js";
@@ -38,6 +43,7 @@ import { robotRoutes } from "./routes/robots.js";
 import { sensorKitRoutes } from "./routes/sensor-kits.js";
 import { fleetRoutes } from "./routes/fleet.js";
 import { captureRoutes } from "./routes/captures.js";
+import { mapRoutes } from "./routes/maps.js";
 import { fileSigner, type ObjectStoreConfig } from "./storage/sign.js";
 import type { SignerOrMissing } from "./robots/signer.js";
 import { LiveHub } from "./live/hub.js";
@@ -112,6 +118,8 @@ export interface ServerOptions {
    * null (test harnesses need no object store).
    */
   objectStore?: ObjectStoreConfig | undefined;
+  /** Map imports (F-13 §6): the largest point cloud a signed upload accepts (default 64 MiB). */
+  maps?: { maxPcdBytes?: number };
 }
 
 export interface Lifecycle {
@@ -138,6 +146,7 @@ export async function buildServer({
   live = {},
   robots = {},
   objectStore,
+  maps = {},
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -238,8 +247,11 @@ export async function buildServer({
   await app.register(commandRoutes({ bus, now }));
   await app.register(sensorKitRoutes({ bus, now }));
   await app.register(fleetRoutes());
+  const fileLinks = objectStore ? fileSigner(objectStore, { now }) : undefined;
+  await app.register(captureRoutes({ signer: fileLinks }));
+  // F-13: map imports, maps and versions.
   await app.register(
-    captureRoutes({ signer: objectStore ? fileSigner(objectStore, { now }) : undefined }),
+    mapRoutes({ signer: fileLinks, maxPcdBytes: maps.maxPcdBytes ?? DEFAULT_MAP_MAX_PCD_BYTES }),
   );
   await app.register(
     robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),

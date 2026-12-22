@@ -143,7 +143,9 @@ services:
       KEYCLOAK_LOGIN_RATE_PER_MIN: ${KEYCLOAK_LOGIN_RATE_PER_MIN:-30}
       # The robot hostname (F-07, ADR-0042): Nginx's second server block, by SNI.
       ROBOT_HOSTNAME_NAME: ${ROBOT_HOSTNAME_NAME:?ROBOT_HOSTNAME_NAME is required}
-      NGINX_ENVSUBST_FILTER: "^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME)$"
+      # The largest map point cloud a signed upload accepts (F-13 §6), as api checks it.
+      MAP_MAX_PCD_BYTES: ${MAP_MAX_PCD_BYTES:-67108864}
+      NGINX_ENVSUBST_FILTER: "^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME|MAP_MAX_PCD_BYTES)$"
     volumes:
       - ./certs/nginx:/etc/humanagi/tls:ro
     healthcheck:
@@ -200,6 +202,8 @@ services:
       ROBOT_HOSTNAME: ${ROBOT_HOSTNAME:?ROBOT_HOSTNAME is required}
       ROBOT_CA_DIR: /etc/humanagi/robot-ca
       ENROLLMENT_RATE_PER_MIN: ${ENROLLMENT_RATE_PER_MIN:-}
+      # Map imports (F-13 §6): the largest point cloud a signed upload accepts, as Nginx enforces it.
+      MAP_MAX_PCD_BYTES: ${MAP_MAX_PCD_BYTES:-67108864}
       # Signed capture links (F-12 §9): api signs with the object store's key
       # and opens no connection to it; Nginx forwards /files/ to the endpoint.
       S3_ENDPOINT: https://objectstore:9000

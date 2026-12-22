@@ -242,6 +242,22 @@ export const PROBLEM_TYPES = {
     title: "Enrollment unavailable",
     status: 503,
   },
+  // F-13 (§2, §3, §10): map imports and versions.
+  "map-import-refused": {
+    type: "urn:humanagi:problem:map-import-refused",
+    title: "Map import refused",
+    status: 422,
+  },
+  "import-in-progress": {
+    type: "urn:humanagi:problem:import-in-progress",
+    title: "Map import in progress",
+    status: 409,
+  },
+  "already-current": {
+    type: "urn:humanagi:problem:already-current",
+    title: "Already the current version",
+    status: 409,
+  },
 } as const;
 
 export type ProblemSlug = keyof typeof PROBLEM_TYPES;
@@ -256,12 +272,25 @@ export interface Problem {
   detail?: string;
   request_id: string;
   errors?: { path: string; message: string }[];
+  /** Why a request was refused, each with a stable snake_case code (F-13 §10). */
+  reasons?: ProblemReason[];
+}
+
+export interface ProblemReason {
+  code: string;
+  detail: string;
+  nodes?: number[];
 }
 
 export function problem(
   slug: ProblemSlug,
   requestId: string,
-  extra: { detail?: string; errors?: Problem["errors"]; status?: number } = {},
+  extra: {
+    detail?: string;
+    errors?: Problem["errors"];
+    status?: number;
+    reasons?: ProblemReason[];
+  } = {},
 ): Problem {
   const base = PROBLEM_TYPES[slug];
   return {
@@ -271,6 +300,7 @@ export function problem(
     ...(extra.detail === undefined ? {} : { detail: extra.detail }),
     request_id: requestId,
     ...(extra.errors === undefined ? {} : { errors: extra.errors }),
+    ...(extra.reasons === undefined ? {} : { reasons: extra.reasons }),
   };
 }
 
@@ -294,6 +324,7 @@ export class ProblemError extends Error {
   constructor(
     readonly slug: ProblemSlug,
     readonly detail?: string,
+    readonly reasons?: ProblemReason[],
   ) {
     super(slug);
   }
@@ -315,8 +346,14 @@ const AUDIT_ERRORS = [AuditWriteFailed, AuditMissing, AuditEntryInvalid, Transac
 
 function handleError(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {
   if ((error as unknown) instanceof ProblemError) {
-    const { slug, detail } = error as unknown as ProblemError;
-    return sendProblem(reply, problem(slug, request.id, detail === undefined ? {} : { detail }));
+    const { slug, detail, reasons } = error as unknown as ProblemError;
+    return sendProblem(
+      reply,
+      problem(slug, request.id, {
+        ...(detail === undefined ? {} : { detail }),
+        ...(reasons === undefined ? {} : { reasons }),
+      }),
+    );
   }
   // The audit write path (F-05, Technical Plan §9), in this order.
   if ((error as unknown) instanceof CommitOutcomeUnknown) {

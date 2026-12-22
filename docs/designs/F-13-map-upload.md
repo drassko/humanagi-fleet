@@ -957,3 +957,13 @@ In each phase that adds routes, the commit that adds the request and response sc
 
 *   **`map_imports` carries `graph_header jsonb NOT NULL`, `edge_settings jsonb NULL` and `warnings jsonb NOT NULL DEFAULT '[]'`** beyond the table in §7. The request-time check reads them from the graph file; `app.map_import_commit` copies them into the new `map_versions` row and reads the robot map and graph ids and names from `graph_header`, so the commit doesn't parse `graph_bytes` again.
 *   **`app.map_import_commit` has no grant yet.** The database tests call it as `humanagi_owner` (the superuser connection with `SET LOCAL ROLE`, and `app.tenant_id`, `app.actor_kind = system` and `app.request_id` set), so no test role is needed; P4's worker migration grants it to `humanagi_worker_rw`.
+
+### P3 (2026-12-23)
+
+*   **A point cloud over `MAP_MAX_PCD_BYTES` is refused at `POST map-imports` with the reason `pcd_too_large`** (422 `map-import-refused`, beside the other refusals), so the browser never gets a link that Nginx would refuse. §3 lists no code for it.
+*   **Without object storage configured, `POST map-imports` for a new cloud and `GET …/export/graph` answer 503** (`service-unavailable`, "Object storage is not configured."); nothing is recorded. An import of the current Map's cloud needs no link and still works. The version read gives a null grid link, as F-12's capture reads do.
+*   **The `import-in-progress` detail is "Started by {name} at {UTC time}."**, the name read through `app.tenant_people()`; the console shows the time in the site's timezone. The site refusals carry fixed sentences (`SITE_REASON_DETAIL` in `routes/maps.ts`).
+*   **The audit-coverage server and the permission-matrix server get synthetic object-store settings**, so map imports can sign (signing opens no connection). The cancel driver records its own import at the tenant's second site, so it never meets the import driver's in flight.
+*   **`check-isolation.sh` checks both `/files/` locations** (download and upload) for TLS 1.3 with verification, matching each block by a fixed string; before, its pattern would have matched the new upload block first.
+*   **The signer's download names allow up to 255 characters** of `[A-Za-z0-9._-]`; the import rule (128 characters plus the extension) stays within that.
+*   **P2's migration gained two `-- audit-reviewed:` markers** on its `app.audit_append` calls, which CI's `check-audit-migrations.sh` requires and the P2 run missed; comments only, no schema change.
