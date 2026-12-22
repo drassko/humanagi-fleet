@@ -185,3 +185,12 @@ def test_request_stop_is_idempotent(tmp_path: Path) -> None:
     threading.Event().wait(0.01)
     sup.request_stop()
     assert sup._stop_deadline == first
+
+
+def test_a_heartbeat_rounded_into_the_future_still_counts(tmp_path: Path) -> None:
+    path = tmp_path / "heartbeat"
+    now = time.time()
+    path.write_text(f"{now + 0.0005:.3f}\n")
+    assert health.check(path, now=now)
+    path.write_text(f"{now + 5:.3f}\n")
+    assert not health.check(path, now=now)

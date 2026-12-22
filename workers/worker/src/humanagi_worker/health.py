@@ -11,6 +11,8 @@ from pathlib import Path
 
 from humanagi_worker.supervisor import HEALTHY_WITHIN_S, HEARTBEAT_PATH
 
+CLOCK_SLACK_S = 1.0
+
 
 def check(path: Path = HEARTBEAT_PATH, now: float | None = None) -> bool:
     try:
@@ -18,7 +20,9 @@ def check(path: Path = HEARTBEAT_PATH, now: float | None = None) -> bool:
     except (OSError, ValueError):
         return False
     now = time.time() if now is None else now
-    return 0 <= now - written <= HEALTHY_WITHIN_S
+    # The heartbeat is written to the millisecond, rounded, so it may lie up
+    # to half a millisecond in the future of a check made at once.
+    return -CLOCK_SLACK_S <= now - written <= HEALTHY_WITHIN_S
 
 
 if __name__ == "__main__":

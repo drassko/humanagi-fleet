@@ -242,8 +242,17 @@ describe("corruption", () => {
       afterReceived: async (i) => {
         if (i !== 1 || flipped) return;
         flipped = true;
-        const [k] = (await keys(store, staging(r))).filter((x) => x.endsWith("/1"));
-        if (!k) throw new Error("no staging object");
+        // This upload's own chunk 1: the tenant's staging prefix may also hold
+        // an earlier test's objects, so the key comes from the upload's row.
+        const upload = await c.superuser.query<{ id: string }>(
+          `SELECT id FROM app.upload_files
+           WHERE robot_id = $1 AND robot_run_id = $2 AND file_id = 'capture-1'`,
+          [r.robotId, run],
+        );
+        const id = upload.rows[0]?.id;
+        if (id === undefined) throw new Error("no upload row");
+        const k = `${staging(r)}${id}/1`;
+        if (!(await keys(store, k)).includes(k)) throw new Error("no staging object");
         const obj = await getObject(store, k);
         obj.body[0] = (obj.body[0] ?? 0) ^ 0xff;
         await putObject(store, k, obj.body);
