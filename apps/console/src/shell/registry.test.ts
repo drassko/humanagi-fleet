@@ -24,25 +24,28 @@ describe("navFor with the dev preview features", () => {
     return { ids: items.map((i) => i.id), groups: groups.map((g) => [g.label, g.itemIds]) };
   };
 
-  it("shows a tenant admin Fleet and Sites, then Robots and Users under Admin; no Tenants", () => {
+  it("shows a tenant admin Fleet, Maps and Sites, then Robots and Users under Admin; no Tenants", () => {
     expect(nav("tenant-admin")).toEqual({
-      ids: ["fleet", "sites", "robots", "users"],
+      ids: ["fleet", "maps", "sites", "robots", "users"],
       groups: [["Admin", ["robots", "users"]]],
     });
   });
 
   it("shows a site manager the same items (site-level capabilities)", () => {
-    expect(nav("site-manager").ids).toEqual(["fleet", "sites", "robots", "users"]);
+    expect(nav("site-manager").ids).toEqual(["fleet", "maps", "sites", "robots", "users"]);
   });
 
   it("shows the super admin only Tenants", () => {
     expect(nav("super-admin")).toEqual({ ids: ["tenants"], groups: [["Admin", ["tenants"]]] });
   });
 
-  // F-10: every tenant role views the fleet at its sites.
-  it.each(["operator", "analyst", "viewer"])("shows %s only Fleet, and no Admin heading", (id) => {
-    expect(nav(id)).toEqual({ ids: ["fleet"], groups: [] });
-  });
+  // F-10: every tenant role views the fleet at its sites; F-13: and its maps.
+  it.each(["operator", "analyst", "viewer"])(
+    "shows %s only Fleet and Maps, and no Admin heading",
+    (id) => {
+      expect(nav(id)).toEqual({ ids: ["fleet", "maps"], groups: [] });
+    },
+  );
 
   it.each(["no-grants", "no-membership"])("shows %s nothing, and no Admin heading", (id) => {
     expect(nav(id)).toEqual({ ids: [], groups: [] });

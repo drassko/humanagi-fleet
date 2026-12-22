@@ -1,11 +1,13 @@
-import { Bot, Building2, LayoutGrid, Landmark, Users } from "lucide-react";
+import { Bot, Building2, LayoutGrid, Landmark, Map, Users } from "lucide-react";
 import type { FeatureDescriptor } from "./shell/feature";
 
 /**
  * The features registered in production builds (the registration gate, F-02).
  * F-31 added Sites and Users, moved from src/dev/preview-features.ts with the
  * same ids, paths, capabilities and nav; F-39 moved Tenants the same way.
- * F-10 added Fleet, with the robot dashboard as its child route.
+ * F-10 added Fleet, with the robot dashboard as its child route. F-13 added
+ * Maps after Fleet (order 3, leaving 2 for the live map), with each site's maps
+ * as its child route.
  */
 export const productionFeatures: readonly FeatureDescriptor[] = [
   // F-10: the fleet overview, first in the main group, so it is the landing
@@ -20,6 +22,19 @@ export const productionFeatures: readonly FeatureDescriptor[] = [
       {
         path: "/fleet/$robotId",
         load: () => import("./pages/robot/RobotPage").then((m) => ({ default: m.RobotPage })),
+      },
+    ],
+  },
+  {
+    id: "maps",
+    path: "/maps",
+    capability: "fleet.view",
+    nav: { label: "Maps", icon: Map, group: "main", order: 3 },
+    load: () => import("./pages/maps/MapsPage").then((m) => ({ default: m.MapsPage })),
+    children: [
+      {
+        path: "/maps/$siteId",
+        load: () => import("./pages/maps/MapsPage").then((m) => ({ default: m.MapsPage })),
       },
     ],
   },

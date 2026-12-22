@@ -13,6 +13,7 @@ export {
   type CaptureMedia,
 } from "./components/CaptureCard";
 export { Field, type FieldProps } from "./components/Field";
+export { FileInput, fileSizeText, type FileInputProps } from "./components/FileInput";
 export {
   FieldContext,
   useFieldControl,

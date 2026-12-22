@@ -9,6 +9,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { chromium, type FullConfig } from "@playwright/test";
+import { addSite, invite } from "./invite";
 import {
   bootstrap,
   completeKeycloakSignIn,
@@ -91,6 +92,31 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   try {
     const superAdmin = await signInFirst(sa, statePath("superAdmin"));
     const tenantAdmin = await signInFirst(ta, statePath("tenantAdmin"));
+    // F-13: the tenant admin creates the site "Maps e2e" and invites a site
+    // manager on it, whose first sign-in is saved for the Maps spec.
+    const mapsSite = `Maps e2e ${run}`;
+    const adminContext = await browser.newContext({
+      baseURL,
+      ignoreHTTPSErrors: use.ignoreHTTPSErrors ?? false,
+      storageState: statePath("tenantAdmin"),
+    });
+    const adminPage = await adminContext.newPage();
+    await adminPage.goto("/sites");
+    await addSite(adminPage, mapsSite);
+    await adminPage.goto("/users");
+    const managerEmail = `maps-manager-${run}@${run}.stack.example.test`;
+    const managerIssued = await invite(adminPage, {
+      email: managerEmail,
+      first: "Mara",
+      last: `Maps ${run}`,
+      role: "Site manager",
+      site: mapsSite,
+    });
+    await adminContext.close();
+    const siteManager = await signInFirst(
+      { email: managerEmail, link: managerIssued.link, code: managerIssued.code },
+      statePath("siteManager"),
+    );
     const suspended = await signInFirst(other);
     // The last-admin trigger (F-31) keeps a tenant from losing its only active
     // admin, so a synthetic keeper admin is added in the same transaction first.
@@ -107,7 +133,15 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
         `UPDATE app.memberships SET status = 'suspended' WHERE person_id = ${who};`,
       ].join(" "),
     );
-    writePeople({ superAdmin, tenantAdmin, suspended, alias, domain: `${run}.stack.example.test` });
+    writePeople({
+      superAdmin,
+      tenantAdmin,
+      suspended,
+      siteManager,
+      mapsSite,
+      alias,
+      domain: `${run}.stack.example.test`,
+    });
   } finally {
     await browser.close();
   }

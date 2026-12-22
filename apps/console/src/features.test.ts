@@ -4,7 +4,7 @@ import { productionFeatures } from "./features";
 
 describe("productionFeatures", () => {
   // F-31 registered Sites and Users (CUJ 6); F-39 moved Tenants; F-10 added Fleet first.
-  it("registers Fleet (F-10), Sites, Robots (F-07), Users and Tenants, with their ids, paths and capabilities", () => {
+  it("registers Fleet (F-10), Maps (F-13), Sites, Robots (F-07), Users and Tenants, with their ids, paths and capabilities", () => {
     expect(
       productionFeatures.map((f) => ({
         id: f.id,
@@ -14,6 +14,7 @@ describe("productionFeatures", () => {
       })),
     ).toEqual([
       { id: "fleet", path: "/fleet", capability: "fleet.view", nav: "Fleet" },
+      { id: "maps", path: "/maps", capability: "fleet.view", nav: "Maps" },
       { id: "sites", path: "/sites", capability: "sites.manage", nav: "Sites" },
       { id: "robots", path: "/robots", capability: "robots.manage", nav: "Robots" },
       { id: "users", path: "/users", capability: "users.manage", nav: "Users and roles" },
@@ -24,6 +25,11 @@ describe("productionFeatures", () => {
   it("gives Fleet the robot dashboard as its child route, with no nav item (F-10)", () => {
     const fleet = productionFeatures.find((f) => f.id === "fleet");
     expect(fleet?.children?.map((c) => c.path)).toEqual(["/fleet/$robotId"]);
+  });
+
+  it("gives Maps each site's maps as its child route (F-13)", () => {
+    const maps = productionFeatures.find((f) => f.id === "maps");
+    expect(maps?.children?.map((c) => c.path)).toEqual(["/maps/$siteId"]);
   });
 
   it("leaves no previews", () => {

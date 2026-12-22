@@ -31,12 +31,16 @@ export interface People {
   tenantAdmin: Person;
   /** A member of the tenant's organization whose membership is suspended. */
   suspended: Person;
+  /** F-13: a site manager of the tenant's site "Maps e2e" only. */
+  siteManager: Person;
+  /** F-13: the site the site manager manages. */
+  mapsSite: string;
   alias: string;
   /** The tenant's email domain for this run (F-39 D6: one tenant per domain). */
   domain: string;
 }
 
-export const statePath = (name: "superAdmin" | "tenantAdmin"): string =>
+export const statePath = (name: "superAdmin" | "tenantAdmin" | "siteManager"): string =>
   join(AUTH_DIR, `${name}.json`);
 
 export function readPeople(): People {

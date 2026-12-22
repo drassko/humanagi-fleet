@@ -1027,3 +1027,35 @@ In each phase that adds routes, the commit that adds the request and response sc
     *   route tests: make-current, both refusals, not-found, the cloud export's link and its 503;
     *   database tests: a version of the current Map, a replaced Map made current again and back, both refusals, not-found, and §5's invariant after each;
     *   `test:maps`: both exports byte for byte on A, C and C with its header, with their file names, and make-current through the stack.
+
+### P6 (2026-12-23)
+
+*   **A new design-system component, FileInput, chosen by the author.** The design system had no file control and nothing in the console chose files. FileInput is a secondary-Button trigger, labelling a visually hidden native input, with the chosen name and size beside it. It joins a Field like the other controls. It has a guideline (`docs/design-system/components/FileInput.md` and the claude.ai original) and three stories with axe in both themes, and uses only the secondary Button's colour pairs, so the contrast guard needed no new pair. A page-local picker was rejected: it would put a control outside the design system, to be repeated by the next item that chooses files.
+*   **Warning codes are plain text, not Tag.** `Tag` renders account states only, so each warning shows its code in data style, then its sentence and its nodes. No reserved colour is used.
+*   **Maps sits in the main navigation with order 3,** after Fleet, since there is no Live map yet; 2 is left for it. `/maps` and `/maps/$siteId` load the same page, which shows the site picker on both.
+*   **`maps-api.ts`:**
+    *   has no `versionGraph`: the page reads the edge lists and counts from the version;
+    *   `startImport` reads the `reasons` of `map-import-refused` into an `ImportRefused` error;
+    *   `prepareImport` refuses in the browser, before anything is sent: a file name the platform won't accept, a header that isn't PCD v0.7 binary x y z, a file shorter or longer than its header promises, and a graph file over 4 MiB;
+    *   the upload is an `XMLHttpRequest`, for its progress, leaving `Content-Length` to the browser.
+*   **The dialog cancels an import it recorded but never uploaded** when it closes, so the site isn't left with an import in flight. Its last button is "Done", because the dialog's × is already named "Close".
+*   **axe in the console's component tests.** `apps/console/src/test/axe.ts` runs axe-core 4.14.1, the version already in the lockfile through `@axe-core/playwright`, now a catalog dev dependency. It waits for running animations first, because a dialog fading in is half-transparent and fails the contrast check.
+*   **Dependencies:** `@noble/hashes` 2.5.0, published 2026-12-06, the newest 2.x at least two weeks old.
+*   **The e2e setup:**
+    *   `invite.ts` holds `addSite` and `invite`, moved from `onboarding.spec.ts`;
+    *   `invite` handles the tenant admin's multi-site "Sites" field (untick "All sites", tick one) as well as the single "Site" a site manager sees;
+    *   the global setup creates `Maps e2e <run>` and its site manager, saved as `siteManager.json`.
+
+    The site's name carries the run's suffix, because every run creates a new tenant, so a rerun never meets an earlier version. The spec still ends with a make-current, as the plan asks.
+*   **`maps.spec.ts`:**
+    *   imports fixture C, then fixture C's header graph (version 2, with no upload);
+    *   checks the grid image and `identity_missing`;
+    *   downloads both exports and compares them byte for byte, with their names;
+    *   makes version 1 current as version 3;
+    *   runs axe in both themes.
+*   **Tests:**
+    *   21 component tests for the Maps page and the dialog, in both themes with axe;
+    *   3 FileInput stories in both themes;
+    *   the `auth` stack project (13 specs, onboarding included) and the console's 45 shell specs still pass;
+    *   the bundle budget holds, with Maps in its own route chunk.
+*   **Not yet done for F-13:** the definition of done also needs the author's manual results on the reference server (sites A–E, the three NFR measurements) and `/egm:egm-drift-report`. F-13 stays `building` until then.
