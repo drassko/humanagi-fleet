@@ -239,9 +239,10 @@ Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.
 
 ## M5 — Maps
 
-### F-20a Worker runtime and job queue — Full — todo
+### F-20a Worker runtime and job queue — Full — approved
 Implements: Analysis (job processing, infrastructure half); D-10, D-30, D-37.
 Depends on: F-03, F-12. Split from F-20 by the F-13 design (2026-12-22); ordered before F-13's P4.
+- Design: [`docs/designs/F-20a-worker-runtime.md`](designs/F-20a-worker-runtime.md) (approved 2026-12-22): our own job tables instead of pg-boss (ADR-0050, superseding ADR-0010) and worker database access (ADR-0051), both written in its P1, which also rewrites this entry.
 - The `worker` container and compose service; internal TLS (ADR-0030) on its ports, `verify-full` to PostgreSQL, TLS 1.3 to object storage; `check-isolation.sh` probes.
 - The Python tenant entry point (ADR-0037: the tenant role and context per transaction) and the database roles `humanagi_worker` (login) and `humanagi_worker_rw` (tenant).
 - pg-boss: its schema and grants; a TypeScript `enqueue(q, queue, data, options)` in `@humanagi/db` that inserts a job through the caller's open transaction; the Python consumer with retries (3, with backoff), job expiry, the dead-letter queue and the correlation ID in the job payload.
