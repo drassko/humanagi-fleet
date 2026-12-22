@@ -14,6 +14,7 @@ SET log_min_error_statement = panic;
 \getenv provisioner_password PROVISIONER_DB_PASSWORD
 \getenv robot_link_password ROBOT_LINK_DB_PASSWORD
 \getenv ingest_password INGEST_DB_PASSWORD
+\getenv worker_password WORKER_DB_PASSWORD
 
 -- \getenv sets nothing for a missing variable and does not stop, so check here.
 \if :{?api_password}
@@ -36,11 +37,16 @@ SET log_min_error_statement = panic;
 \else
   DO $$ BEGIN RAISE EXCEPTION 'db-provision: INGEST_DB_PASSWORD is not set'; END $$;
 \endif
+\if :{?worker_password}
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'db-provision: WORKER_DB_PASSWORD is not set'; END $$;
+\endif
 
 SELECT length(:'api_password') > 0 AS api_ok, length(:'platform_password') > 0 AS platform_ok,
   length(:'provisioner_password') > 0 AS provisioner_ok,
   length(:'robot_link_password') > 0 AS robot_link_ok,
-  length(:'ingest_password') > 0 AS ingest_ok \gset
+  length(:'ingest_password') > 0 AS ingest_ok,
+  length(:'worker_password') > 0 AS worker_ok \gset
 \if :api_ok
 \else
   DO $$ BEGIN RAISE EXCEPTION 'db-provision: API_DB_PASSWORD is empty'; END $$;
@@ -61,11 +67,16 @@ SELECT length(:'api_password') > 0 AS api_ok, length(:'platform_password') > 0 A
 \else
   DO $$ BEGIN RAISE EXCEPTION 'db-provision: INGEST_DB_PASSWORD is empty'; END $$;
 \endif
+\if :worker_ok
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'db-provision: WORKER_DB_PASSWORD is empty'; END $$;
+\endif
 
 ALTER ROLE humanagi_api LOGIN PASSWORD :'api_password';
 ALTER ROLE humanagi_platform LOGIN PASSWORD :'platform_password';
 ALTER ROLE humanagi_provisioner LOGIN PASSWORD :'provisioner_password';
 ALTER ROLE humanagi_robot_link LOGIN PASSWORD :'robot_link_password';
 ALTER ROLE humanagi_ingest LOGIN PASSWORD :'ingest_password';
+ALTER ROLE humanagi_worker LOGIN PASSWORD :'worker_password';
 
-\echo 'db-provision: logins set for humanagi_api, humanagi_platform, humanagi_provisioner, humanagi_robot_link and humanagi_ingest.'
+\echo 'db-provision: logins set for humanagi_api, humanagi_platform, humanagi_provisioner, humanagi_robot_link, humanagi_ingest and humanagi_worker.'

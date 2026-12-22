@@ -1706,6 +1706,22 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 *   **The architecture diagram's PNG is not exported yet.** The `.drawio` source now reads "job queue" in place of "pg-boss". Exporting the PNG needs draw.io, which this environment doesn't have. It is a manual step, together with updating the claude.ai original of the architecture document.
 *   **ADR-0024 and ADR-0037 got dated notes,** and their accepted text was left as written, except "F-20" → "F-20a" in ADR-0037, which names the item that now does the work.
 
+### P2 (2026-12-22)
+
+*   **The functions' result columns carry the `out_` prefix**, as every other definer function here does (`out_job_id`, `out_tenant_id`, `out_queue`, `out_attempt`, `out_lease_token`, `out_lease_until`, `out_correlation_id`; `app.job_state` and `app.job_stats` likewise). Technical Plan §5 lists them without it. Python's `JobClient` (P3) maps them to `ClaimedJob`'s fields.
+*   **`app.job_enqueue` checks its options more strictly than §5 says:**
+    *   an unknown key is refused (`22023`), so a misspelt option can't be silently ignored;
+    *   `expireInSeconds` must be a whole number;
+    *   `uniqueKey` must be a string.
+
+    The TypeScript `enqueue` checks the same ranges before calling it.
+*   **No `seedJobs` fixture (item 25).** The job tables are left out of the generic tenancy loops (`JOB_TABLES` in `connections.ts`, and `zz_test_*` tables), so the loops need no job rows. The tenancy cases of item 24 are in `jobs.int.test.ts`. `cross-tenant.int.test.ts` is unchanged (item 27).
+*   **The worker's bookkeeping exemption in tests** is a fixture constant, `JOB_BOOKKEEPING`, beside `SEED`. ESLint forbids `auditExempt` in test files outside the fixtures.
+*   **Generated JSON.** `queues.json` and `actions.json` are refreshed with `pnpm --filter @humanagi/shared gen:queues` and `pnpm --filter @humanagi/db gen:actions`. These are test runs with `UPDATE_GENERATED=1`, the same pattern as `openapi:update`. Both files are in `.prettierignore`, because their bytes are compared exactly.
+*   **The test that `audit_head_seq` rises inside a subtransaction** is in `jobs.int.test.ts`. It calls `app.audit_append` from a PL/pgSQL `BEGIN … EXCEPTION` block, as `humanagi_worker_rw` with the system actor.
+*   **Checked by hand on the dev stack** before the tests existed: cleanup, run as `humanagi_worker` with no tenant set, deletes a completed slot, and the cascade deletes its payload row in `app.jobs` (forced RLS doesn't block referential actions).
+*   **`greatest` and `least`** are SQL constructs, not `pg_catalog` functions, so they are written without the schema prefix.
+
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*

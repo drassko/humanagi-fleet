@@ -445,6 +445,7 @@ services:
       PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
       ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
       INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required}
     volumes:
       - ./postgres/provision-roles.sql:/provision/provision-roles.sql:ro
       - ./certs/db-provision:/etc/humanagi/tls:ro
@@ -606,6 +607,7 @@ services:
       PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?PROVISIONER_DB_PASSWORD is required}
       ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
       INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?INGEST_DB_PASSWORD is required}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required}
       S3_ENDPOINT: https://objectstore:9000
       S3_BUCKET: humanagi
       S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}

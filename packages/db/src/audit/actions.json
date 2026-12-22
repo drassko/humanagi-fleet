@@ -1,0 +1,340 @@
+{
+  "audit.chain.opened": {
+    "targetKind": "tenant",
+    "stages": [
+      "done"
+    ]
+  },
+  "audit.tenant_chain.opened": {
+    "targetKind": "tenant",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.cloud.exported": {
+    "targetKind": "map_version",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.import.cancelled": {
+    "targetKind": "map_import",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.import.requested": {
+    "targetKind": "map_import",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "maps.import.uploaded": {
+    "targetKind": "map_import",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.version.made_current": {
+    "targetKind": "map_version",
+    "stages": [
+      "done"
+    ]
+  },
+  "platform.credentials.reset": {
+    "targetKind": "person",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "platform.person.provisioned": {
+    "targetKind": "person",
+    "stages": [
+      "done"
+    ]
+  },
+  "platform.super_admin.granted": {
+    "targetKind": "person",
+    "stages": [
+      "done"
+    ]
+  },
+  "platform.super_admin.invited": {
+    "targetKind": "person",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "platform.tenant.created": {
+    "targetKind": "tenant",
+    "stages": [
+      "done"
+    ]
+  },
+  "platform.tenant.email_domains_set": {
+    "targetKind": "tenant",
+    "stages": [
+      "done"
+    ]
+  },
+  "platform.tenant.registered": {
+    "targetKind": "tenant",
+    "stages": [
+      "done"
+    ]
+  },
+  "platform.tenant.requested": {
+    "targetKind": "tenant",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "platform.tenant_admin.invited": {
+    "targetKind": "person",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "robots.certificate.issued": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.certificate.revoked": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.command.issued": {
+    "targetKind": "robot",
+    "stages": [
+      "requested",
+      "accepted",
+      "rejected",
+      "completed",
+      "expired"
+    ]
+  },
+  "robots.enrollment.refused": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.robot.moved": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.robot.registered": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.robot.retired": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.robot.updated": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.token.cancelled": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "robots.token.issued": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.descriptor.imported": {
+    "targetKind": "sensor_descriptor",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.platform_unit.assigned": {
+    "targetKind": "sensor_platform_unit",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.platform_unit.attached": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.platform_unit.detached": {
+    "targetKind": "robot",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.platform_unit.registered": {
+    "targetKind": "sensor_platform_unit",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.platform_unit.retired": {
+    "targetKind": "sensor_platform_unit",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.platform_unit.withdrawn": {
+    "targetKind": "sensor_platform_unit",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.unit.registered": {
+    "targetKind": "sensor_unit",
+    "stages": [
+      "done"
+    ]
+  },
+  "sensors.unit.retired": {
+    "targetKind": "sensor_unit",
+    "stages": [
+      "done"
+    ]
+  },
+  "sites.site.created": {
+    "targetKind": "site",
+    "stages": [
+      "done"
+    ]
+  },
+  "sites.site.deleted": {
+    "targetKind": "site",
+    "stages": [
+      "done"
+    ]
+  },
+  "sites.site.updated": {
+    "targetKind": "site",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.invitation.code_voided": {
+    "targetKind": "membership",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "users.invitation.created": {
+    "targetKind": "membership",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "users.invitation.discarded": {
+    "targetKind": "person",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "users.invitation.expired": {
+    "targetKind": "membership",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.invitation.reissued": {
+    "targetKind": "membership",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "users.membership.activated": {
+    "targetKind": "membership",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.membership.created": {
+    "targetKind": "membership",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.membership.reactivated": {
+    "targetKind": "membership",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.membership.removed": {
+    "targetKind": "membership",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "users.membership.suspended": {
+    "targetKind": "membership",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.org_membership.removed": {
+    "targetKind": "person",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "users.role_grant.granted": {
+    "targetKind": "role_grant",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.role_grant.revoked": {
+    "targetKind": "role_grant",
+    "stages": [
+      "done"
+    ]
+  },
+  "users.tenant_admin.platform_invited": {
+    "targetKind": "membership",
+    "stages": [
+      "done"
+    ]
+  }
+}

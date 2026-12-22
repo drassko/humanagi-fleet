@@ -16,7 +16,8 @@
     "./manifest": "./src/manifest/index.ts",
     "./files": "./src/files.ts",
     "./maps": "./src/maps/index.ts",
-    "./maps/pcd-header": "./src/maps/pcd-header.ts"
+    "./maps/pcd-header": "./src/maps/pcd-header.ts",
+    "./jobs": "./src/jobs/queues.ts"
   },
   "files": [
     "src",
@@ -24,7 +25,8 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "gen:queues": "UPDATE_GENERATED=1 vitest run src/jobs/queues.test.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",

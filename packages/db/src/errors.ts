@@ -28,6 +28,17 @@ export function isTenantContextError(err: unknown): boolean {
   return code === "P0001" && typeof hint === "string" && CONTEXT_HINTS.has(hint);
 }
 
+/**
+ * True when a job function refused a lease token that no longer holds: another
+ * worker took the job over, or it was released (F-20a, ADR-0050). SQLSTATE
+ * P0001 with the hint `humanagi:stale-lease`.
+ */
+export function isStaleLeaseError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const { code, hint } = err as { code?: unknown; hint?: unknown };
+  return code === "P0001" && hint === "humanagi:stale-lease";
+}
+
 // The audit write path (F-05, Technical Plan §5 and §9) ----------------------
 
 export { AuditEntryInvalid } from "./audit/entry.js";

@@ -11,7 +11,8 @@ export type TestRole =
   | "humanagi_platform"
   | "humanagi_provisioner"
   | "humanagi_robot_link"
-  | "humanagi_ingest";
+  | "humanagi_ingest"
+  | "humanagi_worker";
 
 const PASSWORD_VARIABLE: Record<TestRole, string> = {
   postgres: "TEST_SUPERUSER_PASSWORD",
@@ -20,6 +21,7 @@ const PASSWORD_VARIABLE: Record<TestRole, string> = {
   humanagi_provisioner: "PROVISIONER_DB_PASSWORD",
   humanagi_robot_link: "ROBOT_LINK_DB_PASSWORD",
   humanagi_ingest: "INGEST_DB_PASSWORD",
+  humanagi_worker: "WORKER_DB_PASSWORD",
 };
 
 function env(name: string): string {
@@ -79,9 +81,20 @@ export async function expectSqlState(
 export const AUDIT_TABLES = ["audit_events", "audit_heads"];
 
 /**
+ * The job tables (F-20a, ADR-0050): reached only through definer functions, so the
+ * generic loops skip them; `jobs.int.test.ts` tests their tenancy. `job_slots` is
+ * the recorded relaxation of T2 (ADR-0051): a `tenant_id` without row-level security.
+ */
+export const JOB_TABLES = ["job_slots", "jobs"];
+
+/** Test-only tables (F-20a RV6) are created by the test harness and named `zz_test_*`. */
+const TEST_TABLE = /^zz_test_/;
+
+/**
  * Tables in schema `app` that have a `tenant_id` column: the tenant tables.
  * The generic loops skip the audit tables unless asked; they have their own
- * expectations (F-05, Technical Plan §10).
+ * expectations (F-05, Technical Plan §10). The job tables and test-only tables
+ * are always skipped (F-20a).
  */
 export async function tenantTables(
   client: pg.Client,
@@ -104,6 +117,7 @@ export async function tenantTables(
         throw new Error(`Unexpected table name ${row.relname}`);
       return row.relname;
     })
+    .filter((name) => !JOB_TABLES.includes(name) && !TEST_TABLE.test(name))
     .filter((name) => options.includeAppendOnly === true || !AUDIT_TABLES.includes(name));
 }
 

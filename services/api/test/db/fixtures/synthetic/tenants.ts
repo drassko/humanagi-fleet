@@ -30,6 +30,12 @@ const requestId = (): string => `test-${randomUUID()}`;
 /** Fixture seeding writes tenant rows with nothing to audit (F-05, Technical Plan §5). */
 export const SEED = { auditExempt: "test fixture seed" } as const;
 
+/**
+ * The worker's own queue bookkeeping (extend, fail, release) commits without an
+ * audit row, as humanagi_db's JobClient does (F-20a, ADR-0051).
+ */
+export const JOB_BOOKKEEPING = { auditExempt: "job bookkeeping" } as const;
+
 /** Runs an INSERT … RETURNING id through a raw client or a transaction's `Query`. */
 async function one(q: Query | pg.Client, sql: string, params: unknown[]): Promise<string> {
   const rows =

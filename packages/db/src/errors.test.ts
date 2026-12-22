@@ -4,6 +4,7 @@ import {
   commitError,
   isConnectionError,
   isRetryableDbError,
+  isStaleLeaseError,
 } from "./errors.js";
 
 const pgError = (code: string) => Object.assign(new Error("db error"), { code });
@@ -47,5 +48,22 @@ describe("commitError", () => {
     const err = pgError("40001");
     expect(commitError(err)).toBe(err);
     expect(isConnectionError(err)).toBe(false);
+  });
+});
+
+describe("isStaleLeaseError", () => {
+  it("is true only for P0001 with the stale-lease hint", () => {
+    const stale = Object.assign(new Error("stale lease"), {
+      code: "P0001",
+      hint: "humanagi:stale-lease",
+    });
+    expect(isStaleLeaseError(stale)).toBe(true);
+    expect(
+      isStaleLeaseError(
+        Object.assign(new Error("x"), { code: "P0001", hint: "humanagi:tenant-context" }),
+      ),
+    ).toBe(false);
+    expect(isStaleLeaseError(Object.assign(new Error("x"), { code: "42501" }))).toBe(false);
+    expect(isStaleLeaseError(undefined)).toBe(false);
   });
 });

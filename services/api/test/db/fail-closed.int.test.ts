@@ -10,7 +10,6 @@ import {
   type Db,
   type Query,
 } from "../../src/db/index.js";
-import { withJobTenant } from "../../src/db/jobs.js";
 import {
   newRequestId,
   resetTenantTables,
@@ -296,10 +295,25 @@ describe("the entry points refuse a missing tenant before any query", () => {
     expect(ran).toBe(false);
   });
 
-  it("withJobTenant refuses a job without tenant_id", async () => {
-    await expect(
-      withJobTenant(db, { id: "job-1", data: {} }, () => Promise.resolve()),
-    ).rejects.toBeInstanceOf(TenantContextMissing);
+  it("the job functions refuse a caller without a tenant (F-20a)", async () => {
+    const worker = await connect("humanagi_worker");
+    try {
+      await worker.query("BEGIN; SET LOCAL ROLE humanagi_worker_rw");
+      const err = await expectSqlState(
+        worker.query("SELECT app.job_enqueue('dbtest.a', '{}'::jsonb, '{}'::jsonb)"),
+        "P0001",
+      );
+      expect(err.hint).toBe("humanagi:tenant-context");
+      await worker.query("ROLLBACK; BEGIN; SET LOCAL ROLE humanagi_worker_rw");
+      const err2 = await expectSqlState(
+        worker.query("SELECT app.job_payload(gen_random_uuid(), gen_random_uuid())"),
+        "P0001",
+      );
+      expect(err2.hint).toBe("humanagi:tenant-context");
+      await worker.query("ROLLBACK");
+    } finally {
+      await worker.end();
+    }
   });
 
   it("a Query used after its transaction ended throws", async () => {

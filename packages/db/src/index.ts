@@ -26,6 +26,7 @@ export {
   commitError,
   isConnectionError,
   isRetryableDbError,
+  isStaleLeaseError,
   isTenantContextError,
   TenantContextMissing,
   TransactionControlRefused,
@@ -97,3 +98,4 @@ export {
   type Scope,
   type UploadCapture,
 } from "./ingest.js";
+export { enqueue, MAX_JOB_DATA_BYTES, type EnqueueOptions } from "./jobs.js";
