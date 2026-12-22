@@ -352,7 +352,7 @@ BEGIN
     SET state = 'failed', failure_reason = v_checks[1], failure_detail = to_jsonb(v_checks),
         ended_at = now(), graph_bytes = NULL, route_rows = NULL
     WHERE id = v_imp.id;
-    PERFORM app.audit_append('maps.import.requested', 'failed', v_imp.requested_seq, 'map_import', v_imp.id,
+    PERFORM app.audit_append('maps.import.requested', 'failed', v_imp.requested_seq, 'map_import', v_imp.id, -- audit-reviewed: F-13 the worker's failed outcome of a map import, as the system (design §2, §7)
       NULL, jsonb_build_object('site_id', v_imp.site_id, 'pcd_sha256', encode(v_imp.pcd_sha256, 'hex'),
         'graph_sha256', encode(v_imp.graph_sha256, 'hex'), 'requested_by', v_imp.created_by,
         'failure_reason', v_checks[1]));
@@ -422,7 +422,7 @@ BEGIN
   UPDATE app.map_imports
   SET state = 'committed', version_id = v_version_id, ended_at = now(), graph_bytes = NULL, route_rows = NULL
   WHERE id = v_imp.id;
-  PERFORM app.audit_append('maps.import.requested', 'succeeded', v_imp.requested_seq, 'map_import', v_imp.id,
+  PERFORM app.audit_append('maps.import.requested', 'succeeded', v_imp.requested_seq, 'map_import', v_imp.id, -- audit-reviewed: F-13 the worker's succeeded outcome of a map import, as the system (design §2, §7)
     NULL, jsonb_build_object('site_id', v_imp.site_id, 'pcd_sha256', encode(v_imp.pcd_sha256, 'hex'),
       'graph_sha256', encode(v_imp.graph_sha256, 'hex'), 'requested_by', v_imp.created_by,
       'version_number', v_number));
