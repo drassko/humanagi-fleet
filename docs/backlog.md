@@ -239,7 +239,7 @@ Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.
 
 ## M5 — Maps
 
-### F-20a Worker runtime and job queue — Full — building
+### F-20a Worker runtime and job queue — Full — done
 Implements: Analysis (job processing, infrastructure half); D-10, D-30, D-37.
 Depends on: F-03, F-12. Split from F-20 by the F-13 design (2026-12-22); ordered before F-13's P4.
 - Design: [`docs/designs/F-20a-worker-runtime.md`](designs/F-20a-worker-runtime.md) (approved 2026-12-22; review decisions RV1–RV8); ADR-0050 (the job queue, superseding ADR-0010) and ADR-0051 (worker database access).
