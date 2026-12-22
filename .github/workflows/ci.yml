@@ -146,10 +146,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [worker, worker-gpu, exporter]
+        # packages/db/python: humanagi_db, the worker's database entry point
+        # (F-20a); its tests_db/ need the stack and run in compose-stack.
+        path: [workers/worker, workers/worker-gpu, workers/exporter, packages/db/python]
     defaults:
       run:
-        working-directory: workers/${{ matrix.project }}
+        working-directory: ${{ matrix.path }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2 # no moving major tag is published; pin the full version

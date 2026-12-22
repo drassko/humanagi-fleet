@@ -160,6 +160,12 @@ The worker's S3 client (minio-py) enforces TLS 1.3 itself, because RustFS also a
 - F-21: a tenant-scoped claim for the Worker API.
 - F-29: `humanagi install` and `upgrade` run `objectstore-provision`.
 
+## Note from F-20a P3 (2026-12-22)
+
+"Allows one statement per call. It always uses the extended protocol" (§3) holds only for statements with parameters. psycopg sends a statement without parameters over the simple protocol, which runs several statements in one call, even when it is given an empty parameter tuple. `humanagi_db` therefore prepares those statements, and PostgreSQL refuses to prepare more than one command. The `;` check stays the first guard. The decision is unchanged.
+
+Python also has no copy of the audit action list. A transaction is given the actions it may write (`ActionSpec`: target kind and stages). The worker's contract test checks every declared action against `actions.json` (P4).
+
 ## Revisit when
 
 - A second relaxation of T2 is proposed: review whether this one should become a pattern with its own ADR.

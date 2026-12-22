@@ -348,7 +348,7 @@ Because release clears the token, a killed child can't commit anything afterward
 4.  **It records the audit chain head.** It reads `app.audit_head_seq()`, the current tenant's audit chain sequence number.
 5.  **It runs `fn(q)`.** `q` offers `query`, `audit` and `enqueue`, and nothing that controls the transaction:
     *   statements starting with `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and the like are refused, as `firstKeyword` refuses them in TypeScript;
-    *   `query` always passes a parameter tuple, even an empty one, so psycopg uses the extended protocol, which accepts one statement per call;
+    *   `query` always passes a parameter tuple, even an empty one. psycopg sends a statement with parameters over the extended protocol, which accepts one statement per call. It sends one without parameters over the simple protocol, so `humanagi_db` prepares those instead, and PostgreSQL refuses to prepare more than one command (P3 build note);
     *   `query` also refuses SQL with a `;` outside a string literal or comment, so `"SELECT 1; COMMIT"` can't end the transaction.
 6.  **The audit check.** If the transaction wrote anything (`pg_current_xact_id_if_assigned() IS NOT NULL`), it must have an audit row, or `audit_exempt` must be set. An audit row counts if either:
     *   an entry was queued through `q.audit`; or
@@ -1721,6 +1721,18 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 *   **The test that `audit_head_seq` rises inside a subtransaction** is in `jobs.int.test.ts`. It calls `app.audit_append` from a PL/pgSQL `BEGIN … EXCEPTION` block, as `humanagi_worker_rw` with the system actor.
 *   **Checked by hand on the dev stack** before the tests existed: cleanup, run as `humanagi_worker` with no tenant set, deletes a completed slot, and the cascade deletes its payload row in `app.jobs` (forced RLS doesn't block referential actions).
 *   **`greatest` and `least`** are SQL constructs, not `pg_catalog` functions, so they are written without the schema prefix.
+
+### P3 (2026-12-22)
+
+*   **psycopg and the extended protocol.** An empty parameter tuple does not make psycopg use the extended protocol: a statement without parameters goes over the simple protocol, which runs several statements in one call. `run_statement` prepares such statements (`prepare=True`), and PostgreSQL refuses to prepare more than one command. The `;` check in `query` stays the first guard. §3 and ADR-0051 carry a note.
+*   **Audit actions in Python.** Python has no copy of the action list. `TenantDb.tx` takes `actions`, a mapping of action name to `ActionSpec(target_kind, stages)`, and `q.audit` refuses any action not in it. In P4 the registry's `Audited(...)` supplies the spec, and `test_registry.py` checks it against `actions.json`. Stages and outcome stages are compared with `actions.ts` by the contract test.
+*   **More modules than item 30 lists.** `audit.py` (`AuditEntry`, `ActionSpec`, `check_entry`), `errors.py` and `queues.py` sit beside `connection.py`, `tenant.py`, `jobs.py` and `loops.py`. The package also exports `ReadOnlyViolated`, `AuditWriteFailed`, `CommitOutcomeUnknown`, `JobState`, `JOB_BOOKKEEPING`, `job_cleanup`, `job_stats`, `LoopTick` and `MAX_JOB_DATA_BYTES`.
+*   **`QueueName` is a `Literal`,** and `QUEUE_NAMES` is read from it, as TypeScript's union is read from its list. `q.enqueue` does not refuse other names at run time, so P4's `tests_db` can use the `dbtest.*` queues; mypy refuses them in worker code.
+*   **A read-only transaction** raises `ReadOnlyViolated`, both when it wrote and when it queues an audit row.
+*   **The second `audit_head_seq` read** happens only when it decides something: the transaction wrote, queued no entry and is not exempt.
+*   **Loops.** `Loop.run` receives a login connection. A tick past `timeout_s` has its query cancelled (`cancel_safe`) and is logged as `failed`. Missed intervals are skipped, not run in a burst. `app.job_stats` returns no rows when its lock is held, so a skipped stats tick logs as `ran` with no queue lines.
+*   **Pinned:** psycopg 3.3.10 (binary) and psycopg-pool 3.3.4. Pool connections are checked at checkout (`ConnectionPool.check_connection`), so a connection lost while idle is replaced rather than handed to a job.
+*   **Tests:** 112 unit tests with a fake connection; no database. The database tests are P4's `tests_db`.
 
 --------------------------------------------------------------------------------
 
