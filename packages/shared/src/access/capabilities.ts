@@ -49,6 +49,9 @@ export const CAPABILITIES = [
   // F-08: send commands to robots (CLAUDE.md §6: dispatch, pause, stop): tenant
   // admins, site managers and operators, at the robot's site.
   "robots.command",
+  // F-13: import maps, export point clouds and make a map version current
+  // (CLAUDE.md §6: maps are tenant admins' and site managers'), at the site.
+  "maps.manage",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -77,6 +80,7 @@ const SITE_LEVEL = [
   "fleet.view",
   "robots.manage",
   "robots.command",
+  "maps.manage",
 ] as const;
 
 /** Operators: view, and command robots at their sites (F-08). */

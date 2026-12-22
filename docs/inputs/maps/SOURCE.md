@@ -68,5 +68,7 @@ Each step has `required`: true for movement, false for `measure`. A stop has 0โ€
 
 ## Rules for using this data
 
+**Committed reduced copies (F-13, the owner's consent, 2026-12-21).** Reduced copies of sites A and C are committed under `packages/shared/fixtures/maps/` (`site-a/`, `site-c/`, and `site-c-header/`, site C's graph with an identity header and `edge_settings` added for tests). They were made with `tools/maps/reduce_sample_map.py`: the cloud voxel-downsampled, node and site names replaced, coordinates unchanged; each fixture's `SOURCE.md` records how. The mission files are left out: F-13 doesn't read missions. The samples (July 2026) predate the edge's identity header and `edge_settings`, which current edge graph files carry (`graph_identity.hpp`, `edge_settings.hpp`).
+
 - Do not commit the files as they are. A committed fixture is a reduced copy prepared in the backlog item that needs it (F-13): a downsampled cloud, a graph and a mission, with the site and asset names replaced. It sits under that package's `fixtures/` and follows CLAUDE.md ยง5.2, which requires real data for maps. Whether reduced copies may be committed is the owner's decision, recorded in F-13's design.
 - Tests must not read `sample_maps/` directly: CI does not have it.

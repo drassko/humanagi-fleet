@@ -151,6 +151,20 @@ const Invitation = Type.Object(
 const DescriptorId = Type.String({ pattern: "^[a-z0-9]+(\\.[a-z0-9-]+)+$", maxLength: 100 });
 const DescriptorVersion = Type.String({ pattern: "^[0-9]+\\.[0-9]+$" });
 const Sha256 = Type.String({ pattern: "^[0-9a-f]{64}$" });
+/** F-13: why a map import failed (design §3, the worker's and the sweep's reasons, and the site codes). */
+const MapFailureReason = Type.Union([
+  Type.Literal("upload_mismatch"),
+  Type.Literal("pcd_invalid"),
+  Type.Literal("frame_mismatch"),
+  Type.Literal("processing_error"),
+  Type.Literal("expired"),
+  Type.Literal("import_in_progress"),
+  Type.Literal("map_on_other_site"),
+  Type.Literal("replaced_map"),
+  Type.Literal("map_id_conflict"),
+  Type.Literal("second_graph"),
+  Type.Literal("already_current"),
+]);
 const Origin = Type.Union([Type.Literal("release"), Type.Literal("operator")]);
 const IdentifierKind = Type.Union([Type.Literal("vendor_serial"), Type.Literal("asset_tag")]);
 const KitLabel = Type.String({ minLength: 1, maxLength: 64 });
@@ -552,6 +566,57 @@ export const AUDIT_ACTIONS = {
     stages: ["done"],
     details: Type.Object(
       { assignment_id: Uuid, reason: DetachReason },
+      { additionalProperties: false },
+    ),
+  },
+  // F-13 (design §10): map imports and versions. `maps.import.requested` is
+  // written by `api` with the import row; its outcome is written later by the
+  // worker or the expiry sweep, as the system, with `correlates_seq` naming the
+  // request and the requester in `requested_by` (on_behalf_of is for support
+  // access only).
+  "maps.import.requested": {
+    targetKind: "map_import",
+    stages: ["requested", "succeeded", "failed"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        pcd_sha256: Sha256,
+        graph_sha256: Sha256,
+        requested_by: Type.Optional(Uuid),
+        version_number: Type.Optional(Type.Integer({ minimum: 1 })),
+        failure_reason: Type.Optional(MapFailureReason),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.import.uploaded": {
+    targetKind: "map_import",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid }, { additionalProperties: false }),
+  },
+  "maps.import.cancelled": {
+    targetKind: "map_import",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid }, { additionalProperties: false }),
+  },
+  "maps.version.made_current": {
+    targetKind: "map_version",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        map_id: Uuid,
+        from_number: Type.Integer({ minimum: 1 }),
+        new_number: Type.Integer({ minimum: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.cloud.exported": {
+    targetKind: "map_version",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, number: Type.Integer({ minimum: 1 }), sha256: Sha256 },
       { additionalProperties: false },
     ),
   },

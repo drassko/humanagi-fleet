@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "humanagi.legacy-pose-graph",
+  "title": "Legacy pose graph (the robot's graph file, as F-13 imports it)",
+  "description": "Only what the platform reads is constrained; unknown keys are allowed at every level and kept in the stored file. Identity values and edge_settings entries are checked in code, because the robot tolerates bad ones with a warning (graph_identity.hpp, edge_settings.hpp).",
+  "type": "object",
+  "required": ["graph"],
+  "properties": {
+    "graph": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "neighbors", "pose"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string" },
+          "neighbors": { "type": "array", "items": { "type": "integer" } },
+          "pose": {
+            "type": "object",
+            "required": ["x", "y", "z", "q_w", "q_x", "q_y", "q_z"],
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "z": { "type": "number" },
+              "q_w": { "type": "number" },
+              "q_x": { "type": "number" },
+              "q_y": { "type": "number" },
+              "q_z": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "graph_name": { "type": "string" },
+    "map_name": { "type": "string" },
+    "next_node_id": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "humanagi.map-route-rows.v1",
+  "title": "Normalised route rows of a map import (map_imports.route_rows)",
+  "description": "Written by api at request time (routeRows), inserted unchanged by app.map_import_commit (F-13 design §2, §4).",
+  "type": "object",
+  "required": ["nodes", "edges"],
+  "additionalProperties": false,
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["node_id", "name", "x", "y", "z", "q_w", "q_x", "q_y", "q_z", "neighbors"],
+        "additionalProperties": false,
+        "properties": {
+          "node_id": { "type": "integer", "minimum": 0 },
+          "name": { "type": ["string", "null"] },
+          "x": { "type": "number" },
+          "y": { "type": "number" },
+          "z": { "type": "number" },
+          "q_w": { "type": "number" },
+          "q_x": { "type": "number" },
+          "q_y": { "type": "number" },
+          "q_z": { "type": "number" },
+          "neighbors": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["node_a", "node_b", "length_m", "blind", "speed"],
+        "additionalProperties": false,
+        "properties": {
+          "node_a": { "type": "integer", "minimum": 0 },
+          "node_b": { "type": "integer", "minimum": 0 },
+          "length_m": { "type": "number", "minimum": 0 },
+          "blind": { "type": "boolean" },
+          "speed": { "type": ["number", "null"], "minimum": 0.1, "maximum": 1 }
+        }
+      }
+    }
+  }
+}

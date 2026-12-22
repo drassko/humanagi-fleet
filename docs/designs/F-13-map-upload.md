@@ -943,3 +943,12 @@ In each phase that adds routes, the commit that adds the request and response sc
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Build notes
+
+### P1 (2026-12-23)
+
+*   **Fixture voxel size 0.25 m and a 4 MiB budget (instead of 0.10 m and 2 MiB).** At 0.10 m the reduced clouds were 10.2 MiB (site A, 887,864 points) and 4.5 MiB (site C); fitting site A in 2 MiB needs about 0.35 m, where the ground probe's 1 m radius holds only about 25 voxels against the 20 points it needs. At 0.25 m: site A 320,333 points (3.7 MiB), site C 138,882 (1.6 MiB). The script's default and limit changed to match; each fixture's `SOURCE.md` records it.
+*   **The July samples carry only the `graph` key:** no `next_node_id`, no identity header and no other top-level keys (the copies in the edge repository are newer). So fixtures A and C import with `identity_missing` and `next_node_id` null; `site-c-header` is the only fixture with a header and `edge_settings`, and it computes `next_node_id` as the highest id + 1 (38).
+*   **Node names:** every non-empty name except `home` is replaced with `asset-NN`, in order of first appearance; site A had 25, site C 9. No original site or asset name remains in the fixtures.
+*   **`routeRows` and JSON numbers:** `JSON.parse` can't tell `1` from `1.0`, which the robot's parser treats as a non-integer id in `edge_settings`; both count as integers on the platform. Noted in the code.

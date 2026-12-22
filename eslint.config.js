@@ -133,6 +133,8 @@ export default tseslint.config(
       "packages/shared/src/live/{events,bus,memory,index}.ts",
       // F-12: the stored-file constants the console imports.
       "packages/shared/src/files.ts",
+      // F-13: the PCD header reader the console runs before an upload.
+      "packages/shared/src/maps/pcd-header.ts",
     ],
     rules: {
       "no-restricted-imports": [
@@ -154,7 +156,14 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
-          paths: PG_PATHS,
+          paths: [
+            ...PG_PATHS,
+            {
+              name: "@humanagi/shared/maps",
+              message:
+                "The map graph checks are server-only (ajv compiles with new Function, which the console's Content Security Policy forbids); the console imports @humanagi/shared/maps/pcd-header (F-13).",
+            },
+          ],
           patterns: [
             {
               group: [

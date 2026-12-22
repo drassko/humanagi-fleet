@@ -1101,3 +1101,8 @@ Guards and log events in `ingest` that the sections above do not list:
 
 *   A 0-byte chunk is refused `TOO_LARGE` (§4.2 says 1 byte to 1 MiB). An empty `file_id`, or one over 64 bytes, is refused `NOT_LISTED` on the first chunk. A chunk for a second file on the same stream closes it with gRPC `INVALID_ARGUMENT` ("one file per stream"). A refusal whose `run_id` or `file_id` is over 64 bytes, or whose `file_id` is empty, is answered but not recorded (the table's checks).
 *   Further log events: `ingest.stream.refused`, `ingest.stream.superseded`, `ingest.stream.error`, `ingest.assembly_failed`, `ingest.manifest.invalid`, `ingest.cleanup_failed`, `ingest.refusal_not_recorded`, `ingest.sweep_failed`, `ingest.bucket_ok` and `ingest.bucket_failed`, `ingest.started` and `ingest.stopping`, `ingest.config_invalid`, `ingest.test_hooks_on`.
+
+### Note from F-13 (2026-12-22)
+
+*   **Map uploads don't travel on `Ingest.Upload`.** The forward note "F-13 decides whether map uploads are runs of `kind = 'mapping'`" is closed: maps are imported in the console ([F-13 design](F-13-map-upload.md), [ADR-0047](../adr/0047-legacy-map-import-platform-master.md)). `mission_runs.kind` stays `inspection`.
+*   **§9 is amended by [ADR-0048](../adr/0048-browser-upload-of-map-files.md):** besides downloads, `/files/` accepts one signed `PUT`, only on a map import's incoming key (`t/{tenant}/sites/{site}/maps/{map}/incoming/{import}.pcd`), through its own Nginx location. `api` still only signs. Map uploads live outside `staging/`, so `ingest`'s sweeper never touches them.

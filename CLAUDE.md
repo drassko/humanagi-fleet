@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0046 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0049 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -87,11 +87,11 @@ Phase 1 runs as about eleven containers on one Docker Compose host. People and o
 | `api` | Fastify, TypeScript | REST API, WebSocket live updates, login checks, roles and tenant scope, audit log, Worker API, Data API (`/data/v1`), short-lived file links. Domain modules: fleet, missions, maps, routes, sensors, alarms, reports, Meet & Greet, tenants, integrations |
 | `robot-link` | Node.js gRPC server, TypeScript | One stream per connected robot on port 8443 of the robot hostname (ADR-0042, F-08 amendment); commands with expiry and acknowledgement; status, position and events in; publishes live events. **The only component that talks to robots** |
 | `ingest` | Node.js gRPC server, TypeScript | Chunked uploads, checksum verification, files to object storage, metadata to PostgreSQL, ready-for-analysis records |
-| `worker` | Python | CPU analysis (vibration spectrum, thermal hotspots, acoustic leaks), reports, map processing, **route planning** (own high-priority queue) |
+| `worker` | Python | CPU analysis (vibration spectrum, thermal hotspots, acoustic leaks), reports, map processing (import checks, display grids), **route planning** (own high-priority queue) |
 | `worker-gpu` (optional, `gpu` profile) | Python, CUDA | Heavy vision models such as PPE detection |
 | `exporter` | Python | Push exports to customer cloud storage; outbound webhooks; application emails; outbound access to configured targets only (ADR-0028) |
 | `postgres` | PostgreSQL 17, TimescaleDB (Community), PostGIS | All structured data, time series, map geometry, pg-boss job queue, LISTEN/NOTIFY live events |
-| `objectstore` | RustFS 1.0, single node, pinned 1.0.x | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 |
+| `objectstore` | RustFS 1.0, single node, pinned 1.0.x | Raw captures, processed outputs, map point clouds, graph files and grid images, reports, backups. Customers may use their own S3 |
 | `keycloak` | Keycloak | OIDC login, SSO (Entra ID, LDAP), MFA (required for admins), OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
 | `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret and the provisioning database login (`humanagi_provisioner`, limited to the provisioning functions); serves invitation and tenant verbs to `api` only, over mutual TLS 1.3; no published port; on its own network with `api`, `keycloak` and `postgres` (F-31, F-39, ADR-0034, ADR-0040) |
 | `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
@@ -340,7 +340,7 @@ Existing data kinds: `image`, `thermal_image`, `audio`, `spectrum`, `acoustic_ma
 
 ## 9. Maps, map editor and live position
 
-Localization is solved **on the robot** (SLAM on its LiDAR map, GPS outdoors, or both). After a mapping run the robot uploads the point cloud (PCD/LAS), a 2D occupancy grid (`map_server` PNG + YAML) and frame metadata (geo-reference when GPS exists). A map-processing job tiles the point cloud. Maps have numbered versions; re-mapping creates a new version and annotations carry over via registration plus manual confirmation. Warn when a robot is localized on a different version than its route.
+Localization is solved **on the robot** (SLAM on its LiDAR map, GPS outdoors, or both). A person imports the robot's point cloud (binary PCD) and pose graph in the console; a worker verifies the cloud and derives a 2D **display grid**, which nothing plans on and grid-based checks only warn about (ADR-0047, ADR-0049; F-13). One Map is one coordinate frame: a graph change on the same cloud adds a version, and a re-map creates a new Map that replaces the old one (carry-over by registration is a later item). Version numbers count per site across all its Maps and only grow. Warn when a robot is localized on a different version than its route.
 
 Position messages carry map-frame (x, y, heading, map version, confidence) or geographic (lat, lon, heading, accuracy) coordinates.
 
@@ -348,7 +348,7 @@ Position messages carry map-frame (x, y, heading, map version, confidence) or ge
 
 | Layer | Geometry | Robot effect |
 | --- | --- | --- |
-| Base map | Occupancy grid + point cloud; clean-up brush creates a derived base version | Localization and planning |
+| Base map | Point cloud and a derived display grid; clean-up brush creates a derived base version | Display (planning only from a grid of trust `planning`, ADR-0049) |
 | Virtual walls | Polylines | Keep-out mask |
 | No-go zones (ATEX, restricted) | Polygons, optional schedule | Keep-out mask |
 | Speed zones | Polygons with max speed | Speed mask |
@@ -361,11 +361,11 @@ Position messages carry map-frame (x, y, heading, map version, confidence) or ge
 
 Tools: select, move, rotate, vertex edit; draw points, polylines, polygons, rectangles, circles; snapping (grid, walls, vertices); measure; copy/paste; multi-select; per-layer visibility and lock; undo/redo; shortcuts; properties panel; search.
 
-**Validation before publish** — errors block: edges crossing walls/no-go/occupied cells; features in occupied or no-go space; unreachable POIs or graph islands; self-intersecting zones; places without a waypoint. Warnings only: passages narrower than a robot footprint; POIs near zone edges.
+**Validation before publish** — errors block: edges crossing walls/no-go/occupied cells; features in occupied or no-go space; unreachable POIs or graph islands; self-intersecting zones; places without a waypoint. Warnings only: passages narrower than a robot footprint; POIs near zone edges; every grid-based check while grids are `display` (ADR-0049).
 
 **Workflow**: Draft (one editor at a time, autosaved, admin can take over) → Validate → Publish (new version + change note) → Compare/roll back (diff any two versions; rollback = republish). All audited.
 
-**Sync to robots**: each version compiles to a **signed map bundle** (occupancy grid, keep-out mask, speed mask, route graph, POIs, docks, version, checksum), pushed over Robot Link; robots verify, load and acknowledge; the console shows each robot's version (target ≤ 1 min for online robots). A robot on an older version cannot be dispatched on a route that needs a newer one. Mid-mission robots switch at mission end, except new walls/no-go zones, which apply immediately after operator confirmation.
+**Sync to robots**: each version compiles to a **signed map bundle** (occupancy grid once a grid of trust `planning` exists, keep-out mask, speed mask, route graph, POIs, docks, version, checksum), pushed over Robot Link; robots verify, load and acknowledge; the console shows each robot's version (target ≤ 1 min for online robots). A robot on an older version cannot be dispatched on a route that needs a newer one. Mid-mission robots switch at mission end, except new walls/no-go zones, which apply immediately after operator confirmation.
 
 ---
 
@@ -378,7 +378,7 @@ Planning flow: choose site, map version, robot model (footprint, max speed, step
 Route validation = map editor checks + every leg clear of keep-out areas and closures + every POI reachable at its approach pose + battery reserve kept + inside time window.
 
 **Planning engine** (`worker`, own high-priority pg-boss queue; route graph and cost grid cached per map version):
-1. Planning space: route graph where defined; else a cost grid from the occupancy grid inflated by the footprint. Keep-out forbidden; speed zones add cost; closures removed.
+1. Planning space: route graph where defined; else a cost grid from a grid of trust `planning` inflated by the footprint (with display grids, the route graph only; ADR-0049). Keep-out forbidden; speed zones add cost; closures removed.
 2. Stop order: minimise total time with fixed first/last stops, time windows, required order, charging stop when below reserve — **OR-Tools** routing solver.
 3. Paths: **A\*** between consecutive stops to each POI's inspection pose, smoothed inside the corridor.
 4. Estimates: time from speed limits + capture durations; energy from the robot model profile.
@@ -522,8 +522,10 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | SensorUnit, SensorPlatformUnit | vendor, serial or asset tag, calibration metadata; kit label, slots, current holder | Platform |
 | SensorPlatformAssignment | sensor kit, period, snapshot | Tenant |
 | SensorAttachment | assignment, robot, period, detach reason | Tenant |
-| Map, MapVersion | point-cloud tiles, occupancy grid, frame, geo-reference | Site |
-| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed | MapVersion |
+| Map, MapVersion | one coordinate frame (robot map and graph ids, current version, replaced by); version numbered per site, origin, graph file, header, `edge_settings`, warnings (F-13) | Site |
+| MapBase, MapGrid | the point cloud as uploaded (SHA-256, size, bounds); the derived display grid (trust, parameters, warnings) | Map |
+| MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
+| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed; F-13's route graph (`route_nodes`, `route_edges`: robot node ids, PointZ, quaternion, neighbours, effective `blind` and `speed`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
 | MapBundle | map version, keep-out and speed masks, checksum, signature, robot acks | MapVersion |
 | TemporaryClosure | edge or area, reason, expiry, created by | MapVersion |
@@ -555,7 +557,11 @@ Hypertables: 1-day chunks, compression after 7 days, retention from the license 
 
 ```text
 t/{tenant_id}/
-  sites/{site_id}/maps/{map_id}/v{n}/        point cloud, tiles, occupancy grid
+  sites/{site_id}/maps/{map_id}/
+    incoming/{import}.pcd                   uploads in progress
+    bases/{sha256}.pcd                      point cloud, verified, immutable
+    graphs/{import}.json                    graph files as uploaded
+    grids/{grid}.png                        display grids
   robots/{robot_id}/runs/{run_uuid}/          {run_uuid}: the platform's run ID (F-12)
     raw/{capture_uuid}                      capture files, one object per capture
     manifests/{seq}.json                    accepted run manifests, in order
@@ -610,7 +616,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | D-20 | ROS 2 network isolated; edge agent is the only bridge |
 | D-21 | Customer data by push export and a read-only Data API |
 | D-22 | Integration credentials scoped, expiring, rotatable, revocable within 60 s |
-| D-23 | Map editor; versioned, signed map bundles enforced on robots |
+| D-23 | Map editor; versioned, signed map bundles enforced on robots (display grids and legacy import: ADR-0047, ADR-0049) |
 | D-24 | Route planner workspace on the shared map canvas; platform plans globally, robot re-plans locally within a deviation policy |
 | D-25 | Monorepo layout and tooling: pnpm workspaces and catalog, Node 24, TypeScript 6.0, dbmate forward-only migrations, pinned images, `tools/` repository checks in CI |
 | D-26 | One shared Keycloak realm; each tenant is a Keycloak Organization; token organization → tenant → RoleGrant check → RLS |

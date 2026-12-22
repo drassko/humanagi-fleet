@@ -115,6 +115,8 @@ describe("consoleCan", () => {
         "robots.manage",
         // F-08: commands to robots at their sites.
         "robots.command",
+        // F-13: maps at their sites.
+        "maps.manage",
       ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],

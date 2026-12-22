@@ -239,18 +239,24 @@ Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.
 
 ## M5 — Maps
 
-### F-13 Map upload and processing — Full — approved
-Implements: Maps, localization and live position; D-12, D-19.
-Depends on: F-03, F-12 (map files arrive through Ingest). Inputs: 5.
-- Upload of point cloud, occupancy grid (PNG + YAML) and frame metadata; map versions; tiling job.
-- Test with a real map from `docs/inputs/`.
-- **From the sample maps (2026-12-18, `docs/inputs/maps/SOURCE.md`):**
-  - Today's robots produce a binary PCD (x y z) and a pose graph JSON, but no occupancy grid, frame metadata or geo-reference. So the map-processing job derives the 2D occupancy grid from the point cloud; a `map_server` PNG + YAML is still accepted when a robot sends one.
-  - The sites are sloped and multi-level (the route nodes alone span up to 6 m of height), so the derivation estimates the ground before marking obstacles. A single height band is not enough.
-  - The pose graph is imported with the map as the first version's route graph (F-15 layer). The map and graph get a platform version on import; the legacy files carry no identity.
-  - CLAUDE.md §9 and the architecture document say the robot uploads the grid. F-13's design proposes the change, with an ADR if needed, and updates both together.
-  - Fixtures: reduced copies of the sample sites (downsampled cloud, graph, mission, anonymised names), prepared under the package's `fixtures/` if the owner agrees to commit them. Tests never read the git-ignored `sample_maps/`.
-- From F-12: decide how map files reach `ingest` (a run of `kind = 'mapping'`, or another path).
+### F-20a Worker runtime and job queue — Full — todo
+Implements: Analysis (job processing, infrastructure half); D-10, D-30, D-37.
+Depends on: F-03, F-12. Split from F-20 by the F-13 design (2026-12-22); ordered before F-13's P4.
+- The `worker` container and compose service; internal TLS (ADR-0030) on its ports, `verify-full` to PostgreSQL, TLS 1.3 to object storage; `check-isolation.sh` probes.
+- The Python tenant entry point (ADR-0037: the tenant role and context per transaction) and the database roles `humanagi_worker` (login) and `humanagi_worker_rw` (tenant).
+- pg-boss: its schema and grants; a TypeScript `enqueue(q, queue, data, options)` in `@humanagi/db` that inserts a job through the caller's open transaction; the Python consumer with retries (3, with backoff), job expiry, the dead-letter queue and the correlation ID in the job payload.
+- The worker's grant pattern for the audit function `app.audit_append`, so a job's audit rows are written by the system.
+- What F-13 needs from it is listed in the F-13 design's header ([`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md)).
+
+### F-13 Map upload and processing — Full — building
+Implements: Maps, localization and live position; UC-15; D-12, D-19, D-23 (versioning).
+Depends on: F-03, F-12, F-20a (from P4). Inputs: 4 (LiDAR height, to confirm), 5.
+- Design: [`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md) (approved 2026-12-22); ADR-0047, ADR-0048, ADR-0049.
+- A tenant admin or site manager imports a site's stitched `.pcd` and pose graph in the console; the import becomes current as a whole after the worker has verified the cloud and its frame.
+- One Map per coordinate frame: a graph change on the same cloud adds a version; a re-map creates a new Map that replaces the old one. Version numbers count per site and only grow; any earlier version can be made current again.
+- The robot's node ids, identity header, `next_node_id` and `edge_settings` are kept; one graph per Map; checks follow the robot's parser.
+- A display-only grid, with ground seeded from the route graph; byte-exact export of the uploaded files for a manual copy onto the robot.
+- Fixtures: reduced copies of sample sites A and C (owner's consent, 2026-12-21), under `packages/shared/fixtures/maps/`. Tests never read the git-ignored `sample_maps/`.
 
 ### F-14 Live map — Full — todo
 Implements: UC-07; position rates; screen 03; D-11, D-19.
@@ -261,8 +267,8 @@ Depends on: F-09, F-13. Inputs: 5.
 - Adds MapMarkers to `packages/design-system` under F-01's contribution contract.
 - Replaces F-10's empty state for the robot dashboard's map panel and shows the fleet overview's Live map action.
 - Subscribes to positions per page; restores `api`'s position channel (F-10 stopped `api` listening for `robot.pose`).
-- The base layer for the sample sites is the derived grid, or a top-down raster of the point cloud (the legacy screenshots in `sample_maps/map_images/` show the target look).
-- The dev fleet (F-43) moves its simulated robots along a sample site's pose graph (positions from node poses, interpolated per edge), so the live map shows realistic paths without a robot.
+- The base layer is F-13's display grid (`GET …/map-versions/{n}` with its signed grid link) and the route graph (`GET …/map-versions/{n}/graph`); the legacy screenshots in `sample_maps/map_images/` show the target look.
+- The dev fleet (F-43) moves its simulated robots along a fixture's pose graph (`packages/shared/fixtures/maps/`; the simulator's made-up `graph_id` goes) (positions from node poses, interpolated per edge), so the live map shows realistic paths without a robot.
 
 ### F-15 Map editor — Full — todo
 Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
@@ -273,10 +279,11 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
 - Temporary closures apply immediately and expire.
 - Live map (F-14) POI and zone layers read real map data instead of seed fixtures.
 - Replaces F-10's empty state for the robot dashboard's points of interest panel.
-- Imports a legacy pose graph (sample maps):
-  - nodes become waypoints with the heading taken from the quaternion's yaw;
-  - neighbour pairs become undirected edges with cost = length;
-  - named nodes become POI candidates, which a person confirms.
+- From F-13: the legacy pose graph is already imported as the route graph (`route_nodes`, `route_edges`); named nodes become POI candidates, which a person confirms. F-15 adds:
+  - the graph diff for robot-side edits (re-importing a robot's changed graph as a diff a person accepts);
+  - generating graph files from edited rows, reading the stored graph file for what the rows don't hold (key order, unknown keys);
+  - the node-id policy, so the platform and the robot never hand out the same id;
+  - validation against F-13's display grids gives warnings only (ADR-0049).
 - The sample data's defects are validation test cases: graph islands (isolated nodes), duplicate names, and a mission that targets nodes missing from the current graph.
 - From F-11 (deferred here): decide where the sensor aim lives (POI or inspection task), with its own ADR; decide the robot-model body-pitch limits; decide the aim check (confirmed limits block, unconfirmed limits warn). Evidence: legacy missions set pan and tilt per measurement and often reset them; `body_tilt` pitches the A2-W up to 34.4° nose-down, unconfirmed for every A2-W; the pan-tilt limits are on the sensor platform type (`humanagi.a2w-inspection-kit`).
 - From F-12: `captures.poi_ref` is the robot's text; add a nullable resolved POI key and a reconciliation step.
@@ -286,7 +293,7 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
 ### F-16 Route planning engine — Full — todo
 Implements: Route planner (auto route creation); NFR-22; D-24.
 Depends on: F-07 (RobotModel), F-13, F-15 (route graph, zones, POIs). Inputs: 4, 5.
-- Planning space from route graph or inflated cost grid; OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
+- Planning space from the route graph (a cost grid only from a grid of trust `planning`; F-13's grids are `display`, ADR-0049); OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg re-plan (to confirm), measured on the reference hardware the design names (the minimum self-hosted server specification); a CI benchmark tracks regressions.
 - Golden tests with fixed maps and expected results, including the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions.
 
@@ -328,6 +335,7 @@ Depends on: F-14, F-18. Inputs: 1, 3.
 ## M7 — Analysis, alarms, reports
 
 ### F-20 Job processing and CPU worker — Full — todo
+Split by the F-13 design (2026-12-22): the worker runtime and pg-boss move to F-20a; F-20 keeps the analysers and the `analysis_ready` relay, and depends on F-20a.
 Implements: Analysis (job processing); D-10, D-17.
 Depends on: F-12. Inputs: 6, 7, 8, 12.
 - pg-boss queues per type; lease, idempotent results, 3 retries with backoff, dead-letter view for admins; queue depth and oldest-job age shown per queue.

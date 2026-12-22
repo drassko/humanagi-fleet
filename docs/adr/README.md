@@ -61,6 +61,9 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0044](0044-shared-database-package.md) | — | `packages/db`: the shared database entry point, with the tenant role as a parameter; amends ADR-0037 and ADR-0025 | 1 | Accepted |
 | [0045](0045-robot-link-database-outage.md) | — | Robot link availability during a database outage: connected robots stay within five limits; an exception to NFR-19 | 1 | Accepted |
 | [0046](0046-ready-for-analysis-rows.md) | — | Ready-for-analysis rows instead of analysis jobs until the job queue exists; amends ADR-0010 | 1 | Accepted |
+| [0047](0047-legacy-map-import-platform-master.md) | — | Legacy map import; the platform is the master of maps and route graphs | 1 | Accepted |
+| [0048](0048-browser-upload-of-map-files.md) | — | Browser upload of map files by a signed PUT; amends the F-12 design §9 | 1 | Accepted |
+| [0049](0049-display-grids-and-validation-severity.md) | — | Display grids and validation severity; amends ADR-0023 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

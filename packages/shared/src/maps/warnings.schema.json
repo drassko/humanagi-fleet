@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "humanagi.map-warnings.v1",
+  "title": "Warnings stored on a map version or grid (map_versions.warnings, map_grids.warnings)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["code", "detail"],
+    "additionalProperties": false,
+    "properties": {
+      "code": {
+        "enum": [
+          "graph_islands",
+          "duplicate_names",
+          "identity_missing",
+          "identity_invalid",
+          "next_node_id_stale",
+          "edge_settings_ignored",
+          "unknown_keys",
+          "tilted_nodes",
+          "sensor_height_differs"
+        ]
+      },
+      "detail": { "type": "string", "maxLength": 2000 },
+      "nodes": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "maxItems": 1000 }
+    }
+  }
+}

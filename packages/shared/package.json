@@ -14,7 +14,9 @@
     "./live/schema": "./src/live/schema.ts",
     "./live/contract": "./src/live/contract.ts",
     "./manifest": "./src/manifest/index.ts",
-    "./files": "./src/files.ts"
+    "./files": "./src/files.ts",
+    "./maps": "./src/maps/index.ts",
+    "./maps/pcd-header": "./src/maps/pcd-header.ts"
   },
   "files": [
     "src",

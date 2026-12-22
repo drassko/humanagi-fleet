@@ -85,3 +85,7 @@ Geometry is stored in PostGIS.
 
 - Architecture Design Document: Map editor; Maps, localisation and live position; NFR-21; Risk R17; UC-15, UC-31, UC-32
 - Related: ADR-0006, ADR-0009, ADR-0019
+
+## Note from F-13 (2026-12-22)
+
+Today's robots don't upload a grid. [ADR-0047](0047-legacy-map-import-platform-master.md) records how maps are imported from the robot's own files and that the platform is the master of maps and route graphs. [ADR-0049](0049-display-grids-and-validation-severity.md) amends this ADR's validation list and bundle contents: grids derived on the platform have trust `display`, go in no bundle, and grid-based checks are warnings while grids are `display`. Option C above ("edit maps in vendor tools and import them") stays rejected as the way to edit maps; ADR-0047's import is a bridge for today's robots, not a second editor.

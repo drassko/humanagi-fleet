@@ -153,10 +153,10 @@ The two highlighted services are the only ones robots talk to. In phase 2, an MQ
 | `api` | Fastify, TypeScript | REST API, WebSocket live updates, login checks, roles and tenant scope, audit log, Worker API, Data API (`/data/v1`), short-lived file links. Holds the domain modules: fleet, missions, maps, routes, sensors, alarms, reports, Meet & Greet, tenants, integrations |
 | `robot-link` | Node.js gRPC server | Holds one stream per connected robot; delivers commands with expiry and acknowledgement; receives status, position and events; publishes live events. The only component that talks to robots |
 | `ingest` | Node.js gRPC server | Receives chunked uploads, verifies checksums, writes files to object storage and metadata to PostgreSQL, records ready-for-analysis rows |
-| `worker` | Python | Platform analysis on CPU: vibration spectrum, thermal hotspots, acoustic leaks; runs reports, map processing and route planning jobs |
+| `worker` | Python | Platform analysis on CPU: vibration spectrum, thermal hotspots, acoustic leaks; runs reports, map processing (import checks, display grids) and route planning jobs |
 | `worker-gpu` (optional) | Python, CUDA | Heavy vision models such as PPE detection, on a machine with an NVIDIA GPU |
 | `postgres` | PostgreSQL 17, TimescaleDB, PostGIS | All structured data, time series, map geometry, job queue (pg-boss), live events (LISTEN/NOTIFY) |
-| `objectstore` | RustFS 1.0 (S3 API), single-node mode | Raw captures, processed outputs, point clouds, map tiles, reports, backups. Customers may use their own S3 instead |
+| `objectstore` | RustFS 1.0 (S3 API), single-node mode | Raw captures, processed outputs, map point clouds, graph files and grid images, reports, backups. Customers may use their own S3 instead |
 | `keycloak` | Keycloak | Login, SSO with Entra ID or LDAP, MFA (required for admins), roles, OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
 | `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret and the provisioning database login (`humanagi_provisioner`, limited to the provisioning functions); serves invitation and tenant verbs to `api` only, over mutual TLS 1.3; no published port; on its own network with `api`, `keycloak` and `postgres` (F-31, F-39, ADR-0034, ADR-0040) |
 | `backup` | pgBackRest | Nightly base backups, continuous WAL archiving, object-store copies |
@@ -403,13 +403,7 @@ analysers: []
 
 The robot works out where it is; the platform stores the maps, lets people annotate them, and draws every robot on them live. Localization is solved on the robot: SLAM on its LiDAR map indoors, GPS outdoors, or both together.
 
-**Maps.** After a mapping run the robot uploads, in its own map frame:
-
-- the 3D point cloud (PCD or LAS);
-- a 2D occupancy grid (ROS `map_server` PNG and YAML);
-- the frame metadata, including a geo-reference when GPS is available.
-
-A map-processing job turns the point cloud into streamable tiles. Each site has maps, and each map has numbered versions. Re-mapping creates a new version, and annotations carry over through point-cloud registration plus manual confirmation in the editor. The console warns when a robot is localized on a different version than its route.
+**Maps.** Today's robots make their maps on the robot: a 3D point cloud (binary PCD) and a pose graph, in the robot's own map frame. A person imports both in the console; a worker verifies the cloud and derives a 2D **display grid**, which nothing plans on and grid-based checks only warn about (ADR-0047, ADR-0049; F-13). Each site has maps: one Map is one coordinate frame. A graph change on the same cloud adds a version; a re-map creates a new Map that replaces the old one, and carrying annotations over by point-cloud registration is a later item. Version numbers count per site across all its Maps and only grow. The console warns when a robot is localized on a different version than its route.
 
 **Annotations** are stored as PostGIS geometry in the map frame: waypoints and the route graph, POIs with their inspection pose, zones (no-go, slow, ATEX), docks, and Meet & Greet places.
 
@@ -435,7 +429,7 @@ Site managers edit maps directly in the console. They draw virtual walls, no-go 
 
 | Layer | Geometry | Edited by | Robot effect |
 | --- | --- | --- | --- |
-| Base map | Occupancy grid and point cloud from the robot | Site manager, with a clean-up brush (mark cells free or occupied, erase noise); creates a derived base version | Used for localization and planning |
+| Base map | Point cloud from the robot and a derived display grid | Site manager, with a clean-up brush (mark cells free or occupied, erase noise); creates a derived base version | Used for localization and planning |
 | Virtual walls | Polylines | Site manager | Enforced: part of the keep-out mask |
 | No-go zones (including ATEX and restricted areas) | Polygons, optionally active on a schedule | Site manager | Enforced: part of the keep-out mask |
 | Speed zones | Polygons with a maximum speed | Site manager | Enforced: speed mask |
@@ -457,7 +451,7 @@ Site managers edit maps directly in the console. They draw virtual walls, no-go 
 - POIs that cannot be reached, or route-graph islands;
 - self-intersecting zones, and places without a waypoint.
 
-Warnings do not block: passages narrower than a robot model's footprint, and POIs close to a zone edge.
+Warnings do not block: passages narrower than a robot model's footprint, POIs close to a zone edge, and every grid-based check while grids are `display` (ADR-0049).
 
 **Versions and workflow**
 
@@ -468,7 +462,7 @@ Warnings do not block: passages narrower than a robot model's footprint, and POI
 
 **Sync to robots.** A published version is compiled into a signed map bundle containing:
 
-- the occupancy grid;
+- the occupancy grid, once a grid of trust `planning` exists (display grids go in no bundle, ADR-0049);
 - a keep-out mask, with virtual walls and no-go zones rasterized;
 - a speed mask;
 - the route graph, POIs and docks;
@@ -509,7 +503,7 @@ Validation runs the map editor's checks plus route checks: every leg clear of ke
 
 **Auto route creation.** The planning engine runs on the platform:
 
-1. **Planning space.** The route graph where the site defines one; elsewhere a cost grid built from the occupancy grid and inflated by the robot's footprint. Keep-out areas are forbidden, speed zones add cost, and temporary closures are removed.
+1. **Planning space.** The route graph where the site defines one; elsewhere a cost grid built from a grid of trust `planning` and inflated by the robot's footprint (with display grids, the route graph only; ADR-0049). Keep-out areas are forbidden, speed zones add cost, and temporary closures are removed.
 2. **Stop order.** The order of POIs that minimizes total time, keeping fixed first and last stops, time windows ("after the kiln stops at 14:00"), required order, and a charging stop when the battery would fall below reserve. It uses the OR-Tools routing solver.
 3. **Paths.** A\* search between consecutive stops, ending at each POI's inspection pose, then smoothed inside the corridor.
 4. **Estimates.** Time per leg from speed limits and capture durations; energy from the robot model's profile.
@@ -745,8 +739,10 @@ About thirty core entities cover both robot roles, maps and customer integration
 | SensorUnit, SensorPlatformUnit | vendor, serial or asset tag, calibration metadata; kit label, slots, current holder | Platform |
 | SensorPlatformAssignment | sensor kit, period, snapshot | Tenant |
 | SensorAttachment | assignment, robot, period, detach reason | Tenant |
-| Map, MapVersion | point-cloud tiles, occupancy grid, frame and geo-reference | Site |
-| Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed | MapVersion |
+| Map, MapVersion | one coordinate frame (robot map and graph ids, current version, replaced by); version numbered per site, origin, graph file, header, `edge_settings`, warnings (F-13) | Site |
+| MapBase, MapGrid | the point cloud as uploaded (SHA-256, size, bounds); the derived display grid (trust, parameters, warnings) | Map |
+| MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
+| Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed; F-13's route graph (`route_nodes`, `route_edges`: robot node ids, PointZ, quaternion, neighbours, effective `blind` and `speed`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
 | Route, RouteVersion | ordered stops and tasks, path per leg, corridor and speed per segment, time and energy estimates, deviation policy | MapVersion |
 | InspectionTask | sensor action, parameters, analysis location, analyzer | POI |
@@ -780,7 +776,11 @@ Analysis jobs live in pg-boss's own tables; each job references its capture or r
 
 ```text
 t/{tenant_id}/
-  sites/{site_id}/maps/{map_id}/v{n}/        point cloud, tiles, occupancy grid
+  sites/{site_id}/maps/{map_id}/
+    incoming/{import}.pcd                   uploads in progress
+    bases/{sha256}.pcd                      point cloud, verified, immutable
+    graphs/{import}.json                    graph files as uploaded
+    grids/{grid}.png                        display grids
   robots/{robot_id}/runs/{run_uuid}/          {run_uuid}: the platform's run ID (F-12)
     raw/{capture_uuid}                      capture files, one object per capture
     manifests/{seq}.json                    accepted run manifests, in order

@@ -23,6 +23,7 @@ const OTHER_SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5eff";
 /** A site manager's site-level capabilities, sorted as capabilitiesOf returns them. */
 const SITE_CAPS = [
   "fleet.view",
+  "maps.manage",
   "robots.command",
   "robots.manage",
   "sites.edit",
@@ -42,6 +43,7 @@ describe("role-to-capability map", () => {
     "fleet.view",
     "robots.manage",
     "robots.command",
+    "maps.manage",
   ];
 
   it("gives the tenant admin every tenant-level action and the site-level ones", () => {

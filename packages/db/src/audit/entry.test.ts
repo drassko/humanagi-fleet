@@ -27,6 +27,56 @@ describe("checkEntry", () => {
     ).toEqual({});
   });
 
+  it("takes a map import's outcome, written by the system, as an outcome of its request (F-13)", () => {
+    const target = { kind: "map_import", id: "0d000000-0000-4000-8000-000000000001" };
+    const requested = {
+      site_id: "0e000000-0000-4000-8000-000000000001",
+      pcd_sha256: "a".repeat(64),
+      graph_sha256: "b".repeat(64),
+    };
+    expect(
+      checkEntry({
+        action: "maps.import.requested",
+        stage: "requested",
+        target,
+        details: requested,
+      }).stage,
+    ).toBe("requested");
+    const outcome = {
+      ...requested,
+      requested_by: "0f000000-0000-4000-8000-000000000001",
+      version_number: 3,
+    };
+    expect(() =>
+      checkEntry({ action: "maps.import.requested", stage: "succeeded", target, details: outcome }),
+    ).toThrow(AuditEntryInvalid);
+    expect(
+      checkEntry({
+        action: "maps.import.requested",
+        stage: "failed",
+        correlatesSeq: 4n,
+        target,
+        details: { ...requested, failure_reason: "frame_mismatch" },
+      }).correlatesSeq,
+    ).toBe(4n);
+    expect(() =>
+      checkEntry({
+        action: "maps.import.requested",
+        stage: "failed",
+        correlatesSeq: 4n,
+        target,
+        details: { ...requested, failure_reason: "something_else" },
+      }),
+    ).toThrow(AuditEntryInvalid);
+    expect(
+      checkEntry({
+        action: "maps.version.made_current",
+        target: { kind: "map_version", id: target.id },
+        details: { site_id: requested.site_id, map_id: target.id, from_number: 2, new_number: 5 },
+      }).stage,
+    ).toBe("done");
+  });
+
   it("takes a robot's answers as outcomes of a command's requested row (F-08)", () => {
     const target = { kind: "robot", id: "0b000000-0000-4000-8000-000000000001" };
     const details = {
