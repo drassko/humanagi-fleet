@@ -224,7 +224,7 @@ Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
 Depends on: F-06, F-11. Inputs: 6 (partly present: two visual sample images; upload tests use synthetic payloads).
 Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.md) (approved 2026-12-19; review decisions RD1–RD11). Uploads come from simulated robots only; real robots upload from F-34 on.
-**Stub until F-15–F-18 and F-20:** F-12 creates a minimal `mission_runs` table (IDs, tenant, site, robot, robot run ID, origin, kind, sensor kit, data status; RLS) that later items extend additively, never by renaming or dropping columns. No `pois` table: POI references stay as text until F-15. No pg-boss: F-12 writes an `analysis_ready` row per verified capture in the same transaction as the capture (ADR-0046); F-20 relays them into jobs.
+**Stub until F-15–F-18 and F-20:** F-12 creates a minimal `mission_runs` table (IDs, tenant, site, robot, robot run ID, origin, kind, sensor kit, data status; RLS) that later items extend additively, never by renaming or dropping columns. No `pois` table: POI references stay as text until F-15. No job queue yet: F-12 writes an `analysis_ready` row per verified capture in the same transaction as the capture (ADR-0046); F-20 relays them into jobs (ADR-0050, from F-20a).
 - Run manifest JSON Schema defined in `packages/shared` (run, POI, task, sensor slot and output, time, pose, file list with size and SHA-256; `lost` and `skipped` entries; `final`); every manifest validated against it. Manifests are sent first and are append-only.
 - `Ingest.Upload` with chunks of up to 1 MiB, SHA-256 per chunk and file, the run checksum (the final manifest's SHA-256), full read-back verification, "verified" ack; reject reasons 8–11 added (additive).
 - Interrupted uploads resume from the last acked chunk; the robot (simulated) never deletes unverified data.
@@ -239,15 +239,17 @@ Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.
 
 ## M5 — Maps
 
-### F-20a Worker runtime and job queue — Full — approved
+### F-20a Worker runtime and job queue — Full — building
 Implements: Analysis (job processing, infrastructure half); D-10, D-30, D-37.
 Depends on: F-03, F-12. Split from F-20 by the F-13 design (2026-12-22); ordered before F-13's P4.
-- Design: [`docs/designs/F-20a-worker-runtime.md`](designs/F-20a-worker-runtime.md) (approved 2026-12-22): our own job tables instead of pg-boss (ADR-0050, superseding ADR-0010) and worker database access (ADR-0051), both written in its P1, which also rewrites this entry.
-- The `worker` container and compose service; internal TLS (ADR-0030) on its ports, `verify-full` to PostgreSQL, TLS 1.3 to object storage; `check-isolation.sh` probes.
-- The Python tenant entry point (ADR-0037: the tenant role and context per transaction) and the database roles `humanagi_worker` (login) and `humanagi_worker_rw` (tenant).
-- pg-boss: its schema and grants; a TypeScript `enqueue(q, queue, data, options)` in `@humanagi/db` that inserts a job through the caller's open transaction; the Python consumer with retries (3, with backoff), job expiry, the dead-letter queue and the correlation ID in the job payload.
+- Design: [`docs/designs/F-20a-worker-runtime.md`](designs/F-20a-worker-runtime.md) (approved 2026-12-22; review decisions RV1–RV8); ADR-0050 (the job queue, superseding ADR-0010) and ADR-0051 (worker database access).
+- The `worker` container and compose service. It listens on no port, connects out only (`verify-full` and TLS 1.3 to PostgreSQL, TLS 1.3 enforced by its own client to object storage), and runs each job in a child process while a supervisor owns the job's lease; `check-isolation.sh` probes.
+- The Python tenant entry point as a shared package, `packages/db/python` (`humanagi_db`, ADR-0051), and the database roles `humanagi_worker` (login) and `humanagi_worker_rw` (tenant).
+- Our own job tables (ADR-0050): `app.job_slots` for claiming (a recorded relaxation of T2) and `app.jobs` for payloads under row-level security; `enqueue` in `@humanagi/db` and in Python, inside the caller's open transaction; lease tokens; one result transaction per attempt that completes the job; 4 attempts (30, 60, 120 s), a deadline, dead jobs kept; loops with locks inside their functions; a stats line per queue.
 - The worker's grant pattern for the audit function `app.audit_append`, so a job's audit rows are written by the system.
-- What F-13 needs from it is listed in the F-13 design's header ([`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md)).
+- The worker's own object-storage key, limited to map files (checked on RustFS 1.0.7 in P1).
+- Done check: `pnpm test:worker`.
+- What F-13 needs from it is listed in the F-13 design's header ([`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md)); the changes for F-13 are in its "Note from F-20a".
 
 ### F-13 Map upload and processing — Full — building
 Implements: Maps, localization and live position; UC-15; D-12, D-19, D-23 (versioning).
@@ -296,6 +298,7 @@ Implements: Route planner (auto route creation); NFR-22; D-24.
 Depends on: F-07 (RobotModel), F-13, F-15 (route graph, zones, POIs). Inputs: 4, 5.
 - Planning space from the route graph (a cost grid only from a grid of trust `planning`; F-13's grids are `display`, ADR-0049); OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg re-plan (to confirm), measured on the reference hardware the design names (the minimum self-hosted server specification); a CI benchmark tracks regressions.
+- A priority lane for planning jobs on F-20a's runtime, for example a worker slot that claims only `plan.*` queues, with a `NOTIFY` wake-up if polling misses the 5 s target (F-20a design, RV8; ADR-0050).
 - Golden tests with fixed maps and expected results, including the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions.
 
 ### F-17 Route planner workspace — Full — todo
@@ -336,22 +339,23 @@ Depends on: F-14, F-18. Inputs: 1, 3.
 ## M7 — Analysis, alarms, reports
 
 ### F-20 Job processing and CPU worker — Full — todo
-Split by the F-13 design (2026-12-22): the worker runtime and pg-boss move to F-20a; F-20 keeps the analysers and the `analysis_ready` relay, and depends on F-20a.
+Split by the F-13 design (2026-12-22): the worker runtime and the job queue move to F-20a (ADR-0050, ADR-0051); F-20 keeps the analysers and the `analysis_ready` relay, and depends on F-20a.
 Implements: Analysis (job processing); D-10, D-17.
-Depends on: F-12. Inputs: 6, 7, 8, 12.
-- pg-boss queues per type; lease, idempotent results, 3 retries with backoff, dead-letter view for admins; queue depth and oldest-job age shown per queue.
-- Every job runs through the F-03 tenant-context helper; processes the jobs it relays from the `analysis_ready` rows F-12 writes (ADR-0046).
+Depends on: F-12, F-20a. Inputs: 6, 7, 8, 12.
+- Queues per job type on F-20a's runtime (ADR-0050); the dead-job view for admins; queue depth and oldest-job age shown per queue, and queue-depth alerts.
+- Every job runs through F-20a's Python tenant entry point; processes the jobs it relays from the `analysis_ready` rows F-12 writes (ADR-0046).
 - Jobs enqueued by `api` carry the request's correlation ID, and a test proves a worker logs it while processing the job.
 - First analyzers: thermal statistics/hotspot, vibration spectrum, acoustic leak localization (with sample data).
 - Optional GPU worker profile wired, with one sample model.
 - Replaces F-10's empty states for POIs inspected today and POIs waiting for analysis.
-- Internal TLS (ADR-0030) for `worker` and `worker-gpu`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full` and its object-storage client requires TLS 1.3 (RustFS itself also accepts TLS 1.2), both verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports.
-- From F-12: install pg-boss; relay `analysis_ready` rows into jobs keyed `(capture_id, analyser)`, including the backfill (ADR-0046); the correlation ID reaches the job payload; image thumbnails for the robot page's capture panel; move `withJobTenant` into `@humanagi/db` if a worker outside `api` needs it.
+- `worker-gpu` on F-20a's runtime, with the same outbound-only TLS as `worker` (F-20a, ADR-0030).
+- The worker's storage policy widened to run data (ADR-0051).
+- From F-12: the relay is a loop on F-20a's runtime that enqueues one job per analyser for each `analysis_ready` row, including the backfill; the results table is `UNIQUE` on tenant, capture, analyser and analyser version, so each analysis is kept once; `relayed_at` stops a second relay (ADR-0046 as amended by ADR-0050); the correlation ID reaches the slot; image thumbnails for the robot page's capture panel.
 
 ### F-21 External Worker API — Full — todo
 Implements: External worker protocol; UC-21; D-08, D-10.
 Depends on: F-04, F-20. Inputs: none.
-- `job.expected`, `job.ready`, claim with lease, result/failure; expired claims return to the queue.
+- `job.expected`, `job.ready`, claim with lease, result/failure; expired claims return to the queue. Built on ADR-0050's functions (`job_payload`, `job_complete`, `job_fail`) through `humanagi_tenant_rw`, with a tenant-scoped claim added here.
 - Service tokens are scoped to named tenants and analysis types; a worker cannot claim, read inputs for, or post results to jobs outside its scope (cross-tenant test).
 - Input links are short-lived signed links (rule 10); result posts are idempotent per job and claim.
 

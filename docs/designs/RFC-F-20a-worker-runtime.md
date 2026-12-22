@@ -2,6 +2,7 @@
 
 * **Author:** Dragan Stankovski
 * **Date:** 2026-12-22
+* **Note (2026-12-22):** this brief is kept as written. The approved design, [`F-20a-worker-runtime.md`](F-20a-worker-runtime.md), amends two of its decisions in review. RV3 fixes the lease at 300 s and the attempts at 4, where decision 13 allowed them per job. RV5 makes the stats line report counts by state, where decision 10 asked for claimed, retried and dead counts. The design also names the RustFS admin client `rc` in place of `mc` (RV7's fallback), and assigns the Worker API to F-21.
 
 ## Overview
 

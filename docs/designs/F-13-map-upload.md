@@ -24,6 +24,16 @@
 *   **Decisions made in drafting** (2026-12-21, by the author): the route graph is stored as rows per version (§4); an import becomes current only as a whole, after the worker has verified the point cloud (§2); a semantic graph hash is left to the later drift-detection item.
 *   **Review decisions** (Stage 7 round 1, 2026-12-22, accepted by the author): RV1, an import whose `.pcd` matches the current Map's base adds a version to that Map (§2, amends brief #11); RV2, the graph export serves the uploaded file (§9); RV3, every change of what is current takes the next version number (§5). Stage 9 rounds 1 and 2 (2026-12-22): RV4, the route rows keep only what F-14, F-15 and F-16 query; the stored graph file holds everything else (§4). The other findings of Stages 5–9 were resolved as proposed (`goldfish_review_report_stage7.md`, `goldfish_review_report_stage9_round1.md`, `goldfish_review_report.md`); round 2's choices: `@noble/hashes` for hashing in the browser, the commit as a SQL function, the graph sent base64-encoded, the fixture script limited to downsampling, and the Maps page at `/maps` with a site picker.
 
+*   **Note from F-20a (2026-12-22).** F-20a replaced pg-boss with job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)) and set the worker's database access ([ADR-0051](../adr/0051-worker-database-access.md)); its design is [`F-20a-worker-runtime.md`](F-20a-worker-runtime.md) (Technical Plan §13). Seven things change here; the passages they touch are marked "(F-20a note)":
+    1.  **The needs list.** Need (1), "the pg-boss schema and its grants", is met by ADR-0050's tables and functions. §7's "F-20a's pg-boss grants" means `EXECUTE` on the job functions, granted by F-20a to `humanagi_worker_rw`.
+    2.  **The expiry job becomes a loop.** `map.imports.expire` is no longer a job but a worker loop, `maps.imports_sweep`, calling `app.map_imports_sweep` every 60 s. The function takes `pg_try_advisory_xact_lock(hashtextextended('humanagi.maps.imports-sweep', 0))` and marks each import it ends as ended in the same transaction that returns its incoming keys, so each key is handed out once. The loop deletes the objects after the commit; a key stays in a `cleanup_pending` column on `map_imports` until it has been deleted, so a failed delete is retried on the next tick.
+    3.  **Closing an import whose job died.** `map_imports` gains `job_id uuid`, set by `POST …/uploaded` from `enqueue`'s result. The sweep ends `verifying` imports whose job `app.job_state` reports as `dead`, with `failure_reason` `processing_error`, or `expired` when the job's `dead_reason` is `expired`. The 30-minute `p_job_ttl` rule stays as a backstop, and the `map.import` enqueue passes `expireInSeconds: 1800`. `app.map_import_commit` refuses an import that is not in `verifying`.
+    4.  **§13's "F-20a's stats line"** is the worker's `queue_stats` line. F-13's own counters (imports committed and failed by reason, grid durations) belong to F-13's P4, logged in the same JSON format.
+    5.  **Handlers.** `map.import` is `Audited("maps.import.requested")`: its outcome row is written by `app.map_import_commit`, an invoker function that calls the definer `app.audit_append`, which the worker's audit check sees through `app.audit_head_seq`. Because the function is an invoker, F-13's P4 grants `humanagi_worker_rw` the map-table rights in §7 and adds the role to those tables' policies. `map.grid` is `AuditNone("derived display data")` unless P4 decides otherwise. Both fit F-20a's one result transaction per attempt: the commit, or the grid row, is that transaction.
+    6.  **Statement timeout.** The worker login's 30 s `statement_timeout` applies to `app.map_import_commit`; a handler that needs longer sets `SET LOCAL statement_timeout` inside its result transaction.
+    7.  **The outcome of a dead import job.** When a `map.import` job dies, this design's sweep marks the import `failed` on its next tick; F-13's tests cover it, not F-20a's.
+
+    Retries are F-20a's: 4 attempts, 30, 60 and 120 s apart; a crash of the job's process is reported by F-20a's supervisor at once and counts as an attempt.
 --------------------------------------------------------------------------------
 
 ## Terms
@@ -166,7 +176,7 @@ Failure modes this design must prevent:
  3 PUT .pcd ──▶ Nginx (PUT on incoming/ only) ──▶ objectstore incoming/{import}.pcd
    (skipped when the SHA-256 equals the current Map's base)
  4 POST …/uploaded ──────────────────────▶ mark verifying, enqueue ────▶ map_imports +
-                                           map.import (same tx)          pg-boss job
+                                           map.import (same tx)          job (ADR-0050)
                                                                               │
  worker (Python, F-20a) ◀─────────────────────────────────────────────────────┘
  5 map.import: read incoming in full, SHA-256, header, frame check; copy to
@@ -216,11 +226,11 @@ An import is a row in `map_imports` with a state:
     4.  After the commit: deletes the incoming object. If that fails, the import stays `committed`, and the expiry sweep deletes the object.
     5.  On a failure before the commit: marks the import `failed` with its reason, writes the `failed` audit row the same way, and deletes the incoming object, the graph file and a base this import created that nothing uses.
 
-    The job is idempotent: a retry of a committed import only finishes the clean-up. pg-boss retries a job that crashes (F-20a: 3 retries with backoff) and expires it after 30 minutes; if it never commits, the import is marked `failed` with reason `processing_error`.
+    The job is idempotent: a retry of a committed import only finishes the clean-up. F-20a's queue retries a job that fails or whose process crashes (4 attempts, ADR-0050) and expires it after 30 minutes (`expireInSeconds: 1800`) (F-20a note); if it never commits, the import is marked `failed` with reason `processing_error`.
 6.  **The `map.grid` job** derives the grid (§8) and stores it. A failure marks the grid `failed` with its reason; the Map and version stay current. Grids can be derived again later, for example with a newer method, without a new version.
 7.  **The page** polls `GET …/map-imports/{importId}` every 2 s while the import is `awaiting_upload` or `verifying`, and the version while its grid is pending. There is no live event for maps in F-13.
 
-A pg-boss schedule, `map.imports.expire`, runs every 10 minutes and calls `app.map_imports_sweep('1 hour', '30 minutes')`, a `SECURITY DEFINER` function that visits every tenant (on the pattern of `app.ingest_sweep_stale`): imports still `awaiting_upload` 1 h after their link was signed become `expired`, and imports still `verifying` 30 minutes after `uploaded` become `failed` (`processing_error`); each gets its `failed` audit row (`failure_reason` `expired` or `processing_error`, `correlates_seq = requested_seq`). The function returns the incoming keys of ended imports, and the job deletes those objects.
+A worker loop, `maps.imports_sweep`, runs every 60 s (F-20a note; it was planned as a pg-boss schedule every 10 minutes) and calls `app.map_imports_sweep('1 hour', '30 minutes')`, a `SECURITY DEFINER` function that visits every tenant (on the pattern of `app.ingest_sweep_stale`): imports still `awaiting_upload` 1 h after their link was signed become `expired`, and imports still `verifying` 30 minutes after `uploaded` become `failed` (`processing_error`); each gets its `failed` audit row (`failure_reason` `expired` or `processing_error`, `correlates_seq = requested_seq`). The function returns the incoming keys of ended imports, and the job deletes those objects.
 
 ### 3. Checks
 
@@ -335,15 +345,15 @@ A second new location raises the body limit for the one route that needs it, `^/
 
 ### 7. The worker jobs
 
-F-20a provides the worker container, its tenant entry point, its object-storage client (TLS 1.3) and pg-boss with a Python client. F-13 adds:
+F-20a provides the worker container, its tenant entry point, its object-storage client (TLS 1.3) and the job queue (ADR-0050; F-20a note). F-13 adds:
 
 | Queue | Producer | Work |
 | --- | --- | --- |
 | `map.import` | `api`, in the transaction that marks an import `verifying` | §2 step 5 |
 | `map.grid` | the `map.import` commit transaction | §8 |
-| `map.imports.expire` | pg-boss schedule, every 10 minutes | §2 |
+| `maps.imports_sweep` | Worker loop, every 60 s (F-20a note) | §2 |
 
-The worker runs each job in the job's tenant as the system (F-05: a job acts as the system, never as the person who queued it). Its audit outcome rows are written by the system, with `correlates_seq` pointing at the request's audit row and the requester's ID as `requested_by` in `details` (`on_behalf_of` is reserved for support access). Row-level security needs only the tenant, which the job carries. `maps.manage` isn't checked again at commit: the person was checked when they started the import. The worker connects as `humanagi_worker` and works as `humanagi_worker_rw` (both from F-20a). F-13's worker migration gives `humanagi_worker_rw` `SELECT` on the map tables; `INSERT` on `site_maps`, `maps`, `map_bases`, `map_versions`, `route_nodes`, `route_edges` and `map_grids`; `UPDATE` on `site_maps` (`current_map_id`, `next_version`), `maps` (`current_version_id`, `replaced_by_map_id`, `replaced_at`, the `robot_*` columns), `map_imports` (state, failure and clean-up columns) and `map_grids` (result columns); `EXECUTE` on `app.map_site_checks` and `app.map_import_commit`; `humanagi_worker` gets `EXECUTE` on `app.map_imports_sweep`; `EXECUTE` on the audit function `app.audit_append`, and F-20a's pg-boss grants, and adds it to each map table's row-level-security policy, repeating every role (`ALTER POLICY tenant_isolation ON app.<table> TO humanagi_tenant_rw, humanagi_owner, humanagi_worker_rw`); nothing more. The commit logic lives in `app.map_import_commit`, so the database tests exercise it directly; the worker's Python does the storage steps, the probe and the grid.
+The worker runs each job in the job's tenant as the system (F-05: a job acts as the system, never as the person who queued it). Its audit outcome rows are written by the system, with `correlates_seq` pointing at the request's audit row and the requester's ID as `requested_by` in `details` (`on_behalf_of` is reserved for support access). Row-level security needs only the tenant, which the job carries. `maps.manage` isn't checked again at commit: the person was checked when they started the import. The worker connects as `humanagi_worker` and works as `humanagi_worker_rw` (both from F-20a). F-13's worker migration gives `humanagi_worker_rw` `SELECT` on the map tables; `INSERT` on `site_maps`, `maps`, `map_bases`, `map_versions`, `route_nodes`, `route_edges` and `map_grids`; `UPDATE` on `site_maps` (`current_map_id`, `next_version`), `maps` (`current_version_id`, `replaced_by_map_id`, `replaced_at`, the `robot_*` columns), `map_imports` (state, failure and clean-up columns) and `map_grids` (result columns); `EXECUTE` on `app.map_site_checks` and `app.map_import_commit`; `humanagi_worker` gets `EXECUTE` on `app.map_imports_sweep`; `EXECUTE` on the audit function `app.audit_append`, and `EXECUTE` on the job functions granted by F-20a (F-20a note), and adds it to each map table's row-level-security policy, repeating every role (`ALTER POLICY tenant_isolation ON app.<table> TO humanagi_tenant_rw, humanagi_owner, humanagi_worker_rw`); nothing more. The commit logic lives in `app.map_import_commit`, so the database tests exercise it directly; the worker's Python does the storage steps, the probe and the grid.
 
 The PCD reader is the worker's own, with numpy: it reads a binary v0.7 `x y z` float32 file in streamed blocks and refuses anything else (§3). Libraries: numpy, scipy (`ndimage`) and Pillow, pinned. No Open3D or PDAL: large native dependencies for what numpy does here.
 
@@ -435,7 +445,7 @@ A short document, `docs/designs/F-13-edge-team-note.md`, sent to the edge team, 
 
 *   **Logs** (structured, with tenant, site, import and correlation ID): `maps.import.requested`, `maps.import.uploaded`, `maps.import.committed`, `maps.import.failed` (with the reason), `maps.import.cancelled`, `maps.grid.ready`, `maps.grid.failed`.
 *   **The import row** keeps its state, timestamps and failure reason, so the Maps page and support can see where an import stopped.
-*   **Worker counters**, F-20a's stats line: imports committed and failed by reason, grid durations.
+*   **Worker counters**, logged by F-13's handlers in the format of F-20a's `queue_stats` line (F-20a note): imports committed and failed by reason, grid durations.
 
 ## Alternatives Considered
 
@@ -842,13 +852,13 @@ In each phase that adds routes, the commit that adds the request and response sc
 *   **Changes:** `markUploaded` (the state change, the `maps.import.uploaded` audit row and F-20a's `enqueue` of `map.import` with a 30-minute expiry, in one transaction) and `POST …/uploaded` (`200 {importId, state}`); its driver and matrix entry; `v1.json` regenerated.
 
 #### `workers/worker/src/humanagi_worker/maps/` (Create)
-*   **Scope:** worker modules, registered with F-20a's pg-boss worker.
+*   **Scope:** worker modules, registered in F-20a's handler registry and loop registry (F-20a note).
 *   **Changes:**
     *   `pcd.py`: the streamed PCD reader and its refusals (§3, §7);
     *   `probe.py`: the ground probe and the frame check (§3);
     *   `import_job.py`: the `map.import` job (§2 step 5): the storage steps, then `app.map_import_commit`, then the enqueue of `map.grid`;
     *   `grid.py`: the `map.grid` job (§8);
-    *   `expire.py`: the `map.imports.expire` job (§2), calling `app.map_imports_sweep` and deleting the returned keys.
+    *   `expire.py`: the `maps.imports_sweep` loop (§2; F-20a note), calling `app.map_imports_sweep` and deleting the returned keys, with `cleanup_pending` for deletes that failed.
 
 #### `workers/worker/pyproject.toml`, `workers/worker/uv.lock` (Modify)
 *   **Scope:** Python dependencies.

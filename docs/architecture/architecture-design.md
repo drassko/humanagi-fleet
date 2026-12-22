@@ -127,7 +127,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-14 | Tamper-evident audit log | 12 months minimum | Append-only table with a hash chain |
 | NFR-15 | Contract versioning | No breaking change without a new major version | Semver on protobuf packages and REST API |
 | NFR-16 | Robot control isolation | ROS 2 unreachable from any network | Dual-interface robot; edge agent as sole bridge |
-| NFR-17 | Crash-safe processing | Jobs survive restarts | pg-boss jobs, idempotent workers, retries, dead-letter |
+| NFR-17 | Crash-safe processing | Jobs survive restarts | Jobs in PostgreSQL (ADR-0050), idempotent workers, retries, dead jobs kept |
 | NFR-18 | Export delivery to customer storage | ≤ 15 min after a run is analyzed (to confirm) | Export jobs queued at analysis completion; parallel uploads; retries for 24 h |
 | NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | One current certificate per robot, reloaded by `robot-link` and `ingest` at least every 30 s (F-07, ADR-0027 amendment); during a database outage, connected robots stay connected within the limits of ADR-0045; OAuth tokens revoked in Keycloak |
 | NFR-20 | Data API responsiveness | p95 < 500 ms per page (to confirm) | Cursor paging on indexed columns; continuous aggregates; rate limits per credential |
@@ -155,7 +155,7 @@ The two highlighted services are the only ones robots talk to. In phase 2, an MQ
 | `ingest` | Node.js gRPC server | Receives chunked uploads, verifies checksums, writes files to object storage and metadata to PostgreSQL, records ready-for-analysis rows |
 | `worker` | Python | Platform analysis on CPU: vibration spectrum, thermal hotspots, acoustic leaks; runs reports, map processing (import checks, display grids) and route planning jobs |
 | `worker-gpu` (optional) | Python, CUDA | Heavy vision models such as PPE detection, on a machine with an NVIDIA GPU |
-| `postgres` | PostgreSQL 17, TimescaleDB, PostGIS | All structured data, time series, map geometry, job queue (pg-boss), live events (LISTEN/NOTIFY) |
+| `postgres` | PostgreSQL 17, TimescaleDB, PostGIS | All structured data, time series, map geometry, job queue (our own tables, ADR-0050), live events (LISTEN/NOTIFY) |
 | `objectstore` | RustFS 1.0 (S3 API), single-node mode | Raw captures, processed outputs, map point clouds, graph files and grid images, reports, backups. Customers may use their own S3 instead |
 | `keycloak` | Keycloak | Login, SSO with Entra ID or LDAP, MFA (required for admins), roles, OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
 | `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret and the provisioning database login (`humanagi_provisioner`, limited to the provisioning functions); serves invitation and tenant verbs to `api` only, over mutual TLS 1.3; no published port; on its own network with `api`, `keycloak` and `postgres` (F-31, F-39, ADR-0034, ADR-0040) |
@@ -573,10 +573,11 @@ Analysis runs where the inspection task says: light work on the robot or platfor
 | Platform GPU worker (optional) | Object and PPE detection on high-resolution images | Written by the worker |
 | External worker | Partner or customer team running its own models | Posted through the Worker API |
 
-**Job processing.** Jobs live in pg-boss, inside PostgreSQL:
+**Job processing.** Jobs live in tables of our own inside PostgreSQL (ADR-0050), reached only through database functions:
 
-- Workers claim a job with a lease, process it, and write results idempotently, so a repeated job does no harm.
-- A failed job retries three times with exponential backoff, then moves to a dead-letter queue that the console shows to admins.
+- A producer adds a job inside its own transaction, so the job commits or rolls back with its data.
+- Workers claim a job with a lease, process it, and write results idempotently, in one transaction that also completes the job, so a repeated job does no harm.
+- A failed job retries three times with exponential backoff, then becomes dead: it is kept with its last error, and the console shows dead jobs to admins (F-20).
 - Each job type has its own queue, so GPU jobs wait for a GPU worker and never block CPU work.
 
 **External worker protocol**
@@ -768,7 +769,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | WebhookSubscription, WebhookDelivery | URL, events, signing secret, status; attempts, response code, time | Tenant |
 | RouteDeviation | run, local revision, location, reason, as-driven path, LiDAR snapshot, proposal status (proposed, accepted, dismissed) | MissionRun |
 
-Analysis jobs live in pg-boss's own tables; each job references its capture or run. Until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
+Analysis jobs live in the job tables (ADR-0050); each job references its capture or run. Until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
 
 **Hypertables.** Chunk interval 1 day; compression after 7 days; retention from the tenant's license tier (default 12 months). Continuous aggregates hold hourly and daily roll-ups for trends and reports.
 
@@ -862,7 +863,7 @@ One language for product code (TypeScript) and one for analysis (Python), on com
 | Robot Link and Ingest | Node.js gRPC servers, TypeScript | 1 |
 | Analysis workers | Python; CUDA on the optional GPU worker | 1 |
 | Database | PostgreSQL 17, TimescaleDB (Community), PostGIS | 1 |
-| Job queue and live events | pg-boss; PostgreSQL LISTEN/NOTIFY | 1 |
+| Job queue and live events | Job tables in PostgreSQL (ADR-0050); PostgreSQL LISTEN/NOTIFY | 1 |
 | Object storage | S3 API; RustFS 1.0 bundled (pinned 1.0.x), or the customer's S3 | 1 |
 | Identity | Keycloak | 1 |
 | Backups | pgBackRest; object-store copy | 1 |
@@ -936,7 +937,7 @@ This design is based on 39 decisions (D-25 and D-30 were decided in backlog item
 | D-07 | Console: React and TypeScript, built with Vite, served as static files by Nginx | 1 |
 | D-08 | Backend: Fastify API in TypeScript, one API for console, workers and integrations | 1 |
 | D-09 | PostgreSQL 17 with TimescaleDB and PostGIS; row-level security | 1 |
-| D-10 | Job queue: pg-boss in PostgreSQL; 3 retries with backoff; dead-letter queue | 1 |
+| D-10 | Job queue in PostgreSQL tables of our own (ADR-0050); 3 retries with backoff; dead jobs kept | 1 |
 | D-11 | Internal live events via PostgreSQL LISTEN/NOTIFY in phase 1; the MQTT broker takes over in phase 2 | 1–2 |
 | D-12 | Object storage through the S3 API; bundled store is RustFS 1.0 (Apache 2.0), version-pinned and validated in the pilot | 1 |
 | D-13 | Identity: Keycloak (OIDC, SSO, MFA) with roles from day one | 1 |

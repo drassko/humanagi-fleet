@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
-- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below); F-20a (ADR-0051, the worker's roles and the `app.job_slots` relaxation; see the note below)
 
 ## Context
 
@@ -15,7 +15,7 @@ ADR-0014 enforces tenant isolation with PostgreSQL row-level security (RLS), and
 
 - PostgreSQL skips RLS for superusers, for roles with `BYPASSRLS` and for table owners. Before F-03, migrations ran as `postgres` and there was no application role, so any policy would have passed its tests and protected nothing.
 - A query run without a tenant must fail, not return zero rows: zero rows looks like an empty tenant, not a bug.
-- That must hold for every path to the database (the API, scripts, Python workers from F-20, future services), not only for code that remembers to use a helper.
+- That must hold for every path to the database (the API, scripts, Python workers from F-20a, future services), not only for code that remembers to use a helper.
 - ADR-0026 ordered the request steps "RoleGrant check, then set the tenant". The RoleGrant table is itself tenant data under RLS, so it cannot be read before the tenant is set. It also keyed RoleGrant by Keycloak subject, but one person can belong to several tenants (Person, Membership and RoleGrant, decided in the M0/M1 brainstorm, `docs/designs/RFC-m1-identity-tenancy.md`).
 
 The full design, with tests and measurements, is [`docs/designs/F-03-tenancy-rls.md`](../designs/F-03-tenancy-rls.md).
@@ -118,7 +118,7 @@ Four database roles, one entry point for tenant data, and policies that fail clo
 
 **Negative / costs we accept**
 
-- Every database client must copy the `INHERIT FALSE` role switch: the API now, the Python workers in F-20.
+- Every database client must copy the `INHERIT FALSE` role switch: the API now, the Python workers in F-20a.
 - Code that switches to the tenant role itself, without setting a tenant, depends on the second layer (`app.current_tenant()` raising inside policies), which PostgreSQL does not evaluate on an empty table.
 - Each new platform lookup needs a `SECURITY DEFINER` function, a migration and a test.
 - Migrations run only by explicit steps; a fresh install started without `humanagi install` or `humanagi upgrade` leaves `api` not ready (visible, not silent).
@@ -126,7 +126,7 @@ Four database roles, one entry point for tenant data, and policies that fail clo
 **Follow-up work**
 
 - F-04: `app.upsert_person`, token verification, and cross-tenant tests through tokens.
-- F-20: the Python workers' equivalent of `db.tx`, including the role switch.
+- F-20a: the Python workers' equivalent of `db.tx`, including the role switch (done: ADR-0051).
 - F-29: `humanagi upgrade` runs backup → `migrate` → `db-provision` → restart.
 
 ## Revisit when
@@ -199,6 +199,17 @@ F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity
 - `humanagi_ingest_rw` is added to the `tenant_isolation` policies of `app.robots`, `app.sensor_attachments` and `app.sensor_platform_assignments` (SELECT only, by grant), so `ingest` can resolve a run's sensor kit. The eight upload tables' policies name `humanagi_ingest_rw`, `humanagi_tenant_rw` and `humanagi_owner`.
 - Recorded relaxations (SECURITY DEFINER, `search_path` pinned, each iterating every tenant like `app.robot_link_reset_presence()`): `app.ingest_sweep_stale(interval)`, `app.ingest_receiving_uploads()` and `app.ingest_abandoned_captures(timestamptz)`, granted to `humanagi_ingest` only; and the trigger function `app.mission_runs_abandon_on_retire()`.
 - `app.robot_link_certificates()` is also granted to `humanagi_ingest`.
+
+## Amended by ADR-0051 (2026-12-22)
+
+F-20a ([ADR-0051](0051-worker-database-access.md); design [`docs/designs/F-20a-worker-runtime.md`](../designs/F-20a-worker-runtime.md), Technical Plan §3) adds:
+
+| Role | Purpose | Logs in |
+| --- | --- | --- |
+| `humanagi_worker` | The worker's login. `INHERIT FALSE, SET TRUE` on `humanagi_worker_rw`; `EXECUTE` on `app.job_claim`, `app.job_cleanup` and `app.job_stats` only | Yes |
+| `humanagi_worker_rw` | The worker's tenant role: the tenant-scoped job functions, `app.job_enqueue`, `app.audit_append`, `app.audit_head_seq`; table rights only as each feature grants them | No |
+
+`app.job_slots` is a recorded relaxation of T2: it holds tenant IDs outside row-level security, reachable only through definer functions owned by `humanagi_owner`, and its cross-tenant functions return no payload. The catalog test enforces the four limits ADR-0051 lists. The Python entry point (`humanagi_db`) copies `db.tx`'s role switch and context settings, checked by a contract test.
 
 ## References
 

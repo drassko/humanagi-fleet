@@ -5,6 +5,7 @@
 - **Decision log:** D-24
 - **Phase:** 1 (multi-robot splitting phase 2, traffic coordination phase 3)
 - **Deciders:** Dragan Stankovski
+- **Amended by:** F-20a (2026-12-22, the planning queue; see the note below)
 
 ## Context
 
@@ -85,6 +86,10 @@ The robot never enters a keep-out area, never exceeds a speed zone, never drops 
 
 - Several robots share narrow areas (phase 3 traffic coordination), or customers need POIs split across robots (phase 2).
 - Robots' own planners become capable enough to plan whole missions with equal quality and auditability.
+
+## Note from F-20a (2026-12-22)
+
+pg-boss was replaced by the platform's own job tables ([ADR-0050](0050-job-queue-in-postgresql.md)). "On its own high-priority pg-boss queue" now reads "on its own high-priority queue (ADR-0050)". F-20a has no priority lane yet. F-16 adds it, for example a worker slot that claims only `plan.*` queues, together with a `NOTIFY` wake-up for its 5 s target.
 
 ## References
 

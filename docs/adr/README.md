@@ -24,7 +24,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0007](0007-console-react-vite.md) | D-07 | Console: React and TypeScript, built with Vite, served by Nginx | 1 | Accepted |
 | [0008](0008-backend-fastify-single-api.md) | D-08 | Backend: one Fastify API in TypeScript | 1 | Accepted |
 | [0009](0009-postgresql-timescaledb-postgis.md) | D-09 | PostgreSQL 17 with TimescaleDB and PostGIS; row-level security | 1 | Accepted |
-| [0010](0010-job-queue-pg-boss.md) | D-10 | Job queue: pg-boss; 3 retries with backoff; dead-letter queue | 1 | Accepted |
+| [0010](0010-job-queue-pg-boss.md) | D-10 | Job queue: pg-boss; 3 retries with backoff; dead-letter queue | 1 | Superseded by ADR-0050 |
 | [0011](0011-live-events-listen-notify.md) | D-11 | Live events via LISTEN/NOTIFY; MQTT broker takes over in phase 2 | 1–2 | Accepted |
 | [0012](0012-object-storage-rustfs.md) | D-12 | Object storage via S3 API; RustFS 1.0 bundled, pinned and pilot-validated; not MinIO | 1 | Accepted (conditional on pilot) |
 | [0013](0013-identity-keycloak.md) | D-13 | Identity: Keycloak (OIDC, SSO, MFA), roles from day one | 1 | Accepted |
@@ -64,6 +64,8 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0047](0047-legacy-map-import-platform-master.md) | — | Legacy map import; the platform is the master of maps and route graphs | 1 | Accepted |
 | [0048](0048-browser-upload-of-map-files.md) | — | Browser upload of map files by a signed PUT; amends the F-12 design §9 | 1 | Accepted |
 | [0049](0049-display-grids-and-validation-severity.md) | — | Display grids and validation severity; amends ADR-0023 | 1 | Accepted |
+| [0050](0050-job-queue-in-postgresql.md) | D-10 | Job queue in PostgreSQL tables of our own: slots and payloads, enqueue in the caller's transaction, lease tokens, 4 attempts, dead jobs kept, loops instead of schedules; supersedes ADR-0010, amends ADR-0046 | 1 | Accepted |
+| [0051](0051-worker-database-access.md) | — | Worker database access and the Python entry point: the worker roles, the `app.job_slots` relaxation of T2, `humanagi_db`, a storage key limited to maps; amends ADR-0037 and ADR-0044 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

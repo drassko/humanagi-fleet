@@ -1,6 +1,6 @@
 # ADR-0010: Job queue in PostgreSQL with pg-boss; 3 retries with backoff; dead-letter queue
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0050](0050-job-queue-in-postgresql.md) (2026-12-22)
 - **Date:** 2026-11-25
 - **Decision log:** D-10
 - **Phase:** 1
@@ -60,6 +60,10 @@ Analysis, report generation, map processing and customer exports run asynchronou
 ## Amended by ADR-0046 (2026-12-19)
 
 [ADR-0046](0046-ready-for-analysis-rows.md) amends the second bullet of the Decision: `ingest` writes a ready-for-analysis row per verified capture in the upload's transaction, and the job queue (F-20) relays each row into jobs, keyed by capture and analyser. pg-boss is installed by F-20, not F-12.
+
+## Superseded by ADR-0050 (2026-12-22)
+
+F-20a replaced pg-boss with job tables of our own, created by our migrations and reached only through definer functions ([ADR-0050](0050-job-queue-in-postgresql.md); design [`docs/designs/F-20a-worker-runtime.md`](../designs/F-20a-worker-runtime.md)). pg-boss creates its own schema at run time, runs its upkeep only in Node, has no Python client, doesn't add jobs in the caller's transaction, and has no tenant column or row-level security. The three retries with backoff and the dead-letter idea stay: a job has 4 attempts, and dead jobs are kept for F-20's view. The text above is kept as it was decided.
 
 ## References
 

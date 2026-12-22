@@ -35,7 +35,7 @@
     *   **RV4:** no `delay_scale` on `app.job_fail`. Tests move the clock instead.
     *   **RV5:** the stats line reports counts by state. This amends [brief #10](RFC-F-20a-worker-runtime.md#key-decisions--staging-for-next-steps).
     *   **RV6:** the test-results table is created only by the test harness, never by a migration.
-    *   **RV7:** the MinIO client `mc` is the RustFS admin client, and the P1 check has an explicit pass rule (§10).
+    *   **RV7:** the MinIO client `mc` is the RustFS admin client, and the P1 check has an explicit pass rule (§10). In P1 `mc` turned out to be no longer published, so RustFS's own CLI `rc` is used, the fallback RV7 named (Build notes, P1).
     *   **RV8:** CLAUDE.md keeps "high-priority" for the planning queue. The priority lane is deferred to F-16.
 
     The other Stage 5–9 findings were applied as proposed (P1–P25 in `goldfish_review_report.md`). Two were contested and the design kept as it was: an `on_dead` hook (Alternative L) and Compose replicas (Alternative U).
@@ -161,14 +161,13 @@ Failure modes this design must prevent. Each one has a row in Risks and Mitigati
 
 ## Non-Goals
 
-*   **F-20's parts of the job runtime.** These are:
+*   **F-20's and F-21's parts of the job runtime.** F-20 adds:
     *   the dead-job view in the console;
-    *   the Worker API for external workers (`/v1/jobs` claim and result);
     *   `worker-gpu` as a consumer;
     *   queue-depth alerts;
     *   job counters in the console.
 
-    The Worker API will reuse `app.job_payload`, `app.job_complete` and `app.job_fail` through `humanagi_tenant_rw`, with a tenant-scoped claim added by F-20.
+    F-21 adds the Worker API for external workers (`/v1/jobs` claim and result). It will reuse `app.job_payload`, `app.job_complete` and `app.job_fail` through `humanagi_tenant_rw`, with a tenant-scoped claim added by F-21.
 *   **The analysers and the `analysis_ready` relay.** These are F-20's. The relay will be one more loop on F-20a's mechanism.
 *   **F-13's jobs.** `map.import`, `map.grid`, `app.map_imports_sweep` and the `job_id` column on `map_imports` belong to F-13's P4. F-20a supplies only the queue, the loop runner and the test queues.
 *   **Scheduled jobs in the queue.** Periodic work runs as loops instead ([brief #3](RFC-F-20a-worker-runtime.md#key-decisions--staging-for-next-steps)).
@@ -181,7 +180,7 @@ Failure modes this design must prevent. Each one has a row in Risks and Mitigati
 
 ## Open Questions
 
-*   **RustFS users limited to a path prefix [UNVERIFIED].** Goal 9 depends on RustFS 1.0 accepting a user whose policy allows only `t/*/sites/*/maps/*`, created through its admin API with the MinIO client `mc` (RV7).
+*   **RustFS users limited to a path prefix [VERIFIED in P1, 2026-12-22: PASS on RustFS 1.0.7 with `rc`; Build notes].** Goal 9 depends on RustFS 1.0 accepting a user whose policy allows only `t/*/sites/*/maps/*`, created through its admin API with a CLI (RV7). Checked in P1 with RustFS's `rc`: PASS (Build notes).
     *   The first step of P1 is a check with an explicit pass rule (Technical Plan §10).
     *   If it fails, P4 is blocked until the author records a fallback in the P1 PR. The options: try RustFS's own `rc` CLI; use the root keys, as `api` and `ingest` do, and record the risk; or wait for RustFS support.
     *   The rest of F-20a doesn't depend on it.
@@ -604,14 +603,14 @@ A queue is registered in `workers/worker/src/humanagi_worker/handlers/` with `Ha
     *   The client is `humanagi_worker.storage`, a thin wrapper. The supervisor and every child get one. It checks that keys start with `t/` and hold no `..`.
 *   **The worker's key** ([brief #15](RFC-F-20a-worker-runtime.md#key-decisions--staging-for-next-steps); RV7).
     *   `dev-secrets.sh` generates `RUSTFS_WORKER_ACCESS_KEY` and `RUSTFS_WORKER_SECRET_KEY`.
-    *   A one-shot `objectstore-provision` service (tools profile) runs the MinIO client `mc` (image `minio/mc`, pinned by digest), which RustFS documents for its admin API. Its `sh` script:
+    *   A one-shot `objectstore-provision` service (tools profile) runs RustFS's CLI `rc` (image `rustfs/rc@sha256:2efea3a709947d58b6d501aa62272dad09970de8225664875e7b3f733d558f43`, rc 0.1.40; Build notes, P1). Its `sh` script:
         1.  sets an alias with the root keys, read from the environment and never echoed;
-        2.  creates the bucket if it is missing (`mc mb --ignore-existing`);
+        2.  creates the bucket if it is missing (`rc bucket create --ignore-existing`);
         3.  adds or updates the user `humanagi-worker`;
         4.  creates the policy `humanagi-worker-maps`, which allows `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::${S3_BUCKET}/t/*/sites/*/maps/*` and nothing else;
         5.  attaches the policy to the user.
 
-      The CA comes from `./certs/objectstore-provision/ca.pem`, mounted where `mc` reads it.
+      The root keys reach `rc` as `RC_HOST_root=https://<key>:<secret>@objectstore:9000` in its environment, never on a command line, and the worker's secret through `--secret-from-env`. The CA comes from `./certs/objectstore-provision/ca.pem`, named by `SSL_CERT_FILE`.
     *   `pnpm dev` runs `objectstore-provision` after `db-provision` and before `up -d`, so the worker has its key when it starts. `humanagi install` and `upgrade` (F-29) do the same.
     *   **The admin API** is RustFS-specific. Only this install step uses it; no running service does. Rule 10 holds for the product, and ADR-0051 records this boundary.
     *   **Customers who bring their own S3** create an equivalent key themselves. The install documentation says how.
@@ -689,7 +688,8 @@ The worker connects to PostgreSQL with `sslmode=verify-full`, `sslrootcert=TLS_D
     *   `docs/adr/README.md`: rows for 0050 (Accepted, D-10) and 0051, and 0010 marked superseded.
 *   **Backlog:**
     *   F-20a: "internal TLS on its ports" becomes "TLS 1.3 on its outbound connections", and pg-boss is replaced;
-    *   F-20: the relay as a loop, and its scope gains the dead-job view, the Worker API, `worker-gpu`, alerts and counters (lines 338, 341, 348);
+    *   F-20: the relay as a loop, and its scope gains the dead-job view, `worker-gpu`, alerts and counters (lines 338, 341, 348);
+    *   F-21: the Worker API reuses ADR-0050's functions, with a tenant-scoped claim;
     *   F-12's stub note (line 227).
 *   **Designs:**
     *   the forward notes in F-03, F-05 and F-12 that name pg-boss or `withJobTenant` get a one-line "Note from F-20a";
@@ -1006,7 +1006,7 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 ##### 1. `deploy/compose/scripts/probe-rustfs-policy.sh` (Create in P1; delete in P4)
 
 *   **Type / scope:** a throwaway check script, run after `pnpm dev`, when the bucket exists.
-*   **Proposed changes:** it uses `minio/mc` (pinned by digest) on the `internal` network, with the dev CA mounted where `mc` reads it. The script:
+*   **Proposed changes:** it uses RustFS's CLI `rc` (pinned by digest; `minio/mc` is no longer published, Build notes P1) on the `internal` network, with the dev CA named by `SSL_CERT_FILE`. The script:
     1.  sets an alias with the root keys from `.env`, never echoed;
     2.  creates a test user and a policy allowing `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::humanagi/t/*/sites/*/maps/*`;
     3.  as that user, runs put, get and delete under `t/x/sites/y/maps/`, then the same three under `t/x/robots/` and `t/x/staging/`;
@@ -1113,7 +1113,7 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
         *   add the worker's storage key, the shared Python package, the stats line, and `pnpm test:worker` as the done check;
         *   the status becomes `approved` when the design is approved.
     *   **F-20 (lines 338, 341, 348):**
-        *   add the dead-job view, the Worker API, `worker-gpu`, queue-depth alerts, console counters, and a tenant-scoped claim;
+        *   add the dead-job view, `worker-gpu`, queue-depth alerts and console counters (F-21 gets the Worker API's tenant-scoped claim);
         *   the relay becomes a loop;
         *   "jobs keyed `(capture_id, analyser)`" changes as in ADR-0046's note;
         *   delete "install pg-boss" and "move `withJobTenant`".
@@ -1544,10 +1544,10 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
         *   `networks: [internal]`.
     *   **`objectstore-provision`:**
         *   tools profile;
-        *   image `minio/mc`, pinned by digest;
+        *   image `rustfs/rc@sha256:2efea3a709947d58b6d501aa62272dad09970de8225664875e7b3f733d558f43` (rc 0.1.40);
         *   runs `sh /provision/provision-worker-user.sh` with the root keys, the worker keys and `S3_BUCKET` from the environment;
         *   `depends_on` objectstore healthy;
-        *   `./certs/objectstore-provision` mounted where `mc` reads its CAs;
+        *   `./certs/objectstore-provision` mounted read-only, with `SSL_CERT_FILE` pointing at its `ca.pem`;
         *   `networks: [internal]`.
 
 ##### 50. `deploy/compose/objectstore/provision-worker-user.sh` and `worker-maps-policy.json` (Create)
@@ -1557,11 +1557,11 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
         *   allows `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::${S3_BUCKET}/t/*/sites/*/maps/*`, and nothing else;
         *   the bucket name is substituted by the script.
     *   **The script** (`sh`, `set -eu`), in order:
-        1.  `mc alias set` with the root keys, read from the environment and never echoed;
-        2.  `mc mb --ignore-existing`;
-        3.  `mc admin user add`, which also updates an existing user's secret;
-        4.  `mc admin policy create`, replacing any existing policy;
-        5.  `mc admin policy attach`.
+        1.  the alias `root` comes from `RC_HOST_root`, built from the root keys in the environment and never echoed;
+        2.  `rc bucket create root/${S3_BUCKET} --ignore-existing`;
+        3.  `rc admin user add root humanagi-worker --secret-from-env …`, or `rc admin user passwd` when the user exists;
+        4.  `rc admin policy create root humanagi-worker-maps <file>`, after `rc admin policy rm` of an existing one;
+        5.  `rc admin policy attach root humanagi-worker-maps --user humanagi-worker`.
 
         It prints only "worker user ready", or the step that failed. Running it again changes nothing.
 
@@ -1689,6 +1689,22 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
     *   P1's RustFS check output, pasted into the P1 PR;
     *   the claude.ai architecture original updated (item 10), confirmed in the PR;
     *   one look at the worker's logs during `pnpm test:worker`: `claimed`, `completed`, `retry_scheduled`, `released`, `dead` and `queue_stats` lines, with no payload in any line.
+
+## Build notes
+
+### P1 (2026-12-22)
+
+*   **RustFS accepts a key limited to map files (the Open Question): PASS.** `deploy/compose/scripts/probe-rustfs-policy.sh`, run against the dev stack (RustFS 1.0.7), created a user with the maps-only policy. As that user, put, get and delete succeeded under `t/…/sites/…/maps/`, and all six calls under `robots/` and `staging/` returned AccessDenied. The existing objects there were untouched. The probe user and its policy were removed afterwards. Goal 9 goes ahead as designed.
+*   **`rc` instead of `mc` (RV7's fallback).**
+    *   The MinIO client image is no longer published: Docker Hub refuses `minio/mc`, and `quay.io/minio/mc` needs a login. The check and P4's `objectstore-provision` therefore use RustFS's own CLI, `rc` 0.1.40 (`rustfs/rc@sha256:2efea3a7…`), the fallback RV7 named.
+    *   How the keys travel:
+        *   the root keys reach `rc` as `RC_HOST_<alias>` in its environment, passed through a file descriptor from the object store container's own environment, so they never appear on a command line, in output or in a file;
+        *   a new user's secret goes through `--secret-from-env`;
+        *   the dev CA is named by `SSL_CERT_FILE`.
+    *   §10 and items 1, 49 and 50 are updated to `rc`.
+*   **The Worker API is F-21, not F-20.** The backlog has a separate item, F-21 (External Worker API). The Non-Goals, §13, item 12, ADR-0050 and ADR-0051 now give F-21 the Worker API and its tenant-scoped claim.
+*   **The architecture diagram's PNG is not exported yet.** The `.drawio` source now reads "job queue" in place of "pg-boss". Exporting the PNG needs draw.io, which this environment doesn't have. It is a manual step, together with updating the claude.ai original of the architecture document.
+*   **ADR-0024 and ADR-0037 got dated notes,** and their accepted text was left as written, except "F-20" → "F-20a" in ADR-0037, which names the item that now does the work.
 
 --------------------------------------------------------------------------------
 

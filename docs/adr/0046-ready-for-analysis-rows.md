@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Amends:** [ADR-0010](0010-job-queue-pg-boss.md)
+- **Amended by:** [ADR-0050](0050-job-queue-in-postgresql.md) (2026-12-22; see the note below)
 
 ## Context
 
@@ -68,6 +69,16 @@ Rule 11 is reworded: "Analysis work and its source data are written in the same 
 
 - The relay's delay becomes a visible share of NFR-04's budget.
 - A second producer of analysis work appears that doesn't go through `captures`.
+
+## Amended by ADR-0050 (2026-12-22)
+
+The job queue is now ADR-0050's tables, not pg-boss. The relay (F-20) is a loop on that runtime: for each `analysis_ready` row it enqueues one job per analyser, in one transaction that also sets `relayed_at`. "Jobs are keyed `(capture_id, analyser)`" now means:
+
+- a job's unique key holds only while the job is unfinished (ADR-0050 decision 3);
+- the results table enforces that each analysis is done once (`UNIQUE` on tenant, capture, analyser and analyser version, written with upserts);
+- `relayed_at` stops a second relay.
+
+The correlation ID on the row is copied to the slot's `correlation_id`.
 
 ## References
 

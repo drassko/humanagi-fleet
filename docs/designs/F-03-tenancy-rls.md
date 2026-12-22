@@ -1083,3 +1083,7 @@ The policy's function runs once per statement, never once per row, and the plann
   - **One platform table.** `app.robot_models` is a platform catalogue table with no `tenant_id` and no row-level security, and `humanagi_tenant_rw` may read it (F-07 §1).
   - **`Query` gains `afterCommit(fn)`.** Callbacks run after COMMIT, and their errors go to the new `onAfterCommitError` option of `createDb` and `createPlatformDb` (F-09).
   - **A third actor kind.** `TenantContext.actor` gains `{ kind: "robot"; robotId }`. `db.tx` refuses a robot ID that is not a UUID with `TenantContextMissing`, and records the robot ID as `app.actor_id` (F-07).
+
+### Note from F-20a (2026-12-22)
+
+pg-boss was never installed: F-20a replaced it with job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)). `withJobTenant` and `services/api/src/db/jobs.ts` are deleted in F-20a's P2. Background jobs now run in Python through `humanagi_db` (ADR-0051), which copies `db.tx`'s role switch and context settings. The text above is kept as built.

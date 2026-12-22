@@ -94,6 +94,7 @@ export default tseslint.config(
       "workers/**",
       "edge/**",
       "packages/proto/gen/**",
+      "**/.venv/**",
     ],
   },
   js.configs.recommended,
@@ -106,7 +107,7 @@ export default tseslint.config(
   },
   { files: ["**/*.js", "**/*.mjs"], languageOptions: { globals: globals.node } },
   // One entry point to PostgreSQL (F-03, ADR-0037): only the api's db module and
-  // its database tests may import the driver. pg-boss (F-12) stays allowed.
+  // its database tests may import the driver.
   {
     files: ["**/*.ts", "**/*.tsx"],
     rules: {

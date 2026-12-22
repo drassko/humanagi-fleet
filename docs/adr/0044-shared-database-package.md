@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-08 ([`docs/designs/F-08-robot-link.md`](../designs/F-08-robot-link.md), Technical Plan §3)
 - **Amends:** ADR-0037 (where the one entry point lives), ADR-0025 (the repository layout)
+- **Amended by:** [ADR-0051](0051-worker-database-access.md) (2026-12-22; see the note below)
 
 ## Context
 
@@ -100,6 +101,15 @@ Every moved path in `services/api/src` stays as a one-line re-export, so no impo
 ## Note from F-12 (2026-12-19)
 
 F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §8) adds `packages/db/src/ingest.ts`: `ingest`'s entry points, each one transaction under `humanagi_ingest_rw` and a named exempt write with the fixed reason "robot uploads (F-12)". The file joins the files allowed to use `auditExempt`. Entry points that publish take a `LiveBus` and call `publish(event, tx)`.
+
+## Amended by ADR-0051 (2026-12-22)
+
+F-20a adds two things ([ADR-0051](0051-worker-database-access.md)):
+
+- **`enqueue`.** `@humanagi/db` exports `enqueue(q, queue, data, options)`, which adds a job through the caller's open transaction by calling `app.job_enqueue` (ADR-0050). It also exports `isStaleLeaseError`.
+- **A Python twin.** `packages/db/python` (`humanagi_db`) is the Python twin of this package. It sends the same opening, context and append statements, and a contract test keeps them in step. It differs on purpose in one place: its audit check also counts audit rows written inside the database, through `app.audit_head_seq`.
+
+The list of audit actions stays in `actions.ts`. A generated `actions.json` carries the action names, target kinds and stages for Python's contract test.
 
 ## References
 

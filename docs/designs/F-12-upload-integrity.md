@@ -1106,3 +1106,7 @@ Guards and log events in `ingest` that the sections above do not list:
 
 *   **Map uploads don't travel on `Ingest.Upload`.** The forward note "F-13 decides whether map uploads are runs of `kind = 'mapping'`" is closed: maps are imported in the console ([F-13 design](F-13-map-upload.md), [ADR-0047](../adr/0047-legacy-map-import-platform-master.md)). `mission_runs.kind` stays `inspection`.
 *   **§9 is amended by [ADR-0048](../adr/0048-browser-upload-of-map-files.md):** besides downloads, `/files/` accepts one signed `PUT`, only on a map import's incoming key (`t/{tenant}/sites/{site}/maps/{map}/incoming/{import}.pcd`), through its own Nginx location. `api` still only signs. Map uploads live outside `staging/`, so `ingest`'s sweeper never touches them.
+
+### Note from F-20a (2026-12-22)
+
+pg-boss was replaced by job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)), which also amends ADR-0046. F-20's relay is a loop on that runtime. It enqueues one job per analyser for each `analysis_ready` row, and the results table makes sure each analysis is done once. `withJobTenant` is deleted in F-20a's P2, not moved. The text above is kept as built.

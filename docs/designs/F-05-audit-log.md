@@ -1536,3 +1536,7 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
 - **Corrected:**
   - **The `robot` actor kind** came with F-07, not F-08. Its shape is `{ kind: "robot"; robotId }`: `db.tx` writes `app.actor_id` from `robotId` and refuses a non-UUID with `TenantContextMissing`. Enrollment's audit entries name the robot as actor.
   - **The transaction core has an `afterCommit(fn)` hook** on `Query`, for `db.tx` and `platformTx`. Callbacks run after a successful COMMIT, and their errors go to `onAfterCommitError` and are never thrown. Live events use it (F-09). The order of audit appends and the `AuditRef` sequence assignment are unchanged.
+
+### Note from F-20a (2026-12-22)
+
+pg-boss was replaced by job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)). `withJobTenant` is deleted in F-20a's P2. A job still acts as the system: the Python entry point `humanagi_db` sets `actor_kind = 'system'` (ADR-0051). The anchor runner stays a timer in `api`. The text above is kept as built.

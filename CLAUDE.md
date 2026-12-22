@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0049 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0051 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0050 replaces ADR-0010 for D-10; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design; ADR-0050 and ADR-0051, the second of which refines D-37 and D-25 and has no decision of its own, in F-20a, which also amended ADR-0024, ADR-0037, ADR-0044 and ADR-0046) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -90,7 +90,7 @@ Phase 1 runs as about eleven containers on one Docker Compose host. People and o
 | `worker` | Python | CPU analysis (vibration spectrum, thermal hotspots, acoustic leaks), reports, map processing (import checks, display grids), **route planning** (own high-priority queue) |
 | `worker-gpu` (optional, `gpu` profile) | Python, CUDA | Heavy vision models such as PPE detection |
 | `exporter` | Python | Push exports to customer cloud storage; outbound webhooks; application emails; outbound access to configured targets only (ADR-0028) |
-| `postgres` | PostgreSQL 17, TimescaleDB (Community), PostGIS | All structured data, time series, map geometry, pg-boss job queue, LISTEN/NOTIFY live events |
+| `postgres` | PostgreSQL 17, TimescaleDB (Community), PostGIS | All structured data, time series, map geometry, job queue tables (ADR-0050), LISTEN/NOTIFY live events |
 | `objectstore` | RustFS 1.0, single node, pinned 1.0.x | Raw captures, processed outputs, map point clouds, graph files and grid images, reports, backups. Customers may use their own S3 |
 | `keycloak` | Keycloak | OIDC login, SSO (Entra ID, LDAP), MFA (required for admins), OAuth client credentials for integrations; outbound access to configured identity providers and SMTP relay only (ADR-0028) |
 | `provision-broker` | Node.js, TypeScript (api image) | Holds the Keycloak provisioning secret and the provisioning database login (`humanagi_provisioner`, limited to the provisioning functions); serves invitation and tenant verbs to `api` only, over mutual TLS 1.3; no published port; on its own network with `api`, `keycloak` and `postgres` (F-31, F-39, ADR-0034, ADR-0040) |
@@ -125,7 +125,7 @@ packages/
   proto/                humanagi.robot.v1 protobuf (Envelope, RobotLink, Ingest), generated TS + Python
   design-system/        tokens (generated from docs), Tailwind theme on hf- names, shadcn/ui components on Base UI, Storybook
   robot-identity/       Robot identity: enrollment tokens, certificate profile and signer core, identity parser, robot-link TLS credentials (server-only; ADR-0043)
-  db/                   Shared database entry point: tenant transactions, audit writer, LISTEN/NOTIFY live bus (server-only; ADR-0044)
+  db/                   Shared database entry point: tenant transactions, audit writer, LISTEN/NOTIFY live bus, job enqueue (server-only; ADR-0044); python/ is its Python twin, humanagi_db (ADR-0051)
   robot-sim/            Simulated robots and a test link server (dev and CI only)
   shared/               Shared TypeScript types and JSON Schemas (manifest, descriptors, events)
   sensor-schema/        JSON Schema for sensor and sensor-platform descriptors
@@ -377,7 +377,7 @@ Planning flow: choose site, map version, robot model (footprint, max speed, step
 
 Route validation = map editor checks + every leg clear of keep-out areas and closures + every POI reachable at its approach pose + battery reserve kept + inside time window.
 
-**Planning engine** (`worker`, own high-priority pg-boss queue; route graph and cost grid cached per map version):
+**Planning engine** (`worker`, own high-priority queue (ADR-0050; the priority lane arrives with F-16); route graph and cost grid cached per map version):
 1. Planning space: route graph where defined; else a cost grid from a grid of trust `planning` inflated by the footprint (with display grids, the route graph only; ADR-0049). Keep-out forbidden; speed zones add cost; closures removed.
 2. Stop order: minimise total time with fixed first/last stops, time windows, required order, charging stop when below reserve — **OR-Tools** routing solver.
 3. Paths: **A\*** between consecutive stops to each POI's inspection pose, smoothed inside the corridor.
@@ -442,7 +442,7 @@ Integrity chain: SHA-256 per chunk (acked individually once durably stored; resu
 | Platform GPU worker (optional) | Object and PPE detection on high-resolution images | Written by the worker |
 | External worker | Partner or customer models | Posted through the Worker API |
 
-**Jobs** (pg-boss): claim with lease → process → idempotent write; 3 retries with exponential backoff → dead-letter queue shown to admins; one queue per job type (CPU, GPU, plan, export, report).
+**Jobs** (our job tables, ADR-0050): enqueue in the producer's transaction → claim with lease → process → results written in one transaction that completes the job; 3 retries with exponential backoff → dead jobs, kept and shown to admins (F-20); one queue per job type (CPU, GPU, plan, export, report).
 
 **External worker protocol**: `job.expected` at dispatch (tenant, analysis type, count, ETA) → `job.ready` with job ID and short-lived input links → claim (lease with timeout) → post results with confidence, or failure → unclaimed/expired jobs return to the queue ("waiting for analysis"). Notices by webhook or polling: `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result`.
 
@@ -553,7 +553,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 
 (`RobotModel` fields are to be confirmed with the robot specs, team input 4; listed as an open question in the design document.)
 
-Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in pg-boss tables and reference their capture or run; until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
+Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in the job tables (ADR-0050) and reference their capture or run; until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
 
 ```text
 t/{tenant_id}/
@@ -603,7 +603,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | D-07 | Console: React + TypeScript, Vite, static files on Nginx |
 | D-08 | Backend: one Fastify API (TypeScript) for console, workers and integrations |
 | D-09 | PostgreSQL 17 + TimescaleDB + PostGIS; row-level security |
-| D-10 | Job queue: pg-boss; 3 retries with backoff; dead-letter queue |
+| D-10 | Job queue in PostgreSQL tables of our own (ADR-0050); 3 retries with backoff; dead jobs kept |
 | D-11 | Live events: LISTEN/NOTIFY in phase 1; MQTT broker in phase 2 |
 | D-12 | Object storage via S3 API; RustFS 1.0 bundled, pinned, pilot-validated (SeaweedFS fallback) |
 | D-13 | Identity: Keycloak (OIDC, SSO, MFA), roles from day one |
