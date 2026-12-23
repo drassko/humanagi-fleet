@@ -3,6 +3,7 @@
 The symbols drawn on the 2D occupancy map and the 3D point cloud: robots, route, waypoints, POIs, docks and zones.
 
 - **Robot**: 20px circle in its `status-*` colour with a heading wedge; selected = 2px `accent` ring; Offline = hollow, dashed, at last known pose; Error = extra ring in `status-error`.
+- **Halo** (F-14a): every robot marker sits on a disk in `map-free`, 2px wider than its outermost ring, and its heading wedge has a 2px `map-free` edge. No status colour reaches 3:1 against `map-obstacle`; `map-free` does, so markers stay visible over obstacle cells. The wedge reaches 6px past the outermost ring, so the heading shows on a selected marker.
 - **Route**: 2px `accent`; travelled part `map-route-done`. **Waypoint**: 8px hollow circle with its number.
 - **POI**: 12px diamond, filled with the latest `sev-*` result, grey outline when pending.
 - **Dock**: rounded square with the `battery-charging` glyph. **No-go zone**: `map-zone-nogo` fill, dashed `status-error` outline.

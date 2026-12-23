@@ -179,6 +179,35 @@
   /* RobotCard's alert line (F-10, RobotCard.md): the severity at 12 % */
   --background-color-hf-sev-critical-tint: color-mix(in srgb, var(--sev-critical) 12%, transparent);
   --background-color-hf-sev-warning-tint: color-mix(in srgb, var(--sev-warning) 12%, transparent);
+  /* Map backgrounds (F-14a, MapMarkers.md): named so the marker contrast pairs can
+     name them; the map draws them in WebGL from the --map-* tokens. */
+  --background-color-hf-map-free: var(--map-free);
+  --background-color-hf-map-unknown: var(--map-unknown);
+  --background-color-hf-map-obstacle: var(--map-obstacle);
+  /* Map markers drawn as SVG (MapMarkerSwatch): the halo in map-free and the
+     selected ring in accent. Reserved fills and strokes below are for tones.ts only. */
+  --fill-hf-map-free: var(--map-free);
+  --stroke-hf-map-free: var(--map-free);
+  --stroke-hf-accent: var(--accent);
+  /* Reserved (rule 22): robot marker fills and outlines, only in src/reserved/tones.ts */
+  --fill-hf-status-idle: var(--status-idle);
+  --stroke-hf-status-idle: var(--status-idle);
+  --fill-hf-status-charging: var(--status-charging);
+  --stroke-hf-status-charging: var(--status-charging);
+  --fill-hf-status-inspecting: var(--status-inspecting);
+  --stroke-hf-status-inspecting: var(--status-inspecting);
+  --fill-hf-status-guiding: var(--status-guiding);
+  --stroke-hf-status-guiding: var(--status-guiding);
+  --fill-hf-status-navigating: var(--status-navigating);
+  --stroke-hf-status-navigating: var(--status-navigating);
+  --fill-hf-status-paused: var(--status-paused);
+  --stroke-hf-status-paused: var(--status-paused);
+  --fill-hf-status-error: var(--status-error);
+  --stroke-hf-status-error: var(--status-error);
+  --fill-hf-status-offline: var(--status-offline);
+  --stroke-hf-status-offline: var(--status-offline);
+  --fill-hf-status-maintenance: var(--status-maintenance);
+  --stroke-hf-status-maintenance: var(--status-maintenance);
   /* Shadow (overlays only, §20.3) and sizes */
   --shadow-hf-overlay: var(--shadow-overlay);
   --spacing-control-sm: var(--control-sm);

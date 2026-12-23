@@ -602,6 +602,15 @@ draws in WebGL and Tailwind classes don't reach it:
     word, and the props table.
 *   Contrast pairs: each `--status-*` marker fill, and the Offline outline,
     against `--map-free`, `--map-unknown` and `--map-obstacle` at 3:1.
+    **Build note (P6, 2026-12-23):** no status colour reaches 3:1 against
+    `--map-obstacle` in either theme (1.15–2.26:1). By the author's decision,
+    every robot marker sits on a halo: a `--map-free` disk 2 px wider than its
+    outermost ring, with a 2 px `--map-free` edge around the heading wedge. The
+    pairs are the marker colours, the error ring and the accent ring against
+    `--map-free` and `--map-unknown`, and the halo against `--map-obstacle`
+    (4.39:1 dark, 9.06:1 light). The wedge reaches 6 px past the outermost
+    ring, so the heading shows on a selected marker. MapMarkers.md gains the
+    line; Maintenance is hollow with a solid outline (CLAUDE.md §20.4).
 
 ### 10. Dev fleet
 
@@ -1290,7 +1299,8 @@ Gate: `pnpm test:e2e` (stories, axe in both themes).
 #### 36. `packages/design-system/test/contrast-pairs.ts`, `colour-coverage.test.ts`, `src/index.ts` (Modify)
 
 *   **Proposed Changes:** marker fills and the Offline outline against
-    `hf-map-free`, `hf-map-unknown` and `hf-map-obstacle` at 3:1; the coverage
+    `hf-map-free`, `hf-map-unknown` and `hf-map-obstacle` at 3:1 (as built: the
+    halo against `hf-map-obstacle`, Technical Plan §9's build note); the coverage
     test asserts every `RobotStatus` has a `mapMarkerTone` entry whose class
     names an existing `--status-*` token; `src/index.ts` exports `robotMarker`,
     `readMapColours`, `MapMarkerSwatch` and `mapMarkerTone`.

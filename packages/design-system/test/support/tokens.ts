@@ -38,7 +38,8 @@ export function readTokens(): Record<Theme, TokenMap> {
 export function readThemeColours(): Map<string, string> {
   const css = readFileSync(resolve(STYLES, "theme.css"), "utf8");
   const names = new Map<string, string>();
-  const entry = /--(?:background|text|border|ring|outline)-color-(hf-[a-z0-9-]+):\s*([^;]+);/g;
+  const entry =
+    /--(?:(?:background|text|border|ring|outline)-color|fill|stroke)-(hf-[a-z0-9-]+):\s*([^;]+);/g;
   for (const m of css.matchAll(entry)) {
     const [, name, raw] = m;
     if (name === undefined || raw === undefined) continue;

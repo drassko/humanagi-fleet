@@ -101,3 +101,75 @@ export const robotAlert = {
   error: { lineClass: "bg-hf-sev-critical-tint", iconClass: "text-hf-sev-critical" },
   warning: { lineClass: "bg-hf-sev-warning-tint", iconClass: "text-hf-sev-warning" },
 } as const;
+
+/**
+ * MapMarkers (MapMarkers.md, F-14a): "Robot: 20px circle in its `status-*`
+ * colour with a heading wedge; selected = 2px `accent` ring; Offline = hollow,
+ * dashed, at last known pose; Error = extra ring in `status-error`." CLAUDE.md
+ * §20.4's marker column: Maintenance is hollow with a solid outline. The map
+ * draws in WebGL, so it reads the colour through the CSS variable named by
+ * `fillClass` (`fill-hf-NAME` → `--NAME`); MapMarkerSwatch uses the
+ * classes. `hollow` markers are drawn as an outline in `strokeClass`, `dashed` or solid.
+ */
+export const mapMarkerTone: Record<
+  RobotStatus,
+  { fillClass: string; strokeClass: string; hollow: boolean; dashed: boolean }
+> = {
+  idle: {
+    fillClass: "fill-hf-status-idle",
+    strokeClass: "stroke-hf-status-idle",
+    hollow: false,
+    dashed: false,
+  },
+  charging: {
+    fillClass: "fill-hf-status-charging",
+    strokeClass: "stroke-hf-status-charging",
+    hollow: false,
+    dashed: false,
+  },
+  inspecting: {
+    fillClass: "fill-hf-status-inspecting",
+    strokeClass: "stroke-hf-status-inspecting",
+    hollow: false,
+    dashed: false,
+  },
+  guiding: {
+    fillClass: "fill-hf-status-guiding",
+    strokeClass: "stroke-hf-status-guiding",
+    hollow: false,
+    dashed: false,
+  },
+  navigating: {
+    fillClass: "fill-hf-status-navigating",
+    strokeClass: "stroke-hf-status-navigating",
+    hollow: false,
+    dashed: false,
+  },
+  paused: {
+    fillClass: "fill-hf-status-paused",
+    strokeClass: "stroke-hf-status-paused",
+    hollow: false,
+    dashed: false,
+  },
+  error: {
+    fillClass: "fill-hf-status-error",
+    strokeClass: "stroke-hf-status-error",
+    hollow: false,
+    dashed: false,
+  },
+  offline: {
+    fillClass: "fill-hf-status-offline",
+    strokeClass: "stroke-hf-status-offline",
+    hollow: true,
+    dashed: true,
+  },
+  maintenance: {
+    fillClass: "fill-hf-status-maintenance",
+    strokeClass: "stroke-hf-status-maintenance",
+    hollow: true,
+    dashed: false,
+  },
+};
+
+/** MapMarkers.md: "Error = extra ring in `status-error`" (also for an offline robot whose last state was an error). */
+export const mapMarkerErrorRing = "stroke-hf-status-error";

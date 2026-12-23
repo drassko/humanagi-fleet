@@ -361,6 +361,32 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { group: "RobotCard selected", fg: "hf-accent", bg: "hf-canvas", min: 3 },
   { group: "RobotCard model code", fg: "hf-secondary", bg: "hf-raised", min: 4.5 },
   { group: "Tabs", fg: "hf-accent", bg: "hf-surface", min: 3 },
+  // F-14a MapMarkers: a robot marker (fill, or the Offline and Maintenance
+  // outline), the error ring and the selected ring sit on their map-free halo
+  // and next to unknown space; the halo is what meets obstacle cells, where no
+  // status colour reaches 3:1 (graphics, 3:1).
+  ...(
+    [
+      "hf-status-idle",
+      "hf-status-charging",
+      "hf-status-inspecting",
+      "hf-status-guiding",
+      "hf-status-navigating",
+      "hf-status-paused",
+      "hf-status-error",
+      "hf-status-offline",
+      "hf-status-maintenance",
+      "hf-accent",
+    ] as const
+  ).flatMap((fg) =>
+    (["hf-map-free", "hf-map-unknown"] as const).map((bg) => ({
+      group: "MapMarkers",
+      fg,
+      bg,
+      min: 3 as const,
+    })),
+  ),
+  { group: "MapMarkers halo", fg: "hf-map-free", bg: "hf-map-obstacle", min: 3 },
 ];
 
 /** Decorative only (CLAUDE.md §20.3): no minimum, so no pair. The coverage guard skips it. */
