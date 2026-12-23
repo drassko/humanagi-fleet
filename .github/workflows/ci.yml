@@ -100,11 +100,25 @@ jobs:
   # Real sign-ins against the dev stack (F-04, plan item 31): Nginx, the API,
   # Keycloak's pages and PostgreSQL. The bootstrap commands create the people;
   # Chromium verifies TLS against the dev CA.
+  #
+  # Two parts, each on its own stack, in parallel: the sign-in specs wait for
+  # fresh authenticator codes (30 s steps), and the fleet specs measure real
+  # time (F-10: Offline timing, 120 s online, 50 robots). Each part's global
+  # setup creates its own tenant and people, and the fleet specs use only
+  # those, so running them without the sign-in specs (--no-deps) changes
+  # nothing they check. Like every stack job, it doesn't wait for node.
   console-stack:
     runs-on: ubuntu-latest
-    needs: node
-    # F-10: the fleet measures add about ten minutes (Offline timing, 120 s online, 50 robots).
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - name: sign-in
+            projects: --project auth --project keycloak
+          - name: fleet
+            projects: --project fleet --project fleet-latency --no-deps
+    name: console-stack (${{ matrix.part.name }})
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6 # version from packageManager in package.json
@@ -124,14 +138,15 @@ jobs:
           certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n humanagi-dev -i deploy/compose/dev-ca/ca.pem
       # F-10: the fleet specs register robots through the dev-fleet container.
       - name: Build the dev-fleet image
+        if: matrix.part.name == 'fleet'
         run: docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml -f deploy/compose/docker-compose.dev.yml build dev-fleet
-      - run: pnpm test:stack
+      - run: pnpm --filter @humanagi/console test:stack ${{ matrix.part.projects }}
         env:
           NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/deploy/compose/dev-ca/ca.pem
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: console-stack-results
+          name: console-stack-${{ matrix.part.name }}-results
           path: apps/console/test-results/
           if-no-files-found: ignore
       - name: Logs on failure
@@ -338,7 +353,6 @@ jobs:
   # including robot-link's and ingest's probes.
   robot-link-stack:
     runs-on: ubuntu-latest
-    needs: node
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
