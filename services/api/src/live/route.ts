@@ -23,7 +23,7 @@ import type { Lifetimes } from "../config.js";
 import type { Db, Query } from "../db/index.js";
 import { problem, sendProblem } from "../plugins/problem.js";
 import type { LiveHub, LiveSocket } from "./hub.js";
-import { parseClientMessage } from "./protocol.js";
+import { LIVE_FEATURES, parseClientMessage } from "./protocol.js";
 
 export const MAX_SOCKETS_PER_SESSION = 8;
 export const MAX_SITES_PER_SOCKET = 50;
@@ -237,8 +237,18 @@ export function liveRoutes(opts: LiveRouteOptions) {
       const message = parseClientMessage(String(data));
       if (message === null) return close(LIVE_CLOSE.badMessage, "bad message");
       const { site } = message;
+      // F-14a: positions ride on a granted site subscription.
+      if (message.op === "positions") {
+        if (!socket.sites.has(site)) {
+          return hub.send(socket, { type: "positions-refused", site, reason: "not-subscribed" });
+        }
+        hub.setPositions(socket, site, message.robots ?? "all");
+        return hub.send(socket, { type: "positions", site });
+      }
+      if (message.op === "positions-off") return hub.clearPositions(socket, site);
       if (message.op === "unsubscribe") {
         socket.sites.delete(site);
+        hub.clearPositions(socket, site);
         const i = queue.indexOf(site);
         if (i >= 0) queue.splice(i, 1);
         if (site === inFlight) cancelled = true;
@@ -273,6 +283,7 @@ export function liveRoutes(opts: LiveRouteOptions) {
       for (const site of held) {
         if (socket.sites.has(site) && !canAtSite(g, "fleet.view", site)) {
           socket.sites.delete(site);
+          hub.clearPositions(socket, site);
           hub.send(socket, { type: "revoked", site });
         }
       }
@@ -317,7 +328,7 @@ export function liveRoutes(opts: LiveRouteOptions) {
       );
     });
 
-    hub.send(socket, { type: "ready" });
+    hub.send(socket, { type: "ready", features: LIVE_FEATURES });
     for (const data of early) onMessage(data);
   }
 }

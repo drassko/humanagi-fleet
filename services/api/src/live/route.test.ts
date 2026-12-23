@@ -254,6 +254,136 @@ describe("after the upgrade: the close codes", () => {
   });
 });
 
+describe("positions (F-14a)", () => {
+  const R1 = "0b000000-0000-4000-8000-000000000001";
+  const R2 = "0b000000-0000-4000-8000-000000000002";
+  const pose = (tenantId: string, siteId: string, robotId: string): LiveEvent => ({
+    v: 1,
+    type: "robot.pose",
+    tenantId,
+    siteId,
+    robotId,
+    pose: { frame: "map", x: 1, y: 2, heading: 0, mapVersion: 3, confidence: 0.9 },
+    ageMs: 0,
+    at: new Date().toISOString(),
+  });
+  const poses = (c: Client) =>
+    c.messages.filter((m) => (m as { type: string }).type === "robot.pose") as LiveEvent[];
+
+  it("lists positions among the features in ready", async () => {
+    const c = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    expect(await ready(c)).toEqual({ type: "ready", features: ["positions"] });
+  });
+
+  it("sends no positions to a site subscription alone", async () => {
+    const c = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    await ready(c);
+    c.send({ op: "subscribe", site: SITE_A });
+    await subscribed(c, SITE_A);
+    await bus.publish(pose(tenantA, SITE_A, R1));
+    await bus.publish(event(tenantA, SITE_A));
+    await c.next((m) => m["type"] === "test.ping");
+    await quiet();
+    expect(poses(c)).toEqual([]);
+  });
+
+  it("answers positions and sends that site's positions, all or only the listed robots", async () => {
+    const all = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    const one = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    for (const c of [all, one]) {
+      await ready(c);
+      c.send({ op: "subscribe", site: SITE_A });
+      await subscribed(c, SITE_A);
+    }
+    all.send({ op: "positions", site: SITE_A });
+    one.send({ op: "positions", site: SITE_A, robots: [R1] });
+    for (const c of [all, one]) {
+      expect(await c.next((m) => m["type"] === "positions")).toEqual({
+        type: "positions",
+        site: SITE_A,
+      });
+    }
+    await bus.publish(pose(tenantA, SITE_A, R1));
+    await bus.publish(pose(tenantA, SITE_A, R2));
+    await bus.publish(pose(tenantB, SITE_A, R1)); // another tenant, the same site ID value
+    await bus.publish(pose(tenantA, SITE_B, R1)); // a site not subscribed
+    await all.next((m) => m["type"] === "robot.pose" && m["robotId"] === R2);
+    await quiet();
+    expect(poses(all).map((e) => [e.tenantId, e.siteId, e.robotId])).toEqual([
+      [tenantA, SITE_A, R1],
+      [tenantA, SITE_A, R2],
+    ]);
+    expect(poses(one).map((e) => e.robotId)).toEqual([R1]);
+  });
+
+  it("refuses positions for a site not subscribed, without answering a pending subscribe", async () => {
+    await withoutRecheck();
+    const c = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    await ready(c);
+    txDelayMs = 100; // the subscribe's check is still running
+    c.send({ op: "subscribe", site: SITE_A });
+    c.send({ op: "positions", site: SITE_A });
+    expect(await c.next((m) => m["type"] === "positions-refused")).toEqual({
+      type: "positions-refused",
+      site: SITE_A,
+      reason: "not-subscribed",
+    });
+    expect(await subscribed(c, SITE_A)).toEqual({ type: "subscribed", site: SITE_A });
+    expect(c.messages.filter((m) => (m as { type: string }).type === "refused")).toEqual([]);
+  });
+
+  it("stops positions after positions-off and after an unsubscribe", async () => {
+    const c = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    await ready(c);
+    c.send({ op: "subscribe", site: SITE_A });
+    await subscribed(c, SITE_A);
+    c.send({ op: "positions", site: SITE_A });
+    await c.next((m) => m["type"] === "positions");
+    c.send({ op: "positions-off", site: SITE_A });
+    await quiet();
+    await bus.publish(pose(tenantA, SITE_A, R1));
+    await quiet();
+    expect(poses(c)).toEqual([]);
+    c.send({ op: "positions", site: SITE_A });
+    await c.next((m) => m["type"] === "positions");
+    c.send({ op: "unsubscribe", site: SITE_A });
+    await quiet();
+    c.send({ op: "subscribe", site: SITE_A }); // a new subscription asks again
+    await quiet();
+    await bus.publish(pose(tenantA, SITE_A, R1));
+    await quiet();
+    expect(poses(c)).toEqual([]);
+  });
+
+  it("stops positions when the re-check revokes the site", async () => {
+    const manager = session(tenantA, [{ role: "site_manager", siteId: SITE_A }]);
+    const c = await connect(manager.headers, `tenant:${tenantA}`);
+    await ready(c);
+    c.send({ op: "subscribe", site: SITE_A });
+    await subscribed(c, SITE_A);
+    c.send({ op: "positions", site: SITE_A });
+    await c.next((m) => m["type"] === "positions");
+    db.member(tenantA, manager.personId, "active", [{ role: "site_manager", siteId: SITE_B }]);
+    await c.next((m) => m["type"] === "revoked");
+    await bus.publish(pose(tenantA, SITE_A, R1));
+    await quiet();
+    expect(poses(c)).toEqual([]);
+  });
+
+  it("closes with 4400 for a list of more than 50 robots (the console sends all instead)", async () => {
+    const c = await connect(session(tenantA).headers, `tenant:${tenantA}`);
+    await ready(c);
+    c.send({ op: "subscribe", site: SITE_A });
+    await subscribed(c, SITE_A);
+    c.send({
+      op: "positions",
+      site: SITE_A,
+      robots: Array.from({ length: 51 }, () => randomUUID()),
+    });
+    expect(await c.closed).toBe(LIVE_CLOSE.badMessage);
+  });
+});
+
 describe("subscriptions", () => {
   it("delivers a subscribed site's events, and nothing for other sites or tenants", async () => {
     const a = await connect(session(tenantA).headers, `tenant:${tenantA}`);

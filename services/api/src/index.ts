@@ -33,7 +33,7 @@ export async function main(): Promise<void> {
     timeoutMs: config.users.brokerTimeoutMs,
   });
   // Live events (F-09): LISTEN/NOTIFY on dedicated connections as humanagi_api.
-  // Every channel but positions, until F-14 (F-10 Technical Plan §4).
+  // Every channel (F-14a): positions go only to the sockets that ask for them (live/hub.ts).
   const liveBus = new PgLiveBus(config.db, {
     channels: API_LIVE_CHANNELS,
     onWarning: (message, err) => logger.warn({ err, event: "live.bus" }, message),
