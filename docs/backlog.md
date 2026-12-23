@@ -251,7 +251,7 @@ Depends on: F-03, F-12. Split from F-20 by the F-13 design (2026-12-22); ordered
 - Done check: `pnpm test:worker`.
 - What F-13 needs from it is listed in the F-13 design's header ([`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md)); the changes for F-13 are in its "Note from F-20a".
 
-### F-13 Map upload and processing — Full — building
+### F-13 Map upload and processing — Full — done
 Implements: Maps, localization and live position; UC-15; D-12, D-19, D-23 (versioning).
 Depends on: F-03, F-12, F-20a (from P4). Inputs: 4 (LiDAR height, to confirm), 5.
 - Design: [`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md) (approved 2026-12-22); ADR-0047, ADR-0048, ADR-0049.

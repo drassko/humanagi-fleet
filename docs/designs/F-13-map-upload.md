@@ -1,7 +1,7 @@
 # F-13 Map upload and processing
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-22), after the brainstorm, the draft (every section approved by the author, 2026-12-21) and `/egm:egm-review` Stages 5–9
+*   **Status:** Done (2026-12-23; built in six phases, a drift report and a manual check, deviations in "Build notes"). Approved (2026-12-22), after the brainstorm, the draft (every section approved by the author, 2026-12-21) and `/egm:egm-review` Stages 5–9
 *   **Review history:** Stage 5 (zoom-out, inventive catalyst; 8 major), Stage 6 (comprehension; 6 major), Stage 7 (design, structure, style; 16 major) resolved together in an interactive breakdown with author decisions RV1–RV3; Stage 8 (intermediate zoom-out; 6 major) and Stage 9 round 1 (implementation readiness, codebase details, style; 4 blockers, 22 major) resolved together, with RV4, and the plan rewritten; a Stage 9 re-audit (2 blockers, 19 major) resolved by auto accept, and the review concluded at the re-audit cap by the author's choice. Records: `goldfish_review_report_stage7.md`, `goldfish_review_report_stage9_round1.md`, `goldfish_review_report.md`.
 *   **Date:** 2026-12-21
 *   **Backlog item:** F-13 (Full), [`docs/backlog.md`](../backlog.md)
@@ -1133,4 +1133,6 @@ The author ran the Verification Plan's manual check on the reference machine. Fo
     *   §3's window reaches 0.5 m above the node, and the probe takes the highest dense layer. Beside a wall or a bush, that layer is the wall or the bush, not the ground.
     *   On sites A, B, D and E this spreads the measured LiDAR height over about 0.9 m. The median is unaffected.
     *   Limiting the window to below the node cuts the spread to about 0.3 m. With display grids that made the acceptance figures slightly worse, so the window is unchanged. Revisit it with a planning-grade grid.
+*   **Grid against screenshot:** the author compared each site's grid with its `map_images` screenshot. All five match (A–E: yes). The grid shows only the ground reached from the route, so building interiors and roofs are unknown, and the route graph isn't drawn on it.
+*   **Done (2026-12-23):** CI passed, the drift report is resolved and the manual results are recorded, so F-13 is `done`.
 *   **The Maps page showed the stored grid image as it is,** codes 0, 100 and 255 as greys. The grid's free area was black and obstacles barely visible, in both themes. The page now paints each cell with the theme's map tokens (`--map-free`, `--map-obstacle`, `--map-unknown`) on a canvas, and repaints it when the theme changes (`GridCanvas.tsx`).
