@@ -261,8 +261,8 @@ Depends on: F-03, F-12, F-20a (from P4). Inputs: 4 (LiDAR height, to confirm), 5
 - A display-only grid, with ground seeded from the route graph; byte-exact export of the uploaded files for a manual copy onto the robot.
 - Fixtures: reduced copies of sample sites A and C (owner's consent, 2026-12-21), under `packages/shared/fixtures/maps/`. Tests never read the git-ignored `sample_maps/`.
 
-### F-14 Live map — Full — todo
-Implements: UC-07; position rates; screen 03; D-11, D-19.
+### F-14 Live map — Full — approved
+Implements: UC-07; position rates; screen 03; D-11, D-19. Design: [`docs/designs/F-14a-live-map.md`](designs/F-14a-live-map.md) (F-14a; the split into F-14a and F-14b is plan step P1).
 Depends on: F-09, F-13. Inputs: 5.
 **Stub until F-15/F-17:** POI, zone and route layers render from seed fixtures in the dev database; F-15 and F-17 switch them to real data.
 - 2D occupancy view with robots (status markers, heading), routes, POIs, zones; offline robots at last pose, dashed; 1 Hz trail replay.
