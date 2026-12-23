@@ -25,6 +25,21 @@ const MANIFEST: Manifest = {
     imports: ["_shared.js"],
     css: ["assets/Sites.css"],
   },
+  // F-14a: a lazy chunk whose library the build split into chunks of its own.
+  "src/map/MapView.tsx": {
+    file: "assets/MapView.js",
+    isDynamicEntry: true,
+    imports: ["_deck.js", "_shared.js"],
+    dynamicImports: ["luma/webgl-device.js"],
+  },
+  // A part of the library it loads itself with import(), after MapView.
+  "luma/webgl-device.js": {
+    file: "assets/webgl-device.js",
+    isDynamicEntry: true,
+    imports: ["_luma.js", "_deck.js"],
+  },
+  "_deck.js": { file: "assets/deck.js", imports: ["_luma.js", "_shared.js"] },
+  "_luma.js": { file: "assets/luma.js", imports: ["_deck.js"] },
 };
 
 const KIB = 1024;
@@ -35,6 +50,10 @@ const SIZES: Record<string, Size> = {
   "assets/index.css": { raw: 90 * KIB, gzip: 15 * KIB },
   "assets/Sites.js": { raw: 120 * KIB, gzip: 40 * KIB },
   "assets/Sites.css": { raw: 2 * KIB, gzip: 1 * KIB },
+  "assets/MapView.js": { raw: 20 * KIB, gzip: 6 * KIB },
+  "assets/deck.js": { raw: 600 * KIB, gzip: 170 * KIB },
+  "assets/luma.js": { raw: 250 * KIB, gzip: 70 * KIB },
+  "assets/webgl-device.js": { raw: 30 * KIB, gzip: 9 * KIB },
 };
 const sizeOf = (file: string) => SIZES[file] ?? { raw: 0, gzip: 0 };
 
@@ -65,6 +84,19 @@ describe("measureBuild", () => {
     expect(results["first-load CSS"]?.files).toEqual(["assets/index.css"]);
     expect(results["route chunk src/pages/Sites.tsx"]?.files).toEqual(["assets/Sites.js"]);
     expect(results["route CSS src/pages/Sites.tsx"]?.files).toEqual(["assets/Sites.css"]);
+  });
+
+  it("measures a lazy chunk with the chunks it imports outside the first load, each once (F-14a)", () => {
+    const map = byName(BUDGET)["route chunk src/map/MapView.tsx"];
+    expect(map?.files.sort()).toEqual(["assets/MapView.js", "assets/deck.js", "assets/luma.js"]);
+    expect(map?.size).toEqual({ raw: 870 * KIB, gzip: 246 * KIB });
+    expect(map?.over).toBe(true);
+  });
+
+  it("leaves out of a lazy chunk what the chunk that imports it lazily has loaded (F-14a)", () => {
+    const device = byName(BUDGET)["route chunk luma/webgl-device.js"];
+    expect(device?.files).toEqual(["assets/webgl-device.js"]);
+    expect(device?.over).toBe(false);
   });
 
   it("measures the page entry only, not the Keycloak theme's stylesheet entry (F-04)", () => {

@@ -11,11 +11,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { robotCapturesKey, robotUploadsKey } from "../pages/robot/capture-api";
 import { sensorKitKey } from "../pages/robot/sensor-api";
 import { fakeLive } from "../test/fake-live";
+import type { LivePosition, PositionRobots } from "./live";
 import {
   LIVE_DEBOUNCE_MS,
   LiveProvider,
+  mapsKey,
+  mapVersionKey,
+  positionsKey,
   reloadSites,
   STANDALONE_ROW_META,
+  useLiveFeatures,
+  useLivePositions,
   useWatchSites,
 } from "./LiveProvider";
 
@@ -98,6 +104,8 @@ describe("LiveProvider", () => {
       ["sensor-kit"],
       ["robot-captures"],
       ["robot-uploads"],
+      // F-14a: the positions reads.
+      ["live-map-positions"],
       ["fleet-robot"],
     ]);
   });
@@ -152,5 +160,109 @@ describe("LiveProvider", () => {
       .toEqual([SITE_A, SITE_B].sort());
     render([SITE_B]);
     await expect.poll(() => [...live.last().watched.keys()]).toEqual([SITE_B]);
+  });
+});
+
+// F-14a (plan item 38): positions, features, keys and the two new events.
+describe("LiveProvider positions (F-14a)", () => {
+  const MAP = "4a000000-0000-4000-8000-000000000001";
+  const pose = (robotId: string): LivePosition => ({
+    robotId,
+    siteId: SITE_A,
+    at: 0,
+    pose: { frame: "map", x: 1, y: 2, heading: 0, mapVersion: 0, confidence: 1 },
+  });
+
+  function Positions({
+    robots,
+    got,
+    seen,
+  }: {
+    robots: PositionRobots;
+    got: string[];
+    seen: (features: readonly string[] | null) => void;
+  }) {
+    useLivePositions(SITE_A, robots, (p) => got.push(p.robotId));
+    seen(useLiveFeatures());
+    return null;
+  }
+
+  function mountPositions(robots: PositionRobots) {
+    const live = fakeLive();
+    const got: string[] = [];
+    const features: (readonly string[] | null)[] = [];
+    const queryClient = new QueryClient();
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    /** Renders the provider, with the page or without it (the page left). */
+    const render = (page: boolean) =>
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <LiveProvider createClient={live.create}>
+            {page ? <Positions robots={robots} got={got} seen={(f) => features.push(f)} /> : null}
+          </LiveProvider>
+        </QueryClientProvider>,
+      );
+    render(true);
+    return { live, got, features, render };
+  }
+
+  it("pins the query keys the pages use", () => {
+    expect(mapsKey(SITE_A)).toEqual(["maps", SITE_A]);
+    expect(mapVersionKey(SITE_A, 3)).toEqual(["map-version", SITE_A, 3]);
+    expect(positionsKey(SITE_A, MAP)).toEqual(["live-map-positions", SITE_A, MAP]);
+  });
+
+  it("replays a request made before the client exists, and passes the page its robots' positions", async () => {
+    const { live, got, render } = mountPositions([ROBOT]);
+    await expect.poll(() => live.clients.length).toBe(1);
+    const c = live.last();
+    expect([...c.positionRequests].map((r) => [r.site, r.robots])).toEqual([[SITE_A, [ROBOT]]]);
+    expect(c.watched.get(SITE_A)).toBe(1);
+    c.pose(pose(ROBOT));
+    c.pose(pose("0b000000-0000-4000-8000-000000000002"));
+    expect(got).toEqual([ROBOT]);
+    render(false);
+    await expect.poll(() => c.positionRequests.size).toBe(0);
+    expect(c.watched.size).toBe(0);
+  });
+
+  it("reports the server's features after ready, unknown before it and after a close", async () => {
+    const { live, features } = mountPositions("all");
+    await expect.poll(() => live.clients.length).toBe(1);
+    expect(features.at(-1)).toBeNull();
+    live.last().ready(["positions"]);
+    await expect.poll(() => features.at(-1)).toEqual(["positions"]);
+    live.last().status("paused");
+    await expect.poll(() => features.at(-1)).toBeNull();
+  });
+
+  it("re-reads the site's maps and positions on site.maps.changed, at once", async () => {
+    const { live, invalidated } = mount();
+    await expect.poll(() => live.clients.length).toBe(1);
+    live.last().event({ type: "site.maps.changed", siteId: SITE_A });
+    expect(invalidated).toEqual([mapsKey(SITE_A), ["live-map-positions", SITE_A]]);
+  });
+
+  it("re-reads the site's fleet and positions on robot.moved, at once", async () => {
+    const { live, invalidated } = mount();
+    await expect.poll(() => live.clients.length).toBe(1);
+    live.last().event({ type: "robot.moved", siteId: SITE_A, robotId: ROBOT });
+    expect(invalidated).toEqual([
+      ["fleet", SITE_A],
+      ["live-map-positions", SITE_A],
+    ]);
+  });
+
+  it("re-reads every positions read on a site reload", () => {
+    const queryClient = new QueryClient();
+    const keys: unknown[] = [];
+    vi.spyOn(queryClient, "invalidateQueries").mockImplementation((f) => {
+      keys.push(f?.queryKey);
+      return Promise.resolve();
+    });
+    reloadSites(queryClient);
+    expect(keys).toContainEqual(["live-map-positions"]);
   });
 });

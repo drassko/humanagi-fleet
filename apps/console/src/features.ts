@@ -1,4 +1,4 @@
-import { Bot, Building2, LayoutGrid, Landmark, Map, Users } from "lucide-react";
+import { Bot, Building2, LayoutGrid, Landmark, Map, Radar, Users } from "lucide-react";
 import type { FeatureDescriptor } from "./shell/feature";
 
 /**
@@ -7,7 +7,7 @@ import type { FeatureDescriptor } from "./shell/feature";
  * same ids, paths, capabilities and nav; F-39 moved Tenants the same way.
  * F-10 added Fleet, with the robot dashboard as its child route. F-13 added
  * Maps after Fleet (order 3, leaving 2 for the live map), with each site's maps
- * as its child route.
+ * as its child route. F-14a added the live map at order 2.
  */
 export const productionFeatures: readonly FeatureDescriptor[] = [
   // F-10: the fleet overview, first in the main group, so it is the landing
@@ -24,6 +24,14 @@ export const productionFeatures: readonly FeatureDescriptor[] = [
         load: () => import("./pages/robot/RobotPage").then((m) => ({ default: m.RobotPage })),
       },
     ],
+  },
+  // F-14a: the live map, all robots of one site (`?site=…&robot=…`).
+  {
+    id: "live-map",
+    path: "/live-map",
+    capability: "fleet.view",
+    nav: { label: "Live map", icon: Radar, group: "main", order: 2 },
+    load: () => import("./pages/live-map/LiveMapPage").then((m) => ({ default: m.LiveMapPage })),
   },
   {
     id: "maps",

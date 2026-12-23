@@ -1,6 +1,21 @@
 {
-  "firstLoadJs": { "gzipKiB": 250, "rawKiB": 800 },
-  "routeChunk": { "gzipKiB": 100, "rawKiB": 350 },
-  "firstLoadCss": { "gzipKiB": 50, "rawKiB": 150 },
-  "overrides": {}
+  "firstLoadJs": {
+    "gzipKiB": 250,
+    "rawKiB": 800
+  },
+  "routeChunk": {
+    "gzipKiB": 100,
+    "rawKiB": 350
+  },
+  "firstLoadCss": {
+    "gzipKiB": 50,
+    "rawKiB": 150
+  },
+  "overrides": {
+    "src/map/MapView.tsx": {
+      "gzipKiB": 280,
+      "rawKiB": 1000,
+      "reason": "deck.gl, decided in F-14a (F14a-D1)"
+    }
+  }
 }

@@ -356,3 +356,152 @@ describe("LiveClient", () => {
     expect(FakeSocket.instances.length).toBe(before);
   });
 });
+
+// F-14a Technical Plan §2: position requests, the feature list and pose routing.
+describe("LiveClient positions (F-14a)", () => {
+  const R = (n: number) => `7b000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const ops = (ws: FakeSocket) =>
+    ws.sent.filter(
+      (m) =>
+        (m as { op: string }).op === "positions" || (m as { op: string }).op === "positions-off",
+    );
+  /** Connects with the positions feature and subscribes SITE_A, which a page watches. */
+  function liveA(): FakeSocket {
+    client.watch(SITE_A);
+    client.start();
+    const ws = last();
+    ws.open();
+    ws.receive({ type: "ready", features: ["positions"] });
+    ws.receive({ type: "subscribed", site: SITE_A });
+    return ws;
+  }
+  const pose = (robotId: string, ageMs = 500) => ({
+    v: 1,
+    type: "robot.pose",
+    tenantId: TENANT,
+    siteId: SITE_A,
+    robotId,
+    at: "2026-12-23T10:00:01.000Z",
+    ageMs,
+    pose: { frame: "map", x: 1, y: 2, heading: 0.5, mapVersion: 0, confidence: 0.9 },
+  });
+
+  it("has no features before ready, the server's after it, and none after a close", () => {
+    expect(client.features()).toEqual([]);
+    client.start();
+    last().open();
+    last().receive({ type: "ready", features: ["positions", 7] });
+    expect(client.features()).toEqual(["positions"]);
+    last().serverClose(1011);
+    expect(client.features()).toEqual([]);
+  });
+
+  it("watches the site and asks only after its subscribed", () => {
+    client.start();
+    const ws = last();
+    ws.open();
+    ws.receive({ type: "ready", features: ["positions"] });
+    client.positions(SITE_A, [R(2), R(1)], () => undefined);
+    expect(ws.sent).toEqual([{ op: "subscribe", site: SITE_A }]);
+    ws.receive({ type: "subscribed", site: SITE_A });
+    expect(ops(ws)).toEqual([{ op: "positions", site: SITE_A, robots: [R(1), R(2)] }]);
+  });
+
+  it("stops positions and ends its watch on release", () => {
+    client.start();
+    const ws = last();
+    ws.open();
+    ws.receive({ type: "ready", features: ["positions"] });
+    const release = client.positions(SITE_A, [R(1)], () => undefined);
+    ws.receive({ type: "subscribed", site: SITE_A });
+    release();
+    release();
+    expect(ws.sent.slice(-2)).toEqual([
+      { op: "positions-off", site: SITE_A },
+      { op: "unsubscribe", site: SITE_A },
+    ]);
+  });
+
+  it("never asks a server without the positions feature", () => {
+    client.positions(SITE_A, "all", () => undefined);
+    client.start();
+    const ws = connected();
+    ws.receive({ type: "subscribed", site: SITE_A });
+    expect(ops(ws)).toEqual([]);
+  });
+
+  it("sends the union of the pages' robots, all when one page asks for all, and when it changes", () => {
+    const ws = liveA();
+    const a = client.positions(SITE_A, [R(1)], () => undefined);
+    const b = client.positions(SITE_A, [R(2), R(1)], () => undefined);
+    const c = client.positions(SITE_A, "all", () => undefined);
+    c();
+    b();
+    // The same list again is not sent again.
+    const d = client.positions(SITE_A, [R(1)], () => undefined);
+    d();
+    a();
+    expect(ops(ws)).toEqual([
+      { op: "positions", site: SITE_A, robots: [R(1)] },
+      { op: "positions", site: SITE_A, robots: [R(1), R(2)] },
+      { op: "positions", site: SITE_A },
+      { op: "positions", site: SITE_A, robots: [R(1), R(2)] },
+      { op: "positions", site: SITE_A, robots: [R(1)] },
+      { op: "positions-off", site: SITE_A },
+    ]);
+  });
+
+  it("asks for all when the union passes 50 robots", () => {
+    const ws = liveA();
+    client.positions(
+      SITE_A,
+      Array.from({ length: 51 }, (_, i) => R(i)),
+      () => undefined,
+    );
+    expect(ops(ws)).toEqual([{ op: "positions", site: SITE_A }]);
+  });
+
+  it("asks again after a reconnect and after a revoke followed by subscribed", () => {
+    client.positions(SITE_A, [R(1)], () => undefined);
+    const ws = liveA();
+    ws.receive({ type: "revoked", site: SITE_A });
+    ws.receive({ type: "subscribed", site: SITE_A });
+    expect(ops(ws)).toHaveLength(2);
+    ws.serverClose(1011);
+    vi.advanceTimersByTime(1_000);
+    const again = last();
+    again.open();
+    again.receive({ type: "ready", features: ["positions"] });
+    again.receive({ type: "subscribed", site: SITE_A });
+    expect(ops(again)).toEqual([{ op: "positions", site: SITE_A, robots: [R(1)] }]);
+  });
+
+  it("gives each page only its robots' positions, timed by the robot, and never invalidates a query", () => {
+    const ws = liveA();
+    const one: string[] = [];
+    const all: number[] = [];
+    client.positions(SITE_A, [R(1)], (p) => one.push(p.robotId));
+    client.positions(SITE_A, "all", (p) => all.push(p.at));
+    invalidated = [];
+    ws.receive(pose(R(1)));
+    ws.receive(pose(R(2), 1_000));
+    expect(one).toEqual([R(1)]);
+    expect(all).toEqual([
+      Date.parse("2026-12-23T10:00:01.000Z") - 500,
+      Date.parse("2026-12-23T10:00:00.000Z"),
+    ]);
+    expect(invalidated).toEqual([]);
+  });
+
+  it("logs a refusal once per site per connection and keeps the subscribe queue going", () => {
+    client.watch(SITE_B);
+    const ws = liveA();
+    client.positions(SITE_A, [R(1)], () => undefined);
+    ws.receive({ type: "positions-refused", site: SITE_A, reason: "not-subscribed" });
+    ws.receive({ type: "positions-refused", site: SITE_A, reason: "not-subscribed" });
+    expect(logs).toEqual([`live positions refused for site ${SITE_A}`]);
+    // SITE_B's subscribe is still in flight: a refusal is not its answer.
+    ws.receive({ type: "subscribed", site: SITE_B });
+    expect(ws.sent.filter((m) => (m as { op: string }).op === "subscribe")).toHaveLength(2);
+  });
+});

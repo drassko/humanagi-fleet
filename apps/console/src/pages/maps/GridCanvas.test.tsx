@@ -2,14 +2,16 @@
 /**
  * The display grid is painted in the theme's map colours (F-13 drift fix,
  * design system §20.7): the stored codes 0, 100 and 255 become map-free,
- * map-obstacle and map-unknown, and the picture follows the theme.
+ * map-obstacle and map-unknown, and the picture follows the theme. F-14a:
+ * through grid-image.ts and the design system's readMapColours.
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { ThemeProvider } from "../../shell/ThemeProvider";
-import { GridCanvas, mapColours } from "./GridCanvas";
+import { readMapColours } from "@humanagi/design-system";
+import { GridCanvas } from "./GridCanvas";
 
 let root: Root | undefined;
 afterEach(() => {
@@ -53,8 +55,9 @@ for (const theme of ["dark", "light"] as const) {
       await expect
         .element(page.getByRole("img", { name: "Display grid of version 1" }))
         .toBeVisible();
-      const { free, obstacle, unknown } = mapColours();
-      await vi.waitFor(() => expect(pixels()).toEqual([free, obstacle, unknown]));
+      const { free, obstacle, unknown } = readMapColours(document.documentElement);
+      const rgb = (c: number[]) => c.slice(0, 3);
+      await vi.waitFor(() => expect(pixels()).toEqual([rgb(free), rgb(obstacle), rgb(unknown)]));
       // Obstacles stand out from free ground.
       expect(free).not.toEqual(obstacle);
     });

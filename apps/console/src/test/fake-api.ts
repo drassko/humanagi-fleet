@@ -2,6 +2,7 @@
 /**
  * A stubbed API for the F-31 page tests: answers by "METHOD path" (query
  * string ignored), records every call, and answers 404 problem+json otherwise.
+ * A `data:` URL is fetched for real (F-14a: the grid fixtures).
  */
 import { vi } from "vitest";
 
@@ -9,8 +10,11 @@ export type Handler = (body: unknown, url: URL) => { status?: number; body?: unk
 
 export function stubApi(routes: Record<string, Handler>) {
   const calls: { method: string; path: string; body: unknown }[] = [];
+  const realFetch = window.fetch.bind(window);
   const spy = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
     const href = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+    // F-14a: images given as data: URLs (the grid fixtures) are read, not stubbed.
+    if (href.startsWith("data:")) return realFetch(input, init);
     const url = new URL(href, window.location.origin);
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;

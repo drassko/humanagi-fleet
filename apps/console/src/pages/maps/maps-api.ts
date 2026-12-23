@@ -63,9 +63,63 @@ export interface SiteMap {
   versions: MapVersionSummary[];
 }
 
+/** F-14a: from `currentFrom` on, version `number` of Map `mapId` was the site's current version. */
+export interface MapPeriodRow {
+  number: number;
+  mapId: string;
+  currentFrom: string;
+}
+
 export interface MapList {
   currentMapId: string | null;
+  /** F-14a: the site's current periods, oldest first; absent from an api before F-14a. */
+  periods?: MapPeriodRow[];
   maps: SiteMap[];
+}
+
+/** F-14a: why a robot is not drawn on the Map (Technical Plan §8). */
+export type NotOnMapReason =
+  | "no_position_at_site"
+  | "before_first_map"
+  | "not_localized"
+  | "gps"
+  | "replaced_map"
+  | "unknown_version";
+
+/** F-14a: a robot's newest position at the site, placed on the Map asked for. */
+export interface LatestPosition {
+  at: string;
+  frame: "map" | "geo" | "unknown";
+  x: number | null;
+  y: number | null;
+  heading: number | null;
+  confidence: number | null;
+  mapVersion: number;
+  basis: "reported" | "assumed" | null;
+  onMap: boolean;
+  reason?: Exclude<NotOnMapReason, "no_position_at_site">;
+  reasonMapId?: string;
+}
+
+export interface RobotPositions {
+  robotId: string;
+  topSpeedMps: number | null;
+  latest: LatestPosition | null;
+  /** The last hour on the Map: t in seconds after `from`, x and y in m, h in rad. */
+  points: { t: number[]; x: number[]; y: number[]; h: (number | null)[] };
+}
+
+/** F-14a: the positions read, merged across its requests of at most 50 robots. */
+export interface Positions {
+  serverTime: string;
+  from: string;
+  robots: RobotPositions[];
+}
+
+/** F-14a: F-13's route graph of a version, as the live map draws it. */
+export interface RouteGraph {
+  nodes: { id: number; x: number; y: number }[];
+  edges: { a: number; b: number; blind: boolean }[];
 }
 
 export interface MapGrid {
@@ -251,7 +305,54 @@ export async function prepareImport(
   };
 }
 
+/** The most robots one positions read names (the api's limit). */
+export const POSITIONS_BATCH = 50;
+
+/**
+ * F-14a: the positions read for any number of robots, in requests of 50 in
+ * parallel (no fixed robot limit per site, NFR-05). The times of the first
+ * answer are kept; every answer's points count from its own `from`, so the
+ * points are moved onto the first one's.
+ */
+async function positions(siteId: string, mapId: string, robots: string[]): Promise<Positions> {
+  const batches: string[][] = [];
+  for (let i = 0; i < robots.length; i += POSITIONS_BATCH) {
+    batches.push(robots.slice(i, i + POSITIONS_BATCH));
+  }
+  const answers = await Promise.all(
+    batches.map((b) =>
+      call<Positions>(`${base(siteId)}/live-map/positions?mapId=${mapId}&robots=${b.join(",")}`),
+    ),
+  );
+  const first = answers[0];
+  if (first === undefined) {
+    const now = new Date();
+    return {
+      serverTime: now.toISOString(),
+      from: new Date(now.getTime() - 3_600_000).toISOString(),
+      robots: [],
+    };
+  }
+  const from = Date.parse(first.from);
+  return {
+    serverTime: first.serverTime,
+    from: first.from,
+    robots: answers.flatMap((a) => {
+      const shift = Math.round((Date.parse(a.from) - from) / 1000);
+      return shift === 0
+        ? a.robots
+        : a.robots.map((r) => ({
+            ...r,
+            points: { ...r.points, t: r.points.t.map((t) => t + shift) },
+          }));
+    }),
+  };
+}
+
 export const mapsApi = {
+  positions,
+  graph: (siteId: string, number: number) =>
+    call<RouteGraph>(`${base(siteId)}/map-versions/${number}/graph`),
   startImport,
   markUploaded: (siteId: string, importId: string) =>
     call<{ importId: string; state: ImportStateName }>(
@@ -316,4 +417,16 @@ export function mapsRefusalText(err: unknown): string {
     default:
       return baseRefusal(err);
   }
+}
+
+/**
+ * "Map 1", "Map 2", … in the order the site's Maps were created, which is the
+ * order of their first version numbers (numbers count per site and only grow).
+ * F-14a: moved here from MapsPage, for the live map's labels.
+ */
+export function mapLabels(maps: SiteMap[]): Map<string, string> {
+  const first = (m: SiteMap) => Math.min(...m.versions.map((v) => v.number));
+  return new Map(
+    [...maps].sort((a, b) => first(a) - first(b)).map((m, i) => [m.id, `Map ${i + 1}`]),
+  );
 }

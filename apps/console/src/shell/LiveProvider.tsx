@@ -9,6 +9,9 @@
  *   becomes one reload of the fleet query, 250 ms after the last.
  * - Pages say which sites they watch (`useWatchSites`) and read whether
  *   updates are flowing (`useLiveStatus`).
+ * - F-14a: pages ask for live positions (`useLivePositions`) and read the
+ *   server's features (`useLiveFeatures`); a map change or a robot move
+ *   re-reads the site's maps and positions.
  */
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import {
@@ -26,8 +29,10 @@ import {
   LiveClient,
   type ClientLiveEvent,
   type LiveClientOptions,
+  type LivePosition,
   type LiveRegistry,
   type LiveStatus,
+  type PositionRobots,
 } from "./live";
 
 /** What the provider needs of a client; tests pass a fake. */
@@ -35,6 +40,14 @@ export interface LiveClientLike {
   start(): void;
   stop(): void;
   watch(site: string): () => void;
+  /** F-14a: live positions for a site's robots, or all of them; watches the site too. */
+  positions(
+    site: string,
+    robots: PositionRobots,
+    onPose: (position: LivePosition) => void,
+  ): () => void;
+  /** F-14a: the server's features from its `ready`. */
+  features(): string[];
 }
 export type CreateLiveClient = (options: LiveClientOptions) => LiveClientLike;
 
@@ -47,6 +60,20 @@ export const LIVE_DEBOUNCE_MS = 250;
 export const fleetKey = (site: string): QueryKey => ["fleet", site];
 export const fleetRobotKey = (robotId: string): QueryKey => ["fleet-robot", robotId];
 export const robotStateKey = (robotId: string): QueryKey => ["robot-state", robotId];
+/** F-14a: a site's maps (F-13's list), a version's detail, and the positions read per Map. */
+export const mapsKey = (siteId: string): QueryKey => ["maps", siteId];
+export const mapVersionKey = (siteId: string, number: number): QueryKey => [
+  "map-version",
+  siteId,
+  number,
+];
+export const positionsKey = (siteId: string, mapId: string): QueryKey => [
+  "live-map-positions",
+  siteId,
+  mapId,
+];
+/** The prefix of every positions read of a site, whatever its Map. */
+const positionsPrefix = (siteId: string): QueryKey => ["live-map-positions", siteId];
 
 /**
  * Marks a robot's fleet row that no fleet query fills (screen 02's): a site
@@ -69,6 +96,8 @@ export const SITE_RELOAD_KEYS: readonly QueryKey[] = [
   // F-12: the robot page's captures and uploads.
   ["robot-captures"],
   ["robot-uploads"],
+  // F-14a: the positions reads (every site and Map), so a reconnect re-reads them.
+  ["live-map-positions"],
 ];
 
 /**
@@ -122,12 +151,31 @@ export function fleetRegistry(
       if (event.robotId !== undefined) capturesLater(event.robotId);
       return [];
     },
+    // F-14a: the site's current Map or version changed: its maps and positions.
+    "site.maps.changed": (event) => [mapsKey(event.siteId), positionsPrefix(event.siteId)],
+    // F-14a: a robot left or joined the site (sent for both sites).
+    "robot.moved": (event) => [fleetKey(event.siteId), positionsPrefix(event.siteId)],
   };
 }
 
 interface LiveContextValue {
   watch: (site: string) => () => void;
+  positions: (
+    site: string,
+    robots: PositionRobots,
+    onPose: (position: LivePosition) => void,
+  ) => () => void;
   status: LiveStatus;
+  /** Null until the server's first `ready` on this client, and after a close. */
+  features: readonly string[] | null;
+}
+
+/** A page's position request, kept so it can be (re)made on the current client. */
+interface HeldPositions {
+  site: string;
+  robots: PositionRobots;
+  onPose: (position: LivePosition) => void;
+  release?: () => void;
 }
 
 const LiveContext = createContext<LiveContextValue | null>(null);
@@ -167,11 +215,14 @@ export function LiveProvider({
 }) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<LiveStatus>("live");
+  const [features, setFeatures] = useState<readonly string[] | null>(null);
   const client = useRef<LiveClientLike | null>(null);
   // How many pages watch each site, and the client's release for it. Pages'
   // effects run before this provider's, so a watch may come before the client.
   const counts = useRef(new Map<string, number>());
   const releases = useRef(new Map<string, () => void>());
+  // F-14a: position requests, held like watches until the client exists.
+  const held = useRef(new Set<HeldPositions>());
 
   useEffect(() => {
     const debounce = keyedDebounce(LIVE_DEBOUNCE_MS);
@@ -184,17 +235,24 @@ export function LiveProvider({
         (robotId) =>
           debounce.call(`captures:${robotId}`, () => invalidate(queryClient, captureKeys(robotId))),
       ),
-      onStatus: setStatus,
+      onStatus: (s) => {
+        setStatus(s);
+        setFeatures(s === "live" ? c.features() : null);
+      },
       onSiteReload: () => debounce.call("fleet", () => reloadSites(queryClient)),
     });
     client.current = c;
     for (const site of counts.current.keys()) releases.current.set(site, c.watch(site));
+    for (const h of held.current) h.release = c.positions(h.site, h.robots, h.onPose);
     c.start();
-    const held = releases.current;
+    const watches = releases.current;
+    const positionRequests = held.current;
     return () => {
       debounce.clear();
       client.current = null;
-      held.clear();
+      watches.clear();
+      for (const h of positionRequests) delete h.release;
+      setFeatures(null);
       c.stop();
     };
   }, [createClient, queryClient]);
@@ -217,7 +275,24 @@ export function LiveProvider({
     };
   }, []);
 
-  const value = useMemo<LiveContextValue>(() => ({ status, watch }), [status, watch]);
+  const positions = useCallback(
+    (site: string, robots: PositionRobots, onPose: (position: LivePosition) => void) => {
+      const h: HeldPositions = { site, robots, onPose };
+      held.current.add(h);
+      if (client.current !== null) h.release = client.current.positions(site, robots, onPose);
+      return () => {
+        held.current.delete(h);
+        h.release?.();
+        delete h.release;
+      };
+    },
+    [],
+  );
+
+  const value = useMemo<LiveContextValue>(
+    () => ({ status, watch, positions, features }),
+    [status, watch, positions, features],
+  );
   return <LiveContext value={value}>{children}</LiveContext>;
 }
 
@@ -233,6 +308,37 @@ export function useWatchSites(siteIds: readonly string[]): void {
       for (const release of releases) release();
     };
   }, [watch, key]);
+}
+
+/**
+ * F-14a: live positions of a site's robots (a list, or "all") while the calling
+ * page is mounted. `onPose` may change between renders without a new request.
+ */
+export function useLivePositions(
+  siteId: string | undefined,
+  robots: PositionRobots,
+  onPose: (position: LivePosition) => void,
+): void {
+  const live = useContext(LiveContext);
+  const handler = useRef(onPose);
+  useEffect(() => {
+    handler.current = onPose;
+  });
+  const key = robots === "all" ? "all" : [...new Set(robots)].sort().join(",");
+  const positions = live?.positions;
+  useEffect(() => {
+    if (positions === undefined || siteId === undefined || key === "") return;
+    return positions(siteId, key === "all" ? "all" : key.split(","), (p) => handler.current(p));
+  }, [positions, siteId, key]);
+}
+
+/**
+ * F-14a: the server's features ("positions"); null until the server is ready,
+ * and after a close until it is ready again.
+ */
+export function useLiveFeatures(): readonly string[] | null {
+  const live = useContext(LiveContext);
+  return live === null ? null : live.features;
 }
 
 /** "live" while updates flow; "paused" after the socket closed, until it is ready again. */

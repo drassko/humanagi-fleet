@@ -4,7 +4,7 @@
  * refresh both. The command bar (§5) shows for holders of robots.command at
  * the robot's site; Reset opens its confirmation in the error panel (§6).
  * Panels whose data belongs to later items show their empty states (§9); F-11
- * fills the sensor platform panel.
+ * fills the sensor platform panel; F-14a the map panel.
  */
 import {
   Button,
@@ -17,7 +17,7 @@ import {
 } from "@humanagi/design-system";
 import { Link, useParams } from "@tanstack/react-router";
 import { canAtSite } from "@humanagi/shared/access";
-import { Camera, Map as MapIcon, MapPin, OctagonAlert } from "lucide-react";
+import { Camera, MapPin, OctagonAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useLiveStatus, useWatchSites } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
@@ -31,6 +31,7 @@ import { CommandBar, NewStopDialog, useSendCommand, type CommandSender } from ".
 import { ResetConfirmation } from "./ResetConfirmation";
 import { useRobotState, type RobotState } from "./robot-api";
 import { CapturePanel } from "./CapturePanel";
+import { RobotMapPanel } from "./RobotMapPanel";
 import { SensorKitPanel } from "./SensorKitPanel";
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
@@ -247,10 +248,17 @@ export function RobotPage() {
           />
         ) : null}
         <Panel title="Map">
-          <EmptyState
-            icon={MapIcon}
-            title="No map yet"
-            description="The live map arrives with the site's map."
+          <RobotMapPanel
+            siteId={r.siteId}
+            robot={{
+              id: r.id,
+              name: r.name,
+              status: view.status,
+              offline: !view.online,
+              error: r.errorId !== null,
+            }}
+            lastSeenAt={r.lastSeenAt === null ? null : Date.parse(r.lastSeenAt) - row.data.offsetMs}
+            now={now}
           />
         </Panel>
         <Panel title="Points of interest">

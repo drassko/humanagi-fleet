@@ -4,13 +4,20 @@
  * status, deliver an event through the registry, or reload a site, as the
  * real LiveClient would. No socket is opened.
  */
-import type { LiveClientOptions } from "../shell/live";
+import type { LiveClientOptions, LivePosition, PositionRobots } from "../shell/live";
 import type { CreateLiveClient, LiveClientLike } from "../shell/LiveProvider";
 
 export class FakeLiveClient implements LiveClientLike {
   readonly watched = new Map<string, number>();
   started = false;
   stopped = false;
+  /** F-14a: the position requests pages hold, and the features the server announced. */
+  readonly positionRequests = new Set<{
+    site: string;
+    robots: PositionRobots;
+    onPose: (position: LivePosition) => void;
+  }>();
+  private serverFeatures: string[] = [];
 
   constructor(readonly options: LiveClientOptions) {}
 
@@ -27,6 +34,34 @@ export class FakeLiveClient implements LiveClientLike {
       if (n > 0) this.watched.set(site, n);
       else this.watched.delete(site);
     };
+  }
+
+  positions(
+    site: string,
+    robots: PositionRobots,
+    onPose: (position: LivePosition) => void,
+  ): () => void {
+    const request = { site, robots, onPose };
+    this.positionRequests.add(request);
+    const unwatch = this.watch(site);
+    return () => {
+      if (this.positionRequests.delete(request)) unwatch();
+    };
+  }
+  features(): string[] {
+    return [...this.serverFeatures];
+  }
+  /** F-14a: sets the features and reports "live", as a server's ready does. */
+  ready(features: string[]): void {
+    this.serverFeatures = features;
+    this.options.onStatus?.("live");
+  }
+  /** F-14a: delivers a live position to the pages that asked for its robot. */
+  pose(position: LivePosition): void {
+    for (const r of this.positionRequests) {
+      if (r.site !== position.siteId) continue;
+      if (r.robots === "all" || r.robots.includes(position.robotId)) r.onPose(position);
+    }
   }
 
   status(status: "live" | "paused"): void {

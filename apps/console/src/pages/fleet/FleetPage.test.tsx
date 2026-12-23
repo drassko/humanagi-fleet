@@ -136,8 +136,17 @@ for (const theme of ["dark", "light"] as const) {
       ]) {
         expect(page.getByText(text).elements().length, text).toBeGreaterThan(0);
       }
-      expect(page.getByRole("link", { name: "Live map" }).elements()).toHaveLength(0);
       expect(page.getByRole("button", { name: "New mission" }).elements()).toHaveLength(0);
+    });
+
+    it("links to the live map of the site shown, or to the live map with all sites (F-14a)", async () => {
+      routes();
+      renderApp({ path: "/fleet", me: persona("operator"), features: productionFeatures });
+      const link = page.getByRole("main").getByRole("link", { name: "Live map" });
+      await expect.element(link).toHaveAttribute("href", "/live-map");
+      await page.getByRole("combobox", { name: "Site" }).click();
+      await page.getByRole("option", { name: "Plant North (synthetic)" }).click();
+      await expect.element(link).toHaveAttribute("href", `/live-map?site=${SITE_NORTH}`);
     });
 
     it("says when live updates are paused", async () => {

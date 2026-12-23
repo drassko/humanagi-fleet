@@ -1,0 +1,187 @@
+/**
+ * What a page showing a site's live map reads (F-14a Technical Plan §1): the
+ * site's maps and periods, the current version with its grid and route graph
+ * (F-13's reads), the positions read for the robots asked, and live positions,
+ * held in a PoseStore. Used by the live map page (all robots) and the robot
+ * page's panel (one robot).
+ *
+ * Without the "positions" feature (an api older than F-14a) the map is drawn
+ * without robots and nothing about positions is asked (CUJ 6).
+ */
+import { mapOfPosition } from "@humanagi/shared/maps/map-rule";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  mapLabels,
+  mapsApi,
+  type MapList,
+  type MapVersion,
+  type RouteGraph,
+} from "../pages/maps/maps-api";
+import {
+  mapsKey,
+  mapVersionKey,
+  positionsKey,
+  useLiveFeatures,
+  useLivePositions,
+  useLiveStatus,
+  useWatchSites,
+} from "../shell/LiveProvider";
+import { fetchGrid, type GridCodes } from "./grid-image";
+import type { MapGridImage } from "./MapView";
+import { periodsOf, PoseStore, type TrackLatest, type TrackSnapshot } from "./pose-store";
+
+/** "Live", "Connecting…", "Reconnecting…" or the older-api sentence (Technical Plan §8). */
+export type LiveMapStatus = "live" | "connecting" | "reconnecting" | "unavailable";
+
+export interface LiveMap {
+  maps: MapList | undefined;
+  mapsPending: boolean;
+  /** The site's current Map, or null when the site has none. */
+  mapId: string | null;
+  version: MapVersion | undefined;
+  /** "Map 2 · v7". */
+  mapLabel: string | null;
+  labels: Map<string, string>;
+  grid: MapGridImage | null;
+  gridState: "pending" | "ready" | "failed" | "none";
+  graph: RouteGraph | null;
+  tracks: TrackSnapshot;
+  /** Whether this server sends live positions (the "positions" feature). */
+  positionsAvailable: boolean;
+  status: LiveMapStatus;
+  /** The time the current Map first became current, for the re-map notice; null for a site's first Map. */
+  remappedAt: number | null;
+  /** "Map 2 · v7 (reported)" or "(assumed — the robot does not report its map)", for a position on the Map. */
+  placeText: (latest: TrackLatest) => string;
+}
+
+const NO_TRACKS: TrackSnapshot = new Map();
+
+export function useLiveMap(
+  siteId: string | undefined,
+  robots: "all" | readonly string[],
+  robotIds: readonly string[],
+): LiveMap {
+  const features = useLiveFeatures();
+  const liveStatus = useLiveStatus();
+  const positionsAvailable = features?.includes("positions") ?? false;
+  useWatchSites(siteId === undefined ? [] : [siteId]);
+
+  const maps = useQuery({
+    queryKey: mapsKey(siteId ?? ""),
+    queryFn: () => mapsApi.listMaps(siteId ?? ""),
+    enabled: siteId !== undefined,
+  });
+  const mapId = maps.data?.currentMapId ?? null;
+  const current = maps.data?.maps.find((m) => m.id === mapId) ?? null;
+  const number = current?.currentVersion ?? null;
+  const labels = useMemo(() => mapLabels(maps.data?.maps ?? []), [maps.data]);
+  const periods = useMemo(() => periodsOf(maps.data?.periods), [maps.data]);
+
+  const version = useQuery({
+    queryKey: mapVersionKey(siteId ?? "", number ?? 0),
+    queryFn: () => mapsApi.versionDetail(siteId ?? "", number ?? 0),
+    enabled: siteId !== undefined && number !== null,
+    // The grid is derived after an import: poll while it is pending.
+    refetchInterval: (q) => (q.state.data?.grid?.state === "pending" ? 5_000 : false),
+  });
+  const graph = useQuery({
+    queryKey: ["map-graph", siteId ?? "", number ?? 0],
+    queryFn: () => mapsApi.graph(siteId ?? "", number ?? 0),
+    enabled: siteId !== undefined && number !== null,
+    staleTime: Infinity,
+  });
+  const g = version.data?.grid ?? null;
+  // Fetched once per version: the signed link may expire while the page stays open.
+  const codes = useQuery<GridCodes>({
+    queryKey: ["map-grid", siteId ?? "", number ?? 0],
+    queryFn: () => fetchGrid(g?.url ?? ""),
+    enabled: g?.state === "ready" && g.url !== null,
+    staleTime: Infinity,
+    retry: 1,
+  });
+  const grid: MapGridImage | null =
+    codes.data !== undefined &&
+    g !== null &&
+    g.resolutionM !== null &&
+    g.originX !== null &&
+    g.originY !== null
+      ? { codes: codes.data, resolutionM: g.resolutionM, originX: g.originX, originY: g.originY }
+      : null;
+
+  // One store per Map; the periods follow the maps read.
+  const store = useMemo(() => (mapId === null ? null : new PoseStore(mapId, [])), [mapId]);
+  useEffect(() => store?.setPeriods(periods), [store, periods]);
+  const tracks = useSyncExternalStore(
+    store?.subscribe ?? noSubscribe,
+    store?.getSnapshot ?? noTracks,
+  );
+
+  const ids = [...robotIds].sort();
+  const positions = useQuery({
+    queryKey: [...positionsKey(siteId ?? "", mapId ?? ""), ids.join(",")],
+    queryFn: () => mapsApi.positions(siteId ?? "", mapId ?? "", ids),
+    enabled: positionsAvailable && siteId !== undefined && mapId !== null && ids.length > 0,
+  });
+  useEffect(() => {
+    if (positions.data !== undefined) store?.load(positions.data);
+  }, [store, positions.data]);
+  useLivePositions(positionsAvailable && mapId !== null ? siteId : undefined, robots, (p) =>
+    store?.add(p),
+  );
+
+  const remappedAt = useMemo(() => {
+    if (mapId === null) return null;
+    const own = periods.filter((p) => p.mapId === mapId);
+    const first = Math.min(...own.map((p) => p.currentFrom));
+    const earlier = periods.some((p) => p.mapId !== mapId && p.currentFrom <= first);
+    return own.length > 0 && earlier ? first : null;
+  }, [periods, mapId]);
+
+  const mapLabel =
+    mapId === null || number === null ? null : `${labels.get(mapId) ?? "Map"} · v${number}`;
+
+  const placeText = (latest: TrackLatest): string => {
+    const placed = mapOfPosition(periods, { mapVersion: latest.mapVersion, at: latest.at });
+    if ("reason" in placed) return "";
+    const where = `${labels.get(placed.mapId) ?? "Map"} · v${placed.version}`;
+    return placed.basis === "reported"
+      ? `${where} (reported)`
+      : `${where} (assumed — the robot does not report its map)`;
+  };
+
+  return {
+    maps: maps.data,
+    mapsPending: maps.isPending && siteId !== undefined,
+    mapId,
+    version: version.data,
+    mapLabel,
+    labels,
+    grid,
+    gridState:
+      g === null
+        ? "none"
+        : codes.isError
+          ? "failed"
+          : g.state === "ready" && grid === null
+            ? "pending"
+            : g.state,
+    graph: graph.data ?? null,
+    tracks: store === null ? NO_TRACKS : tracks,
+    positionsAvailable,
+    status:
+      liveStatus === "paused"
+        ? "reconnecting"
+        : features === null
+          ? "connecting"
+          : positionsAvailable
+            ? "live"
+            : "unavailable",
+    remappedAt,
+    placeText,
+  };
+}
+
+const noSubscribe = () => () => undefined;
+const noTracks = () => NO_TRACKS;

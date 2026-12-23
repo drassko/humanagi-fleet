@@ -23,6 +23,9 @@ const BROWSER_DEPS = [
   "@tanstack/react-router",
   "@tanstack/react-query",
   "lucide-react",
+  // F-14a: the map view (mocked in most tests, but its import is still resolved).
+  "@deck.gl/core",
+  "@deck.gl/layers",
   "@base-ui/react",
   ...[
     "alert-dialog",

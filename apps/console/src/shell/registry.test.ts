@@ -24,26 +24,33 @@ describe("navFor with the dev preview features", () => {
     return { ids: items.map((i) => i.id), groups: groups.map((g) => [g.label, g.itemIds]) };
   };
 
-  it("shows a tenant admin Fleet, Maps and Sites, then Robots and Users under Admin; no Tenants", () => {
+  it("shows a tenant admin Fleet, the live map, Maps and Sites, then Robots and Users under Admin; no Tenants", () => {
     expect(nav("tenant-admin")).toEqual({
-      ids: ["fleet", "maps", "sites", "robots", "users"],
+      ids: ["fleet", "live-map", "maps", "sites", "robots", "users"],
       groups: [["Admin", ["robots", "users"]]],
     });
   });
 
   it("shows a site manager the same items (site-level capabilities)", () => {
-    expect(nav("site-manager").ids).toEqual(["fleet", "maps", "sites", "robots", "users"]);
+    expect(nav("site-manager").ids).toEqual([
+      "fleet",
+      "live-map",
+      "maps",
+      "sites",
+      "robots",
+      "users",
+    ]);
   });
 
   it("shows the super admin only Tenants", () => {
     expect(nav("super-admin")).toEqual({ ids: ["tenants"], groups: [["Admin", ["tenants"]]] });
   });
 
-  // F-10: every tenant role views the fleet at its sites; F-13: and its maps.
+  // F-10: every tenant role views the fleet at its sites; F-13: and its maps; F-14a: and the live map.
   it.each(["operator", "analyst", "viewer"])(
-    "shows %s only Fleet and Maps, and no Admin heading",
+    "shows %s only Fleet, the live map and Maps, and no Admin heading",
     (id) => {
-      expect(nav(id)).toEqual({ ids: ["fleet", "maps"], groups: [] });
+      expect(nav(id)).toEqual({ ids: ["fleet", "live-map", "maps"], groups: [] });
     },
   );
 

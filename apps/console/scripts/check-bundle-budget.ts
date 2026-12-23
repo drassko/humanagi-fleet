@@ -5,8 +5,12 @@
  *   - first-load JavaScript: the entry chunk and everything it imports
  *     statically, each shared chunk counted once;
  *   - first-load CSS: the CSS of those chunks;
- *   - every lazily loaded chunk on its own (its JavaScript; its CSS against the
- *     CSS limit), against the route limit or its named override.
+ *   - every lazily loaded chunk with the chunks it imports statically that are
+ *     not in the first load, each counted once (F-14a: a library the build
+ *     splits into a chunk of its own, such as deck.gl, is measured with the
+ *     chunk that loads it), less what the chunks that import it lazily have
+ *     already loaded; its CSS against the CSS limit; against the route limit
+ *     or its named override.
  * Font files are excluded. Limits are in bundle-budget.json.
  *
  * Usage: tsx scripts/check-bundle-budget.ts [dist]
@@ -103,16 +107,20 @@ export function measureBuild(
   if (entries.length !== 1) throw new Error(`expected one page entry, found ${entries.length}`);
   const [entryKey] = entries[0] as [string, ManifestChunk];
 
-  // Static imports from the entry; a chunk shared by several imports counts once.
-  const seen = new Set<string>();
-  const visit = (key: string) => {
-    if (seen.has(key)) return;
-    const chunk = manifest[key];
-    if (chunk === undefined) throw new Error(`manifest has no chunk "${key}"`);
-    seen.add(key);
-    for (const next of chunk.imports ?? []) visit(next);
+  // Static imports from a chunk; a chunk shared by several imports counts once.
+  const staticClosure = (from: string, skip: ReadonlySet<string>): Set<string> => {
+    const seen = new Set<string>();
+    const visit = (key: string) => {
+      if (seen.has(key) || skip.has(key)) return;
+      const chunk = manifest[key];
+      if (chunk === undefined) throw new Error(`manifest has no chunk "${key}"`);
+      seen.add(key);
+      for (const next of chunk.imports ?? []) visit(next);
+    };
+    visit(from);
+    return seen;
   };
-  visit(entryKey);
+  const seen = staticClosure(entryKey, new Set());
 
   const firstLoad = [...seen].map((key) => manifest[key] as ManifestChunk);
   const jsFiles = firstLoad.map((chunk) => chunk.file).filter((file) => !FONT.test(file));
@@ -122,10 +130,27 @@ export function measureBuild(
     measure("first-load JavaScript", jsFiles, budget.firstLoadJs, sizeOf),
     measure("first-load CSS", cssFiles, budget.firstLoadCss, sizeOf),
   ];
+  // What is already loaded when a lazy chunk is asked for: the first load, and
+  // what every chunk that imports it lazily has loaded with itself (a library
+  // that loads part of itself with import(), as luma.gl does its GPU adapters).
+  const loadedBefore = (key: string): Set<string> => {
+    const importers = Object.keys(manifest).filter((k) =>
+      (manifest[k]?.dynamicImports ?? []).includes(key),
+    );
+    const closures = importers.map((k) => staticClosure(k, seen));
+    const shared = closures.reduce<Set<string> | null>(
+      (common, c) => (common === null ? c : new Set([...common].filter((k) => c.has(k)))),
+      null,
+    );
+    return new Set([...seen, ...(shared ?? [])]);
+  };
   for (const [key, chunk] of Object.entries(manifest)) {
     if (chunk.isDynamicEntry !== true) continue;
     const limit = budget.overrides[key] ?? budget.routeChunk;
-    results.push(measure(`route chunk ${key}`, [chunk.file], limit, sizeOf));
+    const files = [...staticClosure(key, loadedBefore(key))]
+      .map((k) => (manifest[k] as ManifestChunk).file)
+      .filter((file) => !FONT.test(file));
+    results.push(measure(`route chunk ${key}`, files, limit, sizeOf));
     const css = (chunk.css ?? []).filter((file) => !cssFiles.includes(file));
     if (css.length > 0) results.push(measure(`route CSS ${key}`, css, budget.firstLoadCss, sizeOf));
   }

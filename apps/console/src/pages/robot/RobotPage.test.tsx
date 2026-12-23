@@ -14,7 +14,12 @@ import { stubApi } from "../../test/fake-api";
 import { fakeLive } from "../../test/fake-live";
 import { renderApp, unmountApp } from "../../test/render-app";
 import { FLEET_RESPONSE, FLEET_ROBOTS, SERVER_TIME } from "../fleet/fixtures/synthetic/fleet";
+import { decks, deckLayer } from "../../test/fake-deck";
+import { GRAPH, mapList, positions, VERSION } from "../live-map/fixtures/synthetic/live-map";
 import { ALL_UPLOADED, NO_CAPTURES } from "./fixtures/synthetic/captures";
+
+vi.mock("@deck.gl/core", () => import("../../test/fake-deck").then((m) => m.core));
+vi.mock("@deck.gl/layers", () => import("../../test/fake-deck").then((m) => m.layers));
 
 const persona = (id: string) => {
   const p = personaById(id);
@@ -44,9 +49,19 @@ function stateOf(r: (typeof FLEET_ROBOTS)[number], extra: Record<string, unknown
   };
 }
 
-function routes(name: string, extra: Record<string, unknown> = {}) {
+function routes(
+  name: string,
+  extra: Record<string, unknown> = {},
+  maps: Parameters<typeof stubApi>[0] = {},
+) {
   const r = byName(name);
   return stubApi({
+    // F-14a: the map panel; no map unless a test gives one.
+    [`GET /v1/sites/${r.siteId}/maps`]: () => ({
+      body: { currentMapId: null, periods: [], maps: [] },
+    }),
+    "GET /v1/sites": () => ({ body: { items: [], nextCursor: null } }),
+    ...maps,
     "GET /v1/fleet": (_b, url) => {
       const robotId = url.searchParams.get("robotId");
       const robots = FLEET_ROBOTS.filter((x) => robotId === null || x.id === robotId);
@@ -67,6 +82,7 @@ function routes(name: string, extra: Record<string, unknown> = {}) {
 
 afterEach(() => {
   unmountApp();
+  decks.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -184,4 +200,64 @@ describe("the robot dashboard's 20 s re-read", () => {
     await new Promise((r) => setTimeout(r, 21_000));
     expect(reads()).toBeGreaterThan(first);
   }, 40_000);
+});
+
+// F-14a plan item 43: the map panel's four states. The live map fixture's
+// positions put Q-05 on the Map and Q-01 on the replaced Map.
+describe("the robot page's map panel (F-14a)", () => {
+  const mapRoutes = (siteId: string) => ({
+    [`GET /v1/sites/${siteId}/maps`]: () => ({ body: mapList(48) }),
+    [`GET /v1/sites/${siteId}/map-versions/2`]: () => ({ body: VERSION }),
+    [`GET /v1/sites/${siteId}/map-versions/2/graph`]: () => ({ body: GRAPH }),
+    [`GET /v1/sites/${siteId}/live-map/positions`]: () => ({ body: positions() }),
+  });
+
+  async function open(name: string, features: string[]) {
+    const live = fakeLive();
+    renderApp({
+      path: `/fleet/${byName(name).id}`,
+      me: persona("viewer"),
+      features: productionFeatures,
+      live,
+    });
+    await expect.poll(() => live.clients.length).toBeGreaterThan(0);
+    live.last().ready(features);
+    await expect.element(page.getByRole("heading", { name })).toBeVisible();
+    return live;
+  }
+
+  it("draws the robot with its path, its position, and a link to the live map", async () => {
+    const r = byName("Q-05");
+    routes("Q-05", {}, mapRoutes(r.siteId));
+    const live = await open("Q-05", ["positions"]);
+    await vi.waitFor(() => expect(deckLayer("bodies")?.props.data).toHaveLength(1));
+    expect(deckLayer("paths")?.props.data).toHaveLength(1);
+    await expect.element(page.getByText(/^x 3\.25 m · y -1\.50 m · /)).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Open in live map" }))
+      .toHaveAttribute("href", `/live-map?site=${r.siteId}&robot=${r.id}`);
+    // The panel asks for this robot's positions only.
+    expect([...live.last().positionRequests].map((p) => p.robots)).toEqual([[r.id]]);
+  });
+
+  it("says why a robot is not on the map", async () => {
+    routes("Q-01", {}, mapRoutes(byName("Q-01").siteId));
+    await open("Q-01", ["positions"]);
+    await expect.element(page.getByText("Q-01: On Map 1, replaced")).toBeVisible();
+    await vi.waitFor(() => expect(deckLayer("bodies")?.props.data).toHaveLength(0));
+  });
+
+  it("says the site has no map yet", async () => {
+    routes("Q-05");
+    await open("Q-05", ["positions"]);
+    await expect.element(page.getByText("The live map arrives with the site's map.")).toBeVisible();
+  });
+
+  it("says live positions are not available on an older server", async () => {
+    routes("Q-05", {}, mapRoutes(byName("Q-05").siteId));
+    await open("Q-05", []);
+    await expect
+      .element(page.getByText("Live positions are not available on this server"))
+      .toBeVisible();
+  });
 });

@@ -12,6 +12,9 @@ catalog:
   "@aws-sdk/s3-request-presigner": 3.1194.0
   "@axe-core/playwright": 4.14.1
   "@base-ui/react": 1.9.0
+  # F-14a (F14a-D1): the live map's drawing library.
+  "@deck.gl/core": 9.4.3
+  "@deck.gl/layers": 9.4.3
   "@bufbuild/buf": 1.76.0
   "@bufbuild/protobuf": 2.17.0
   "@eslint/js": 10.0.1

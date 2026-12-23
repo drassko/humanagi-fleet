@@ -13,12 +13,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Download, FileUp, Map as MapIcon } from "lucide-react";
 import { useState } from "react";
+import { mapsKey, mapVersionKey } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
 import { ShellPage } from "../../shell/states/states";
 import { ApiError, peopleApi, refreshOnForbidden, type Site } from "../people-api";
 import { GridCanvas } from "./GridCanvas";
 import { ImportDialog } from "./ImportDialog";
 import {
+  mapLabels,
   mapsApi,
   mapsRefusalText,
   type Finding,
@@ -101,19 +103,19 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
   const [chosen, setChosen] = useState<number | null>(null);
   /** The version just made current, for the reminder that robots keep their files. */
   const [madeCurrent, setMadeCurrent] = useState<number | null>(null);
-  const maps = useQuery({ queryKey: ["maps", site.id], queryFn: () => mapsApi.listMaps(site.id) });
+  const maps = useQuery({ queryKey: mapsKey(site.id), queryFn: () => mapsApi.listMaps(site.id) });
   const current = maps.data?.maps.find((m) => m.id === maps.data?.currentMapId) ?? null;
   const currentNumber = current?.currentVersion ?? null;
   const shown = chosen ?? currentNumber;
   const labels = mapLabels(maps.data?.maps ?? []);
   const version = useQuery({
-    queryKey: ["map-version", site.id, shown],
+    queryKey: mapVersionKey(site.id, shown ?? 0),
     queryFn: () => mapsApi.versionDetail(site.id, shown ?? 0),
     enabled: shown !== null,
     // The grid is derived after the import: poll while it is pending (§2 step 7).
     refetchInterval: (q) => (q.state.data?.grid?.state === "pending" ? 2000 : false),
   });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["maps", site.id] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: mapsKey(site.id) });
 
   const run = async (fn: () => Promise<unknown>) => {
     setFailure(null);
@@ -254,17 +256,6 @@ function Findings({ title, findings }: { title: string; findings: Finding[] }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-/**
- * "Map 1", "Map 2", … in the order the site's Maps were created, which is the
- * order of their first version numbers (numbers count per site and only grow).
- */
-export function mapLabels(maps: SiteMap[]): Map<string, string> {
-  const first = (m: SiteMap) => Math.min(...m.versions.map((v) => v.number));
-  return new Map(
-    [...maps].sort((a, b) => first(a) - first(b)).map((m, i) => [m.id, `Map ${i + 1}`]),
   );
 }
 

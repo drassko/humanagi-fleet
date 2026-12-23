@@ -154,6 +154,14 @@ export function FleetPage() {
             />
           </Field>
         </div>
+        {/* F-14a: the live map of the site shown, or of the person's first site. */}
+        <Link
+          to="/live-map"
+          {...(site === "all" ? {} : { search: { site } })}
+          className="pb-2 text-body text-hf-accent"
+        >
+          Live map
+        </Link>
       </div>
 
       {live === "paused" ? (

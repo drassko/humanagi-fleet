@@ -1,0 +1,601 @@
+/**
+ * The live map's drawing (F-14a Technical Plan §7, §9; plan item 40): deck.gl
+ * with an OrthographicView in map metres, y up. Layers: the display grid
+ * (BitmapLayer), F-13's route graph (LineLayer, blind edges dashed), the
+ * last-hour paths (PathLayer, broken by `pathBreaks`), and the robot markers
+ * (ScatterplotLayer and SolidPolygonLayer, from the design system's
+ * `robotMarker`). Markers are sized in screen pixels, so the polygons are
+ * rebuilt when the zoom changes. Labels, the popover and the zoom buttons are
+ * HTML over the canvas. Loaded only through MapView.lazy.ts.
+ */
+import {
+  Deck,
+  OrthographicView,
+  OrthographicViewport,
+  type OrthographicViewState,
+  type PickingInfo,
+} from "@deck.gl/core";
+import {
+  BitmapLayer,
+  LineLayer,
+  PathLayer,
+  ScatterplotLayer,
+  SolidPolygonLayer,
+} from "@deck.gl/layers";
+import {
+  Button,
+  parseColour,
+  readMapColours,
+  robotMarker,
+  type MapColours,
+  type RobotStatus,
+  type Rgba,
+} from "@humanagi/design-system";
+import { pathBreaks } from "@humanagi/shared/maps/path";
+import { Maximize, Minus, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { RouteGraph } from "../pages/maps/maps-api";
+import { useTheme } from "../shell/ThemeProvider";
+import { downsample, paintGrid, type GridCodes } from "./grid-image";
+import type { Track, TrackSnapshot } from "./pose-store";
+
+/** A robot as the map draws it; its position comes from the tracks. */
+export interface MapRobot {
+  id: string;
+  name: string;
+  status: RobotStatus;
+  /** Drawn hollow and dashed at its last known position. */
+  offline: boolean;
+  /** An extra ring in status-error (also when offline after an error). */
+  error: boolean;
+}
+
+export interface MapGridImage {
+  codes: GridCodes;
+  resolutionM: number;
+  /** The map-frame position of the image's lower-left corner (F-13 §8). */
+  originX: number;
+  originY: number;
+}
+
+export interface MapViewProps {
+  /** The accessible name of the map area. */
+  label: string;
+  /** The display grid, or null while it is pending, failed or absent (a plain background). */
+  grid: MapGridImage | null;
+  graph: RouteGraph | null;
+  tracks: TrackSnapshot;
+  /** The robots to draw (those shown on the map); robots without a position on the Map are skipped. */
+  robots: readonly MapRobot[];
+  selected: string | null;
+  onSelect: (robotId: string | null) => void;
+  /** Shown beside the selected robot. */
+  popover?: ReactNode;
+  /** The robot to centre on when the map opens (`?robot=`). */
+  focus?: string | null;
+  /** For tests: whether WebGL2 exists, and the texture limit. */
+  probe?: () => WebGLProbe;
+}
+
+export interface WebGLProbe {
+  webgl2: boolean;
+  maxTextureSize: number;
+}
+
+/** Whether the device can draw the map, and its largest texture side. */
+export function probeWebGL2(): WebGLProbe {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (gl === null) return { webgl2: false, maxTextureSize: 0 };
+  const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return { webgl2: true, maxTextureSize: max };
+}
+
+/** The map is drawn with a margin of this many pixels around what it fits. */
+const FIT_MARGIN_PX = 32;
+/** Pick radius on touch screens (Technical Plan §7); a mouse picks within 4 px. */
+const TOUCH_PICK_PX = 44;
+const MOUSE_PICK_PX = 4;
+/** One step of the zoom buttons: twice or half the scale. */
+const ZOOM_STEP = 1;
+/** The error ring's pulse, where motion is allowed (CLAUDE.md §20.4). */
+const PULSE_MS = 600;
+const DASH_PX = 0.4;
+
+type Bounds = [number, number, number, number];
+
+/** The view state that fits `bounds` (minX, minY, maxX, maxY) into a box of `width` × `height` px. */
+export function fitView(bounds: Bounds, width: number, height: number): OrthographicViewState {
+  const [minX, minY, maxX, maxY] = bounds;
+  const w = Math.max(maxX - minX, 1);
+  const h = Math.max(maxY - minY, 1);
+  const scale = Math.min(
+    Math.max(width - 2 * FIT_MARGIN_PX, 1) / w,
+    Math.max(height - 2 * FIT_MARGIN_PX, 1) / h,
+  );
+  return { target: [(minX + maxX) / 2, (minY + maxY) / 2, 0], zoom: Math.log2(scale) };
+}
+
+function boundsOf(
+  grid: MapGridImage | null,
+  graph: RouteGraph | null,
+  tracks: TrackSnapshot,
+): Bounds | null {
+  if (grid !== null) {
+    const size = grid.resolutionM * grid.codes.factor;
+    return [
+      grid.originX,
+      grid.originY,
+      grid.originX + grid.codes.width * size,
+      grid.originY + grid.codes.height * size,
+    ];
+  }
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const n of graph?.nodes ?? []) {
+    xs.push(n.x);
+    ys.push(n.y);
+  }
+  for (const t of tracks.values()) {
+    if (t.latest?.onMap === true && t.latest.x !== null && t.latest.y !== null) {
+      xs.push(t.latest.x);
+      ys.push(t.latest.y);
+    }
+  }
+  if (xs.length === 0) return null;
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Where a robot is drawn: its newest position, when it is on the drawn Map. */
+function positionOf(
+  track: Track | undefined,
+): { x: number; y: number; heading: number | null } | null {
+  const l = track?.latest;
+  if (l === null || l === undefined || !l.onMap || l.x === null || l.y === null) return null;
+  return { x: l.x, y: l.y, heading: l.heading };
+}
+
+const withAlpha = (c: Rgba, a: number): Rgba => [c[0], c[1], c[2], a];
+
+function readGraphColour(): Rgba {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue("--border-control");
+  return parseColour(raw) ?? [128, 128, 128, 255];
+}
+
+interface Polygon {
+  polygon: [number, number][];
+  colour: Rgba;
+}
+
+interface Marker {
+  robot: MapRobot;
+  at: { x: number; y: number; heading: number | null };
+  style: ReturnType<typeof robotMarker>;
+}
+interface Ring {
+  at: { x: number; y: number };
+  radius: number;
+  width: number;
+  colour: Rgba;
+}
+interface Edge {
+  from: [number, number];
+  to: [number, number];
+}
+interface PathDatum {
+  id: string;
+  path: [number, number][];
+  colour: Rgba;
+}
+
+/** A ring sector as a polygon, from `a0` to `a1` radians, radii in world units. */
+function arc(
+  x: number,
+  y: number,
+  r0: number,
+  r1: number,
+  a0: number,
+  a1: number,
+): [number, number][] {
+  const steps = 4;
+  const outer: [number, number][] = [];
+  const inner: [number, number][] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    outer.push([x + r1 * Math.cos(a), y + r1 * Math.sin(a)]);
+    inner.push([x + r0 * Math.cos(a), y + r0 * Math.sin(a)]);
+  }
+  return [...outer, ...inner.reverse()];
+}
+
+/** The heading wedge: base inside the circle, tip beyond the rings, in world units. */
+function wedge(
+  x: number,
+  y: number,
+  heading: number,
+  baseR: number,
+  tipR: number,
+  halfWidth: number,
+): [number, number][] {
+  const c = Math.cos(heading);
+  const s = Math.sin(heading);
+  return [
+    [x + c * baseR - s * halfWidth, y + s * baseR + c * halfWidth],
+    [x + c * baseR + s * halfWidth, y + s * baseR - c * halfWidth],
+    [x + c * tipR, y + s * tipR],
+  ];
+}
+
+export function MapView(props: MapViewProps) {
+  const { label, grid, graph, tracks, robots, selected, onSelect, popover, focus } = props;
+  const probe = useMemo(() => (props.probe ?? probeWebGL2)(), [props.probe]);
+  const { theme } = useTheme();
+  const host = useRef<HTMLDivElement>(null);
+  const deck = useRef<Deck<OrthographicView> | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [view, setView] = useState<OrthographicViewState | null>(null);
+  const [pulse, setPulse] = useState(false);
+  const focused = useRef(false);
+
+  const colours: MapColours = useMemo(() => {
+    void theme; // read again on a theme change
+    return readMapColours(document.documentElement);
+  }, [theme]);
+  const graphColour = useMemo(() => {
+    void theme;
+    return readGraphColour();
+  }, [theme]);
+
+  // The grid painted in the theme's colours, within the texture limit.
+  const gridImage = useMemo(() => {
+    if (grid === null || !probe.webgl2) return null;
+    const codes = downsample(grid.codes, probe.maxTextureSize);
+    const canvas = document.createElement("canvas");
+    canvas.width = codes.width;
+    canvas.height = codes.height;
+    canvas
+      .getContext("2d")
+      ?.putImageData(new ImageData(paintGrid(codes, colours), codes.width, codes.height), 0, 0);
+    return { canvas, bounds: boundsOf(grid, null, new Map()) };
+  }, [grid, colours, probe]);
+
+  // The canvas's size follows its box.
+  useEffect(() => {
+    const el = host.current;
+    if (el === null) return;
+    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Fit once something to fit is known, or centre on `focus` when it is drawn.
+  const bounds = boundsOf(grid, graph, tracks);
+  useEffect(() => {
+    if (size === null) return;
+    const target = focus === undefined || focus === null ? null : positionOf(tracks.get(focus));
+    if (target !== null && !focused.current) {
+      focused.current = true;
+      const fitted = bounds === null ? null : fitView(bounds, size.width, size.height);
+      setView({
+        target: [target.x, target.y, 0],
+        zoom: ((fitted?.zoom as number | undefined) ?? 4) + 1,
+      });
+      return;
+    }
+    if (view === null && bounds !== null) setView(fitView(bounds, size.width, size.height));
+  }, [size, bounds, focus, tracks, view]);
+
+  // The error ring pulses unless the person asked for less motion.
+  const anyError = robots.some((r) => r.error || r.status === "error");
+  useEffect(() => {
+    if (!anyError || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setInterval(() => setPulse((p) => !p), PULSE_MS);
+    return () => clearInterval(timer);
+  }, [anyError]);
+
+  // Escape clears the selection.
+  useEffect(() => {
+    if (selected === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onSelect(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selected, onSelect]);
+
+  // deck.gl: one instance for the component's life.
+  const select = useRef(onSelect);
+  useEffect(() => {
+    select.current = onSelect;
+  });
+  useEffect(() => {
+    const parent = host.current;
+    if (!probe.webgl2 || parent === null) return;
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+    const d = new Deck<OrthographicView>({
+      parent,
+      views: new OrthographicView({ id: "map", flipY: false }),
+      controller: { dragRotate: false, doubleClickZoom: true },
+      pickingRadius: coarse ? TOUCH_PICK_PX : MOUSE_PICK_PX,
+      viewState: { target: [0, 0, 0], zoom: 0 },
+      onViewStateChange: ({ viewState }) => {
+        setView(viewState);
+        return viewState;
+      },
+      onClick: (info: PickingInfo<{ id?: string }>) => select.current(info.object?.id ?? null),
+      getCursor: ({ isHovering, isDragging }) =>
+        isDragging ? "grabbing" : isHovering ? "pointer" : "grab",
+      layers: [],
+    });
+    deck.current = d;
+    return () => {
+      deck.current = null;
+      d.finalize();
+    };
+  }, [probe.webgl2]);
+
+  // The layers, rebuilt when the data, the theme, the selection or the zoom change.
+  const zoom = (view?.zoom as number | undefined) ?? 0;
+  const px = 1 / 2 ** zoom; // world units per screen pixel
+  useEffect(() => {
+    const d = deck.current;
+    if (d === null || view === null) return;
+    const drawn = robots
+      .map((r) => ({ robot: r, at: positionOf(tracks.get(r.id)), track: tracks.get(r.id) }))
+      .filter(
+        (
+          r,
+        ): r is { robot: MapRobot; at: NonNullable<ReturnType<typeof positionOf>>; track: Track } =>
+          r.at !== null && r.track !== undefined,
+      );
+    const markers: Marker[] = drawn.map(({ robot, at }) => ({
+      robot,
+      at,
+      style: robotMarker(robot.status, {
+        selected: robot.id === selected,
+        offline: robot.offline,
+        error: robot.error,
+      }),
+    }));
+    const colourOf = (robot: MapRobot): Rgba =>
+      colours.status[robot.offline ? "offline" : robot.status];
+
+    // Paths: one per unbroken run; the selected robot's on top, in accent.
+    const paths: PathDatum[] = [];
+    for (const { robot, track } of drawn) {
+      for (const run of pathBreaks(track.points, track.topSpeedMps)) {
+        if (run.length < 2) continue;
+        paths.push({
+          id: robot.id,
+          path: run.map((p) => [p.x, p.y]),
+          colour: robot.id === selected ? colours.pathSelected : colours.path,
+        });
+      }
+    }
+    paths.sort((a, b) => Number(a.id === selected) - Number(b.id === selected));
+
+    // Graph edges; blind edges as dashes of 0.4 m.
+    const nodes = new Map((graph?.nodes ?? []).map((n) => [n.id, n]));
+    const edges: Edge[] = [];
+    for (const e of graph?.edges ?? []) {
+      const a = nodes.get(e.a);
+      const b = nodes.get(e.b);
+      if (a === undefined || b === undefined) continue;
+      if (!e.blind) {
+        edges.push({ from: [a.x, a.y], to: [b.x, b.y] });
+        continue;
+      }
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const n = Math.max(1, Math.ceil(len / (2 * DASH_PX)));
+      for (let i = 0; i < n; i += 1) {
+        const t0 = (2 * i * DASH_PX) / len;
+        const t1 = Math.min(1, t0 + DASH_PX / len);
+        edges.push({
+          from: [a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0],
+          to: [a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1],
+        });
+      }
+    }
+
+    // Marker polygons in world units: wedge edges (halo), dashed outlines, wedges.
+    const haloPolys: Polygon[] = [];
+    const dashPolys: Polygon[] = [];
+    const wedgePolys: Polygon[] = [];
+    for (const { robot, at, style } of markers) {
+      if (style.wedge !== null && at.heading !== null) {
+        const tip = (style.radius + style.wedge.length) * px;
+        const base = (style.radius - 3) * px;
+        const hw = style.wedge.halfWidth * px;
+        const edge = style.halo.width * px;
+        haloPolys.push({
+          polygon: wedge(at.x, at.y, at.heading, base, tip + edge, hw + edge),
+          colour: colours.free,
+        });
+        wedgePolys.push({
+          polygon: wedge(at.x, at.y, at.heading, base, tip, hw),
+          colour: colourOf(robot),
+        });
+      }
+      if (style.dash !== null) {
+        const r1 = style.radius * px;
+        const r0 = (style.radius - style.outlineWidth) * px;
+        const mid = (style.radius - style.outlineWidth / 2) * px;
+        const period = (style.dash[0] + style.dash[1]) * px;
+        const count = Math.max(4, Math.floor((2 * Math.PI * mid) / period));
+        const step = (2 * Math.PI) / count;
+        const on = step * (style.dash[0] / (style.dash[0] + style.dash[1]));
+        for (let i = 0; i < count; i += 1) {
+          dashPolys.push({
+            polygon: arc(at.x, at.y, r0, r1, i * step, i * step + on),
+            colour: colourOf(robot),
+          });
+        }
+      }
+    }
+
+    const rings: Ring[] = markers.flatMap(({ at, style }) =>
+      style.rings.map((ring) => ({
+        at,
+        radius: ring.radius,
+        width: ring.width,
+        colour:
+          ring.colourVar === "--accent"
+            ? colours.accent
+            : withAlpha(colours.errorRing, ring.pulse && pulse ? 128 : 255),
+      })),
+    );
+
+    const layers = [
+      gridImage !== null && gridImage.bounds !== null
+        ? new BitmapLayer({
+            id: "grid",
+            image: gridImage.canvas,
+            bounds: gridImage.bounds,
+            textureParameters: { minFilter: "nearest", magFilter: "nearest" },
+          })
+        : null,
+      new LineLayer<Edge>({
+        id: "graph",
+        data: edges,
+        getSourcePosition: (e) => e.from,
+        getTargetPosition: (e) => e.to,
+        getColor: withAlpha(graphColour, 160),
+        getWidth: 1,
+        widthUnits: "pixels",
+      }),
+      new PathLayer<PathDatum>({
+        id: "paths",
+        data: paths,
+        getPath: (p) => p.path,
+        getColor: (p) => p.colour,
+        getWidth: 2,
+        widthUnits: "pixels",
+        jointRounded: true,
+        capRounded: true,
+        updateTriggers: { getColor: [selected, colours] },
+      }),
+      // The halo: a map-free disk under each marker, and an edge around its wedge.
+      new SolidPolygonLayer<Polygon>({
+        id: "wedge-halos",
+        data: haloPolys,
+        getPolygon: (p) => p.polygon,
+        getFillColor: (p) => p.colour,
+      }),
+      new ScatterplotLayer<Marker>({
+        id: "halos",
+        data: markers,
+        getPosition: (m) => [m.at.x, m.at.y],
+        getRadius: (m) => m.style.halo.radius,
+        radiusUnits: "pixels",
+        getFillColor: colours.free,
+        updateTriggers: { getRadius: [selected], getFillColor: [colours] },
+      }),
+      new ScatterplotLayer<Marker & { id: string }>({
+        id: "bodies",
+        data: markers.map((m) => ({ ...m, id: m.robot.id })),
+        getPosition: (m) => [m.at.x, m.at.y],
+        getRadius: (m) =>
+          m.style.hollow === null ? m.style.radius : m.style.radius - m.style.outlineWidth / 2,
+        radiusUnits: "pixels",
+        filled: true,
+        stroked: true,
+        getFillColor: (m) => (m.style.hollow === null ? colourOf(m.robot) : [0, 0, 0, 0]),
+        getLineColor: (m) => (m.style.hollow === "solid" ? colourOf(m.robot) : [0, 0, 0, 0]),
+        getLineWidth: (m) => m.style.outlineWidth,
+        lineWidthUnits: "pixels",
+        pickable: true,
+        updateTriggers: { getFillColor: [colours, robots], getLineColor: [colours, robots] },
+      }),
+      new SolidPolygonLayer<Polygon>({
+        id: "dashes",
+        data: dashPolys,
+        getPolygon: (p) => p.polygon,
+        getFillColor: (p) => p.colour,
+      }),
+      new ScatterplotLayer<Ring>({
+        id: "rings",
+        data: rings,
+        getPosition: (r) => [r.at.x, r.at.y],
+        getRadius: (r) => r.radius,
+        radiusUnits: "pixels",
+        filled: false,
+        stroked: true,
+        getLineColor: (r) => r.colour,
+        getLineWidth: (r) => r.width,
+        lineWidthUnits: "pixels",
+        updateTriggers: { getLineColor: [pulse, colours] },
+      }),
+      new SolidPolygonLayer<Polygon>({
+        id: "wedges",
+        data: wedgePolys,
+        getPolygon: (p) => p.polygon,
+        getFillColor: (p) => p.colour,
+      }),
+    ];
+    d.setProps({ layers, viewState: view });
+  }, [view, px, gridImage, graph, graphColour, tracks, robots, selected, colours, pulse]);
+
+  if (!probe.webgl2) {
+    return (
+      <div className="flex min-h-80 items-center justify-center rounded-lg border border-hf-subtle bg-hf-raised p-6">
+        <p role="status" className="text-body text-hf-secondary">
+          This device cannot draw the map (WebGL2 is not available).
+        </p>
+      </div>
+    );
+  }
+
+  // The selected robot's label and popover, placed over its marker.
+  const selectedAt = selected === null ? null : positionOf(tracks.get(selected));
+  const selectedRobot = robots.find((r) => r.id === selected);
+  let screen: [number, number] | null = null;
+  if (selectedAt !== null && view !== null && size !== null) {
+    const viewport = new OrthographicViewport({
+      ...view,
+      width: size.width,
+      height: size.height,
+      flipY: false,
+    });
+    const [sx, sy] = viewport.project([selectedAt.x, selectedAt.y]);
+    if (sx !== undefined && sy !== undefined) screen = [sx, sy];
+  }
+  const fit = () => {
+    if (bounds !== null && size !== null) setView(fitView(bounds, size.width, size.height));
+  };
+  const zoomBy = (step: number) =>
+    setView((v) => (v === null ? v : { ...v, zoom: ((v.zoom as number | undefined) ?? 0) + step }));
+
+  return (
+    <div className="relative min-h-80 flex-1 overflow-hidden rounded-lg border border-hf-subtle bg-hf-map-unknown">
+      <div ref={host} role="img" aria-label={label} className="absolute inset-0" />
+      {screen !== null && selectedRobot !== undefined ? (
+        <div
+          className="pointer-events-none absolute flex flex-col items-start gap-2"
+          style={{ left: screen[0] + 20, top: screen[1] - 12 }}
+        >
+          <span className="rounded-sm bg-hf-overlay px-2 text-small text-hf-primary shadow-hf-overlay">
+            {selectedRobot.name}
+          </span>
+          {popover !== undefined ? <div className="pointer-events-auto">{popover}</div> : null}
+        </div>
+      ) : null}
+      <div className="absolute top-3 right-3 flex flex-col gap-2">
+        <Button
+          variant="secondary"
+          icon={Plus}
+          aria-label="Zoom in"
+          onClick={() => zoomBy(ZOOM_STEP)}
+        />
+        <Button
+          variant="secondary"
+          icon={Minus}
+          aria-label="Zoom out"
+          onClick={() => zoomBy(-ZOOM_STEP)}
+        />
+        <Button variant="secondary" icon={Maximize} aria-label="Fit the map" onClick={fit} />
+      </div>
+    </div>
+  );
+}

@@ -4,7 +4,7 @@ import { productionFeatures } from "./features";
 
 describe("productionFeatures", () => {
   // F-31 registered Sites and Users (CUJ 6); F-39 moved Tenants; F-10 added Fleet first.
-  it("registers Fleet (F-10), Maps (F-13), Sites, Robots (F-07), Users and Tenants, with their ids, paths and capabilities", () => {
+  it("registers Fleet (F-10), the live map (F-14a), Maps (F-13), Sites, Robots (F-07), Users and Tenants, with their ids, paths and capabilities", () => {
     expect(
       productionFeatures.map((f) => ({
         id: f.id,
@@ -14,6 +14,7 @@ describe("productionFeatures", () => {
       })),
     ).toEqual([
       { id: "fleet", path: "/fleet", capability: "fleet.view", nav: "Fleet" },
+      { id: "live-map", path: "/live-map", capability: "fleet.view", nav: "Live map" },
       { id: "maps", path: "/maps", capability: "fleet.view", nav: "Maps" },
       { id: "sites", path: "/sites", capability: "sites.manage", nav: "Sites" },
       { id: "robots", path: "/robots", capability: "robots.manage", nav: "Robots" },
@@ -30,6 +31,12 @@ describe("productionFeatures", () => {
   it("gives Maps each site's maps as its child route (F-13)", () => {
     const maps = productionFeatures.find((f) => f.id === "maps");
     expect(maps?.children?.map((c) => c.path)).toEqual(["/maps/$siteId"]);
+  });
+
+  it("puts the live map second in the main group, with the radar icon (F-14a)", () => {
+    const live = productionFeatures.find((f) => f.id === "live-map");
+    expect(live?.nav).toMatchObject({ group: "main", order: 2 });
+    expect(live?.nav.icon.displayName ?? "").toMatch(/Radar/);
   });
 
   it("leaves no previews", () => {
