@@ -298,6 +298,8 @@ export async function writePresence(
 /** One telemetry sample (F-08 §9): a pose, with the last state's fields carried forward. */
 export interface TelemetryRow {
   robotId: string;
+  /** F-14a: the site the robot was at when the sample was taken (its connection's site). */
+  siteId: string;
   /** When the robot took the pose: receive time minus its age. */
   time: Date;
   frame: "map" | "geo" | "unknown";
@@ -321,10 +323,10 @@ export interface TelemetryRow {
 // (tenant_id, robot_id, time), so only a duplicate sample is ignored.
 const TELEMETRY_SQL = `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m,
     heading_rad, map_version, confidence, latitude_deg, longitude_deg, accuracy_m,
-    battery_percent, activity, link_type, signal_percent)
+    battery_percent, activity, link_type, signal_percent, site_id)
   SELECT $1, * FROM unnest($2::uuid[], $3::timestamptz[], $4::text[], $5::real[], $6::real[],
     $7::real[], $8::bigint[], $9::real[], $10::double precision[], $11::double precision[],
-    $12::real[], $13::smallint[], $14::text[], $15::text[], $16::smallint[])
+    $12::real[], $13::smallint[], $14::text[], $15::text[], $16::smallint[], $17::uuid[])
   ON CONFLICT DO NOTHING`;
 
 /**
@@ -359,6 +361,7 @@ export async function writeTelemetry(
     col((r) => r.activity),
     col((r) => r.linkType),
     col((r) => r.signalPercent),
+    col((r) => r.siteId),
   ];
   try {
     return await core.tx(

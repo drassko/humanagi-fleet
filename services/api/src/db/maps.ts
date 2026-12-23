@@ -286,6 +286,27 @@ export async function listMaps(q: Query, siteId: string): Promise<MapListRow[]> 
   );
 }
 
+/** F-14a: a current period (Technical Plan §6): from `currentFrom` on, version `number` of Map `mapId` is current. */
+export interface SitePeriod {
+  number: number;
+  mapId: string;
+  currentFrom: string;
+}
+
+/** The site's current periods, oldest first (F-14a; reused by the positions read). */
+export async function sitePeriods(q: Query, siteId: string): Promise<SitePeriod[]> {
+  const rows = await q.query<{ number: number; map_id: string; current_from: Date }>(
+    `SELECT number, map_id, current_from FROM app.site_map_periods
+     WHERE site_id = $1 ORDER BY current_from, number`,
+    [siteId],
+  );
+  return rows.map((r) => ({
+    number: r.number,
+    mapId: r.map_id,
+    currentFrom: r.current_from.toISOString(),
+  }));
+}
+
 export interface VersionDetailRow {
   id: string;
   number: number;
@@ -493,6 +514,12 @@ export async function makeCurrent(
   await q.query(
     "UPDATE app.maps SET current_version_id = $2, replaced_by_map_id = NULL, replaced_at = NULL WHERE id = $1",
     [source.map_id, versionId],
+  );
+  // F-14a: the new version is current from now (Technical Plan §6).
+  await q.query(
+    `INSERT INTO app.site_map_periods (tenant_id, site_id, map_id, version_id, number, current_from)
+     SELECT tenant_id, site_id, map_id, id, number, now() FROM app.map_versions WHERE id = $1`,
+    [versionId],
   );
   if (lock.current_map_id !== source.map_id) {
     if (lock.current_map_id !== null) {

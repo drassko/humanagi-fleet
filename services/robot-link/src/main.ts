@@ -29,6 +29,7 @@ import { Repo } from "./repo.js";
 import { LinkServer } from "./server.js";
 import { Stats } from "./stats.js";
 import { SAMPLE_MS, TelemetrySampler } from "./telemetry.js";
+import { liveEventHandler } from "./live-events.js";
 
 export const SERVICE_NAME = "robot-link";
 const STOP_DEADLINE_MS = 8_000;
@@ -103,16 +104,8 @@ async function main(): Promise<void> {
   holder.server = link;
 
   await bus.start();
-  bus.subscribe(
-    (event) => {
-      if (event.type === "robot.certificate.changed") cache.reloadSoon();
-      // api's wake-up (F-08 §7): deliver that robot's queued commands now.
-      if (event.type === "robot.command.queued" && event.robotId) {
-        void commands.wake(event.tenantId, event.robotId);
-      }
-    },
-    () => cache.reloadSoon(),
-  );
+  const live = liveEventHandler({ cache, commands });
+  bus.subscribe(live.onEvent, live.onGap);
   await cache.start();
   const port = await link.listen(config.listenPort);
   commands.start();

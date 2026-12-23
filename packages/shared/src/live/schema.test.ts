@@ -62,6 +62,32 @@ describe("live event schema", () => {
     expect(() => encodeLiveEvent(withoutRobot)).toThrow(LiveEventInvalid);
   });
 
+  it("carries robot.moved with its robot, on the robot channel (F-14a)", () => {
+    const event: LiveEvent = {
+      ...EVENT,
+      type: "robot.moved",
+      robotId: "0b000000-0000-4000-8000-000000000001",
+    };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("robot.moved")).toBe("hf_live_robot");
+    const withoutRobot: LiveEvent = { ...event };
+    delete withoutRobot.robotId;
+    expect(() => encodeLiveEvent(withoutRobot)).toThrow(LiveEventInvalid);
+  });
+
+  it("carries site.maps.changed with its site only, on the site channel (F-14a)", () => {
+    const event: LiveEvent = { ...EVENT, type: "site.maps.changed" };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("site.maps.changed")).toBe("hf_live_site");
+    // The payload app.map_import_commit sends with pg_notify (migration 20261230100000).
+    const fromSql =
+      '{"v": 1, "at": "2026-12-23T10:00:00.123Z", "type": "site.maps.changed", ' +
+      '"siteId": "5a1e0000-0000-4000-8000-000000000001", ' +
+      '"tenantId": "7e000000-0000-4000-8000-000000000001"}';
+    expect(decodeLiveEvent(fromSql)).toEqual({ ...event, at: "2026-12-23T10:00:00.123Z" });
+    expect(parseLiveEventClient(JSON.parse(fromSql))).toMatchObject({ type: "site.maps.changed" });
+  });
+
   it("carries robot.state with its robot, on the robot channel (F-08)", () => {
     const event: LiveEvent = {
       ...EVENT,

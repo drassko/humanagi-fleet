@@ -365,6 +365,13 @@ export function robotRoutes({ bus, now }: RobotRouteOptions) {
               target: { kind: "robot", id: robotId },
               details: { from_site_id: siteId, to_site_id: toSiteId },
             });
+            // F-14a: pages watching either site re-read; robot-link reloads its
+            // cache, so stored positions carry the new site within about a second.
+            const tenantId = tenantOf(request);
+            const at = now().toISOString();
+            for (const s of [siteId, toSiteId]) {
+              await bus.publish({ v: 1, type: "robot.moved", tenantId, siteId: s, robotId, at }, q);
+            }
             return toRobot(await robotAtSite(q, toSiteId, robotId), now());
           });
         } catch (err) {

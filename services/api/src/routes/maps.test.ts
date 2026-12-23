@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { Writable } from "node:stream";
 import { createLogger } from "@humanagi/shared";
 import type { Grant } from "@humanagi/shared/access";
-import { MemoryLiveBus } from "@humanagi/shared/live";
+import { MemoryLiveBus, type LiveEvent } from "@humanagi/shared/live";
 import { encodeLiveEvent } from "@humanagi/shared/live/schema";
 import { MAX_GRAPH_FILE_BYTES } from "@humanagi/shared/maps";
 import type { FastifyInstance } from "fastify";
@@ -60,6 +60,12 @@ interface State {
 
 async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {}) {
   const db = new FakeDb();
+  const bus = new MemoryLiveBus(encodeLiveEvent);
+  const events: LiveEvent[] = [];
+  bus.subscribe(
+    (e) => events.push(e),
+    () => undefined,
+  );
   db.audits = [];
   const state: State = {
     reasons: [],
@@ -86,6 +92,10 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
       if (state.raced) throw Object.assign(new Error("duplicate key"), { code: "23505" });
       state.inserts.push(params);
       return [];
+    }
+    // F-14a: the site's current periods.
+    if (text.includes("FROM app.site_map_periods")) {
+      return [{ number: 1, map_id: CURRENT_MAP, current_from: new Date("2026-12-20T08:00:00Z") }];
     }
     // P5: make-current and the cloud export.
     if (text.includes("FROM app.site_maps WHERE site_id = $1 FOR UPDATE")) {
@@ -222,7 +232,7 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
   app = await buildServer({
     config: { nodeEnv: "production", auth: TEST_AUTH },
     db,
-    live: { bus: new MemoryLiveBus(encodeLiveEvent) },
+    live: { bus },
     logger: createLogger("api", new Writable({ write: (_c, _e, cb) => cb() })),
     now: () => NOW,
     ...(opts.objectStore === false ? {} : { objectStore: OBJECT_STORE }),
@@ -245,7 +255,7 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
       headers: as,
       ...(payload === undefined ? {} : { payload: payload as object }),
     });
-  return { db, state, tenantId, send, viewer };
+  return { db, state, tenantId, send, viewer, events };
 }
 
 function body(graph: Buffer = graphFile("site-c"), pcd: Record<string, unknown> = {}) {
@@ -519,6 +529,7 @@ describe("the map reads", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       currentMapId: CURRENT_MAP,
+      periods: [{ number: 1, mapId: CURRENT_MAP, currentFrom: "2026-12-20T08:00:00.000Z" }],
       maps: [
         {
           id: CURRENT_MAP,
@@ -578,10 +589,15 @@ describe("the map reads", () => {
 
 describe("make-current and the cloud export (P5)", () => {
   it("makes version 1 current again under the next number, copying its rows, audited", async () => {
-    const { db, state, send, viewer } = await start();
+    const { db, state, send, viewer, events, tenantId } = await start();
     const res = await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ number: 3 });
+    // F-14a: the new version's current period, and site.maps.changed on commit.
+    expect(state.copies.length).toBeGreaterThan(0);
+    expect(events).toEqual([
+      expect.objectContaining({ type: "site.maps.changed", tenantId, siteId: SITE }),
+    ]);
     expect(state.copies.map((c) => c.trim())).toEqual([
       "INSERT INTO app.map_versions",
       "INSERT INTO app.route_nodes",

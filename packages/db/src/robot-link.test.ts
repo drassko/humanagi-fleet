@@ -149,12 +149,15 @@ describe("writeTelemetry", () => {
       core,
       TENANT,
       [
-        { robotId: ROBOT, time: new Date(0), frame: "map", xM: 1, yM: 2 },
-        { robotId: ROBOT, time: new Date(1000), frame: "unknown" },
+        { robotId: ROBOT, siteId: SITE, time: new Date(0), frame: "map", xM: 1, yM: 2 },
+        { robotId: ROBOT, siteId: SITE, time: new Date(1000), frame: "unknown" },
       ],
       { requestId: "robot-link:sampler" },
     );
     expect(calls).toHaveLength(1);
+    // F-14a: the site goes in its own column, one array parameter like the rest.
+    expect(calls[0]?.sql[0]).toContain("signal_percent, site_id)");
+    expect(calls[0]?.params[16]).toEqual([SITE, SITE]);
     expect(calls[0]?.options?.auditExempt).toBe("robot telemetry and presence");
     expect(calls[0]?.sql).toHaveLength(1);
     expect(calls[0]?.sql[0]).toContain("ON CONFLICT DO NOTHING");

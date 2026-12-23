@@ -27,11 +27,16 @@ export const LIVE_EVENT_TYPES = [
   "robot.sensors.changed",
   // F-12: a robot's captures, uploads or refusals changed; carries robotId.
   "robot.captures.changed",
+  // F-14a: a robot was moved to another site; published once with the old site
+  // and once with the new; carries robotId.
+  "robot.moved",
+  // F-14a: a site's current Map or version changed (import commit, make-current).
+  "site.maps.changed",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
 /** Event families, one PostgreSQL channel each (F-09, alternative A1). */
-export const LIVE_FAMILIES = ["robot", "mission", "guide", "alarm", "test"] as const;
+export const LIVE_FAMILIES = ["robot", "mission", "guide", "alarm", "site", "test"] as const;
 export type LiveFamily = (typeof LIVE_FAMILIES)[number];
 
 /**
@@ -44,6 +49,8 @@ export const LIVE_CHANNELS: Readonly<Record<LiveFamily | "pose", string>> = Obje
   mission: "hf_live_mission",
   guide: "hf_live_guide",
   alarm: "hf_live_alarm",
+  // F-14a: site-wide events (site.maps.changed).
+  site: "hf_live_site",
   test: "hf_live_test",
   pose: "hf_live_pose",
 });

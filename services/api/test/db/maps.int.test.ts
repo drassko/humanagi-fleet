@@ -9,9 +9,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkPoseGraph, type GraphCheck } from "@humanagi/shared/maps";
+import { decodeLiveEvent } from "@humanagi/shared/live/schema";
 import { createCoreDb, type CoreDb } from "@humanagi/db";
 import type pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDb, type Db } from "../../src/db/index.js";
 import {
   cancelImport,
@@ -192,6 +193,17 @@ async function expectInvariant(site: string | null = null): Promise<void> {
     [site],
   );
   expect(bad).toEqual([]);
+  // F-14a: every version has exactly one current period, starting when it was
+  // created (import and make-current both make the new version current).
+  const unperiodised = await rows(
+    `SELECT v.id FROM app.map_versions v
+     WHERE ($1::uuid IS NULL OR v.site_id = $1)
+       AND (SELECT count(*) FROM app.site_map_periods p
+            WHERE p.version_id = v.id AND p.current_from = v.created_at
+              AND p.number = v.number AND p.map_id = v.map_id) <> 1`,
+    [site],
+  );
+  expect(unperiodised).toEqual([]);
 }
 
 describe("recording an import (§2 step 2)", () => {
@@ -484,6 +496,33 @@ describe("the site checks (§3, app.map_site_checks)", () => {
   });
 });
 
+describe("site.maps.changed (F-14a)", () => {
+  it("is notified on hf_live_site when an import commits, and not when a check refuses it", async () => {
+    const listener = await connect("postgres");
+    const heard: string[] = [];
+    listener.on("notification", (n) => {
+      if (n.channel === "hf_live_site" && n.payload) heard.push(n.payload);
+    });
+    await listener.query("LISTEN hf_live_site");
+    try {
+      await importAndCommit();
+      await vi.waitFor(() => expect(heard).toHaveLength(1));
+      expect(decodeLiveEvent(heard[0] ?? "")).toMatchObject({
+        type: "site.maps.changed",
+        tenantId: A().tenantId,
+        siteId: A().siteIds[0],
+      });
+      // The same cloud and graph again: refused at commit by the site checks.
+      const again = await record();
+      expect(await commit(again.importId, again.mapId)).toBeNull();
+      await new Promise((r) => setTimeout(r, 200));
+      expect(heard).toHaveLength(1);
+    } finally {
+      await listener.end();
+    }
+  });
+});
+
 describe("append-only tables (§4)", () => {
   it("refuses changing a base, a version or its route graph", async () => {
     await importAndCommit();
@@ -492,6 +531,9 @@ describe("append-only tables (§4)", () => {
       "DELETE FROM app.map_versions",
       "UPDATE app.route_nodes SET name = 'x'",
       "DELETE FROM app.route_edges",
+      // F-14a: the current periods.
+      "UPDATE app.site_map_periods SET number = 1",
+      "DELETE FROM app.site_map_periods",
     ]) {
       const err = await expectSqlState(superuser.query(sql), "P0001");
       expect(err.hint, sql).toBe("humanagi:immutable");

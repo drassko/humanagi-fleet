@@ -8520,6 +8520,7 @@
                   "type": "object",
                   "required": [
                     "currentMapId",
+                    "periods",
                     "maps"
                   ],
                   "properties": {
@@ -8533,6 +8534,31 @@
                           "format": "uuid"
                         }
                       ]
+                    },
+                    "periods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "number",
+                          "mapId",
+                          "currentFrom"
+                        ],
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "mapId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "currentFrom": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
                     },
                     "maps": {
                       "type": "array",

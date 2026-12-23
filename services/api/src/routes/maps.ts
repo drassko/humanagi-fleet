@@ -21,6 +21,7 @@ import {
   importState,
   listMaps,
   makeCurrent,
+  sitePeriods,
   markUploaded,
   recordImport,
   siteChecks,
@@ -32,6 +33,7 @@ import {
 import { ProblemError, type ProblemReason } from "../plugins/problem.js";
 import { pgCode } from "../robots/store.js";
 import type { FileSigner } from "../storage/sign.js";
+import type { LiveBus } from "@humanagi/shared/live";
 import {
   CreatedImportSchema,
   CreateMapImportBody,
@@ -54,6 +56,9 @@ export interface MapRouteOptions {
   signer?: FileSigner | undefined;
   /** The largest point cloud a signed upload accepts, in bytes (MAP_MAX_PCD_BYTES). */
   maxPcdBytes: number;
+  /** F-14a: make-current publishes site.maps.changed (ADR-0011 F-14a amendment). */
+  bus: LiveBus;
+  now?: () => Date;
 }
 
 const manage = { name: "maps.manage" as const, level: "site" as const, siteParam: "siteId" };
@@ -115,7 +120,7 @@ function headerOut(h: GraphHeader): Static<typeof GraphHeaderSchema> {
 
 const iso = (value: string | Date): string => new Date(value).toISOString();
 
-export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
+export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: MapRouteOptions) {
   return (app: FastifyInstance) => {
     const r = app.withTypeProvider<TypeBoxTypeProvider>();
 
@@ -357,12 +362,13 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
       },
       async (request) => {
         const { siteId } = request.params;
-        const rows = await request.tenantTx(async (q) => {
+        const { rows, periods } = await request.tenantTx(async (q) => {
           await assertSite(q, siteId);
-          return listMaps(q, siteId);
+          return { rows: await listMaps(q, siteId), periods: await sitePeriods(q, siteId) };
         });
         return {
           currentMapId: rows.find((m) => m.is_current)?.id ?? null,
+          periods,
           maps: rows.map((m) => ({
             id: m.id,
             robotMapId: m.robot_map_id,
@@ -513,7 +519,21 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
       async (request) => {
         const { siteId, number } = request.params;
         const personId = personOf(request);
-        const made = await request.tenantTx((q) => makeCurrent(q, siteId, number, personId));
+        const made = await request.tenantTx(async (q) => {
+          const result = await makeCurrent(q, siteId, number, personId);
+          // F-14a: open pages re-read the site's maps; delivered on commit.
+          await bus.publish(
+            {
+              v: 1,
+              type: "site.maps.changed",
+              tenantId: tenantOf(request),
+              siteId,
+              at: now().toISOString(),
+            },
+            q,
+          );
+          return result;
+        });
         request.log.info(
           {
             event: "maps.version.made_current",

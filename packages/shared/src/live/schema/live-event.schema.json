@@ -8,6 +8,7 @@
     "mission": "hf_live_mission",
     "guide": "hf_live_guide",
     "alarm": "hf_live_alarm",
+    "site": "hf_live_site",
     "test": "hf_live_test",
     "pose": "hf_live_pose"
   },
@@ -54,6 +55,14 @@
         {
           "type": "string",
           "const": "robot.captures.changed"
+        },
+        {
+          "type": "string",
+          "const": "robot.moved"
+        },
+        {
+          "type": "string",
+          "const": "site.maps.changed"
         }
       ]
     },

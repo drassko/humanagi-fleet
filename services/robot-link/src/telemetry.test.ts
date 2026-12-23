@@ -9,6 +9,8 @@ import { poseOf, telemetryRow, TelemetrySampler } from "./telemetry.js";
 // Synthetic IDs and poses (fixture policy: protocol messages, no physics).
 const T1 = "00000000-0000-4000-8000-0000000000a1";
 const T2 = "00000000-0000-4000-8000-0000000000a2";
+const SITE_A = "00000000-0000-4000-8000-0000000000c1";
+const SITE_B = "00000000-0000-4000-8000-0000000000c2";
 const CARRIED: Carried = {
   batteryPercent: 81,
   activity: "inspecting",
@@ -28,6 +30,7 @@ function conn(tenantId: string, robotId: string, pose?: Pose, at = 10_000): Conn
     ready: true,
     isOpen: true,
     identity: { tenantId, robotId },
+    siteId: SITE_A,
     latestPose: pose,
     latestPoseAt: at,
     carried: CARRIED,
@@ -36,9 +39,10 @@ function conn(tenantId: string, robotId: string, pose?: Pose, at = 10_000): Conn
 
 describe("poseOf and telemetryRow", () => {
   it("maps a map-frame pose and samples it when the robot took it", () => {
-    const row = telemetryRow("r1", MAP, 10_000, CARRIED);
+    const row = telemetryRow("r1", SITE_A, MAP, 10_000, CARRIED);
     expect(row).toEqual({
       robotId: "r1",
+      siteId: SITE_A,
       time: new Date(9_800),
       frame: "map",
       xM: 1.5,
@@ -64,7 +68,7 @@ describe("poseOf and telemetryRow", () => {
     });
     expect(poseOf({ unknown: {}, ageMs: 0 })).toEqual({ frame: "unknown" });
     expect(poseOf({ ageMs: 0 })).toEqual({ frame: "unknown" });
-    expect(telemetryRow("r1", { unknown: {}, ageMs: 0 }, 5, CARRIED)).toMatchObject({
+    expect(telemetryRow("r1", SITE_A, { unknown: {}, ageMs: 0 }, 5, CARRIED)).toMatchObject({
       frame: "unknown",
     });
   });
@@ -112,6 +116,17 @@ describe("TelemetrySampler", () => {
     (conns[0] as { latestPoseAt: number }).latestPoseAt = 11_000;
     await s.tick();
     expect(write).toHaveBeenCalledTimes(3);
+  });
+
+  it("writes the connection's site, and the new site after a move (F-14a)", async () => {
+    const c = conn(T1, "r1", MAP);
+    const { s, write } = sampler([c]);
+    await s.tick();
+    expect(write.mock.calls[0]?.[1][0]?.siteId).toBe(SITE_A);
+    (c as { siteId: string }).siteId = SITE_B; // what Connection.moveTo does
+    (c as { latestPoseAt: number }).latestPoseAt = 11_000;
+    await s.tick();
+    expect(write.mock.calls[1]?.[1][0]?.siteId).toBe(SITE_B);
   });
 
   it("skips robots not ready", async () => {

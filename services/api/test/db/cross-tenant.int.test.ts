@@ -69,6 +69,8 @@ const KEY: Record<string, string> = {
   site_maps: "site_id",
   route_nodes: "version_id",
   route_edges: "version_id",
+  // F-14a: a current period, keyed by its version.
+  site_map_periods: "version_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -105,6 +107,8 @@ const MAP_TABLES = [
   "route_edges",
   "map_imports",
   "map_grids",
+  // F-14a: the current periods (append-only).
+  "site_map_periods",
 ];
 
 /**
@@ -148,6 +152,8 @@ const NO_UPDATE = new Set([
   "route_nodes",
   "route_edges",
   "map_grids",
+  // F-14a: append-only.
+  "site_map_periods",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

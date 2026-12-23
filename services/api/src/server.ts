@@ -251,7 +251,12 @@ export async function buildServer({
   await app.register(captureRoutes({ signer: fileLinks }));
   // F-13: map imports, maps and versions.
   await app.register(
-    mapRoutes({ signer: fileLinks, maxPcdBytes: maps.maxPcdBytes ?? DEFAULT_MAP_MAX_PCD_BYTES }),
+    mapRoutes({
+      signer: fileLinks,
+      maxPcdBytes: maps.maxPcdBytes ?? DEFAULT_MAP_MAX_PCD_BYTES,
+      bus,
+      now,
+    }),
   );
   await app.register(
     robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),

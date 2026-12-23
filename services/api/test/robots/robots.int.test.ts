@@ -6,7 +6,7 @@ import { decodeEnrollmentToken, spkiPin } from "@humanagi/robot-identity";
 import { makeTestCa, makeTestCsr, type TestCa } from "@humanagi/robot-identity/testing";
 import { MemoryLiveBus, type LiveEvent } from "@humanagi/shared/live";
 import { encodeLiveEvent } from "@humanagi/shared/live/schema";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROBLEM_TYPES } from "../../src/plugins/problem.js";
 import { robotSigner } from "../../src/robots/signer.js";
 import { usersHarness, type TestTenant, type UsersHarness } from "../users/harness.js";
@@ -289,6 +289,15 @@ describe("robot management", () => {
     expect(await h.audits(t.tenantId, "robots.robot.moved")).toEqual([
       { stage: "done", details: { from_site_id: t.siteIds[0], to_site_id: t.siteIds[1] } },
     ]);
+    // F-14a: robot.moved once for each site, so pages on either site re-read.
+    await vi.waitFor(() =>
+      expect(
+        events.filter((e) => e.type === "robot.moved").map((e) => [e.robotId, e.siteId]),
+      ).toEqual([
+        [robot.id, t.siteIds[0]],
+        [robot.id, t.siteIds[1]],
+      ]),
+    );
   });
 
   it("issues a token only to a tenant admin with a recent second factor; a new one cancels the old", async () => {

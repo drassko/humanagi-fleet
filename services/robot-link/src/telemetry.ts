@@ -58,6 +58,7 @@ export function poseOf(pose: Pose): LivePose {
 /** One telemetry row: sampled when the robot took the pose (receive time minus its age). */
 export function telemetryRow(
   robotId: string,
+  siteId: string,
   pose: Pose,
   receivedAtMs: number,
   carried: Carried,
@@ -76,7 +77,7 @@ export function telemetryRow(
       : p.frame === "geo"
         ? { latitudeDeg: p.lat, longitudeDeg: p.lon, headingRad: p.heading, accuracyM: p.accuracy }
         : {};
-  return { robotId, time, frame: p.frame, ...position, ...carried };
+  return { robotId, siteId, time, frame: p.frame, ...position, ...carried };
 }
 
 export interface SamplerDeps {
@@ -114,7 +115,8 @@ export class TelemetrySampler {
         this.sampled.set(c, c.latestPoseAt);
         const { tenantId, robotId } = c.identity;
         const rows = byTenant.get(tenantId) ?? [];
-        rows.push(telemetryRow(robotId, c.latestPose, c.latestPoseAt, c.carried));
+        // F-14a: the connection's site, which follows a move (robot.moved, reload).
+        rows.push(telemetryRow(robotId, c.siteId, c.latestPose, c.latestPoseAt, c.carried));
         byTenant.set(tenantId, rows);
       }
       await Promise.all(

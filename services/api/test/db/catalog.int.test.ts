@@ -26,7 +26,7 @@ const INGEST_TABLES =
  * F-13 P4): their policy also names humanagi_worker_rw.
  */
 const WORKER_TABLES =
-  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids')";
+  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods')";
 
 /**
  * Tables with a tenant_id that are not tenant tables: app.job_slots, ADR-0051's

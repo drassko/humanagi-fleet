@@ -425,6 +425,12 @@ export const rowBuilders: Record<
           RETURNING id`,
     params: [tenantId],
   }),
+  // F-14a: a current period, keyed by its version.
+  site_map_periods: (seed, tenantId) => ({
+    sql: `INSERT INTO app.site_map_periods (tenant_id, site_id, map_id, version_id, number, current_from)
+          VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), 99, now())`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1]],
+  }),
 };
 
 /** A synthetic import awaiting its upload: $1 tenant, $2 site, $3 created by. */
@@ -494,6 +500,12 @@ export async function seedMaps(superuser: pg.Client, seed: Seeded): Promise<void
       await superuser.query(
         `INSERT INTO app.map_grids (tenant_id, base_id, algo_version) VALUES ($1, $2, 1)`,
         [t.tenantId, baseId],
+      );
+      // F-14a: version 1 is current from its creation.
+      await superuser.query(
+        `INSERT INTO app.site_map_periods (tenant_id, site_id, map_id, version_id, number, current_from)
+         VALUES ($1, $2, $3, $4, 1, now())`,
+        [t.tenantId, site, mapId, versionId],
       );
       await superuser.query(
         `INSERT INTO app.map_imports (id, tenant_id, site_id, map_id, state, pcd_file_name, pcd_size, pcd_sha256,
@@ -594,9 +606,9 @@ export async function seedTelemetry(superuser: pg.Client, seed: Seeded): Promise
   for (const t of [seed.A, seed.B]) {
     await superuser.query(
       `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m, heading_rad,
-         map_version, confidence)
-       VALUES ($1, $2, now(), 'map', 1, 2, 0, 1, 0.9)`,
-      [t.tenantId, t.robotId],
+         map_version, confidence, site_id)
+       VALUES ($1, $2, now(), 'map', 1, 2, 0, 1, 0.9, $3)`,
+      [t.tenantId, t.robotId, t.siteIds[0]],
     );
   }
 }

@@ -60,8 +60,9 @@ beforeEach(async () => {
 // Synthetic samples (fixture policy: protocol values, no physics).
 const T0 = new Date("2026-12-17T10:00:00.000Z");
 const at = (s: number) => new Date(T0.getTime() + s * 1000);
-const mapRow = (robotId: string, s: number): TelemetryRow => ({
+const mapRow = (robotId: string, s: number, siteId = seed.A.siteIds[0]): TelemetryRow => ({
   robotId,
+  siteId,
   time: at(s),
   frame: "map",
   xM: 1.5 + s,
@@ -90,6 +91,7 @@ describe("writeTelemetry (robot-link)", () => {
     const rows = [mapRow(seed.A.robotId, 0), mapRow(seed.A.robotId, 1)];
     rows.push({
       robotId: seed.A.robotId,
+      siteId: seed.A.siteIds[0],
       time: at(2),
       frame: "geo",
       latitudeDeg: 41.9981,
@@ -97,12 +99,30 @@ describe("writeTelemetry (robot-link)", () => {
       headingRad: 0,
       accuracyM: 2.5,
     });
-    rows.push({ robotId: seed.A.robotId, time: at(3), frame: "unknown" });
+    rows.push({
+      robotId: seed.A.robotId,
+      siteId: seed.A.siteIds[0],
+      time: at(3),
+      frame: "unknown",
+    });
     expect(await write(seed.A.tenantId, rows)).toBe(4);
     const read = await readAsApi(seed.A.tenantId);
     expect(read.map((r) => r.frame)).toEqual(["map", "map", "geo", "unknown"]);
     expect(read[0]?.map_version).toBe("4000000000");
     expect(await readAsApi(seed.B.tenantId)).toEqual([]);
+  });
+
+  it("stores the site each sample was taken at (F-14a)", async () => {
+    await write(seed.A.tenantId, [
+      mapRow(seed.A.robotId, 0, seed.A.siteIds[0]),
+      mapRow(seed.A.robotId, 1, seed.A.siteIds[1]),
+    ]);
+    const read = await api.tx(
+      { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: { kind: "system" } },
+      (q) =>
+        q.query<{ site_id: string }>("SELECT site_id FROM app.telemetry_samples ORDER BY time"),
+    );
+    expect(read.map((r) => r.site_id)).toEqual([seed.A.siteIds[0], seed.A.siteIds[1]]);
   });
 
   it("ignores a duplicate (robot, time)", async () => {
@@ -131,7 +151,9 @@ describe("writeTelemetry (robot-link)", () => {
 
   it("refuses a map row without coordinates (the table's CHECKs)", async () => {
     await expectSqlState(
-      write(seed.A.tenantId, [{ robotId: seed.A.robotId, time: at(0), frame: "map" }]),
+      write(seed.A.tenantId, [
+        { robotId: seed.A.robotId, siteId: seed.A.siteIds[0], time: at(0), frame: "map" },
+      ]),
       "23514",
     );
   });

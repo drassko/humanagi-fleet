@@ -110,6 +110,13 @@ export const UploadedSchema = Type.Object(
 export const MapListSchema = Type.Object(
   {
     currentMapId: NullableUuid,
+    // F-14a: from currentFrom on, version `number` of Map `mapId` is current; oldest first.
+    periods: Type.Array(
+      Type.Object(
+        { number: Type.Integer(), mapId: Uuid, currentFrom: Timestamp },
+        { additionalProperties: false },
+      ),
+    ),
     maps: Type.Array(
       Type.Object(
         {
