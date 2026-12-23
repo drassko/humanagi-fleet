@@ -92,6 +92,11 @@ export const MultipleOpen: Story = {
  * chooses it. Without the wait, a slow runner presses Enter on the previous
  * list's first option.
  */
+/**
+ * Types `text` until one option is left, then clicks it. A click, not
+ * ArrowDown and Enter: keys sent while the popup is still opening could be
+ * lost (a CI flake). Choosing by keyboard is the Filter And Choose story's.
+ */
 async function choose(text: string) {
   await userEvent.keyboard(text);
   await waitFor(async () => {
@@ -99,7 +104,7 @@ async function choose(text: string) {
     await expect(options).toHaveLength(1);
     await expect(options[0]?.textContent?.trim().startsWith(text)).toBe(true);
   });
-  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await userEvent.click(screen.getByRole("option"));
 }
 
 export const MultipleWithAll: Story = {

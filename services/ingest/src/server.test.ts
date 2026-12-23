@@ -180,6 +180,7 @@ describe("IngestServer", () => {
     expect(listed).toEqual({ kind: "verified" });
     let release: () => void = () => undefined;
     const paused = new Promise<void>((resolve) => (release = resolve));
+    let revoked = false;
     const sent = sendFile(client(r.port), {
       runId: run,
       fileId: "capture-1",
@@ -189,9 +190,13 @@ describe("IngestServer", () => {
       afterReceived: async () => {
         r.rows = []; // revoked
         r.cache.reloadSoon();
+        revoked = true;
         await paused;
       },
     });
+    // The stream count is also 0 before the server has counted the stream:
+    // wait for the revocation first, then for the server to close the stream.
+    await until(() => revoked, 10_000);
     await until(() => r.server.streamCount() === 0, 10_000);
     release();
     expect(await sent).toMatchObject({ kind: "interrupted", code: status.UNAUTHENTICATED });
