@@ -105,6 +105,17 @@ test("a robot walking site A's graph is drawn on it, live, and the fleet overvie
     await page.waitForTimeout(4_000);
     expect(frames.some((f) => f.includes('"robot.pose"'))).toBe(false);
 
+    // The page's position frames for the walking robot, so a failure below
+    // says whether positions stopped arriving or the page stopped drawing them.
+    const poseFrames: number[] = [];
+    page.on("websocket", (ws) =>
+      ws.on("framereceived", (f) => {
+        const text = String(f.payload);
+        if (text.includes('"robot.pose"') && text.includes(walker.robotId))
+          poseFrames.push(Date.now());
+      }),
+    );
+
     // The live map with the walking robot selected: on the graph, and live.
     await page.goto(`/live-map?site=${walker.siteId}&robot=${walker.robotId}`);
     await expect(page.getByRole("status").getByText("Live", { exact: true })).toBeVisible();
@@ -117,9 +128,21 @@ test("a robot walking site A's graph is drawn on it, live, and the fleet overvie
     expect(distanceToGraph(graph, first[0], first[1])).toBeLessThanOrEqual(0.5);
     // A new position within 5 s (NFR-02): at 0.8 m/s it moves every frame.
     const changedAt = Date.now();
-    await expect
-      .poll(async () => JSON.stringify(await popoverXY(page, walker.name)), { timeout: SCREEN_MS })
-      .not.toBe(JSON.stringify(first));
+    try {
+      await expect
+        .poll(async () => JSON.stringify(await popoverXY(page, walker.name)), {
+          timeout: SCREEN_MS,
+        })
+        .not.toBe(JSON.stringify(first));
+    } catch (err) {
+      const last = poseFrames.at(-1);
+      throw new Error(
+        `the popover kept ${JSON.stringify(first)} for ${SCREEN_MS} ms; the page received ` +
+          `${poseFrames.length} position frames for ${walker.name}, the last ` +
+          `${last === undefined ? "never" : `${Date.now() - last} ms ago`}`,
+        { cause: err },
+      );
+    }
     expect(Date.now() - changedAt).toBeLessThanOrEqual(SCREEN_MS);
     const next = await popoverXY(page, walker.name);
     if (next !== null) expect(distanceToGraph(graph, next[0], next[1])).toBeLessThanOrEqual(0.5);

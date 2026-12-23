@@ -101,14 +101,18 @@ export function useLiveMap(
     staleTime: Infinity,
     retry: 1,
   });
-  const grid: MapGridImage | null =
-    codes.data !== undefined &&
-    g !== null &&
-    g.resolutionM !== null &&
-    g.originX !== null &&
-    g.originY !== null
-      ? { codes: codes.data, resolutionM: g.resolutionM, originX: g.originX, originY: g.originY }
-      : null;
+  // Built only when its values change: a new grid object repaints the whole
+  // grid and uploads it to the GPU again (slow on software WebGL).
+  const resolutionM = g?.resolutionM ?? null;
+  const originX = g?.originX ?? null;
+  const originY = g?.originY ?? null;
+  const grid: MapGridImage | null = useMemo(
+    () =>
+      codes.data !== undefined && resolutionM !== null && originX !== null && originY !== null
+        ? { codes: codes.data, resolutionM, originX, originY }
+        : null,
+    [codes.data, resolutionM, originX, originY],
+  );
 
   // One store per Map; the periods follow the maps read.
   const store = useMemo(() => (mapId === null ? null : new PoseStore(mapId, [])), [mapId]);

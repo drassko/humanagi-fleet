@@ -91,6 +91,9 @@ const GRAPH = {
   edges: [{ a: 0, b: 1, blind: true }],
 };
 
+/** One probe for every render, as the page's default is. */
+const PROBE = () => ({ webgl2: true, maxTextureSize: 4096 });
+
 let root: Root | undefined;
 afterEach(() => {
   root?.unmount();
@@ -116,7 +119,7 @@ function mount(props: Partial<Parameters<typeof MapView>[0]> = {}) {
           robots={ROBOTS}
           selected={null}
           onSelect={onSelect}
-          probe={() => ({ webgl2: true, maxTextureSize: 4096 })}
+          probe={PROBE}
           {...props}
         />
       </ThemeProvider>,
@@ -187,6 +190,32 @@ describe("MapView (F-14a)", () => {
     onClick({ object: { id: R1 } });
     onClick({});
     expect(onSelect.mock.calls).toEqual([[R1], [null]]);
+  });
+
+  it("paints the grid once: a new grid object with the same values keeps the same image", async () => {
+    const codes = { width: 2, height: 1, codes: new Uint8Array([0, 100]), factor: 1 };
+    const grid = () => ({ codes, resolutionM: 0.05, originX: 0, originY: 0 });
+    mount({ grid: grid() });
+    await vi.waitFor(() => expect(layer("grid")).toBeDefined());
+    const image = (layer("grid")?.props as { image?: unknown }).image;
+    act(() => {
+      root?.render(
+        <ThemeProvider>
+          <MapView
+            label="Map of site A"
+            grid={grid()}
+            graph={GRAPH}
+            tracks={TRACKS}
+            robots={ROBOTS}
+            selected={null}
+            onSelect={() => undefined}
+            probe={PROBE}
+          />
+        </ThemeProvider>,
+      );
+    });
+    await vi.waitFor(() => expect(layer("grid")).toBeDefined());
+    expect((layer("grid")?.props as { image?: unknown }).image).toBe(image);
   });
 
   it("ends deck.gl when it unmounts", async () => {

@@ -246,18 +246,37 @@ export function MapView(props: MapViewProps) {
     return readGraphColour();
   }, [theme]);
 
-  // The grid painted in the theme's colours, within the texture limit.
+  // The grid painted in the theme's colours, within the texture limit. Keyed
+  // on the grid's values, not the object: painting and uploading it again on
+  // every render (each position, each clock tick) is slow on software WebGL.
+  const gridCodes = grid?.codes;
+  const gridResolution = grid?.resolutionM;
+  const gridX = grid?.originX;
+  const gridY = grid?.originY;
   const gridImage = useMemo(() => {
-    if (grid === null || !probe.webgl2) return null;
-    const codes = downsample(grid.codes, probe.maxTextureSize);
+    if (
+      gridCodes === undefined ||
+      gridResolution === undefined ||
+      gridX === undefined ||
+      gridY === undefined ||
+      !probe.webgl2
+    )
+      return null;
+    const codes = downsample(gridCodes, probe.maxTextureSize);
     const canvas = document.createElement("canvas");
     canvas.width = codes.width;
     canvas.height = codes.height;
     canvas
       .getContext("2d")
       ?.putImageData(new ImageData(paintGrid(codes, colours), codes.width, codes.height), 0, 0);
-    return { canvas, bounds: boundsOf(grid, null, new Map()) };
-  }, [grid, colours, probe]);
+    const placed = {
+      codes: gridCodes,
+      resolutionM: gridResolution,
+      originX: gridX,
+      originY: gridY,
+    };
+    return { canvas, bounds: boundsOf(placed, null, new Map()) };
+  }, [gridCodes, gridResolution, gridX, gridY, colours, probe]);
 
   // The canvas's size follows its box.
   useEffect(() => {
