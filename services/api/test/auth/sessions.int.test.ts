@@ -703,6 +703,13 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    // F-14a: the positions read asks for a Map the matrix site does not have (404).
+    "GET /v1/sites/:siteId/live-map/positions": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
     "GET /v1/sites/:siteId/maps": {
       ...signedIn(403),
       tenantAdmin: 200,
@@ -902,7 +909,10 @@ describe("the permission matrix (§14)", () => {
           method === "DELETE" && url.startsWith("/v1/sites/")
             ? grantOf("operator")
             : grantOf("analyst"),
-        );
+        ) +
+      (url.endsWith("/live-map/positions")
+        ? `?mapId=${MATRIX_IMPORT}&robots=${matrixRobot.robotId}`
+        : "");
     cookies.otherSiteManager.cookie = await sessionCookie(
       deps(),
       await member({ ...t, siteId: otherSite }, "site_manager"),

@@ -399,7 +399,11 @@ export async function serverTime(q: Query): Promise<Date> {
 export interface RobotStateRow extends PresenceV2Row {
   online: boolean;
   error_message: string | null;
-  /** The latest telemetry sample (F-08 build phase 4); null when there is none. */
+  /**
+   * The latest telemetry sample recorded at this site (F-08 build phase 4;
+   * F-14a §3: samples from another site, or from before F-14a, are never
+   * returned); null when there is none.
+   */
   pose_at: Date | null;
   frame: "map" | "geo" | "unknown" | null;
   x_m: number | null;
@@ -434,7 +438,7 @@ export async function robotState(
        SELECT s.time, s.frame, s.x_m, s.y_m, s.heading_rad, s.map_version, s.confidence,
          s.latitude_deg, s.longitude_deg, s.accuracy_m
        FROM app.telemetry_samples s
-       WHERE s.tenant_id = r.tenant_id AND s.robot_id = r.id
+       WHERE s.tenant_id = r.tenant_id AND s.robot_id = r.id AND s.site_id = $2
        ORDER BY s.time DESC LIMIT 1
      ) t ON true
      WHERE r.id = $1 AND r.site_id = $2`,

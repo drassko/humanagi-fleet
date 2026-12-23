@@ -5,6 +5,7 @@
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db, type Query, type TxOptions } from "../../src/db/index.js";
+import { positionPoints, positionRobots } from "../../src/db/live-map.js";
 import {
   newRequestId,
   resetTenantTables,
@@ -318,6 +319,37 @@ describe("constraints under tenant A's context", () => {
 
 // The tenant audit tables (F-05): append-only, written only through
 // app.audit_append, identified by (tenant_id, seq); the head table is unreadable.
+// F-14a plan item 31: the positions read's queries, on seeds whose samples
+// carry their site. B's robots and B's site return nothing under A.
+describe("the positions read under tenant A's context", () => {
+  const hour = () => {
+    const to = new Date(Date.now() + 60_000);
+    return [new Date(to.getTime() - 2 * 3_600_000), to] as const;
+  };
+
+  it("returns A's robot and its samples at A's site", async () => {
+    const [from, to] = hour();
+    const out = await underA(async (q) => ({
+      robots: await positionRobots(q, seed.A.siteIds[0], [seed.A.robotId]),
+      points: await positionPoints(q, seed.A.siteIds[0], [seed.A.robotId], from, to),
+    }));
+    expect(out.robots.map((r) => r.robot_id)).toEqual([seed.A.robotId]);
+    expect(out.robots[0]?.at).not.toBeNull();
+    expect(out.points).toHaveLength(1);
+  });
+
+  it("returns nothing for B's robot, at B's site or at A's", async () => {
+    const [from, to] = hour();
+    for (const site of [seed.B.siteIds[0], seed.A.siteIds[0]]) {
+      const out = await underA(async (q) => ({
+        robots: await positionRobots(q, site, [seed.B.robotId]),
+        points: await positionPoints(q, site, [seed.B.robotId], from, to),
+      }));
+      expect(out).toEqual({ robots: [], points: [] });
+    }
+  });
+});
+
 describe("audit tables under tenant A's context", () => {
   const appendUnderA = () =>
     underA(

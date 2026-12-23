@@ -571,10 +571,10 @@ describe("the state read", () => {
       ["2026-12-17T10:00:01Z", 2.5],
     ] as const) {
       await h.superuser.query(
-        `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m, heading_rad,
-           map_version, confidence)
-         VALUES ($1, $2, $3, 'map', $4, -2, 0.5, 3, 0.75)`,
-        [t.tenantId, robotId, time, x],
+        `INSERT INTO app.telemetry_samples (tenant_id, robot_id, site_id, time, frame, x_m, y_m,
+           heading_rad, map_version, confidence)
+         VALUES ($1, $2, $4, $3, 'map', $5, -2, 0.5, 3, 0.75)`,
+        [t.tenantId, robotId, time, t.siteIds[0], x],
       );
     }
     const res = await h.inject({
@@ -596,6 +596,41 @@ describe("the state read", () => {
         mapVersion: 3,
         confidence: 0.75,
       },
+    });
+  });
+
+  // F-14a CUJ 5: a robot moved S → T. Its samples recorded at S are never
+  // shown at T, to a person limited to T; rows from before F-14a (no site) neither.
+  it("returns only samples recorded at the site asked for (F-14a §3)", async () => {
+    const a = await admin();
+    const robotId = (await register(a.headers)).json<{ id: string }>().id;
+    const sample = (siteId: string | null, time: string, x: number) =>
+      h.superuser.query(
+        `INSERT INTO app.telemetry_samples (tenant_id, robot_id, site_id, time, frame, x_m, y_m)
+         VALUES ($1, $2, $3, $4, 'map', $5, 0)`,
+        [t.tenantId, robotId, siteId, time, x],
+      );
+    await sample(t.siteIds[0], "2026-12-17T10:00:00Z", 1);
+    await sample(null, "2026-12-17T10:00:05Z", 9);
+    const moved = await h.inject({
+      method: "POST",
+      url: `/v1/sites/${t.siteIds[0]}/robots/${robotId}/move`,
+      headers: a.headers,
+      payload: { toSiteId: t.siteIds[1] },
+    });
+    expect(moved.statusCode).toBe(200);
+    const atT = await h.member(t, "viewer", { siteId: t.siteIds[1] });
+    const asT = await h.headers(t, atT.personId);
+    const state = () =>
+      h.inject({
+        method: "GET",
+        url: `/v1/sites/${t.siteIds[1]}/robots/${robotId}/state`,
+        headers: asT,
+      });
+    expect((await state()).json()).toMatchObject({ pose: null });
+    await sample(t.siteIds[1], "2026-12-17T09:00:00Z", 4);
+    expect((await state()).json()).toMatchObject({
+      pose: { at: "2026-12-17T09:00:00.000Z", x: 4 },
     });
   });
 });

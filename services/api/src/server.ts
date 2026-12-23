@@ -44,6 +44,7 @@ import { sensorKitRoutes } from "./routes/sensor-kits.js";
 import { fleetRoutes } from "./routes/fleet.js";
 import { captureRoutes } from "./routes/captures.js";
 import { mapRoutes } from "./routes/maps.js";
+import { liveMapRoutes } from "./routes/live-map.js";
 import { fileSigner, type ObjectStoreConfig } from "./storage/sign.js";
 import type { SignerOrMissing } from "./robots/signer.js";
 import { LiveHub } from "./live/hub.js";
@@ -258,6 +259,8 @@ export async function buildServer({
       now,
     }),
   );
+  // F-14a: the live map's positions read.
+  await app.register(liveMapRoutes());
   await app.register(
     robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),
   );

@@ -258,6 +258,13 @@ export const PROBLEM_TYPES = {
     title: "Already the current version",
     status: 409,
   },
+  // F-14a (Technical Plan §5): the positions read.
+  "too-many-robots": {
+    type: "urn:humanagi:problem:too-many-robots",
+    title: "Too many robots",
+    status: 400,
+  },
+  "unknown-map": { type: "urn:humanagi:problem:unknown-map", title: "Unknown map", status: 404 },
 } as const;
 
 export type ProblemSlug = keyof typeof PROBLEM_TYPES;
