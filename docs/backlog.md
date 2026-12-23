@@ -48,7 +48,7 @@ Depends on: nothing. Inputs: none.
 
 ### F-01 Design system package — Full — done
 Implements: CLAUDE.md §20; `docs/design-system/`; screens in `docs/screens/`; D-07.
-**Scope (RFC `docs/designs/RFC-m1-identity-tenancy.md`, 2026-12-13):** F-01 delivers the foundations and only the components the M0 and M1 screens use (shell, login landing, sites, users and invitations, tenant creation). Robot, alarm and map components are built by the items that first use them (F-10, F-12, F-14, F-18, F-22), under the contribution contract below.
+**Scope (RFC `docs/designs/RFC-m1-identity-tenancy.md`, 2026-12-13):** F-01 delivers the foundations and only the components the M0 and M1 screens use (shell, login landing, sites, users and invitations, tenant creation). Robot, alarm and map components are built by the items that first use them (F-10, F-12, F-14a, F-18, F-22), under the contribution contract below.
 **The design must decide:** the exact component list for M0/M1 and its props, validated against composition stories of the M1 screens; the self-hosted font source for Roboto and Roboto Mono and how it is pinned; the pinned Lucide version; the contrast-check tool; the CSS lint tool for the no-hex rule.
 Depends on: F-00. Inputs: 10 (not blocking: working name until it arrives).
 - `packages/design-system` exports `tokens.css` built from `docs/design-system/tokens.css` (not a hand-made copy; dark default, light via `data-theme`), Roboto/Roboto Mono self-hosted, and the React components the M0/M1 screens use. Expected at least: Button, Field (text, select, multi-select, checkbox), DataTable with cursor pagination, Tabs, SideNav (collapsible), TopBar with avatar menu, Dialog and ConfirmDialog, Tooltip, inline Notice for API errors (with request ID), EmptyState, a shown-once secret field with Copy, a neutral Tag for account states (invited, active, suspended, expired) that uses no `status-*` or `sev-*` token (rule 22), and StatusChip and SeverityBadge as the only sanctioned use of the reserved status and severity colours (CLAUDE.md §20.4).
@@ -180,7 +180,7 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 - Reconnect storms (50 simulated robots reconnecting at once) handled without errors.
 - A test proves the correlation ID of a command request reaches `robot-link`'s logs for that command.
 - Commands are audited with `runOutsideEffect` (F-05 design, Technical Plan §6): a `requested` row before the command is sent, and the robot's answer correlated to it; a reviewed migration (`-- audit-reviewed:` marker) widens the audit `stage` CHECK with `accepted`, `rejected` and `completed`.
-- Telemetry (pose, battery, activity, link type) stored in the `TelemetrySample` hypertable at 1 Hz for trail replay (F-14).
+- Telemetry (pose, battery, activity, link type) stored in the `TelemetrySample` hypertable at 1 Hz for trail replay (F-14b).
 - Internal TLS (ADR-0030) for `robot-link`: serves TLS 1.3 on every internal port; its PostgreSQL client uses `verify-full`, verifying the internal CA; `deploy/compose/scripts/check-isolation.sh` is extended to probe its ports. The object-storage part does not apply: `robot-link` stores no files and has no object-storage client (F-08 design, Non-Goals).
 - The protocol freeze tag `robot-proto-v1-frozen` is F-42's, not F-08's: F-08 makes no connection to a non-dev install, because that needs F-29 and field robots arrive with F-42 (ADR-0041; F-08 design, Non-Goals).
 
@@ -189,14 +189,14 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 ### F-10 Fleet overview and robot dashboard — Full — done
 Implements: UC-01, UC-02 (partly), UC-04 (partly), UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16, D-38. Design: [`docs/designs/F-10-fleet-dashboard.md`](designs/F-10-fleet-dashboard.md).
 Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
-**Stub until F-11/F-12/F-14/F-15/F-18/F-20/F-22:** the panels those items own show empty states (design, Technical Plan §9); mission progress is the robot's own waypoint progress. The command bar offers End mission, Stop and Reset; Pause, Resume and Skip POI are hidden until F-18. Each owner fills in its part of these screens as an acceptance criterion.
+**Stub until F-11/F-12/F-14a/F-15/F-18/F-20/F-22:** the panels those items own show empty states (design, Technical Plan §9); mission progress is the robot's own waypoint progress. The command bar offers End mission, Stop and Reset; Pause, Resume and Skip POI are hidden until F-18. Each owner fills in its part of these screens as an acceptance criterion.
 - Fleet grid of RobotCards sorted by attention; KPI tiles; open alarms panel; upcoming missions.
 - Robot dashboard with mission progress, telemetry, latest captures and command bar (End mission, Reset, StopButton with mandatory hint and press-and-hold; Pause, Resume and Skip POI from F-18).
 - If a stop request expired unconfirmed and the robot reconnects still active, the operator is prompted to send a new stop (a new command and ID) (ADR-0041).
 - Recovery from critical error requires "area confirmed safe" and writes an audit entry.
 - Wires the console's live client (F-09); the Robots page (F-07) refreshes on `robot.certificate.changed`.
 - Robot status reaches screen 01 and screen 02 within 5 s of the robot sending it (NFR-02), measured end to end on the real stack with 50 dev-fleet robots.
-- `api` does not listen for `robot.pose` until F-14.
+- `api` does not listen for `robot.pose` until F-14a.
 - A Stop request answered with 503 (its audit row could not be written, F-05) shows "Stop request not sent" with the E-stop hint, and can be retried.
 - A person reviews both themes against `docs/screens/01-*` and `02-*` (layout, order, components and tokens; sample robots and values are illustrative) and records the review in the PR.
 - Adds RobotCard, KpiTile, Telemetry and StopButton to `packages/design-system` under F-01's contribution contract; decides what RobotCard shows while robot images await Unitree permission (input 11).
@@ -261,17 +261,25 @@ Depends on: F-03, F-12, F-20a (from P4). Inputs: 4 (LiDAR height, to confirm), 5
 - A display-only grid, with ground seeded from the route graph; byte-exact export of the uploaded files for a manual copy onto the robot.
 - Fixtures: reduced copies of sample sites A and C (owner's consent, 2026-12-21), under `packages/shared/fixtures/maps/`. Tests never read the git-ignored `sample_maps/`.
 
-### F-14 Live map — Full — approved
-Implements: UC-07; position rates; screen 03; D-11, D-19. Design: [`docs/designs/F-14a-live-map.md`](designs/F-14a-live-map.md) (F-14a; the split into F-14a and F-14b is plan step P1).
-Depends on: F-09, F-13. Inputs: 5.
-**Stub until F-15/F-17:** POI, zone and route layers render from seed fixtures in the dev database; F-15 and F-17 switch them to real data.
-- 2D occupancy view with robots (status markers, heading), routes, POIs, zones; offline robots at last pose, dashed; 1 Hz trail replay.
-- Table equivalents for robots, POIs and alarms.
-- Adds MapMarkers to `packages/design-system` under F-01's contribution contract.
+### F-14a Live map — Full — building
+Implements: UC-07; position rates; screen 03; D-11, D-19. Design: [`docs/designs/F-14a-live-map.md`](designs/F-14a-live-map.md) (approved 2026-12-23; F-14 was split into F-14a and F-14b by this design).
+Depends on: F-09, F-10, F-13. Inputs: 5.
+- A live map page per site (`/live-map`, nav order 2): F-13's display grid and route graph, robot markers (MapMarkers), a "Robots on this map" list that is the table equivalent and the robot filter, a "Not on this map" group with the reason, and a popover with "Open robot"; no commands on the map.
+- Positions reach the browser only on pages that ask for them (`positions` messages; `features` in `ready`), at the install's rate; slow sockets skip positions and are never closed for them; restores `api`'s position channel (F-10 stopped `api` listening for `robot.pose`).
+- A last-hour path per robot, broken at a gap over 30 s or a jump faster than the robot can move.
+- Stored positions record their site; every read of stored positions, F-10's robot state read included, returns only positions recorded at the site asked for (same-tenant cross-site test).
+- One shared function decides which Map a position belongs to: the version the robot reports, otherwise the Map current at that time (`app.site_map_periods`); `site.maps.changed` and `robot.moved` keep open pages and robot-link up to date.
 - Replaces F-10's empty state for the robot dashboard's map panel and shows the fleet overview's Live map action.
-- Subscribes to positions per page; restores `api`'s position channel (F-10 stopped `api` listening for `robot.pose`).
-- The base layer is F-13's display grid (`GET …/map-versions/{n}` with its signed grid link) and the route graph (`GET …/map-versions/{n}/graph`); the legacy screenshots in `sample_maps/map_images/` show the target look.
-- The dev fleet (F-43) moves its simulated robots along a fixture's pose graph (`packages/shared/fixtures/maps/`; the simulator's made-up `graph_id` goes) (positions from node poses, interpolated per edge), so the live map shows realistic paths without a robot.
+- Adds MapMarkers to `packages/design-system` under F-01's contribution contract; deck.gl with a budget override (ADR-0007).
+- The dev fleet (F-43) moves its simulated robots along fixture site A's pose graph once that map is imported on the dev site (the simulator's made-up `graph_id` goes).
+- POI, zone, route and alarm layers come with F-15 and F-17; no seed data is invented for them.
+
+### F-14b Position history — Full — todo
+Implements: Maps, localization and live position (the 1 Hz trail stored for replay); screen 03 (history).
+Depends on: F-14a. Inputs: 5.
+- A Live/History switch on the live map page, and history from the robot page (that robot only) or the site map (all robots, with the filter).
+- A chosen past period with thinned paths and a time slider that places every selected robot at a moment; periods crossing a re-map; sharable links.
+- Uses F-14a's positions read, site column and `app.site_map_periods`.
 
 ### F-15 Map editor — Full — todo
 Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
@@ -280,7 +288,8 @@ Depends on: F-05, F-08, F-13. Inputs: 5, 9.
 - Validation (errors block, warnings don't); draft → publish → compare → roll back; audited.
 - Signed map bundle compiled and pushed to robots; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027).
 - Temporary closures apply immediately and expire.
-- Live map (F-14) POI and zone layers read real map data instead of seed fixtures.
+- Live map (F-14a) gains the POI and zone layers from real map data.
+- Publishing inserts a row into `app.site_map_periods` when it changes the current version (F-14a Technical Plan §6).
 - Replaces F-10's empty state for the robot dashboard's points of interest panel.
 - From F-13: the legacy pose graph is already imported as the route graph (`route_nodes`, `route_edges`); named nodes become POI candidates, which a person confirms. F-15 adds:
   - the graph diff for robot-side edits (re-importing a robot's changed graph as a diff a person accepts);
@@ -307,7 +316,7 @@ Depends on: F-15, F-16. Inputs: 9.
 - Auto-plan, via-points, reorder, lock legs, approach heading, stop/pass-through, corridor width; partial re-plan on edit; undo/redo; version compare.
 - Route validation; publish route version; dispatch now or schedule.
 - A person reviews both themes against `docs/screens/04-*` and records the review in the PR.
-- Live map (F-14) route layer reads real route versions instead of seed fixtures.
+- Live map (F-14a) gains the route layer.
 
 ### F-18 Mission dispatch and execution — Full — todo
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24.
@@ -330,7 +339,7 @@ Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
-Depends on: F-14, F-18. Inputs: 1, 3.
+Depends on: F-14a, F-18. Inputs: 1, 3.
 - The deviation policy (wait time, detour limit, approval areas, offline behaviour) and local revisions `rN.Lk` are defined in the contract and applied by the simulated robot; the real edge agent applies them in F-36.
 - `RouteDeviation` reported online and queued offline (≤ 1 min after reconnect); stale platform patches rejected with current revision and position.
 - Console shows deviations on the live map and mission report; site manager accepts or dismisses closure/map-change proposals.
@@ -522,6 +531,7 @@ Depends on: F-11, F-34. Inputs: 6, 7, 13.
 Implements: Robot edge agent (config and update client); Map editor (sync to robots); NFR-21; D-23; ADR-0027.
 Depends on: F-15, F-33. Inputs: 13.
 - Receives, verifies and loads map bundles on the config path (body fields 30–39, ADR-0041) and acknowledges them; reports the loaded map version.
+- Positions carry the loaded map version (`map_version`), so the live map uses the reported map (F-14a Technical Plan §6).
 - Pulls descriptors and driver images; reports versions of agent, drivers, descriptors and map.
 - Accepts signing-key rotation messages (ADR-0027).
 

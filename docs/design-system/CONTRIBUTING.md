@@ -47,6 +47,7 @@ Status and severity colours (rule 22) appear in TypeScript only in `src/reserved
 | `stopAction`: 2 px status-error border, 14 % tint, icon, hold fill | StopButton | CLAUDE.md §20.6; [StopButton.md](components/StopButton.md) |
 | `kpiBadDelta`: sev-alarm text | KpiTile | CLAUDE.md §20.6; [KpiTile.md](components/KpiTile.md) |
 | `robotAlert[tone]`: 12 % sev-critical or sev-warning tint, severity icon | RobotCard alert line | [RobotCard.md](components/RobotCard.md) (F-10) |
+| `mapMarkerTone[status]`: the robot marker's `status-*` fill, as a `fill-hf-status-*` class the map view resolves to a colour | MapMarkers, live map (deck.gl), MapMarkerSwatch | CLAUDE.md §20.7; [MapMarkers.md](components/MapMarkers.md) (F-14a) |
 
 A new entry needs its guideline line first. The review question for that PR is whether the entry belongs.
 

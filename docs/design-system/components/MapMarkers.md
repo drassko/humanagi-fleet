@@ -7,3 +7,20 @@ The symbols drawn on the 2D occupancy map and the 3D point cloud: robots, route,
 - **POI**: 12px diamond, filled with the latest `sev-*` result, grey outline when pending.
 - **Dock**: rounded square with the `battery-charging` glyph. **No-go zone**: `map-zone-nogo` fill, dashed `status-error` outline.
 - Labels appear on hover and for the selected robot only, to keep busy maps readable.
+- **Last-hour path** (F-14a): 2px `text-muted` line per robot; the selected robot's path in `accent`. The line breaks at a gap or a jump the robot could not have travelled; it is never drawn across two maps.
+- **Assumed map** (F-14a): a robot that does not report its map version is drawn on the map current at that time; its popover and list row say "assumed — the robot does not report its map".
+- **Low confidence** (F-14a): the list shows localization confidence in % with the word "Low" below 50 %; colour never carries it alone.
+- Status colours reach map code only through `mapMarkerTone` in `tones.ts` (Tailwind classes, `fill-hf-status-*`); the map derives the CSS variable from the class.
+
+## Props
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `robotMarker(status, { selected, offline, error })` | function | Returns the marker's shape (radius 10 px, heading wedge, ring widths, dash) and its classes from `mapMarkerTone`, for the map view to draw |
+| `readMapColours(element)` | function | Resolves the classes and `--map-*` tokens to RGBA for the current theme; read again on a theme change |
+| `MapMarkerSwatch` `status` | `RobotStatus` | The marker drawn as SVG, for legends and stories |
+| `MapMarkerSwatch` `selected`, `offline`, `error` | `boolean` | The marker's states, as on the map |
+
+## Keyboard
+
+Markers are reached through the map's list ("Robots on this map"), which is the table equivalent: selecting a row selects the marker, and Escape clears the selection. The zoom buttons are ordinary buttons. Every map has a list/table equivalent (CLAUDE.md §20.7).

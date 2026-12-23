@@ -75,6 +75,21 @@ The design of F-10 ([`docs/designs/F-10-fleet-dashboard.md`](../designs/F-10-fle
 1. **`api` does not listen on `hf_live_pose` until F-14.** `api`'s live bus is built with every channel except `hf_live_pose` (`API_LIVE_CHANNELS`), so no `robot.pose` reaches a console. `robot-link` keeps publishing poses.
 2. **F-14 restores the channel** with per-page position subscriptions, so positions go only to the pages that show them.
 
+## Amendment from F-14a (2026-12-23)
+
+The design of F-14a ([`docs/designs/F-14a-live-map.md`](../designs/F-14a-live-map.md), Technical Plan §2 and §4) amends this record and carries out the F-10 amendment's point 2. Nothing above is rewritten.
+
+1. **`api` listens on every channel again**, `hf_live_pose` included.
+2. **Positions go only to pages that ask for them.**
+   - A socket sends `{op:"positions", site, robots?}` for a site it is already subscribed to, with an optional list of 1–50 robots (all robots when absent), and `{op:"positions-off", site}` to stop. The api answers `positions` or `positions-refused` (`not-subscribed`); a separate type, because the console reads every `refused` as the answer to a site subscription.
+   - The hub sends a `robot.pose` only to sockets whose tenant matches, whose granted sites include the event's site, and whose position request for that site is "all" or lists the robot. Unsubscribing a site, the re-check revoking it, or closing the socket ends its position request.
+   - No new permission: a position request rides on the site subscription and its `fleet.view` check.
+3. **`ready` carries `features`** (`["positions"]`). A console sends the new messages only to an api that lists the feature, so a newer console never makes an older api close the socket with 4400.
+4. **Slow sockets skip positions.** While a socket has more than 256 KiB unsent, positions for it are skipped; positions never close a socket. Every other event keeps the 1 MiB rule (close with 4008).
+5. **A `site` event family**, on channel `hf_live_site`, with `site.maps.changed` (standard fields). It is sent in the same transaction as every change of a site's current Map or version: by `app.map_import_commit` with `pg_notify`, and by make-current through the live bus. Pages watching the site re-read its maps and positions.
+6. **`robot.moved`**, an ordinary robot event on `hf_live_robot` with the standard fields, published by the move route once for the old site and once for the new. Pages watching either site re-read; `robot-link` reloads its robot cache on it, as for `robot.certificate.changed`.
+7. **Volume.** `robot-link`'s budget (400 notifications a second per install) bounds what `api`'s listener receives; `robot-link`'s queue warning stays the one warning. F-14a measures `api` once at that rate with 100 sockets (event-loop delay p99 under 50 ms, no bus gap) and records the result in its PR.
+
 ## References
 
 - Architecture Design Document: System architecture; Technology stack; NFR-02
