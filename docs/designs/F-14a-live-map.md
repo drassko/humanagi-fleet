@@ -1,7 +1,7 @@
 # F-14a Live map
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-23), after `/egm:egm-review` Stages 5–9 (Stages 7 and 9 each re-audited); review decisions F14a-R1–R4 under [Decisions](#decisions)
+*   **Status:** Done (2026-12-23; built in eight phases, deviations and what is still to verify in [Build notes](#build-notes)). Approved (2026-12-23), after `/egm:egm-review` Stages 5–9 (Stages 7 and 9 each re-audited); review decisions F14a-R1–R4 under [Decisions](#decisions)
 *   **Review history:** Stage 5 (zoom-out, inventive catalyst; 6 major), Stage 6 (comprehension; 6 major), Stage 7 round 1 (design, structure, style; 1 blocker, 16 major) resolved together, with R1–R4; Stage 7 round 2 (3 major) resolved; Stage 8 (intermediate zoom-out; 1 major) and Stage 9 round 1 (implementation readiness, codebase details, style; 4 blockers, 18 major) resolved together (the periods table for R1, the older-api fallback dropped, one-off measurements); a Stage 9 re-audit (11 major) resolved, with the dev map imported by hand. Records: `goldfish_review_report_f14a_stage7_round1.md`, `goldfish_review_report_f14a_stage7_round2.md`, `goldfish_review_report_f14a_stage9_round1.md`, `goldfish_review_report.md`.
 *   **Date:** 2026-12-23
 *   **Backlog item:** F-14 (Full), [`docs/backlog.md`](../backlog.md), split by this design into **F-14a Live map** (this document) and **F-14b Position history** (designed after F-14a ships).
@@ -1512,6 +1512,115 @@ Gate: `pnpm test:link`, CI jobs `console-stack` (fleet part) and
 *   **Manual:** the WebGL2 check (P1); the author reviews the live map in both
     themes against screen 03 (with the departures in Non-Goals) on a desktop and
     a tablet, and records it in the PR.
+
+## Build notes
+
+Built in eight phases, P1–P8, 2026-12-23 (commits `5b27c3b` to `a019ecb` on
+`develop`). What the code does differently from the plan above, and what was
+measured.
+
+### P1
+
+*   **WebGL2 check (plan item 6):** on the pilot's tablet WebGL2 was available
+    and deck.gl 9.4.3 drew all five layer classes. The tablet's model and
+    browser were not recorded.
+*   **CI's Chromium has WebGL2** (through SwiftShader): `live-map-csp.spec.ts`
+    passes in the `console-image` job, and it fails on the no-WebGL2 message.
+    Neither Playwright config needed the SwiftShader launch arguments (item 53).
+
+### P3
+
+*   **The `live.stats` timer lives in the hub** (`hub.start(statsMs)`, cleared
+    by `closeAll`), not in the route factory: the hub owns the counters and is
+    closed with the server.
+
+### P4
+
+*   **`pathBreaks` and `mapOfPosition` take times in milliseconds** (`t`, `at`,
+    `currentFrom`), not ISO strings, so up to 1,800 points per robot are not
+    parsed again. The api and the console convert at their boundaries.
+
+### P5
+
+*   **A position on a Map other than the one drawn is `replaced_map`,** with
+    `reasonMapId`. Only one Map of a site is not replaced (F-13), and the
+    console draws it; a page still drawing a Map just replaced shows the wrong
+    sentence until `site.maps.changed` re-reads its periods.
+*   **The positions read answers only robots at the site now, or with a
+    position recorded there;** other ids are left out, not refused. Repeated
+    ids count once. The query string accepts up to 1,000 ids, so more than 50
+    is answered `too-many-robots`, not a validation error.
+*   **`latest: null` stands for `no_position_at_site`,** which the read never
+    sends as a code. For `not_localized`, `gps` and the Map rule's own reasons,
+    `basis` is null, and so are `x` and `y` off the map frame.
+
+### P6
+
+*   **The halo** (author's decision, recorded in Technical Plan §9): every
+    marker sits on a `map-free` disk. Maintenance is drawn hollow with a solid
+    outline, from CLAUDE.md §20.4.
+*   **`mapMarkerTone` entries carry `hollow` and `dashed` booleans** beside the
+    classes: lint reads every string in a variable named `…Tone` as a class
+    list. The theme gains `fill` and `stroke` names, and the contrast and
+    coverage tests read them.
+*   **`MapMarkerSwatch` takes an optional `label`;** its default is the state
+    in words ("Inspecting robot, selected").
+
+### P7
+
+*   **The page says "Live" once the server's `ready` lists "positions",** not
+    when the `positions` reply arrives; until `ready` it says "Connecting…", a
+    fourth status. `useLiveFeatures` is null until `ready` and after a close,
+    so the older-server sentence never flashes on load.
+*   **A click on an empty part of the map clears the selection,** as Escape
+    does.
+*   **Route-graph edges are drawn in `border-control` at about 63 % opacity,**
+    1 px; blind edges as 0.4 m dashes every 0.8 m. The design names no colour.
+*   **The error ring fades every 600 ms,** and stays still with reduced motion.
+*   **Shared modules:** the reason sentences and status words are in
+    `pages/live-map/words.ts`, the robot page's panel is `RobotMapPanel.tsx`,
+    and both pages read through `map/use-live-map.ts`, so the robot page's
+    chunk does not load the live map page's code.
+*   **The bundle budget leaves out of a lazy chunk what the chunks that import
+    it lazily have already loaded.** luma.gl loads its WebGL and WebGPU
+    adapters with `import()`, and without this rule `MapView` was counted three
+    more times. Measured (gzip): first load 217.8 KiB (216.4 before F-14a),
+    `MapView` 234.5 (override 280), robot page 20.4 (11.5 before), live map
+    page 14.3, Maps page 13.1.
+*   **The grid is painted once per grid** (commit `a019ecb`). The first build
+    repainted it and uploaded it to the GPU again on every render, which on
+    CI's software WebGL delayed live positions by seconds; the stack test
+    caught it. Reproduced locally with SwiftShader and a 6× slower CPU.
+*   **Test support:** the API stub passes `data:` URLs to the real fetch (the
+    grid is fetched, no longer loaded as an image); the component tests
+    pre-bundle deck.gl; `test/fake-deck.ts` stands in for deck.gl.
+
+### P8
+
+*   **Only a navigating robot walks;** a guiding robot stays put, as the plan
+    says. Without `--graph`, robot-sim now reports version 0 (it sent 1).
+*   **The stack test registers its robots before importing site A,** because
+    registration creates the site. When the 5 s check fails, the error says how
+    many position frames the page received and when the last one came.
+*   **`pnpm dev:fleet` in scene mode was not run end to end:** it registers 16
+    robots in the developer's tenant. Its map check's query was run against the
+    dev database, where it finds site A's version by the point cloud's SHA-256.
+
+### Verification
+
+*   **Passed:** `pnpm test`, `pnpm test:db` (715), `pnpm test:link` (20),
+    `pnpm test:e2e`, the build and `check:budget`, lint, typecheck and
+    `check:docs`; in CI (run 51442886378) every job, `console-stack (fleet)`
+    with `live-map.spec.ts` and `console-image` with `live-map-csp.spec.ts`
+    included.
+*   **Not yet done** (the author marked F-14a done with these open,
+    2026-12-23):
+    *   the three one-off measurements: the positions read's p95, the hub at
+        400 positions per second into 100 sockets, and the insert p99 with and
+        without the new index;
+    *   the author's review of the live map in both themes against screen 03,
+        on a desktop and a tablet;
+    *   a drift report (`/egm:egm-drift-report`) on this design.
 
 --------------------------------------------------------------------------------
 

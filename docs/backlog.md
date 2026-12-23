@@ -189,7 +189,7 @@ Depends on: F-06, F-07, F-09. Inputs: 1.
 ### F-10 Fleet overview and robot dashboard — Full — done
 Implements: UC-01, UC-02 (partly), UC-04 (partly), UC-05, UC-06; screens 01 and 02; D-06, D-11, D-16, D-38. Design: [`docs/designs/F-10-fleet-dashboard.md`](designs/F-10-fleet-dashboard.md).
 Depends on: F-01, F-02, F-08, F-09. Inputs: 11 (not blocking; neutral silhouette).
-**Stub until F-11/F-12/F-14a/F-15/F-18/F-20/F-22:** the panels those items own show empty states (design, Technical Plan §9); mission progress is the robot's own waypoint progress. The command bar offers End mission, Stop and Reset; Pause, Resume and Skip POI are hidden until F-18. Each owner fills in its part of these screens as an acceptance criterion.
+**Stub until F-11/F-12/F-14a/F-15/F-18/F-20/F-22:** the panels those items own show empty states (design, Technical Plan §9); mission progress is the robot's own waypoint progress. The command bar offers End mission, Stop and Reset; Pause, Resume and Skip POI are hidden until F-18. Each owner fills in its part of these screens as an acceptance criterion. F-14a filled the map panel (2026-12-23).
 - Fleet grid of RobotCards sorted by attention; KPI tiles; open alarms panel; upcoming missions.
 - Robot dashboard with mission progress, telemetry, latest captures and command bar (End mission, Reset, StopButton with mandatory hint and press-and-hold; Pause, Resume and Skip POI from F-18).
 - If a stop request expired unconfirmed and the robot reconnects still active, the operator is prompted to send a new stop (a new command and ID) (ADR-0041).
@@ -261,8 +261,8 @@ Depends on: F-03, F-12, F-20a (from P4). Inputs: 4 (LiDAR height, to confirm), 5
 - A display-only grid, with ground seeded from the route graph; byte-exact export of the uploaded files for a manual copy onto the robot.
 - Fixtures: reduced copies of sample sites A and C (owner's consent, 2026-12-21), under `packages/shared/fixtures/maps/`. Tests never read the git-ignored `sample_maps/`.
 
-### F-14a Live map — Full — building
-Implements: UC-07; position rates; screen 03; D-11, D-19. Design: [`docs/designs/F-14a-live-map.md`](designs/F-14a-live-map.md) (approved 2026-12-23; F-14 was split into F-14a and F-14b by this design).
+### F-14a Live map — Full — done
+Implements: UC-07; position rates; screen 03; D-11, D-19. Design: [`docs/designs/F-14a-live-map.md`](designs/F-14a-live-map.md) (approved 2026-12-23; F-14 was split into F-14a and F-14b by this design). Done 2026-12-23; its build notes list what is still to verify (three one-off measurements, the author's review on desktop and tablet, a drift report).
 Depends on: F-09, F-10, F-13. Inputs: 5.
 - A live map page per site (`/live-map`, nav order 2): F-13's display grid and route graph, robot markers (MapMarkers), a "Robots on this map" list that is the table equivalent and the robot filter, a "Not on this map" group with the reason, and a popover with "Open robot"; no commands on the map.
 - Positions reach the browser only on pages that ask for them (`positions` messages; `features` in `ready`), at the install's rate; slow sockets skip positions and are never closed for them; restores `api`'s position channel (F-10 stopped `api` listening for `robot.pose`).
