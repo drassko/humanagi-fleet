@@ -43,6 +43,17 @@ describe("readScene", () => {
     }
     expect(scene.robots.filter((r) => r.start === false).map((r) => r.name)).toEqual(["SIM-09"]);
     expect(scene.missionPath).toMatch(/example-mission\.json$/);
+    // F-14a: the synthetic walk.
+    expect(scene.walk).toEqual({ speedMps: 0.8, seed: 1 });
+  });
+
+  it("refuses a walk without a positive speed and a whole-number seed (F-14a)", () => {
+    const bad = join(certs.dir, "walk.json");
+    const robot = { name: "X", model: "A2-W", role: "inspection", state: "idle" };
+    for (const walk of [{ speedMps: 0, seed: 1 }, { speedMps: 0.8, seed: 1.5 }, { seed: 1 }]) {
+      writeFileSync(bad, JSON.stringify({ mission: "m.json", walk, robots: [robot] }));
+      expect(() => readScene(bad)).toThrow(/"walk" needs/);
+    }
   });
 
   it("refuses an unknown state, role or error reason", () => {

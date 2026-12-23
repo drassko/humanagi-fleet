@@ -127,6 +127,14 @@ describe("robot-sim CLI", () => {
     expect(await main(["--fleet", DEV_FLEET_SCENE])).toBe(2);
   });
 
+  it("refuses --graph without --map-version, and the reverse (F-14a)", async () => {
+    expect(await main(["--target", "localhost:1", "--graph", "graph.json"])).toBe(2);
+    expect(await main(["--target", "localhost:1", "--map-version", "3"])).toBe(2);
+    expect(
+      await main(["--target", "localhost:1", "--graph", "graph.json", "--map-version", "0"]),
+    ).toBe(2);
+  });
+
   it("explains its usage without arguments", async () => {
     expect(await main([])).toBe(2);
   });

@@ -94,7 +94,8 @@ describe("telemetry and pose events", () => {
     expect(poses.at(-1)?.event).toMatchObject({
       tenantId: r.tenantId,
       siteId: r.siteId,
-      pose: { frame: "map", mapVersion: 1, confidence: expect.closeTo(0.9, 5) as number },
+      // F-14a: a robot-sim started without --map-version reports none (0).
+      pose: { frame: "map", mapVersion: 0, confidence: expect.closeTo(0.9, 5) as number },
     });
     expect(poses.at(-1)?.event.ageMs).toBeLessThan(2_000);
   });
@@ -104,7 +105,7 @@ describe("telemetry and pose events", () => {
     expect(state).toMatchObject({
       online: true,
       link: { type: "wifi", signalPercent: 80 },
-      pose: { frame: "map", mapVersion: 1 },
+      pose: { frame: "map", mapVersion: 0 },
     });
     const at = Date.parse((state["pose"] as { at: string }).at);
     expect(Date.now() - at).toBeLessThan(5_000);

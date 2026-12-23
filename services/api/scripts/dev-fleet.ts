@@ -24,13 +24,15 @@
 // tenant8 is the first eight characters of the tenant ID. A run again reuses a
 // kit or sensor unit with the same label or identifier. The catalogue must be
 // imported first (`pnpm catalogue:import`).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chownSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -61,6 +63,48 @@ const DEFAULT_SCENE = new URL(
   import.meta.url,
 ).pathname;
 const OUT = process.env["LINK_OUT_DIR"] ?? "/out";
+/** F-14a: the dev map, fixture site A (real data, input 5), imported by hand on the Maps page. */
+const SITE_A_CLOUD = new URL(
+  "../../../packages/shared/fixtures/maps/site-a/cloud.pcd",
+  import.meta.url,
+);
+const MAP_FILE = "map.json";
+
+/**
+ * Writes map.json (`{version}`, the site's current version) when the site's
+ * current Map has fixture site A's point cloud (the same SHA-256); otherwise
+ * removes an old map.json and says how to get one.
+ */
+async function writeMapFile(
+  db: ReturnType<typeof createDb>,
+  context: Parameters<ReturnType<typeof createDb>["tx"]>[0],
+  siteId: string,
+): Promise<void> {
+  const sha = createHash("sha256").update(readFileSync(SITE_A_CLOUD)).digest();
+  const current = await db.tx(context, async (q: Query) =>
+    q.query<{ number: number; sha256: Buffer }>(
+      `SELECT v.number, b.sha256 FROM app.site_maps sm
+       JOIN app.maps m ON m.id = sm.current_map_id
+       JOIN app.map_versions v ON v.id = m.current_version_id
+       JOIN app.map_bases b ON b.id = v.base_id
+       WHERE sm.site_id = $1`,
+      [siteId],
+    ),
+  );
+  const row = current[0];
+  const path = join(OUT, MAP_FILE);
+  if (row !== undefined && Buffer.from(row.sha256).equals(sha)) {
+    writeFileSync(path, `${JSON.stringify({ version: row.number })}\n`);
+    console.log(
+      `dev-fleet: robots walk fixture site A's graph, reporting map version ${row.number}`,
+    );
+    return;
+  }
+  rmSync(path, { force: true });
+  console.log(
+    "dev-fleet: Import packages/shared/fixtures/maps/site-a on the Maps page to see robots move on a map",
+  );
+}
 const CA_DIR = process.env["ROBOT_CA_DIR"] ?? "/etc/humanagi/robot-ca";
 const KIT_TYPE = "humanagi.a2w-inspection-kit";
 const LABEL_MAX = 64;
@@ -282,6 +326,9 @@ async function main(): Promise<number> {
       registered.push({ name: want.name, robotId, siteId });
     }
     writeFileSync(join(OUT, "robots.json"), `${JSON.stringify(registered, null, 2)}\n`);
+    // F-14a (§10): in scene mode, when the site's current Map is fixture site
+    // A's point cloud, the robots walk its graph and report its version.
+    if (values.robots === undefined) await writeMapFile(db, ctx(), siteId);
     chownTree(OUT, process.env["LINK_OUT_OWNER"]);
     console.log(
       `dev-fleet: ${registered.length} robot(s) at "${siteName}" of tenant "${tenant.name}" ` +

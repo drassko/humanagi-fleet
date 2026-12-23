@@ -24,6 +24,7 @@ import {
 import { ClockEstimator } from "./clock.js";
 import { CommandMemory } from "./dedup.js";
 import { EventBuffer } from "./events.js";
+import { GraphWalker, type WalkGraph } from "./graph-walk.js";
 import {
   allowedVerbs,
   applyCommand,
@@ -92,6 +93,15 @@ export interface SimRobotOptions {
   setup?: { activity?: Activity; errorId?: string };
   pose?: "known" | "unknown";
   positionHz?: number;
+  /**
+   * F-14a: a real pose graph to walk while navigating, with the map version to
+   * report (given together; the CLI refuses one without the other). Without
+   * them the robot moves along x and reports version 0 and graph "sim-graph".
+   */
+  graph?: WalkGraph;
+  mapVersion?: number;
+  /** F-14a: the walk's speed (default 0.8 m/s, synthetic) and seed (default 1). */
+  walk?: { speedMps?: number; seed?: number };
   waypointMs?: number;
   captureMs?: number;
   endMissionDelayMs?: number;
@@ -164,6 +174,10 @@ export class SimRobot {
   private dispatchPending: Pending | undefined;
   private endPending: Pending[] = [];
   private x = 0;
+  /** F-14a: the graph walk, the walking time so far, and when the pose was last taken. */
+  private readonly walker: GraphWalker | undefined;
+  private walkedMs = 0;
+  private walkClockAt: number | undefined;
   private proxyTarget = "";
   // What the snapshot reports beyond the nav state (F-10: set by the setters).
   private batteryPercent = 80;
@@ -187,6 +201,10 @@ export class SimRobot {
     this.backoffMs = opts.reconnectMinMs ?? 500;
     this.log = opts.log ?? ((message) => console.warn(`robot-sim ${opts.robotId}: ${message}`));
     this.nav = initialState(opts.role ?? "inspection");
+    this.walker =
+      opts.graph === undefined
+        ? undefined
+        : new GraphWalker(opts.graph, opts.walk?.speedMps ?? 0.8, opts.walk?.seed ?? 1);
     for (const source of opts.inventory ?? []) this.inventory.set(source.name, missionFile(source));
     if (opts.setup?.activity !== undefined) {
       this.nav = { ...this.nav, activity: opts.setup.activity, resumeTo: opts.setup.activity };
@@ -801,8 +819,8 @@ export class SimRobot {
         totalWaypoints: isRunning(nav) ? nav.nodes.length : 0,
         currentNode: isRunning(nav) && nav.waypoint > 0 ? (nav.nodes[nav.waypoint - 1] ?? -1) : -1,
         targetNode: isRunning(nav) ? (nav.nodes[nav.waypoint] ?? -1) : -1,
-        graphId: "sim-graph",
-        mapVersion: 1,
+        graphId: this.opts.graph?.graphId ?? "sim-graph",
+        mapVersion: this.opts.mapVersion ?? 0,
       },
       error:
         nav.activity === Activity.ACTIVITY_ERROR
@@ -843,9 +861,22 @@ export class SimRobot {
 
   private pose(): Envelope["pose"] {
     if (this.opts.pose === "unknown") return { unknown: {}, ageMs: 0 };
-    if (this.nav.activity === Activity.ACTIVITY_NAVIGATING) this.x += 0.1;
+    const navigating = this.nav.activity === Activity.ACTIVITY_NAVIGATING;
+    const mapVersion = this.opts.mapVersion ?? 0;
+    if (this.walker !== undefined) {
+      // F-14a: walk the graph for as long as the robot was navigating.
+      const now = this.now();
+      if (navigating && this.walkClockAt !== undefined) this.walkedMs += now - this.walkClockAt;
+      this.walkClockAt = now;
+      const p = this.walker.at(this.walkedMs);
+      return {
+        mapFrame: { xM: p.x, yM: p.y, headingRad: p.heading, mapVersion, confidence: 0.9 },
+        ageMs: 0,
+      };
+    }
+    if (navigating) this.x += 0.1;
     return {
-      mapFrame: { xM: this.x, yM: 0, headingRad: 0, mapVersion: 1, confidence: 0.9 },
+      mapFrame: { xM: this.x, yM: 0, headingRad: 0, mapVersion, confidence: 0.9 },
       ageMs: 0,
     };
   }

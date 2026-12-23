@@ -10,6 +10,8 @@
 # (F-43): type "help" (packages/robot-sim/README.md, "The dev fleet and its scripts").
 # --uploads (F-12, off by default) lets the scene's upload steps send their
 # captures to ingest; only robots with a sensor kit can upload.
+# F-14a: import packages/shared/fixtures/maps/site-a into the "Dev fleet" site
+# on the Maps page once; from then on navigating robots walk its graph.
 set -euo pipefail
 # pnpm passes the "--" that separates its own options through.
 if [ "${1:-}" = "--" ]; then shift; fi
@@ -65,9 +67,20 @@ case "$scene_file" in
   /*) ;;
   *) scene_file="$root/$scene_file" ;;
 esac
+# F-14a: when the site's current Map is fixture site A, dev-fleet.ts wrote
+# map.json with its version; navigating robots then walk its real graph.
+map_args=()
+map_file="$compose_dir/certs/dev-fleet-out/map.json"
+if [ -f "$map_file" ]; then
+  map_version=$(sed -n 's/.*"version":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$map_file")
+  if [ -n "$map_version" ]; then
+    map_args=(--graph "$root/packages/shared/fixtures/maps/site-a/graph.json" --map-version "$map_version")
+  fi
+fi
 cd "$root"
 exec pnpm --filter @humanagi/robot-sim exec tsx src/cli.ts \
   --fleet "$scene_file" \
   --target "localhost:$link_port" \
   --certs "$compose_dir/certs/dev-fleet-out" \
-  ${upload_args[@]+"${upload_args[@]}"}
+  ${upload_args[@]+"${upload_args[@]}"} \
+  ${map_args[@]+"${map_args[@]}"}

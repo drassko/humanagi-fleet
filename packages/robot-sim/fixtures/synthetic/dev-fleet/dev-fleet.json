@@ -1,7 +1,11 @@
 {
-  "synthetic": "Synthetic dev fleet scene (CLAUDE.md §5.2, fixture policy): made-up robot names and states for reviewing the fleet screens; nothing here describes a real robot.",
+  "synthetic": "Synthetic dev fleet scene (CLAUDE.md §5.2, fixture policy): made-up robot names and states for reviewing the fleet screens; nothing here describes a real robot. F-14a: with --graph, navigating robots walk a real pose graph at a synthetic 0.8 m/s, each with the walk seed plus its index here; the graph is real, the motion is not.",
   "description": "Sixteen robots. SIM-01 to SIM-12 start in fixed states covering the nine statuses (F-10 Technical Plan §11): running robots start the example mission again when it ends; SIM-07 pauses after its first waypoint; SIM-09 is registered but never started, so it reads Offline. SIM-13 to SIM-16 follow scripts (F-43): repeated runs, pauses, offline periods and a latched error, on a loop. With --uploads (F-12), SIM-13 captures a camera sample at each of the mission's three POIs and then finishes the run. No drop or error comes before 60 s.",
   "mission": "../example-mission.json",
+  "walk": {
+    "speedMps": 0.8,
+    "seed": 1
+  },
   "robots": [
     {
       "name": "SIM-01",

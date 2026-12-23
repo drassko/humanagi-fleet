@@ -13,12 +13,15 @@
 //       change a running robot (F-43, control.ts); type "help".
 //       With --uploads --ingest <host:port>, the scripts' upload steps send
 //       their captures to ingest (F-12); without --uploads they do nothing.
+//   --graph <graph.json> --map-version <n> (F-14a), with --fleet or --target:
+//       navigating robots walk the real pose graph and report that version.
 import { readdirSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { applyControl, parseControl } from "./control.js";
 import { readScene, runFleet } from "./fleet.js";
+import { loadGraph, type WalkGraph } from "./graph-walk.js";
 import { robotIdentity } from "./identity.js";
 import { SimRobot } from "./robot.js";
 import { issueRobotFiles, simRobotId } from "./issue.js";
@@ -78,10 +81,28 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       ingest: { type: "string" },
       uploads: { type: "boolean", default: false },
       "server-name": { type: "string" },
+      // F-14a: a real pose graph to walk, and the map version to report.
+      graph: { type: "string" },
+      "map-version": { type: "string" },
       "duration-ms": { type: "string" },
     },
     allowPositionals: false,
   });
+
+  // F-14a: --graph and --map-version go together.
+  if ((values.graph === undefined) !== (values["map-version"] === undefined)) {
+    console.error("robot-sim: give --graph <file> and --map-version <n> together");
+    return 2;
+  }
+  let walk: { graph: WalkGraph; mapVersion: number } | undefined;
+  if (values.graph !== undefined && values["map-version"] !== undefined) {
+    const mapVersion = Number(values["map-version"]);
+    if (!Number.isInteger(mapVersion) || mapVersion < 1) {
+      console.error("robot-sim: --map-version must be a whole number above 0");
+      return 2;
+    }
+    walk = { graph: loadGraph(resolve(values.graph)), mapVersion };
+  }
 
   if (values.scenario) {
     const result = await runScenario(resolve(values.scenario), {
@@ -109,6 +130,7 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       certs: resolve(values.certs),
       ...(values.uploads && values.ingest ? { ingest: values.ingest } : {}),
       ...(values["server-name"] ? { serverName: values["server-name"] } : {}),
+      ...(walk ?? {}),
     });
     console.log(
       `robot-sim: dev fleet of ${fleet.robots.size} robot(s) connecting to ${values.target}` +
@@ -152,6 +174,7 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       robotId: id.robotId,
       tenantId: id.tenantId,
       inventory: [{ name: "example-mission.json", content }],
+      ...(walk ?? {}),
       log: (message) => console.error(`robot-sim ${id.robotId}: ${message}`),
     });
   });

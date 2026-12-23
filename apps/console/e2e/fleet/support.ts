@@ -10,18 +10,23 @@
  *   Nginx as the signed-in tenant admin (the database is not reachable here);
  * - robot-link is frozen with `docker compose pause` and always unpaused in
  *   `finally`; the specs run serially.
+ * - F-14a: fixture site A (real data, input 5) is imported at the site through
+ *   the Maps page, and robots walk its real graph with `simRobot`'s `graph`
+ *   and `mapVersion`.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   ingestClient,
+  loadGraph,
   probeIngest,
   robotIdentity,
   SimRobot,
   syntheticMission,
   type SimRobotOptions,
+  type WalkGraph,
 } from "@humanagi/robot-sim";
 import { readPeople, REPO_ROOT } from "../auth/stack";
 
@@ -31,6 +36,38 @@ const LINK_PORT = process.env["ROBOT_LINK_PORT"] ?? "9443";
 /** ingest's host port (F-12): the dev stack publishes it as INGEST_PORT, 9444. */
 export const INGEST_TARGET = `localhost:${process.env["INGEST_PORT"] ?? "9444"}`;
 export const SITE_NAME = "Fleet e2e";
+
+/** F-14a: fixture site A, the dev map (real data, input 5). */
+export const SITE_A_CLOUD = join(REPO_ROOT, "packages/shared/fixtures/maps/site-a/cloud.pcd");
+export const SITE_A_GRAPH = join(REPO_ROOT, "packages/shared/fixtures/maps/site-a/graph.json");
+export const siteAGraph = (): WalkGraph => loadGraph(SITE_A_GRAPH);
+
+/**
+ * F-14a: imports fixture site A at `site` on the Maps page, with the page's
+ * session (it needs maps.manage), unless the site already has a map; answers
+ * the site's current version number (the flow of maps.spec.ts).
+ */
+export async function importSiteA(page: Page, site: string): Promise<number> {
+  await page.goto("/maps");
+  await page.getByRole("combobox", { name: "Site" }).click();
+  await page.getByRole("option", { name: site, exact: true }).click();
+  const current = page.getByRole("heading", { name: /^Current map · version \d+$/ });
+  const empty = page.getByText(`${site} has no map yet.`, { exact: false });
+  await expect(current.or(empty)).toBeVisible();
+  if (await empty.isVisible()) {
+    await page.getByRole("button", { name: "Import map" }).click();
+    const dialog = page.getByRole("dialog", { name: `Import a map at ${site}` });
+    await dialog.getByLabel("Point cloud").setInputFiles(SITE_A_CLOUD);
+    await dialog.getByLabel("Pose graph").setInputFiles(SITE_A_GRAPH);
+    await dialog.getByRole("button", { name: "Import map" }).click();
+    await expect(dialog.getByText(/^Map imported as version \d+/)).toBeVisible({
+      timeout: 120_000,
+    });
+    await dialog.getByRole("button", { name: "Done" }).click();
+  }
+  const text = (await current.textContent()) ?? "";
+  return Number(/version (\d+)$/.exec(text)?.[1] ?? "0");
+}
 
 /** A mission the running robots hold; 200 waypoints, so a run outlasts a spec. */
 export const MISSION = syntheticMission("fleet-e2e.json", 200);

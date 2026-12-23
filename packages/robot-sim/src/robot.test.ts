@@ -1,6 +1,6 @@
 // SimRobot's StateSnapshot (F-08 target 34): it reports a Wi-Fi link at 80 %.
 // F-10 (Technical Plan §11): the setters the dev fleet starts robots with,
-// pauseRun(), and a guide robot's run in GUIDING.
+// pauseRun(), and a guide robot's run in GUIDING. F-14a: the graph walk.
 import { afterEach, describe, expect, it } from "vitest";
 import {
   Activity,
@@ -9,6 +9,7 @@ import {
   MissionResult,
   type StateSnapshot,
 } from "@humanagi/proto";
+import { loadGraph } from "./graph-walk.js";
 import type { SimRobot } from "./robot.js";
 import type { TestLinkServer } from "./testing/server.js";
 import { newRobot, startServer, until } from "./test/helpers.js";
@@ -121,5 +122,59 @@ describe("SimRobot's setters (F-10)", () => {
     expect(latest()?.activity).toBe(Activity.ACTIVITY_GUIDING);
     await until(() => ended.length === 1);
     expect(ended).toEqual([MissionResult.MISSION_RESULT_DONE]);
+  });
+});
+
+// F-14a (plan item 48): with a graph, a navigating robot walks its edges and
+// reports the given version; without one, version 0 and graph "sim-graph".
+describe("SimRobot's graph walk (F-14a)", () => {
+  const SITE_A = new URL("../../shared/fixtures/maps/site-a/graph.json", import.meta.url).pathname;
+
+  async function poses(opts: Parameters<typeof newRobot>[1]) {
+    const s = await startServer();
+    server = s.server;
+    robot = newRobot(s.port, { positionHz: 10, ...opts });
+    await robot.start();
+    await until(() => s.server.transcript.some((e) => e.envelope?.state));
+    robot.setActivity(Activity.ACTIVITY_NAVIGATING);
+    await new Promise((r) => setTimeout(r, 1_500));
+    const all = s.server.transcript.flatMap((e) =>
+      e.envelope?.pose?.mapFrame ? [e.envelope.pose.mapFrame] : [],
+    );
+    const state = s.server.transcript.filter((e) => e.envelope?.state).at(-1)?.envelope?.state;
+    return { all, state };
+  }
+
+  it("walks the graph's edges while navigating, and reports the given version", async () => {
+    const graph = loadGraph(SITE_A);
+    const { all, state } = await poses({ graph, mapVersion: 5, walk: { seed: 2 } });
+    expect(all.length).toBeGreaterThan(5);
+    const nodes = [...graph.nodes.values()];
+    const xs = nodes.map((n) => n.x);
+    const ys = nodes.map((n) => n.y);
+    for (const p of all) {
+      expect(p.mapVersion).toBe(5);
+      expect(p.xM).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-6);
+      expect(p.xM).toBeLessThanOrEqual(Math.max(...xs) + 1e-6);
+      expect(p.yM).toBeGreaterThanOrEqual(Math.min(...ys) - 1e-6);
+      expect(p.yM).toBeLessThanOrEqual(Math.max(...ys) + 1e-6);
+    }
+    const first = all[0];
+    const last = all.at(-1);
+    // About 1.5 s at 0.8 m/s: it moved, no more than 1.3 m.
+    const moved = Math.hypot(
+      (last?.xM ?? 0) - (first?.xM ?? 0),
+      (last?.yM ?? 0) - (first?.yM ?? 0),
+    );
+    expect(moved).toBeGreaterThan(0);
+    expect(moved).toBeLessThanOrEqual(1.3);
+    // Site A's graph has no graph_id.
+    expect(state?.progress).toMatchObject({ graphId: "", mapVersion: 5 });
+  });
+
+  it("without a graph, moves along x and reports version 0 and graph sim-graph", async () => {
+    const { all, state } = await poses({});
+    expect(all.every((p) => p.mapVersion === 0 && p.yM === 0)).toBe(true);
+    expect(state?.progress).toMatchObject({ graphId: "sim-graph", mapVersion: 0 });
   });
 });

@@ -23,6 +23,7 @@ import {
   type ScriptHandle,
 } from "./script.js";
 import { FolderFileStore, Uploader } from "./upload.js";
+import type { WalkGraph } from "./graph-walk.js";
 
 /** A robot's starting state in the scene. */
 export type SceneState =
@@ -49,6 +50,8 @@ export interface Scene {
   /** The mission file running robots run, relative to the scene file. */
   mission: string;
   robots: SceneRobot[];
+  /** F-14a: the synthetic walk on a graph; each robot's seed is `seed` plus its index. */
+  walk?: { speedMps: number; seed: number };
 }
 
 /** One registered robot, as `pnpm dev:fleet` writes it to `robots.json`. */
@@ -88,9 +91,17 @@ export function readScene(path: string): Scene & { missionPath: string } {
   const robots = raw.robots.map((r) =>
     r.script === undefined ? r : { ...r, script: parseScript(r.script, `${path}: ${r.name}`) },
   );
+  const walk = raw.walk;
+  if (
+    walk !== undefined &&
+    !(typeof walk.speedMps === "number" && walk.speedMps > 0 && Number.isInteger(walk.seed))
+  ) {
+    throw new Error(`${path}: "walk" needs a speedMps above 0 and a whole-number seed`);
+  }
   return {
     mission: raw.mission,
     robots,
+    ...(walk === undefined ? {} : { walk }),
     missionPath: join(dirname(resolve(path)), raw.mission),
   };
 }
@@ -115,6 +126,9 @@ export interface FleetOptions {
   log?: (message: string) => void;
   /** Called after every script step (F-43; tests count steps with it). */
   onStep?: (robot: string, index: number, action: Action, applied: boolean) => void;
+  /** F-14a: a real pose graph for navigating robots to walk, and the map version to report. */
+  graph?: WalkGraph;
+  mapVersion?: number;
 }
 
 export interface RunningFleet {
@@ -152,7 +166,7 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
   const scripts = new Map<string, ScriptHandle>();
   const uploads = new Map<string, ScriptUploads>();
 
-  for (const spec of opts.scene.robots) {
+  for (const [index, spec] of opts.scene.robots.entries()) {
     if (spec.start === false) continue;
     const entry = byName.get(spec.name);
     if (!entry) throw new Error(`robots.json has no robot named ${spec.name}: run pnpm dev:fleet`);
@@ -173,6 +187,17 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
       waypointMs: opts.waypointMs ?? 8_000,
       captureMs: opts.captureMs ?? 4_000,
       ...(opts.serverName ? { serverName: opts.serverName } : {}),
+      // F-14a: each robot walks the graph with its own seed.
+      ...(opts.graph !== undefined && opts.mapVersion !== undefined
+        ? {
+            graph: opts.graph,
+            mapVersion: opts.mapVersion,
+            walk: {
+              speedMps: opts.scene.walk?.speedMps ?? 0.8,
+              seed: (opts.scene.walk?.seed ?? 1) + index,
+            },
+          }
+        : {}),
       // Running robots start their mission again when it ends on its own, so
       // the running statuses last for a review (F-10 Technical Plan §11).
       onRunEnded: (result) => {
