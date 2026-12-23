@@ -17,6 +17,8 @@
     "./files": "./src/files.ts",
     "./maps": "./src/maps/index.ts",
     "./maps/pcd-header": "./src/maps/pcd-header.ts",
+    "./maps/path": "./src/maps/path.ts",
+    "./maps/map-rule": "./src/maps/map-rule.ts",
     "./jobs": "./src/jobs/queues.ts"
   },
   "files": [

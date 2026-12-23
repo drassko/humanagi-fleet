@@ -136,6 +136,9 @@ export default tseslint.config(
       "packages/shared/src/files.ts",
       // F-13: the PCD header reader the console runs before an upload.
       "packages/shared/src/maps/pcd-header.ts",
+      // F-14a: the path breaks and the map rule the console runs on live positions.
+      "packages/shared/src/maps/path.ts",
+      "packages/shared/src/maps/map-rule.ts",
     ],
     rules: {
       "no-restricted-imports": [
