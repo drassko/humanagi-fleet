@@ -274,7 +274,7 @@ Depends on: F-09, F-10, F-13. Inputs: 5.
 - The dev fleet (F-43) moves its simulated robots along fixture site A's pose graph once that map is imported on the dev site (the simulator's made-up `graph_id` goes).
 - POI, zone, route and alarm layers come with F-15 and F-17; no seed data is invented for them.
 
-### F-14b Position history — Full — todo
+### F-14b Position history — Full — designing
 Implements: Maps, localization and live position (the 1 Hz trail stored for replay); screen 03 (history).
 Depends on: F-14a. Inputs: 5.
 - A Live/History switch on the live map page, and history from the robot page (that robot only) or the site map (all robots, with the filter).
