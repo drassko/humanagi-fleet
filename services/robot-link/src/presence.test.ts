@@ -282,20 +282,48 @@ describe("DbPresence", () => {
   const log = createLogger("t");
   log.level = "silent";
 
+  const isUpsert = (s: string) => s.startsWith("INSERT INTO app.robot_presence");
+  const isHistory = (s: string) => s.startsWith("INSERT INTO app.robot_state_changes");
+
+  /**
+   * A DbPresence over a fake core. `sql` and `params` hold the presence upserts
+   * only (the `upserts()` view the plan names); `history` holds the
+   * state-change inserts' parameters; `statements` every statement. `fail`
+   * makes the next presence upsert or history insert fail.
+   */
   function presence() {
     const sql: string[] = [];
     const params: unknown[][] = [];
+    const history: unknown[][] = [];
+    const statements: string[] = [];
     const exempt: (string | undefined)[] = [];
+    const fail = { presence: false, history: false };
     const table = presenceTable();
     const core = {
       tx: vi.fn((_ctx, fn: (q: unknown) => Promise<unknown>, opts?: { auditExempt?: string }) => {
         exempt.push(opts?.auditExempt);
         return fn({
-          query: (s: string, v: unknown[] = []) => (
-            sql.push(s),
-            params.push(v),
-            Promise.resolve(table(s, v))
-          ),
+          query: (s: string, v: unknown[] = []) => {
+            statements.push(s);
+            if (isUpsert(s)) {
+              if (fail.presence) {
+                fail.presence = false;
+                return Promise.reject(new Error("database down (synthetic)"));
+              }
+              sql.push(s);
+              params.push(v);
+            }
+            if (isHistory(s)) {
+              if (fail.history) {
+                fail.history = false;
+                return Promise.reject(
+                  Object.assign(new Error("check (synthetic)"), { code: "23514" }),
+                );
+              }
+              history.push(v);
+            }
+            return Promise.resolve(table(s, v));
+          },
           audit: vi.fn(),
           afterCommit: vi.fn(),
         });
@@ -304,8 +332,25 @@ describe("DbPresence", () => {
     const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
     const stats = new Stats();
     const p = new DbPresence(core, bus, stats, log, () => new Date(0));
-    return { p, sql, params, bus, exempt, stats };
+    return { p, sql, params, history, statements, bus, exempt, stats, fail };
   }
+
+  /** A presence upsert's value for a column. */
+  const column = (sql: string | undefined, params: unknown[] | undefined, name: string) => {
+    const cols = (/\(([^)]*)\) VALUES/.exec(sql ?? "")?.[1] ?? "").split(", ");
+    return params?.[cols.indexOf(name)];
+  };
+  const ALL = [
+    "connected",
+    "site",
+    "activity",
+    "maintenance",
+    "paused",
+    "error",
+    "run",
+    "mission_result",
+    "progress",
+  ];
 
   it("writes Hello's verbs in the first write, as jsonb", async () => {
     const { p, sql, params } = presence();
@@ -341,12 +386,8 @@ describe("DbPresence", () => {
       }),
     );
     await vi.waitFor(() => expect(sql).toHaveLength(1));
-    const cols = (/\(tenant_id, robot_id, (.*?)\) VALUES/.exec(sql[0] ?? "")?.[1] ?? "").split(
-      ", ",
-    );
-    const at = (c: string) => params[0]?.[cols.indexOf(c) + 2];
-    expect(at("progress_reached")).toBe(3);
-    expect(at("progress_total")).toBe(3);
+    expect(column(sql[0], params[0], "progress_reached")).toBe(3);
+    expect(column(sql[0], params[0], "progress_total")).toBe(3);
   });
 
   it("writes a snapshot only when a presence field changes, publishing robot.state", async () => {
@@ -359,55 +400,40 @@ describe("DbPresence", () => {
   });
 
   it("writes a robot's changes in order: a write waits for the previous one (F-10)", async () => {
-    const order: string[] = [];
+    const order: unknown[] = [];
     let releaseFirst: () => void = () => undefined;
-    let calls = 0;
+    let upserts = 0;
     const table = presenceTable();
     const core = {
-      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<unknown>) => {
-        calls += 1;
-        // The first write is slow; the second must not overtake it.
-        if (calls === 1) await new Promise<void>((r) => (releaseFirst = r));
-        return fn({
-          query: (s: string, v: unknown[] = []) => (
-            order.push(s.includes("'idle'") ? "x" : s),
-            Promise.resolve(table(s, v))
-          ),
+      tx: vi.fn((_ctx, fn: (q: unknown) => Promise<unknown>) =>
+        fn({
+          query: async (s: string, v: unknown[] = []) => {
+            if (isUpsert(s)) {
+              upserts += 1;
+              // The first presence upsert is slow; the second must not overtake it.
+              if (upserts === 1) await new Promise<void>((r) => (releaseFirst = r));
+              order.push(column(s, v, "activity"));
+            }
+            return table(s, v);
+          },
           audit: vi.fn(),
           afterCommit: vi.fn(),
-        });
-      }),
+        }),
+      ),
     } as unknown as CoreDb;
     const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
     const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
     p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_IDLE }));
     p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_NAVIGATING }));
     await new Promise((r) => setTimeout(r, 20));
-    expect(calls).toBe(1);
+    expect(upserts).toBe(1);
     releaseFirst();
-    await vi.waitFor(() => expect(order).toHaveLength(2));
-    expect(calls).toBe(2);
+    await vi.waitFor(() => expect(order).toEqual(["idle", "navigating"]));
   });
 
   it("writes the next snapshot in full after a failed write, even if unchanged", async () => {
-    let fail = true;
-    const sql: string[] = [];
-    const table = presenceTable();
-    const core = {
-      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<unknown>) => {
-        if (fail) {
-          fail = false;
-          throw new Error("database down (synthetic)");
-        }
-        return fn({
-          query: (s: string, v: unknown[] = []) => (sql.push(s), Promise.resolve(table(s, v))),
-          audit: vi.fn(),
-          afterCommit: vi.fn(),
-        });
-      }),
-    } as unknown as CoreDb;
-    const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
-    const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
+    const { p, sql, fail } = presence();
+    fail.presence = true;
     p.snapshot(target, snapshot());
     await new Promise((r) => setTimeout(r, 20));
     p.snapshot(target, snapshot());
@@ -434,5 +460,146 @@ describe("DbPresence", () => {
       ([e]) => e.siteId,
     );
     expect(sites.sort()).toEqual([target.siteId, newSite].sort());
+  });
+
+  describe("state changes (F-45)", () => {
+    it("records a connect as a gap row with every name, after a 2 s statement timeout", async () => {
+      const { p, history, statements, stats } = presence();
+      p.connected(target, null);
+      await p.drain();
+      expect(history).toHaveLength(1);
+      expect(history[0]?.[17]).toEqual(ALL);
+      expect(history[0]?.[18]).toBe(true);
+      const insert = statements.findIndex(isHistory);
+      expect(statements[insert - 1]).toBe("SET LOCAL statement_timeout = '2s'");
+      expect(stats.get("history_written")).toBe(1);
+      expect(stats.get("history_gap")).toBe(1);
+    });
+
+    it("records nothing for a snapshot that changes only the battery", async () => {
+      const { p, history } = presence();
+      p.connected(target, null);
+      p.snapshot(target, snapshot());
+      await p.drain();
+      const before = history.length;
+      p.snapshot(target, snapshot({ battery: { socPercent: 40, charging: false, currentMa: 0 } }));
+      await p.drain();
+      expect(history).toHaveLength(before);
+    });
+
+    it("records a change row with only the changed names", async () => {
+      const { p, history } = presence();
+      p.connected(target, null);
+      p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_IDLE, runId: "" }));
+      await p.drain();
+      p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_NAVIGATING, runId: "" }));
+      await p.drain();
+      const last = history.at(-1);
+      expect(last?.[17]).toEqual(["activity"]);
+      expect(last?.[18]).toBe(false);
+    });
+
+    it("writes a gap row after a failed history write", async () => {
+      const { p, history, fail, stats } = presence();
+      p.connected(target, null);
+      await p.drain();
+      fail.history = true;
+      p.snapshot(target, snapshot());
+      await p.drain();
+      expect(stats.get("history_dropped")).toBe(1);
+      p.snapshot(target, snapshot());
+      await p.drain();
+      const last = history.at(-1);
+      expect(last?.[17]).toEqual(ALL);
+      expect(last?.[18]).toBe(true);
+      expect(stats.get("history_written")).toBe(2);
+      expect(stats.get("history_gap")).toBe(2);
+    });
+
+    it("writes a gap row after a failed presence write, without counting a history drop", async () => {
+      const { p, history, fail, stats } = presence();
+      p.connected(target, null);
+      await p.drain();
+      const before = history.length;
+      fail.presence = true;
+      p.snapshot(target, snapshot());
+      await p.drain();
+      expect(history).toHaveLength(before);
+      expect(stats.get("presence_dropped")).toBe(1);
+      expect(stats.get("history_dropped")).toBe(0);
+      p.snapshot(target, snapshot());
+      await p.drain();
+      expect(history.at(-1)?.[18]).toBe(true);
+    });
+
+    it("keeps the base over a failed renewal: an identical snapshot then writes presence only", async () => {
+      const { p, sql, history, fail } = presence();
+      p.connected(target, null);
+      p.snapshot(target, snapshot());
+      await p.drain();
+      const rows = history.length;
+      const upserts = sql.length;
+      fail.presence = true;
+      p.renew(target);
+      await p.drain();
+      p.snapshot(target, snapshot());
+      await p.drain();
+      expect(sql).toHaveLength(upserts + 1);
+      expect(history).toHaveLength(rows);
+    });
+
+    it("sets connected on snapshot and renewal writes", async () => {
+      const { p, sql, params } = presence();
+      p.snapshot(target, snapshot());
+      p.renew(target);
+      await p.drain();
+      expect(column(sql[0], params[0], "connected")).toBe(true);
+      expect(column(sql[1], params[1], "connected")).toBe(true);
+    });
+
+    it("records nothing for a replaced stream's second connect", async () => {
+      const { p, history } = presence();
+      p.connected(target, null);
+      await p.drain();
+      p.connected({ ...target, connectionId: "c2" }, null);
+      await p.drain();
+      expect(history).toHaveLength(1);
+    });
+
+    it("records a move as a change row on site", async () => {
+      const { p, history } = presence();
+      p.connected(target, null);
+      await p.drain();
+      p.moved({ ...target, siteId: "5e000000-0000-4000-8000-000000000002" }, target.siteId);
+      await p.drain();
+      expect(history.at(-1)?.[17]).toEqual(["site"]);
+    });
+
+    it("drains only once a slow pending write has finished", async () => {
+      let release: () => void = () => undefined;
+      const table = presenceTable();
+      const core = {
+        tx: vi.fn((_ctx, fn: (q: unknown) => Promise<unknown>) =>
+          fn({
+            query: async (s: string, v: unknown[] = []) => {
+              if (isUpsert(s)) await new Promise<void>((r) => (release = r));
+              return table(s, v);
+            },
+            audit: vi.fn(),
+            afterCommit: vi.fn(),
+          }),
+        ),
+      } as unknown as CoreDb;
+      const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
+      const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
+      p.renew(target);
+      let drained = false;
+      const done = p.drain().then(() => (drained = true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(drained).toBe(false);
+      release();
+      await done;
+      expect(drained).toBe(true);
+    });
   });
 });

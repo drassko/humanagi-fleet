@@ -65,7 +65,7 @@ afterEach(async () => {
   for (const c of cleanup.splice(0).reverse()) await c();
 });
 
-async function start(): Promise<{
+async function start(opts: { helloTimeoutMs?: number } = {}): Promise<{
   server: LinkServer;
   port: number;
   presence: RecordingPresence;
@@ -82,6 +82,7 @@ async function start(): Promise<{
     stats,
     log: silent,
     renewMs: 200,
+    ...opts,
   });
   await cache.start();
   const port = await server.listen(0, "127.0.0.1");
@@ -92,14 +93,19 @@ async function start(): Promise<{
   return { server, port, presence, stats, cache };
 }
 
-function robot(port: number, certName: string, robotId: string = ROBOT_IDS[0]): SimRobot {
+function robot(
+  port: number,
+  certName: string,
+  robotId: string = ROBOT_IDS[0],
+  reconnectMinMs = 60_000,
+): SimRobot {
   const r = new SimRobot({
     target: `localhost:${port}`,
     ...robotFiles(certName),
     robotId,
     tenantId: TENANT_ID,
     positionHz: 0,
-    reconnectMinMs: 60_000,
+    reconnectMinMs,
     log: () => undefined,
   });
   cleanup.push(() => r.stop());
@@ -158,7 +164,7 @@ describe("LinkServer", () => {
 
   it("keeps one stream per robot: the newest wins (R10)", async () => {
     rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
-    const { server, port } = await start();
+    const { server, port, presence } = await start();
     await robot(port, ROBOT_IDS[0]).start();
     await until(() => server.connection(TENANT_ID, ROBOT_IDS[0])?.ready === true);
     const first = server.connection(TENANT_ID, ROBOT_IDS[0]);
@@ -169,6 +175,21 @@ describe("LinkServer", () => {
     });
     expect(first?.isOpen).toBe(false);
     expect(server.connectionCount()).toBe(1);
+    // A replaced stream leaves presence to its successor: no close (F-45 F45-D11).
+    expect(presence.kinds(ROBOT_IDS[0])).not.toContain("disconnected");
+  });
+
+  it("writes the close for a current stream that ends before it is ready (F-45 F45-D11)", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { server, port, presence, stats } = await start({ helloTimeoutMs: 300 });
+    // A short reconnect, so the stream without Hello opens at once.
+    const r = robot(port, ROBOT_IDS[0], ROBOT_IDS[0], 50);
+    await r.start();
+    await until(() => server.connection(TENANT_ID, ROBOT_IDS[0])?.ready === true);
+    await r.withholdHello();
+    await until(() => stats.get("disconnects.no_hello") > 0);
+    // One close for the ready stream, one for the stream that never sent Hello.
+    await until(() => presence.kinds(ROBOT_IDS[0]).filter((k) => k === "disconnected").length >= 2);
   });
 
   it("closes a connected robot whose certificate is no longer current after a reload", async () => {

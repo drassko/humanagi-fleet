@@ -17,6 +17,7 @@ import {
   seedFleet,
   simRobot,
   sleep,
+  stateChanges,
   syntheticMission,
   until,
   type Clients,
@@ -85,6 +86,7 @@ describe("a 2-minute PostgreSQL stop (CUJ 5)", () => {
     c = undefined as unknown as Clients; // closed: afterAll must not close it again
     const stoppedAt = new Date().toISOString();
     docker("stop", "postgres");
+    const downAt = new Date();
     try {
       await sleep(OUTAGE_MS);
     } finally {
@@ -115,5 +117,19 @@ describe("a 2-minute PostgreSQL stop (CUJ 5)", () => {
     expect(logs.some((l) => l["event"] === "audit.outcome.unrecorded")).toBe(false);
     // Normal service resumes: presence is written again.
     await until(async () => (await onlineRobots(c.superuser, ids)).size === ids.length, 30_000);
+
+    // F-45 CUJ 3: each robot's first state-change row after the outage is a gap
+    // row. The dispatched robot's run snapshots failed during it. An idle robot's
+    // 30 s lease renewal failed and cleared robot-link's copy of its snapshot, so
+    // its next snapshot (every 5 s) was written, failed, and deleted its base:
+    // asserted only when the outage outlasts a renewal, a snapshot and a margin
+    // (30 s + 5 s + 5 s).
+    const firstAfter = async (robotId: string) =>
+      (await stateChanges(c.superuser, robotId)).find((row) => row.time > downAt);
+    const checked = OUTAGE_MS > 40_000 ? fleet.robots : [r];
+    for (const robot of checked) {
+      await until(async () => (await firstAfter(robot.robotId)) !== undefined, 30_000);
+      expect((await firstAfter(robot.robotId))?.gapBefore, robot.robotId).toBe(true);
+    }
   });
 });

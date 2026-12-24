@@ -14,6 +14,7 @@ import {
   robotLinkLogs,
   seedFleet,
   simRobot,
+  stateChanges,
   until,
   type Clients,
   type Fleet,
@@ -46,6 +47,8 @@ describe("a restart with 3 commands pending (CUJ 6)", () => {
   it("resets presence, reconnects every robot within 60 s and delivers the commands", async () => {
     const ids = fleet.robots.map((r) => r.robotId);
     const pending = fleet.robots.slice(0, 3);
+    // Before the stop: the graceful stop writes the close rows (F-45 CUJ 4).
+    const beforeStop = new Date();
     docker("stop", "robot-link");
     const stoppedAt = new Date().toISOString();
     const posted: string[] = [];
@@ -66,5 +69,51 @@ describe("a restart with 3 commands pending (CUJ 6)", () => {
     for (const id of posted) {
       await until(async () => (await commandRow(c.superuser, id))?.state === "completed", 20_000);
     }
+
+    // F-45 CUJ 4: since just before the stop, each robot has a gap row on its
+    // reconnect, as the new process holds no comparison base. Before it come only
+    // change rows: any the robot reported in the moment before the stop, then its
+    // close row (changed = {connected}) if the graceful stop drained it; a close
+    // cut off by the 8 s stop deadline is simply missing. Both are waited for: the
+    // history row commits after presence says online.
+    const after = async (robotId: string) =>
+      (await stateChanges(c.superuser, robotId)).filter((row) => row.time > beforeStop);
+    await until(async () => {
+      for (const id of ids) {
+        if (!(await after(id)).some((row) => row.gapBefore && row.connected)) return false;
+      }
+      return true;
+    }, 30_000);
+    let drained = 0;
+    let lastClose = 0;
+    for (const id of ids) {
+      const rows = await after(id);
+      const gap = rows.findIndex((row) => row.gapBefore);
+      expect(rows[gap], id).toMatchObject({ connected: true, gapBefore: true });
+      const before = rows.slice(0, gap);
+      const close = before.at(-1);
+      if (close && !close.connected) {
+        expect(close, id).toMatchObject({ changed: ["connected"], gapBefore: false });
+        drained += 1;
+        lastClose = Math.max(lastClose, close.time.getTime());
+      }
+      // Nothing else before the gap says disconnected.
+      expect(
+        before.slice(0, -1).some((row) => !row.connected),
+        id,
+      ).toBe(false);
+    }
+    // The robots sent stop_request latch an error on reconnect: some row says so.
+    for (const r of pending) {
+      await until(async () => (await after(r.robotId)).some((row) => row.errorId !== null), 20_000);
+    }
+    const stopping = robotLinkLogs(beforeStop.toISOString()).find(
+      (l) => l["event"] === "robot_link.stopping",
+    );
+    const drainMs = stopping && lastClose ? lastClose - Date.parse(String(stopping["time"])) : null;
+    // For the build notes (information only; no limit).
+    console.info(
+      `F-45 restart: ${drained}/${ids.length} robots had a close row; drain ${drainMs ?? "?"} ms`,
+    );
   });
 });

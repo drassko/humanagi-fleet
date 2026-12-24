@@ -195,8 +195,10 @@ export class LinkServer implements CacheListener {
     const k = robotKey(c.identity.tenantId, c.identity.robotId);
     const current = this.connections.get(k) === c;
     if (current) this.connections.delete(k);
-    // A replaced stream leaves presence to its successor.
-    if (c.ready && current) this.deps.presence.disconnected(c.target);
+    // A replaced stream leaves presence to its successor. A current stream writes
+    // its close whether or not it became ready: a snapshot it sent before its
+    // ClockProbe set connected = true (F-45 F45-D11).
+    if (current) this.deps.presence.disconnected(c.target);
     this.deps.stats.inc(`disconnects.${reason}`);
     c.log.info(
       { event: "robot_link.disconnected", reason, bodies: c.bodyCounts() },

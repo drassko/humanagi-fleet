@@ -90,10 +90,11 @@ async function main(): Promise<void> {
     siteOf: (tenantId, robotId) => cache.entry(tenantId, robotId)?.siteId,
     due: () => dueCommands(certificates),
   });
+  const presence = new DbPresence(core, bus, stats, log);
   const link = new LinkServer({
     credentials: linkServerCredentials(config.tls),
     cache,
-    presence: new DbPresence(core, bus, stats, log),
+    presence,
     stats,
     log,
     commands: {
@@ -143,11 +144,15 @@ async function main(): Promise<void> {
     every(Math.round(1000 / config.poseEventHz), () => poses.tick());
   }
 
-  // Retention: telemetry older than 90 days, at start-up and every 24 h (spike A).
+  // Retention: telemetry and state changes older than 90 days, at start-up and every
+  // 24 h (spike A; ADR-0052).
   const prune = async () => {
     try {
       const chunks = await pruneTelemetry(certificates);
-      log.info({ event: "robot_link.telemetry.pruned", chunks }, "old telemetry dropped");
+      log.info(
+        { event: "robot_link.telemetry.pruned", chunks },
+        "old telemetry and state changes dropped",
+      );
     } catch (err) {
       log.warn({ event: "robot_link.telemetry.prune_failed", err }, "telemetry not pruned");
     }
@@ -200,6 +205,9 @@ async function main(): Promise<void> {
       await link.close();
       // Buffered answers get one last chance; what remains is logged as unrecorded.
       await commands.drain();
+      // Then the close writes link.close() queued, so each robot's close row is
+      // recorded before the pool closes (F-45 CUJ 4).
+      await presence.drain();
       commands.stop();
       cache.stop();
       stats.stop();

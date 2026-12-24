@@ -22,8 +22,20 @@ import {
   type CommandCapability,
   type StateSnapshot,
 } from "@humanagi/proto";
-import type { CoreDb, PresenceChange, SupportedCommand } from "@humanagi/db";
-import { writePresence } from "@humanagi/db";
+import type {
+  CoreDb,
+  PresenceChange,
+  RecordedName,
+  RecordedState,
+  SupportedCommand,
+} from "@humanagi/db";
+import {
+  changedNames,
+  DbError,
+  RECORDED_FIELDS,
+  recordStateChange,
+  writePresence,
+} from "@humanagi/db";
 import type { LiveBus } from "@humanagi/shared/live";
 import type { Logger } from "@humanagi/shared";
 import type { Stats } from "./stats.js";
@@ -171,10 +183,20 @@ const sameValue = (a: unknown, b: unknown): boolean =>
 export const same = (a: Fields, b: Fields): boolean =>
   (Object.keys(b) as (keyof Fields)[]).every((k) => sameValue(a[k], b[k]));
 
+/** Every recorded name, in Technical Plan §2 order: the `changed` of a gap row (F-45). */
+const ALL_RECORDED = Object.keys(RECORDED_FIELDS) as RecordedName[];
+
 export class DbPresence implements PresenceSink {
   private readonly last = new Map<string, Fields>();
   /** Each robot's latest write, which the next one waits for. */
   private readonly pending = new Map<string, Promise<void>>();
+  /**
+   * Each robot's comparison base (F-45 Technical Plan §4): the recorded state of
+   * the last state-change row this process committed for it, or of the last
+   * state found unchanged. Empty at start; deleted when a recordable write
+   * fails, so the robot's next row is a gap row. Changed only inside the chain.
+   */
+  private readonly base = new Map<string, RecordedState>();
 
   constructor(
     private readonly core: CoreDb,
@@ -211,6 +233,8 @@ export class DbPresence implements PresenceSink {
       c,
       {
         ...fields,
+        // A write from an open stream says the robot is connected (F-45 F45-D8).
+        connected: true,
         ...(fields.errorId === null ? { errorSince: null } : {}),
         ...(errorSince ? { errorSince } : {}),
         stateChangedAt: this.now(),
@@ -221,7 +245,11 @@ export class DbPresence implements PresenceSink {
 
   renew(c: PresenceTarget): void {
     const at = this.now();
-    this.write(c, { lastSeenAt: at, onlineUntil: new Date(at.getTime() + LEASE_MS) }, false);
+    this.write(
+      c,
+      { connected: true, lastSeenAt: at, onlineUntil: new Date(at.getTime() + LEASE_MS) },
+      false,
+    );
   }
 
   /**
@@ -230,7 +258,7 @@ export class DbPresence implements PresenceSink {
    * consoles reload and drop the robot.
    */
   moved(c: PresenceTarget, fromSiteId: string): void {
-    this.write(c, {}, true);
+    this.write(c, { connected: true }, true);
     this.bus
       .publish({
         v: 1,
@@ -253,11 +281,21 @@ export class DbPresence implements PresenceSink {
     this.write(c, { connected: false, onlineUntil: null, lastSeenAt: this.now() }, true);
   }
 
+  /** Resolves when every robot's pending writes have finished (the graceful stop, F-45). */
+  async drain(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending.values()]);
+  }
+
   /**
    * Writes one robot's changes in the order they happened: each write waits
    * for the robot's previous one, so an older snapshot never commits after a
    * newer one (F-10 build phase 6). A failed write forgets the last snapshot,
    * so the next one is written in full rather than skipped as unchanged.
+   *
+   * A write that publishes is a recordable write (F-45): after its presence
+   * write commits, the robot's state is compared with its comparison base, and
+   * a change row, or a gap row when there is no base, is inserted in a second
+   * transaction. A history failure never undoes the presence write.
    */
   private write(
     c: PresenceTarget,
@@ -265,31 +303,58 @@ export class DbPresence implements PresenceSink {
     publish: boolean,
   ): void {
     const previous = this.pending.get(c.robotId) ?? Promise.resolve();
-    const next = previous
-      .then(() =>
-        writePresence(
+    const requestId = `robot-link:${c.connectionId}`;
+    const step = async (): Promise<void> => {
+      let state: RecordedState;
+      try {
+        state = await writePresence(
           this.core,
           c.tenantId,
           { robotId: c.robotId, siteId: c.siteId, ...change },
-          { requestId: `robot-link:${c.connectionId}`, ...(publish ? { bus: this.bus } : {}) },
-        ),
-      )
-      .then(
-        () => this.stats.inc("presence_written"),
-        (err: unknown) => {
-          this.last.delete(c.robotId);
-          this.stats.inc("presence_dropped");
-          this.log.warn(
-            {
-              event: "robot_link.presence.dropped",
-              robot_id: c.robotId,
-              tenant_id: c.tenantId,
-              err,
-            },
-            "presence write failed",
-          );
-        },
-      );
+          { requestId, ...(publish ? { bus: this.bus } : {}) },
+        );
+      } catch (err) {
+        this.last.delete(c.robotId);
+        if (publish) this.base.delete(c.robotId);
+        this.stats.inc("presence_dropped");
+        this.log.warn(
+          { event: "robot_link.presence.dropped", robot_id: c.robotId, tenant_id: c.tenantId, err },
+          "presence write failed",
+        );
+        return;
+      }
+      this.stats.inc("presence_written");
+      if (!publish) return;
+      const base = this.base.get(c.robotId);
+      const changed = base ? changedNames(base, state) : ALL_RECORDED;
+      if (changed.length === 0) return;
+      try {
+        await recordStateChange(this.core, c.tenantId, c.robotId, state, {
+          changed,
+          gapBefore: base === undefined,
+          requestId,
+        });
+      } catch (err) {
+        this.base.delete(c.robotId);
+        this.last.delete(c.robotId);
+        this.stats.inc("history_dropped");
+        this.log.warn(
+          {
+            event: "robot_link.history.dropped",
+            robot_id: c.robotId,
+            tenant_id: c.tenantId,
+            code: err instanceof DbError ? err.code : undefined,
+            err,
+          },
+          "state change not recorded",
+        );
+        return;
+      }
+      this.base.set(c.robotId, state);
+      this.stats.inc("history_written");
+      if (base === undefined) this.stats.inc("history_gap");
+    };
+    const next = previous.then(step);
     this.pending.set(c.robotId, next);
     // Drop the chain once it is idle, so the map holds only robots with writes in flight.
     void next.then(() => {

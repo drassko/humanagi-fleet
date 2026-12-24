@@ -374,7 +374,32 @@ export function containerOf(service: string, stopped = false): string {
   return id;
 }
 
-export function docker(action: "restart" | "stop" | "start", service: string): void {
+/** A robot's state-change rows (F-45), in time order, read as the superuser. */
+export interface StateChangeRow {
+  time: Date;
+  connected: boolean;
+  gapBefore: boolean;
+  changed: string[];
+  siteId: string | null;
+  activity: string | null;
+  errorId: string | null;
+}
+
+export async function stateChanges(
+  superuser: pg.Client,
+  robotId: string,
+): Promise<StateChangeRow[]> {
+  const r = await superuser.query<StateChangeRow>(
+    `SELECT time, connected, gap_before AS "gapBefore", changed, site_id AS "siteId",
+       activity, error_id AS "errorId"
+     FROM app.robot_state_changes WHERE robot_id = $1 ORDER BY time`,
+    [robotId],
+  );
+  return r.rows;
+}
+
+/** `kill` is a crash: no graceful stop (F-45 CUJ 6). */
+export function docker(action: "restart" | "stop" | "start" | "kill", service: string): void {
   execFileSync("docker", [action, containerOf(service, action === "start")], { stdio: "pipe" });
 }
 
