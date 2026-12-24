@@ -22,6 +22,43 @@ import { Stats } from "./stats.js";
 
 const RUN = "3f000000-0000-4000-8000-000000000001";
 
+/** Presence columns' defaults, as app.robot_presence declares them. */
+const PRESENCE_DEFAULTS: Record<string, unknown> = {
+  site_id: null,
+  connected: false,
+  activity: null,
+  maintenance_reason: null,
+  paused: false,
+  error_id: null,
+  error_reason: null,
+  error_message: null,
+  error_reset_required: null,
+  run_id: null,
+  mission_name: null,
+  manual_run: false,
+  mission_result: null,
+  progress_reached: null,
+  progress_total: null,
+};
+
+/**
+ * A fake presence table: answers each presence upsert with the robot's row,
+ * merged over the defaults as the real upsert merges, and [] to anything else.
+ */
+function presenceTable(): (sql: string, params: unknown[]) => object[] {
+  const rows = new Map<unknown, Record<string, unknown>>();
+  return (sql, params) => {
+    if (!sql.startsWith("INSERT INTO app.robot_presence")) return [];
+    const columns = /\(([^)]*)\) VALUES/.exec(sql)?.[1]?.split(", ") ?? [];
+    const row = { ...PRESENCE_DEFAULTS, ...rows.get(params[1]) };
+    columns.forEach((column, i) => {
+      if (column in PRESENCE_DEFAULTS) row[column] = params[i];
+    });
+    rows.set(params[1], row);
+    return [row];
+  };
+}
+
 const snapshot = (over: Partial<StateSnapshot> = {}): StateSnapshot => ({
   activity: Activity.ACTIVITY_INSPECTING,
   runId: RUN,
@@ -249,25 +286,25 @@ describe("DbPresence", () => {
     const sql: string[] = [];
     const params: unknown[][] = [];
     const exempt: (string | undefined)[] = [];
+    const table = presenceTable();
     const core = {
-      tx: vi.fn(
-        async (_ctx, fn: (q: unknown) => Promise<void>, opts?: { auditExempt?: string }) => {
-          exempt.push(opts?.auditExempt);
-          await fn({
-            query: (s: string, v: unknown[] = []) => (
-              sql.push(s),
-              params.push(v),
-              Promise.resolve([])
-            ),
-            audit: vi.fn(),
-            afterCommit: vi.fn(),
-          });
-        },
-      ),
+      tx: vi.fn((_ctx, fn: (q: unknown) => Promise<unknown>, opts?: { auditExempt?: string }) => {
+        exempt.push(opts?.auditExempt);
+        return fn({
+          query: (s: string, v: unknown[] = []) => (
+            sql.push(s),
+            params.push(v),
+            Promise.resolve(table(s, v))
+          ),
+          audit: vi.fn(),
+          afterCommit: vi.fn(),
+        });
+      }),
     } as unknown as CoreDb;
     const bus = { publish: vi.fn(() => Promise.resolve()), subscribe: vi.fn(), close: vi.fn() };
-    const p = new DbPresence(core, bus, new Stats(), log, () => new Date(0));
-    return { p, sql, params, bus, exempt };
+    const stats = new Stats();
+    const p = new DbPresence(core, bus, stats, log, () => new Date(0));
+    return { p, sql, params, bus, exempt, stats };
   }
 
   it("writes Hello's verbs in the first write, as jsonb", async () => {
@@ -325,13 +362,17 @@ describe("DbPresence", () => {
     const order: string[] = [];
     let releaseFirst: () => void = () => undefined;
     let calls = 0;
+    const table = presenceTable();
     const core = {
-      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<void>) => {
+      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<unknown>) => {
         calls += 1;
         // The first write is slow; the second must not overtake it.
         if (calls === 1) await new Promise<void>((r) => (releaseFirst = r));
-        await fn({
-          query: (s: string) => (order.push(s.includes("'idle'") ? "x" : s), Promise.resolve([])),
+        return fn({
+          query: (s: string, v: unknown[] = []) => (
+            order.push(s.includes("'idle'") ? "x" : s),
+            Promise.resolve(table(s, v))
+          ),
           audit: vi.fn(),
           afterCommit: vi.fn(),
         });
@@ -351,14 +392,15 @@ describe("DbPresence", () => {
   it("writes the next snapshot in full after a failed write, even if unchanged", async () => {
     let fail = true;
     const sql: string[] = [];
+    const table = presenceTable();
     const core = {
-      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<void>) => {
+      tx: vi.fn(async (_ctx, fn: (q: unknown) => Promise<unknown>) => {
         if (fail) {
           fail = false;
           throw new Error("database down (synthetic)");
         }
-        await fn({
-          query: (s: string) => (sql.push(s), Promise.resolve([])),
+        return fn({
+          query: (s: string, v: unknown[] = []) => (sql.push(s), Promise.resolve(table(s, v))),
           audit: vi.fn(),
           afterCommit: vi.fn(),
         });

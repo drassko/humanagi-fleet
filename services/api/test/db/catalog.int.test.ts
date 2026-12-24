@@ -15,7 +15,8 @@ const RUNTIME_ROLES =
   "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link', 'humanagi_robot_link_rw', 'humanagi_ingest', 'humanagi_ingest_rw', 'humanagi_worker', 'humanagi_worker_rw')";
 
 /** Tenant tables robot-link writes (F-08): their policy also names humanagi_robot_link_rw. */
-const ROBOT_LINK_TABLES = "('robot_presence', 'commands', 'telemetry_samples')";
+const ROBOT_LINK_TABLES =
+  "('robot_presence', 'commands', 'telemetry_samples', 'robot_state_changes')";
 
 /** Tenant tables ingest writes (F-12 §5), and those it reads to resolve a run's kit (§3): their policy also names humanagi_ingest_rw. */
 const INGEST_TABLES =
@@ -673,6 +674,33 @@ describe("catalog and roles", () => {
     const jobs = await superuser.query(
       `SELECT 1 FROM timescaledb_information.jobs
        WHERE hypertable_schema = 'app' AND hypertable_name = 'telemetry_samples'`,
+    );
+    expect(jobs.rows).toEqual([]);
+  });
+
+  // F-45 (ADR-0052): insert-only like the samples, a 1-day hypertable with no jobs.
+  it("grants on app.robot_state_changes are exactly the designed ones (insert-only)", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.oid = 'app.robot_state_changes'::regclass AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "humanagi_robot_link_rw:INSERT",
+      "humanagi_tenant_rw:SELECT",
+    ]);
+  });
+
+  it("app.robot_state_changes is a hypertable with 1-day chunks and no jobs", async () => {
+    const dims = await superuser.query<{ interval: string }>(
+      `SELECT time_interval::text AS interval FROM timescaledb_information.dimensions
+       WHERE hypertable_schema = 'app' AND hypertable_name = 'robot_state_changes'`,
+    );
+    expect(dims.rows).toEqual([{ interval: "1 day" }]);
+    const jobs = await superuser.query(
+      `SELECT 1 FROM timescaledb_information.jobs
+       WHERE hypertable_schema = 'app' AND hypertable_name = 'robot_state_changes'`,
     );
     expect(jobs.rows).toEqual([]);
   });

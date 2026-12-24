@@ -323,6 +323,13 @@ export const rowBuilders: Record<
     sql: `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame) VALUES ($1, $2, now(), 'unknown')`,
     params: [tenantId, tenantOf(seed, tenantId).robotId],
   }),
+  // F-45: robot-link inserts state changes; api's tenant role only reads them,
+  // so this INSERT is refused for any tenant (42501), as the test expects.
+  robot_state_changes: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_state_changes (tenant_id, robot_id, time, connected, paused,
+      manual_run, changed, gap_before) VALUES ($1, $2, now(), true, false, false, '{connected}', false)`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId],
+  }),
   // F-11: the platform functions write assignments and the tenant functions
   // attachments; api's tenant role only reads both, so these INSERTs are
   // refused for any tenant (42501), as the test expects.
@@ -608,6 +615,18 @@ export async function seedTelemetry(superuser: pg.Client, seed: Seeded): Promise
       `INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame, x_m, y_m, heading_rad,
          map_version, confidence, site_id)
        VALUES ($1, $2, now(), 'map', 1, 2, 0, 1, 0.9, $3)`,
+      [t.tenantId, t.robotId, t.siteIds[0]],
+    );
+  }
+}
+
+/** One synthetic state-change row per seeded robot (F-45), written as the superuser. */
+export async function seedStateChanges(superuser: pg.Client, seed: Seeded): Promise<void> {
+  for (const t of [seed.A, seed.B]) {
+    await superuser.query(
+      `INSERT INTO app.robot_state_changes (tenant_id, robot_id, time, connected, site_id, paused,
+         manual_run, changed, gap_before)
+       VALUES ($1, $2, now(), true, $3, false, false, '{connected}', false)`,
       [t.tenantId, t.robotId, t.siteIds[0]],
     );
   }

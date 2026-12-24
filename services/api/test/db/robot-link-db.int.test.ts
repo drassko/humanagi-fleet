@@ -5,12 +5,18 @@ import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   certificateList,
+  changedNames,
   createCoreDb,
   openDedicatedClient,
+  RECORDED_FIELDS,
+  recordStateChange,
   resetPresence,
   writePresence,
   type CoreDb,
   type DedicatedClient,
+  type PresenceChange,
+  type RecordedName,
+  type RecordedState,
 } from "@humanagi/db";
 import { createDb, type Db } from "../../src/db/index.js";
 import {
@@ -198,6 +204,238 @@ describe("presence", () => {
       "SELECT count(*)::text AS n FROM app.robot_presence WHERE connected",
     );
     expect(r.rows[0]?.n).toBe("0");
+  });
+});
+
+describe("state changes (F-45)", () => {
+  const ALL = Object.keys(RECORDED_FIELDS) as RecordedName[];
+
+  /** A presence write, then the history row robot-link would write against `base`. */
+  async function record(
+    tenantId: string,
+    change: PresenceChange,
+    base: RecordedState | undefined,
+  ): Promise<RecordedState> {
+    const state = await writePresence(link, tenantId, change, { requestId: newRequestId() });
+    const changed = base ? changedNames(base, state) : ALL;
+    if (changed.length > 0) {
+      await recordStateChange(link, tenantId, change.robotId, state, {
+        changed,
+        gapBefore: base === undefined,
+        requestId: newRequestId(),
+      });
+    }
+    return state;
+  }
+
+  const rows = async (robotId: string) =>
+    (
+      await superuser.query<{
+        connected: boolean;
+        site_id: string | null;
+        activity: string | null;
+        changed: string[];
+        gap_before: boolean;
+      }>(
+        `SELECT connected, site_id, activity, changed, gap_before FROM app.robot_state_changes
+         WHERE robot_id = $1 ORDER BY time`,
+        [robotId],
+      )
+    ).rows;
+
+  it("writes a gap row first, then one change row per change", async () => {
+    const a = seed.A;
+    const first = await record(
+      a.tenantId,
+      { robotId: a.robotId, siteId: a.siteIds[0], connected: true, activity: "idle" },
+      undefined,
+    );
+    await record(
+      a.tenantId,
+      { robotId: a.robotId, siteId: a.siteIds[0], activity: "navigating" },
+      first,
+    );
+    expect(await rows(a.robotId)).toEqual([
+      { connected: true, site_id: a.siteIds[0], activity: "idle", changed: ALL, gap_before: true },
+      {
+        connected: true,
+        site_id: a.siteIds[0],
+        activity: "navigating",
+        changed: ["activity"],
+        gap_before: false,
+      },
+    ]);
+  });
+
+  it("records a close and a reconnect as two change rows on connected", async () => {
+    const a = seed.A;
+    const site = a.siteIds[0];
+    let base = await record(
+      a.tenantId,
+      { robotId: a.robotId, siteId: site, connected: true },
+      undefined,
+    );
+    base = await record(a.tenantId, { robotId: a.robotId, siteId: site, connected: false }, base);
+    await record(a.tenantId, { robotId: a.robotId, siteId: site, connected: true }, base);
+    const got = await rows(a.robotId);
+    expect(got.map((r) => [r.connected, r.changed, r.gap_before])).toEqual([
+      [true, ALL, true],
+      [false, ["connected"], false],
+      [true, ["connected"], false],
+    ]);
+  });
+
+  it("records the site at write time", async () => {
+    const a = seed.A;
+    const base = await record(
+      a.tenantId,
+      { robotId: a.robotId, siteId: a.siteIds[0], connected: true },
+      undefined,
+    );
+    await record(a.tenantId, { robotId: a.robotId, siteId: a.siteIds[1] }, base);
+    const got = await rows(a.robotId);
+    expect(got[1]).toMatchObject({ site_id: a.siteIds[1], changed: ["site"] });
+  });
+
+  /** Runs `body` with a superuser BEFORE INSERT trigger on the table, outside app. */
+  async function withTrigger(fnBody: string, body: () => Promise<void>): Promise<void> {
+    await superuser.query("CREATE SCHEMA f45_test");
+    try {
+      await superuser.query(
+        `CREATE FUNCTION f45_test.fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${fnBody} END $$`,
+      );
+      // TimescaleDB runs a hypertable's chunk triggers with a privilege check that
+      // a grant to the inserting role alone does not satisfy; the schema exists
+      // only for this test, so it is opened to every role.
+      await superuser.query("GRANT USAGE ON SCHEMA f45_test TO PUBLIC");
+      await superuser.query(
+        `CREATE TRIGGER f45_test_fail BEFORE INSERT ON app.robot_state_changes
+         FOR EACH ROW EXECUTE FUNCTION f45_test.fail()`,
+      );
+      await body();
+    } finally {
+      await superuser.query("DROP TRIGGER IF EXISTS f45_test_fail ON app.robot_state_changes");
+      await superuser.query("DROP SCHEMA f45_test CASCADE");
+    }
+  }
+
+  it("leaves presence written when the history write fails", async () => {
+    const a = seed.A;
+    await withTrigger("RAISE EXCEPTION 'synthetic history failure';", async () => {
+      const state = await writePresence(
+        link,
+        a.tenantId,
+        { robotId: a.robotId, siteId: a.siteIds[0], connected: true, activity: "idle" },
+        { requestId: newRequestId() },
+      );
+      await expectSqlState(
+        recordStateChange(link, a.tenantId, a.robotId, state, {
+          changed: ALL,
+          gapBefore: true,
+          requestId: newRequestId(),
+        }),
+        "P0001",
+      );
+    });
+    const presence = await superuser.query<{ activity: string }>(
+      "SELECT activity FROM app.robot_presence WHERE robot_id = $1",
+      [a.robotId],
+    );
+    expect(presence.rows).toEqual([{ activity: "idle" }]);
+    expect(await rows(a.robotId)).toEqual([]);
+  });
+
+  it("times a history write out after 2 s", async () => {
+    const a = seed.A;
+    await withTrigger("PERFORM pg_sleep(3); RETURN NEW;", async () => {
+      const state = await writePresence(
+        link,
+        a.tenantId,
+        { robotId: a.robotId, siteId: a.siteIds[0], connected: true },
+        { requestId: newRequestId() },
+      );
+      await expectSqlState(
+        recordStateChange(link, a.tenantId, a.robotId, state, {
+          changed: ALL,
+          gapBefore: true,
+          requestId: newRequestId(),
+        }),
+        "57014",
+      );
+    });
+    expect(await rows(a.robotId)).toEqual([]);
+  }, 15_000);
+
+  it("refuses values outside its CHECKs", async () => {
+    const insert = (changed: string, extra = "", values = "") =>
+      superuser.query(
+        `INSERT INTO app.robot_state_changes (tenant_id, robot_id, connected, paused, manual_run,
+           changed${extra}) VALUES ($1, $2, true, false, false, $3::text[]${values})`,
+        [seed.A.tenantId, seed.A.robotId, changed],
+      );
+    await expectSqlState(insert("{battery}"), "23514");
+    await expectSqlState(insert("{}"), "23514");
+    await expectSqlState(
+      insert("{progress}", ", progress_reached, progress_total", ", 6, 5"),
+      "23514",
+    );
+    await expectSqlState(insert("{error}", ", error_message", `, '${"x".repeat(513)}'`), "23514");
+  });
+
+  it("is insert-only: robot-link's role can't read, update or delete; nobody can change a row", async () => {
+    const a = seed.A;
+    await record(
+      a.tenantId,
+      { robotId: a.robotId, siteId: a.siteIds[0], connected: true },
+      undefined,
+    );
+    for (const sql of [
+      "SELECT 1 FROM app.robot_state_changes",
+      "UPDATE app.robot_state_changes SET paused = paused",
+      "DELETE FROM app.robot_state_changes",
+    ]) {
+      await expectSqlState(
+        link.tx(asRobotLink(a.tenantId), (q) => q.query(sql), SEED),
+        "42501",
+      );
+    }
+    for (const sql of [
+      "UPDATE app.robot_state_changes SET paused = paused",
+      "DELETE FROM app.robot_state_changes",
+    ]) {
+      const err = await expectSqlState(superuser.query(sql), "P0001");
+      expect(err.hint).toBe("humanagi:immutable");
+    }
+  });
+
+  it("cannot be written for another tenant's robot", async () => {
+    const state = await writePresence(
+      link,
+      seed.A.tenantId,
+      { robotId: seed.A.robotId, siteId: seed.A.siteIds[0], connected: true },
+      { requestId: newRequestId() },
+    );
+    await expectSqlState(
+      recordStateChange(link, seed.A.tenantId, seed.B.robotId, state, {
+        changed: ALL,
+        gapBefore: true,
+        requestId: newRequestId(),
+      }),
+      "23503",
+    );
+    await expectSqlState(
+      link.tx(
+        asRobotLink(seed.A.tenantId),
+        (q) =>
+          q.query(
+            `INSERT INTO app.robot_state_changes (tenant_id, robot_id, connected, paused,
+               manual_run, changed) VALUES ($1, $2, true, false, false, '{connected}')`,
+            [seed.B.tenantId, seed.B.robotId],
+          ),
+        SEED,
+      ),
+      "42501",
+    );
   });
 });
 

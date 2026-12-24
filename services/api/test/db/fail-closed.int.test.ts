@@ -16,6 +16,7 @@ import {
   seedCommands,
   seedMaps,
   seedPresence,
+  seedStateChanges,
   seedTelemetry,
   seedTwoTenants,
   seedUploads,
@@ -191,7 +192,7 @@ describe("inside the tenant role without a tenant", () => {
   // A hypertable with no chunks (the tables are emptied above) plans an empty
   // scan: its policy is never evaluated, so it returns no rows instead of
   // raising. Nothing leaks; the test below checks it raises once it has rows.
-  const HYPERTABLES = new Set(["telemetry_samples"]);
+  const HYPERTABLES = new Set(["telemetry_samples", "robot_state_changes"]);
   const plainTables = () => tables.filter((t) => !HYPERTABLES.has(t));
 
   /** expectSqlState, naming the table when the statement does not raise. */
@@ -225,22 +226,22 @@ describe("inside the tenant role without a tenant", () => {
     }
   });
 
-  it("raises 'tenant context not set' on the telemetry hypertable once it has rows (F-08)", async () => {
+  it("raises tenant context not set on the hypertables once they have rows", async () => {
     await resetTenantTables(superuser);
     seed = await seedTwoTenants(platform, db);
     await seedTelemetry(superuser, seed);
-    for (const setting of [null, ""]) {
-      const err = await expectSqlState(
-        inTenantRole(setting, "SELECT * FROM app.telemetry_samples"),
-        "P0001",
-      );
-      expect(err.message).toBe("tenant context not set");
+    await seedStateChanges(superuser, seed);
+    for (const table of HYPERTABLES) {
+      for (const setting of [null, ""]) {
+        const err = await raises(table, inTenantRole(setting, `SELECT * FROM app.${table}`));
+        expect(err.message).toBe("tenant context not set");
+      }
     }
-    // Empty, it returns nothing: closed, though without the error.
+    // Empty, they return nothing: closed, though without the error.
     await resetTenantTables(superuser);
-    expect(await inTenantRole(null, "SELECT * FROM app.telemetry_samples")).toMatchObject({
-      rows: [],
-    });
+    for (const table of HYPERTABLES) {
+      expect(await inTenantRole(null, `SELECT * FROM app.${table}`)).toMatchObject({ rows: [] });
+    }
   });
 
   it("raises the cast error (22P02) when the tenant is not a UUID", async () => {

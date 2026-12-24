@@ -117,7 +117,10 @@ export async function resetPresence(client: DedicatedClient): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
-/** Drops telemetry chunks older than 90 days (F-08 §4, spike A). Returns the chunks dropped. */
+/**
+ * Drops telemetry and state-change chunks older than 90 days (F-08 §4, spike A;
+ * ADR-0052). Returns the chunks dropped.
+ */
 export async function pruneTelemetry(client: DedicatedClient): Promise<number> {
   const rows = await client.query<{ n: number }>("SELECT app.robot_link_prune_telemetry() AS n");
   return rows[0]?.n ?? 0;
@@ -240,14 +243,15 @@ export interface PresenceOptions {
 /**
  * Inserts or updates a robot's presence row, and publishes `robot.state` in the
  * same transaction when `bus` is given. Runs in robot-link's tenant role, with
- * the fixed reason instead of an audit row (ADR-0044).
+ * the fixed reason instead of an audit row (ADR-0044). Returns the robot's
+ * recorded state after the write (F-45), which renewals ignore.
  */
 export async function writePresence(
   core: CoreDb,
   tenantId: string,
   change: PresenceChange,
   options: PresenceOptions,
-): Promise<void> {
+): Promise<RecordedState> {
   const names: string[] = [];
   const placeholders: string[] = [];
   const values: unknown[] = [tenantId, change.robotId];
@@ -268,12 +272,15 @@ export async function writePresence(
   const sql =
     `INSERT INTO app.robot_presence (tenant_id, robot_id${names.map((n) => `, ${n}`).join("")}) ` +
     `VALUES ($1, $2${placeholders.map((p) => `, ${p}`).join("")}) ` +
-    `ON CONFLICT (tenant_id, robot_id) DO ${updates.length ? `UPDATE SET ${updates.join(", ")}` : "NOTHING"}`;
+    `ON CONFLICT (tenant_id, robot_id) DO ${updates.length ? `UPDATE SET ${updates.join(", ")}` : "NOTHING"} ` +
+    `RETURNING ${RECORDED_COLUMNS}`;
   try {
-    await core.tx(
+    return await core.tx(
       { tenantId, requestId: options.requestId, actor: { kind: "system" } },
       async (q) => {
-        await q.query(sql, values);
+        const [row] = await q.query<RecordedRow>(sql, values);
+        // Defensive: every write names site_id, so the upsert always updates and returns a row.
+        if (!row) throw new DbError("presence upsert returned no row", { cause: undefined });
         if (options.bus) {
           await options.bus.publish(
             {
@@ -287,6 +294,159 @@ export async function writePresence(
             q,
           );
         }
+        return toRecordedState(row);
+      },
+      { auditExempt: UNAUDITED },
+    );
+  } catch (err) {
+    throw wrap(err);
+  }
+}
+
+// Robot state changes (F-45, ADR-0052) -----------------------------------------
+
+/** A robot's state as app.robot_state_changes records it (F-45 Technical Plan §2). */
+export interface RecordedState {
+  siteId: string | null;
+  connected: boolean;
+  activity: string | null;
+  maintenanceReason: string | null;
+  paused: boolean;
+  errorId: string | null;
+  errorReason: string | null;
+  errorMessage: string | null;
+  errorResetRequired: boolean | null;
+  runId: string | null;
+  missionName: string | null;
+  manualRun: boolean;
+  missionResult: string | null;
+  progressReached: number | null;
+  progressTotal: number | null;
+}
+
+/** The recorded names, in Technical Plan §2 order. */
+export type RecordedName =
+  | "connected"
+  | "site"
+  | "activity"
+  | "maintenance"
+  | "paused"
+  | "error"
+  | "run"
+  | "mission_result"
+  | "progress";
+
+/** Each recorded name and the columns it covers, in Technical Plan §2 order: the contract F-14b reads. */
+export const RECORDED_FIELDS: Readonly<Record<RecordedName, readonly (keyof RecordedState)[]>> = {
+  connected: ["connected"],
+  site: ["siteId"],
+  activity: ["activity"],
+  maintenance: ["maintenanceReason"],
+  paused: ["paused"],
+  error: ["errorId", "errorReason", "errorMessage", "errorResetRequired"],
+  run: ["runId", "missionName", "manualRun"],
+  mission_result: ["missionResult"],
+  progress: ["progressReached", "progressTotal"],
+};
+
+const RECORDED_NAMES = Object.keys(RECORDED_FIELDS) as RecordedName[];
+
+/** The recorded columns, in the order RecordedState and the history INSERT name them. */
+const RECORDED_COLUMNS =
+  "site_id, connected, activity, maintenance_reason, paused, error_id, error_reason, " +
+  "error_message, error_reset_required, run_id, mission_name, manual_run, mission_result, " +
+  "progress_reached, progress_total";
+
+interface RecordedRow {
+  site_id: string | null;
+  connected: boolean;
+  activity: string | null;
+  maintenance_reason: string | null;
+  paused: boolean;
+  error_id: string | null;
+  error_reason: string | null;
+  error_message: string | null;
+  error_reset_required: boolean | null;
+  run_id: string | null;
+  mission_name: string | null;
+  manual_run: boolean;
+  mission_result: string | null;
+  progress_reached: number | null;
+  progress_total: number | null;
+}
+
+function toRecordedState(r: RecordedRow): RecordedState {
+  return {
+    siteId: r.site_id,
+    connected: r.connected,
+    activity: r.activity,
+    maintenanceReason: r.maintenance_reason,
+    paused: r.paused,
+    errorId: r.error_id,
+    errorReason: r.error_reason,
+    errorMessage: r.error_message,
+    errorResetRequired: r.error_reset_required,
+    runId: r.run_id,
+    missionName: r.mission_name,
+    manualRun: r.manual_run,
+    missionResult: r.mission_result,
+    progressReached: r.progress_reached,
+    progressTotal: r.progress_total,
+  };
+}
+
+/** The recorded names whose columns differ between two states, in Technical Plan §2 order. */
+export function changedNames(base: RecordedState, state: RecordedState): RecordedName[] {
+  return RECORDED_NAMES.filter((name) =>
+    RECORDED_FIELDS[name].some((column) => base[column] !== state[column]),
+  );
+}
+
+const STATE_CHANGE_SQL = `INSERT INTO app.robot_state_changes (tenant_id, robot_id, ${RECORDED_COLUMNS}, changed, gap_before)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::text[], $19)`;
+
+/**
+ * Inserts one state-change row (F-45 Technical Plan §4): the caller has compared
+ * and passes the changed names (every name, for a gap row). Its own transaction,
+ * run after the presence write has committed, with a 2 s statement timeout; a
+ * failure leaves presence as it is. robot-link's role may insert but not read the
+ * table, so the statement has no RETURNING. Runs with the fixed reason instead of
+ * an audit row (ADR-0044).
+ */
+export async function recordStateChange(
+  core: CoreDb,
+  tenantId: string,
+  robotId: string,
+  state: RecordedState,
+  options: { changed: readonly RecordedName[]; gapBefore: boolean; requestId: string },
+): Promise<void> {
+  const values = [
+    tenantId,
+    robotId,
+    state.siteId,
+    state.connected,
+    state.activity,
+    state.maintenanceReason,
+    state.paused,
+    state.errorId,
+    state.errorReason,
+    state.errorMessage,
+    state.errorResetRequired,
+    state.runId,
+    state.missionName,
+    state.manualRun,
+    state.missionResult,
+    state.progressReached,
+    state.progressTotal,
+    [...options.changed],
+    options.gapBefore,
+  ];
+  try {
+    await core.tx(
+      { tenantId, requestId: options.requestId, actor: { kind: "system" } },
+      async (q) => {
+        await q.query("SET LOCAL statement_timeout = '2s'");
+        await q.query(STATE_CHANGE_SQL, values);
       },
       { auditExempt: UNAUDITED },
     );

@@ -274,7 +274,7 @@ Depends on: F-09, F-10, F-13. Inputs: 5.
 - The dev fleet (F-43) moves its simulated robots along fixture site A's pose graph once that map is imported on the dev site (the simulator's made-up `graph_id` goes).
 - POI, zone, route and alarm layers come with F-15 and F-17; no seed data is invented for them.
 
-### F-45 State-change recording — Full — approved
+### F-45 State-change recording — Full — building
 Implements: data model (robot state history for F-14b's timeline); NFR-06 exception (ADR-0052). Design: [`docs/designs/F-45-state-change-recording.md`](designs/F-45-state-change-recording.md).
 Depends on: F-08, F-10, F-14a. Inputs: none.
 - robot-link records each robot's state changes (connected, site, activity, maintenance, paused, error, run, mission result, waypoint progress) in an append-only `app.robot_state_changes`, one full-state row per change, with a gap row whenever robot-link has no record of the robot's last state (after a start or a failed write).

@@ -177,7 +177,7 @@ describe("api's tenant role", () => {
 });
 
 describe("app.robot_link_prune_telemetry", () => {
-  it("drops chunks older than 90 days and keeps newer ones", async () => {
+  it("drops chunks older than 90 days of both tables and keeps newer ones (ADR-0052)", async () => {
     const old = new Date(Date.now() - 100 * 24 * 3600 * 1000);
     const recent = new Date(Date.now() - 24 * 3600 * 1000);
     for (const time of [old, recent]) {
@@ -185,13 +185,23 @@ describe("app.robot_link_prune_telemetry", () => {
         "INSERT INTO app.telemetry_samples (tenant_id, robot_id, time, frame) VALUES ($1, $2, $3, 'unknown')",
         [seed.A.tenantId, seed.A.robotId, time],
       );
+      await superuser.query(
+        `INSERT INTO app.robot_state_changes (tenant_id, robot_id, time, connected, paused,
+           manual_run, changed) VALUES ($1, $2, $3, true, false, false, '{connected}')`,
+        [seed.A.tenantId, seed.A.robotId, time],
+      );
     }
-    expect(await pruneTelemetry(dedicated)).toBeGreaterThanOrEqual(1);
-    const left = await superuser.query<{ time: Date }>(
-      "SELECT time FROM app.telemetry_samples WHERE robot_id = $1",
-      [seed.A.robotId],
-    );
-    expect(left.rows.map((r) => r.time.getTime())).toEqual([recent.getTime()]);
+    expect(await pruneTelemetry(dedicated)).toBeGreaterThanOrEqual(2);
+    for (const table of ["telemetry_samples", "robot_state_changes"]) {
+      const left = await superuser.query<{ time: Date }>(
+        `SELECT time FROM app.${table} WHERE robot_id = $1`,
+        [seed.A.robotId],
+      );
+      expect(
+        left.rows.map((r) => r.time.getTime()),
+        table,
+      ).toEqual([recent.getTime()]);
+    }
   });
 
   it("is not callable by api's login", async () => {

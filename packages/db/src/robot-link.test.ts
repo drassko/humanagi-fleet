@@ -1,31 +1,80 @@
 import { describe, expect, it } from "vitest";
 import type { CoreDb, TenantContext } from "./core.js";
 import type { Query, TxOptions } from "./audited-tx.js";
-import { DbError, writePresence, writeTelemetry } from "./robot-link.js";
+import {
+  changedNames,
+  DbError,
+  recordStateChange,
+  writePresence,
+  writeTelemetry,
+  type RecordedState,
+} from "./robot-link.js";
 
 const TENANT = "7e000000-0000-4000-8000-000000000001";
 const ROBOT = "0b000000-0000-4000-8000-000000000001";
 const SITE = "51000000-0000-4000-8000-000000000001";
 
-function recordingCore(): {
-  core: CoreDb;
-  calls: { ctx: TenantContext; options?: TxOptions; sql: string[]; params: unknown[] }[];
-} {
-  const calls: { ctx: TenantContext; options?: TxOptions; sql: string[]; params: unknown[] }[] = [];
+type Respond = (sql: string, params: unknown[]) => object[];
+
+/** Presence columns' defaults, as app.robot_presence declares them. */
+const PRESENCE_DEFAULTS: Record<string, unknown> = {
+  site_id: null,
+  connected: false,
+  activity: null,
+  maintenance_reason: null,
+  paused: false,
+  error_id: null,
+  error_reason: null,
+  error_message: null,
+  error_reset_required: null,
+  run_id: null,
+  mission_name: null,
+  manual_run: false,
+  mission_result: null,
+  progress_reached: null,
+  progress_total: null,
+};
+
+/** The default answer: a presence row built from the INSERT's columns over the defaults. */
+const presenceRow: Respond = (sql, params) => {
+  if (!sql.startsWith("INSERT INTO app.robot_presence")) return [];
+  const columns = /\(([^)]*)\) VALUES/.exec(sql)?.[1]?.split(", ") ?? [];
+  const row: Record<string, unknown> = { ...PRESENCE_DEFAULTS };
+  columns.forEach((column, i) => {
+    if (column in row) row[column] = params[i];
+  });
+  return [row];
+};
+
+interface Call {
+  ctx: TenantContext;
+  options?: TxOptions;
+  sql: string[];
+  /** The first parameterised statement's parameters. */
+  params: unknown[];
+  /** Every statement of the transaction. */
+  statements: { sql: string; params: unknown[] }[];
+}
+
+function recordingCore(respond: Respond = presenceRow): { core: CoreDb; calls: Call[] } {
+  const calls: Call[] = [];
   const core = {
     tx: async <T>(ctx: TenantContext, fn: (q: Query) => Promise<T>, options?: TxOptions) => {
-      const call = {
+      const call: Call = {
         ctx,
         ...(options ? { options } : {}),
-        sql: [] as string[],
-        params: [] as unknown[],
+        sql: [],
+        params: [],
+        statements: [],
       };
       calls.push(call);
       const q: Query = {
         query: (sql: string, params?: unknown[]) => {
           call.sql.push(sql);
+          call.statements.push({ sql, params: params ?? [] });
           if (call.params.length === 0 && params) call.params.push(...params);
-          return Promise.resolve([]);
+          // A throw in respond becomes a rejection, as a failing statement is.
+          return Promise.resolve().then(() => respond(sql, params ?? []) as never);
         },
         audit: () => ({ seq: 0n }),
         afterCommit: () => undefined,
@@ -36,6 +85,24 @@ function recordingCore(): {
   } as unknown as CoreDb;
   return { core, calls };
 }
+
+const IDLE: RecordedState = {
+  siteId: SITE,
+  connected: true,
+  activity: "idle",
+  maintenanceReason: null,
+  paused: false,
+  errorId: null,
+  errorReason: null,
+  errorMessage: null,
+  errorResetRequired: null,
+  runId: null,
+  missionName: null,
+  manualRun: false,
+  missionResult: null,
+  progressReached: null,
+  progressTotal: null,
+};
 
 describe("writePresence", () => {
   it("writes with the one fixed exempt reason, as actor system", async () => {
@@ -109,8 +176,39 @@ describe("writePresence", () => {
       { robotId: ROBOT, siteId: SITE, lastSeenAt: new Date(0) },
       { requestId: "r" },
     );
-    expect(calls[0]?.sql[0]).not.toContain("connected");
-    expect(calls[0]?.sql[0]).toContain("last_seen_at");
+    // The INSERT column list only: RETURNING names every recorded column (F-45).
+    const insert = (calls[0]?.sql[0] ?? "").split(" ON CONFLICT")[0] ?? "";
+    expect(insert).not.toContain("connected");
+    expect(insert).toContain("last_seen_at");
+  });
+
+  it("returns the recorded state from RETURNING", async () => {
+    const { core, calls } = recordingCore();
+    const state = await writePresence(
+      core,
+      TENANT,
+      { robotId: ROBOT, siteId: SITE, connected: true, activity: "idle" },
+      { requestId: "r" },
+    );
+    expect(calls[0]?.sql[0]).toContain("RETURNING site_id, connected, activity");
+    expect(state).toEqual(IDLE);
+  });
+
+  it("rejects with DbError and publishes nothing when the upsert returns no row", async () => {
+    const { core } = recordingCore(() => []);
+    const published: unknown[] = [];
+    const bus = {
+      publish: (event: unknown) => {
+        published.push(event);
+        return Promise.resolve();
+      },
+      subscribe: () => () => undefined,
+      close: () => Promise.resolve(),
+    };
+    await expect(
+      writePresence(core, TENANT, { robotId: ROBOT, siteId: SITE }, { requestId: "r", bus }),
+    ).rejects.toBeInstanceOf(DbError);
+    expect(published).toHaveLength(0);
   });
 
   it("publishes robot.state in the transaction when a bus is given", async () => {
@@ -139,6 +237,80 @@ describe("writePresence", () => {
       siteId: SITE,
       robotId: ROBOT,
     });
+  });
+});
+
+describe("changedNames", () => {
+  it("lists the recorded names whose columns differ, in Technical Plan §2 order", () => {
+    expect(changedNames(IDLE, { ...IDLE })).toEqual([]);
+    expect(
+      changedNames(IDLE, { ...IDLE, activity: "error", errorId: "e-9", errorReason: "other" }),
+    ).toEqual(["activity", "error"]);
+    expect(changedNames(IDLE, { ...IDLE, progressTotal: 3, progressReached: 0 })).toEqual([
+      "progress",
+    ]);
+  });
+});
+
+describe("recordStateChange", () => {
+  const ALL = [
+    "connected",
+    "site",
+    "activity",
+    "maintenance",
+    "paused",
+    "error",
+    "run",
+    "mission_result",
+    "progress",
+  ] as const;
+
+  it("sets a 2 s statement timeout, then inserts one gap row with every name", async () => {
+    const { core, calls } = recordingCore();
+    await recordStateChange(core, TENANT, ROBOT, IDLE, {
+      changed: ALL,
+      gapBefore: true,
+      requestId: "robot-link:c1",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.options?.auditExempt).toBe("robot telemetry and presence");
+    const [timeout, insert] = calls[0]?.statements ?? [];
+    expect(timeout?.sql).toBe("SET LOCAL statement_timeout = '2s'");
+    expect(insert?.sql).toContain("INSERT INTO app.robot_state_changes");
+    expect(insert?.sql).not.toContain("RETURNING");
+    expect(insert?.params[0]).toBe(TENANT);
+    expect(insert?.params[1]).toBe(ROBOT);
+    expect(insert?.params[4]).toBe("idle");
+    expect(insert?.params[17]).toEqual([...ALL]);
+    expect(insert?.params[18]).toBe(true);
+  });
+
+  it("inserts a change row with only the changed names", async () => {
+    const { core, calls } = recordingCore();
+    await recordStateChange(core, TENANT, ROBOT, IDLE, {
+      changed: ["activity"],
+      gapBefore: false,
+      requestId: "r",
+    });
+    const insert = calls[0]?.statements[1];
+    expect(insert?.params[17]).toEqual(["activity"]);
+    expect(insert?.params[18]).toBe(false);
+  });
+
+  it("rejects with DbError when the insert fails", async () => {
+    const { core } = recordingCore((sql) => {
+      if (sql.startsWith("INSERT INTO app.robot_state_changes")) {
+        throw Object.assign(new Error("check"), { code: "23514" });
+      }
+      return [];
+    });
+    const failed = recordStateChange(core, TENANT, ROBOT, IDLE, {
+      changed: ["activity"],
+      gapBefore: false,
+      requestId: "r",
+    });
+    await expect(failed).rejects.toBeInstanceOf(DbError);
+    await expect(failed).rejects.toMatchObject({ code: "23514" });
   });
 });
 

@@ -62,12 +62,15 @@ export {
 export { LiveTenantMismatch, PgLiveBus, type PgLiveBusOptions } from "./live-pg.js";
 export {
   certificateList,
+  changedNames,
   DbError,
   dueCommands,
   type DueCommand,
   notificationQueueUsage,
   openDedicatedClient,
   pruneTelemetry,
+  RECORDED_FIELDS,
+  recordStateChange,
   resetPresence,
   writePresence,
   writeTelemetry,
@@ -76,6 +79,8 @@ export {
   type DedicatedClient,
   type PresenceChange,
   type PresenceOptions,
+  type RecordedName,
+  type RecordedState,
   type SupportedCommand,
 } from "./robot-link.js";
 export {
