@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0051 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0050 replaces ADR-0010 for D-10; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design; ADR-0050 and ADR-0051, the second of which refines D-37 and D-25 and has no decision of its own, in F-20a, which also amended ADR-0024, ADR-0037, ADR-0044 and ADR-0046) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0052 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0050 replaces ADR-0010 for D-10; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design; ADR-0050 and ADR-0051, the second of which refines D-37 and D-25 and has no decision of its own, in F-20a, which also amended ADR-0024, ADR-0037, ADR-0044 and ADR-0046; ADR-0052, an exception to D-18 and NFR-06 with no decision of its own, in F-45, which also noted ADR-0037 and ADR-0044) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -543,6 +543,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | GuideRequest | query, resolved place, route revisions, outcome | Robot |
 | Command | type, payload, expiry, state, ack time, issued by | Robot |
 | TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
+| RobotStateChange *(hypertable)* | time, connected, site, activity, maintenance, paused, error, run, mission result, waypoint progress, changed fields, gap mark | Robot |
 | AuditEvent | chain (tenant), sequence, time, actor kind and ID, on behalf of, request ID, action, stage, target, reason, details, previous hash, hash, hash version | Tenant |
 | PlatformAuditEvent | the AuditEvent fields without a tenant; one platform chain | Platform |
 | AuditHead | chain head (sequence, hash) and verification status | Tenant |
@@ -553,7 +554,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 
 (`RobotModel` fields are to be confirmed with the robot specs, team input 4; listed as an open question in the design document.)
 
-Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in the job tables (ADR-0050) and reference their capture or run; until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
+Hypertables: 1-day chunks, compression after 7 days, retention from the license tier (default 12 months), except telemetry samples and robot state changes, kept 90 days and not compressed (ADR-0052); continuous aggregates for hourly and daily roll-ups. Analysis jobs live in the job tables (ADR-0050) and reference their capture or run; until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
 
 ```text
 t/{tenant_id}/
@@ -658,7 +659,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | NFR-03 | Command reaches robot ≤ 1 s on site LAN when connected |
 | NFR-04 | Patrol data analysed ≤ 15 min after upload completes |
 | NFR-05 | No fixed robot limit per site |
-| NFR-06 | Retention per license tier (default 12 months, 10 TB) |
+| NFR-06 | Retention per license tier (default 12 months, 10 TB); telemetry samples and robot state changes 90 days (ADR-0052) |
 | NFR-07 | No silent data loss |
 | NFR-08/09 | RPO ≤ 15 min, RTO one working day (phase 1, to confirm) |
 | NFR-10 | 99.5% monthly availability (phase 2, our cloud) |

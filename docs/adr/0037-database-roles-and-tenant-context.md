@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
-- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below); F-20a (ADR-0051, the worker's roles and the `app.job_slots` relaxation; see the note below)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below); F-20a (ADR-0051, the worker's roles and the `app.job_slots` relaxation; see the note below); F-45 (ADR-0052, `app.robot_state_changes`; see the note below)
 
 ## Context
 
@@ -210,6 +210,10 @@ F-20a ([ADR-0051](0051-worker-database-access.md); design [`docs/designs/F-20a-w
 | `humanagi_worker_rw` | The worker's tenant role: the tenant-scoped job functions, `app.job_enqueue`, `app.audit_append`, `app.audit_head_seq`; table rights only as each feature grants them | No |
 
 `app.job_slots` is a recorded relaxation of T2: it holds tenant IDs outside row-level security, reachable only through definer functions owned by `humanagi_owner`, and its cross-tenant functions return no payload. The catalog test enforces the four limits ADR-0051 lists. The Python entry point (`humanagi_db`) copies `db.tx`'s role switch and context settings, checked by a contract test.
+
+## Note from F-45 (2026-12-24)
+
+F-45 ([ADR-0052](0052-robot-state-changes.md); design [`docs/designs/F-45-state-change-recording.md`](../designs/F-45-state-change-recording.md)) adds a fourth tenant table whose policy names `humanagi_robot_link_rw`: `app.robot_state_changes`. The role may only insert into it, as into `app.telemetry_samples`. `app.robot_link_prune_telemetry()` now drops old chunks of both tables.
 
 ## References
 

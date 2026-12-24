@@ -66,6 +66,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0049](0049-display-grids-and-validation-severity.md) | — | Display grids and validation severity; amends ADR-0023 | 1 | Accepted |
 | [0050](0050-job-queue-in-postgresql.md) | D-10 | Job queue in PostgreSQL tables of our own: slots and payloads, enqueue in the caller's transaction, lease tokens, 4 attempts, dead jobs kept, loops instead of schedules; supersedes ADR-0010, amends ADR-0046 | 1 | Accepted |
 | [0051](0051-worker-database-access.md) | — | Worker database access and the Python entry point: the worker roles, the `app.job_slots` relaxation of T2, `humanagi_db`, a storage key limited to maps; amends ADR-0037 and ADR-0044 | 1 | Accepted |
+| [0052](0052-robot-state-changes.md) | — | Robot state changes: an append-only record of each robot's state changes, kept 90 days with the stored positions; an exception to D-18 and NFR-06; notes on ADR-0037 and ADR-0044 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

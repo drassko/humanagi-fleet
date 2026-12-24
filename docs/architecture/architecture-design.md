@@ -116,7 +116,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-03 | Command reaches the robot | ≤ 1 s on site LAN when connected | Open robot stream; no polling |
 | NFR-04 | Patrol data analyzed | ≤ 15 min after upload completes | Parallel workers; GPU worker for heavy models |
 | NFR-05 | Robots per site | No fixed limit; capacity sized per install | Stateless services, workers added as needed |
-| NFR-06 | Retention and storage | Per license tier; default 12 months and 10 TB | Timescale compression and retention policies; object lifecycle rules |
+| NFR-06 | Retention and storage | Per license tier; default 12 months and 10 TB; telemetry samples and robot state changes 90 days (ADR-0052) | Timescale compression and retention policies; object lifecycle rules |
 | NFR-07 | No silent data loss | Every capture accounted for | Integrity chain; robot deletes local data only after server verification |
 | NFR-08 | Recovery point (phase 1) | ≤ 15 min of database changes (to confirm) | Continuous WAL archiving to object storage |
 | NFR-09 | Recovery time (phase 1) | Restore on a new host within one working day (to confirm) | `humanagi restore` from backups |
@@ -758,6 +758,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | GuideRequest | query, resolved place, route revisions, outcome | Robot |
 | Command | type, payload, expiry, state, ack time, issued by | Robot |
 | TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
+| RobotStateChange *(hypertable)* | time, connected, site, activity, maintenance, paused, error, run, mission result, waypoint progress, changed fields, gap mark | Robot |
 | AuditEvent | chain (tenant), sequence, time, actor kind and ID, on behalf of, request ID, action, stage, target, reason, details, previous hash, hash, hash version | Tenant |
 | PlatformAuditEvent | the AuditEvent fields without a tenant; one platform chain | Platform |
 | AuditHead | chain head (sequence, hash) and verification status | Tenant |
@@ -771,7 +772,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 
 Analysis jobs live in the job tables (ADR-0050); each job references its capture or run. Until F-20 relays them (ADR-0046), a verified capture has an `analysis_ready` row.
 
-**Hypertables.** Chunk interval 1 day; compression after 7 days; retention from the tenant's license tier (default 12 months). Continuous aggregates hold hourly and daily roll-ups for trends and reports.
+**Hypertables.** Chunk interval 1 day; compression after 7 days; retention from the tenant's license tier (default 12 months). Telemetry samples and robot state changes are exceptions: kept 90 days and not compressed, because TimescaleDB, in the version pinned, refuses compression on tables with row-level security (ADR-0052). Continuous aggregates hold hourly and daily roll-ups for trends and reports.
 
 **Object storage layout**
 
