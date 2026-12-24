@@ -1,7 +1,7 @@
 # F-45 State-change recording
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-24), after five design reviews
+*   **Status:** Done (2026-12-24; built in three phases, measurements and departures from the plan in [Build notes](#build-notes)). Approved (2026-12-24), after five design reviews
 *   **Date:** 2026-12-24
 *   **Backlog item:** F-45 (new; its entry is added to
     [`docs/backlog.md`](../backlog.md) in phase P1), split from F-14b Position
@@ -1412,3 +1412,98 @@ measurements and anything that differed from the plan.
         the build notes give the new size estimate for this design's Goal 7 and
         Technical Plan §6.
 *   **Manual:** the claude.ai edits of plan item 5.
+
+## Build notes
+
+Built in three phases on `develop`: P1 `0ddd743` (documents), P2 `2e6f462`
+(migration, `packages/db`, database tests), P3 `ba7c5f1` (robot-link, link
+tests).
+
+### Checks
+
+*   `pnpm lint`, `pnpm typecheck`, `pnpm check:docs` and
+    `pnpm check:migrations` are clean.
+*   `pnpm test` passes (`packages/db` 69, robot-link 103, api 508, and the
+    other workspaces), `pnpm test:db` 730 of 730, and `pnpm test:link` 22 of
+    22. The restart link test reported "200/200 robots had a close row;
+    drain 130 ms".
+*   CI for `ba7c5f1` (run 51583366964): all 16 jobs green, `robot-link-stack`
+    included. P1 and P2 were green as well.
+
+### Measurements (2026-12-24)
+
+How they were run, and where this differs from the Verification Plan:
+
+*   The plan asked for each version to be built with
+    `docker compose build robot-link`. Both versions ran instead in the dev
+    stack's robot-link container, which mounts `services/robot-link/src` and
+    `packages/db/src` and reloads them with `tsx watch`. For the baseline, the
+    five robot-link and `packages/db` source files P2 and P3 change were
+    checked out from `0ddd743` into the working tree. Afterwards all of them
+    were restored from `HEAD`.
+*   The timing patch logged an `f45.chain` line with `ms` at info level, not
+    `chain_ms` at debug level, so no log level had to change. It timed each
+    chain step that publishes an event: connect, snapshot changes and close.
+    Lease renewals were not timed, because they record nothing.
+*   Run A (F-45) ran for 3 h 51 min with the dev fleet's 15 connected robots.
+    It was meant to run for 30 minutes, but closing the fleet's standard input
+    did not stop it. Run B (baseline) ran for 30 minutes. The like-for-like
+    comparison is run A's first 30 minutes against run B. Both windows start
+    with the fleet connecting.
+
+| Chain step time | Writes | p50 | p95 | p99 |
+| --- | --- | --- | --- | --- |
+| Baseline (`0ddd743`), 30 min | 1,701 | 4.32 ms | 10.85 ms | 38.78 ms |
+| F-45, first 30 min | 1,702 | 6.57 ms | 14.49 ms | 32.46 ms |
+| F-45, whole run (3 h 51 min) | 12,770 | 5.42 ms | 11.03 ms | 16.86 ms |
+
+*   **Measurement 1, the chain step: within the limit.** Over the matching
+    windows the p95 rose by 3.6 ms, under the 5 ms limit. The median rose by
+    about 1–2 ms, which is the second transaction. Run B logged no warnings
+    and no errors.
+*   **Measurement 2, the row rate: above the estimate.** Run A wrote 12,750
+    rows for its 15 robots: about 3,300 an hour once all robots were
+    connected. That is about 220 rows per robot per hour averaged over the
+    fleet. The 8 robots running scene scripts wrote about 412 an hour each;
+    the rest wrote almost none. The design estimated 10–100. Outside gap
+    rows, the names most often in `changed` were `activity` (11,412 rows),
+    `progress` (9,353), `run` (4,028) and `mission_result` (4,020). Then came
+    `paused` (260), `connected` (169), `error` (154) and `maintenance` (1).
+    The dev fleet's scripts repeat short missions back to back, so these
+    rates are an upper bound rather than a forecast for real patrols.
+*   **New size estimate (Goal 7, Technical Plan §6).** Measured on 18,128
+    rows: 193 bytes per row on average, and 369 bytes per row with indexes
+    and chunk overhead (`hypertable_size`). At 200 robots for 92 days:
+    *   about 97 million rows and about 36 GB, at the fleet-wide 220 rows per
+        robot per hour;
+    *   about 182 million rows and about 67 GB, at 412, if every robot were as
+        busy as the scripted ones.
+
+    The design's estimate was 1.1–13 GB. Waypoint `progress` is the field a
+    real patrol is most likely to change often, one row per waypoint. If the
+    size matters, recording fewer `progress` steps is a design change for
+    review; it is not made here.
+
+### Departures from the plan
+
+*   **Test schema grant.** The database test that makes the history insert
+    fail uses a trigger function in a test schema, `f45_test`. That schema
+    needs `GRANT USAGE … TO PUBLIC`: TimescaleDB checks the chunk trigger's
+    privilege under a role other than `humanagi_robot_link_rw`, and a grant to
+    that role alone failed with 42501. The grant is commented in the test.
+*   **`recordStateChange` returns `void`.** The gap row's `changed` (every
+    recorded name) is computed in `presence.ts`, as `ALL_RECORDED` from
+    `RECORDED_FIELDS`, and passed in like any other `changed`. A helper for it
+    in `packages/db`, which the plan did not list, was dropped.
+*   **Restart link test.** The plan said each robot's rows after
+    `beforeStop` start with a close row and then a gap row, or with the gap
+    row alone. The first run failed: one robot wrote a change row between
+    `beforeStop` and the stop. The test now finds each robot's first gap row
+    after `beforeStop` and allows change rows before it, ending in at most one
+    close row.
+*   **Hello-timeout server test.** It uses `withholdHello` with a 300 ms Hello
+    timeout and a test robot that reconnects after 50 ms. With the default
+    60 s reconnect delay the test timed out.
+*   **Dev fleet.** On a freshly reset dev database, `pnpm dev:fleet` needs
+    `pnpm catalogue:import` first ("the sensor catalogue is empty"). This
+    comes from F-43, not F-45, and needed no code change.
