@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10, F-45 comes before F-14b).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -274,9 +274,17 @@ Depends on: F-09, F-10, F-13. Inputs: 5.
 - The dev fleet (F-43) moves its simulated robots along fixture site A's pose graph once that map is imported on the dev site (the simulator's made-up `graph_id` goes).
 - POI, zone, route and alarm layers come with F-15 and F-17; no seed data is invented for them.
 
+### F-45 State-change recording — Full — approved
+Implements: data model (robot state history for F-14b's timeline); NFR-06 exception (ADR-0052). Design: [`docs/designs/F-45-state-change-recording.md`](designs/F-45-state-change-recording.md).
+Depends on: F-08, F-10, F-14a. Inputs: none.
+- robot-link records each robot's state changes (connected, site, activity, maintenance, paused, error, run, mission result, waypoint progress) in an append-only `app.robot_state_changes`, one full-state row per change, with a gap row whenever robot-link has no record of the robot's last state (after a start or a failed write).
+- A failed history write never rolls back presence; a graceful stop writes a close row for each robot whose write finishes within the stop deadline.
+- Kept 90 days with the stored positions; row-level security; cross-tenant and fail-closed tests.
+
 ### F-14b Position history — Full — designing
 Implements: Maps, localization and live position (the 1 Hz trail stored for replay); screen 03 (history).
-Depends on: F-14a. Inputs: 5.
+Depends on: F-14a, F-45. Inputs: 5.
+- The status timeline reads `app.robot_state_changes` (F-45).
 - A Live/History switch on the live map page, and history from the robot page (that robot only) or the site map (all robots, with the filter).
 - A chosen past period with thinned paths and a time slider that places every selected robot at a moment; periods crossing a re-map; sharable links.
 - Uses F-14a's positions read, site column and `app.site_map_periods`.

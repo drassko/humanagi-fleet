@@ -1,7 +1,7 @@
 # F-45 State-change recording
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Proposed; revised after the fifth review
+*   **Status:** Approved (2026-12-24), after five design reviews
 *   **Date:** 2026-12-24
 *   **Backlog item:** F-45 (new; its entry is added to
     [`docs/backlog.md`](../backlog.md) in phase P1), split from F-14b Position
