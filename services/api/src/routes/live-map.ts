@@ -90,6 +90,8 @@ export function pointsOf(
     const at = p.time.getTime();
     const placed = mapOfPosition(periods, { mapVersion: versionOf(p.map_version), at });
     if ("reason" in placed || placed.mapId !== mapId) continue;
+    // The live read asks for map-frame rows only; the guard keeps the type honest (F-14b).
+    if (p.x_m === null || p.y_m === null) continue;
     out.t.push(Math.max(0, Math.round((at - fromMs) / 1000)));
     out.x.push(round2(p.x_m));
     out.y.push(round2(p.y_m));

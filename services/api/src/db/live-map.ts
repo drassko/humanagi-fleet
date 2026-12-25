@@ -25,14 +25,24 @@ export interface PositionRobotRow {
   confidence: number | null;
 }
 
-/** One kept sample of the last hour: the last one in its 2-second bucket. */
+/** One kept sample: the last one in its bucket (2 s for the live hour, F-14b's size for history). */
 export interface PositionPointRow {
   robot_id: string;
   time: Date;
-  x_m: number;
-  y_m: number;
+  frame: "map" | "geo" | "unknown";
+  /** Null for the `geo` and `unknown` frames, which history reads too (F-14b). */
+  x_m: number | null;
+  y_m: number | null;
   heading_rad: number | null;
   map_version: string | null;
+}
+
+/** F-14b (Technical Plan §2, plan item 2): history's bucket, frames and bucket origin. */
+export interface PositionPointOptions {
+  bucketSeconds?: number;
+  frames?: readonly ("map" | "geo" | "unknown")[];
+  /** Buckets align to this time; F-14a's live read aligns to the Unix epoch. */
+  origin?: Date;
 }
 
 /**
@@ -64,8 +74,11 @@ export async function positionRobots(
 }
 
 /**
- * The map-frame samples of `robots` at the site in (from, to], the last one in
- * each 2-second bucket, oldest first per robot.
+ * The samples of `robots` at the site in (from, to], the last one in each
+ * bucket, oldest first per robot. F-14a's live read takes the defaults (2 s,
+ * map frame only, epoch-aligned); F-14b's history read passes its bucket, all
+ * frames and the period's start as the origin, so live and history share one
+ * query (F14b-D7).
  */
 export async function positionPoints(
   q: Query,
@@ -73,19 +86,23 @@ export async function positionPoints(
   robots: readonly string[],
   from: Date,
   to: Date,
+  options: PositionPointOptions = {},
 ): Promise<PositionPointRow[]> {
+  const bucket = options.bucketSeconds ?? POSITION_BUCKET_SECONDS;
+  const frames = options.frames ?? ["map"];
+  const origin = options.origin ?? new Date(0);
   return q.query<PositionPointRow>(
-    `SELECT robot_id, time, x_m, y_m, heading_rad, map_version FROM (
-       SELECT DISTINCT ON (s.robot_id, public.time_bucket('${POSITION_BUCKET_SECONDS} seconds'::interval, s.time))
-         s.robot_id, s.time, s.x_m, s.y_m, s.heading_rad, s.map_version
+    `SELECT robot_id, time, frame, x_m, y_m, heading_rad, map_version FROM (
+       SELECT DISTINCT ON (s.robot_id, public.time_bucket(make_interval(secs => $5), s.time, $7::timestamptz))
+         s.robot_id, s.time, s.frame, s.x_m, s.y_m, s.heading_rad, s.map_version
        FROM app.telemetry_samples s
-       WHERE s.robot_id = ANY($2::uuid[]) AND s.site_id = $1 AND s.frame = 'map'
+       WHERE s.robot_id = ANY($2::uuid[]) AND s.site_id = $1 AND s.frame = ANY($6::text[])
          AND s.time > $3 AND s.time <= $4
-       ORDER BY s.robot_id, public.time_bucket('${POSITION_BUCKET_SECONDS} seconds'::interval, s.time),
+       ORDER BY s.robot_id, public.time_bucket(make_interval(secs => $5), s.time, $7::timestamptz),
          s.time DESC
      ) kept
      ORDER BY robot_id, time`,
-    [siteId, robots, from, to],
+    [siteId, robots, from, to, bucket, frames, origin],
   );
 }
 

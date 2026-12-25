@@ -710,6 +710,20 @@ describe("the permission matrix (§14)", () => {
       siteManager: 404,
       viewer: 404,
     },
+    // F-14b: the history reads, on a site with no Map (404 where permitted).
+    "GET /v1/sites/:siteId/history": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    // The moment read needs no Map: 200 where permitted.
+    "GET /v1/sites/:siteId/history/at": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
     "GET /v1/sites/:siteId/maps": {
       ...signedIn(403),
       tenantAdmin: 200,
@@ -912,7 +926,11 @@ describe("the permission matrix (§14)", () => {
         ) +
       (url.endsWith("/live-map/positions")
         ? `?mapId=${MATRIX_IMPORT}&robots=${matrixRobot.robotId}`
-        : "");
+        : url.endsWith("/history")
+          ? `?from=${new Date(Date.now() - 3_600_000).toISOString()}&to=${new Date().toISOString()}&robots=${matrixRobot.robotId}`
+          : url.endsWith("/history/at")
+            ? `?t=${new Date().toISOString()}&robots=${matrixRobot.robotId}`
+            : "");
     cookies.otherSiteManager.cookie = await sessionCookie(
       deps(),
       await member({ ...t, siteId: otherSite }, "site_manager"),

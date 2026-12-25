@@ -265,6 +265,17 @@ export const PROBLEM_TYPES = {
     status: 400,
   },
   "unknown-map": { type: "urn:humanagi:problem:unknown-map", title: "Unknown map", status: 404 },
+  // F-14b (Technical Plan §2): the history reads.
+  "period-too-long": {
+    type: "urn:humanagi:problem:period-too-long",
+    title: "Period too long",
+    status: 400,
+  },
+  "period-out-of-range": {
+    type: "urn:humanagi:problem:period-out-of-range",
+    title: "Period out of range",
+    status: 400,
+  },
 } as const;
 
 export type ProblemSlug = keyof typeof PROBLEM_TYPES;

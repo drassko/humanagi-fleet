@@ -139,6 +139,8 @@ export default tseslint.config(
       // F-14a: the path breaks and the map rule the console runs on live positions.
       "packages/shared/src/maps/path.ts",
       "packages/shared/src/maps/map-rule.ts",
+      // F-14b: the history types and limits the console reads; the derivations the api runs.
+      "packages/shared/src/history/*.ts",
     ],
     rules: {
       "no-restricted-imports": [

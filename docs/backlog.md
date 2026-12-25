@@ -290,12 +290,12 @@ Depends on: F-08, F-41, F-45. Inputs: none.
 - Event writes run in their own per-robot chain and never wait on presence or command writes; they share robot-link's database pool, and the presence chain step rises by at most 5 ms at p95, in steady running and during a fleet-wide replay.
 - Kept 90 days with the stored positions and state changes; row-level security; cross-tenant and fail-closed tests.
 
-### F-14b Position history — Full — approved
+### F-14b Position history — Full — building
 Implements: Maps, localization and live position (the 1 Hz trail stored for replay); screen 03 (history).
 Depends on: F-14a, F-45, F-46. Inputs: 5.
 - The status timeline reads `app.robot_state_changes` (F-45).
 - Robot events: reads `app.robot_events` (F-46), following its inputs to F-14b: read a node only on `waypoint_reached` and `waypoint_skipped`; don't show 'reached' until the team confirms the node is the one reached; show gaps as 'may be missing' over spans in arrival order; order previous-boot rows by arrival within their replay.
-- A Live/History switch on the live map page, and history from the robot page (that robot only) or the site map (all robots, with the filter).
+- A Live/History switch on the live map page, and history from the robot page (that robot only) or the site map (up to 20 robots, with the filter).
 - A chosen past period with thinned paths and a time slider that places every selected robot at a moment; periods crossing a re-map; sharable links.
 - Uses F-14a's positions read, site column and `app.site_map_periods`.
 

@@ -19,6 +19,8 @@
     "./maps/pcd-header": "./src/maps/pcd-header.ts",
     "./maps/path": "./src/maps/path.ts",
     "./maps/map-rule": "./src/maps/map-rule.ts",
+    "./history": "./src/history/index.ts",
+    "./history/fixtures": "./src/history/fixtures/synthetic/walk.ts",
     "./jobs": "./src/jobs/queues.ts"
   },
   "files": [

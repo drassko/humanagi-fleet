@@ -75,6 +75,7 @@ async function start() {
         {
           robot_id: ROBOT,
           time: new Date("2026-12-23T09:30:00Z"),
+          frame: "map",
           x_m: 1,
           y_m: 2,
           heading_rad: null,
@@ -242,6 +243,7 @@ describe("latestOf and pointsOf (Technical Plan §5, §6)", () => {
     const p = (iso: string, x: number, v: string, h: number | null = 0.123): PositionPointRow => ({
       robot_id: ROBOT,
       time: new Date(iso),
+      frame: "map",
       x_m: x,
       y_m: -x,
       heading_rad: h,
