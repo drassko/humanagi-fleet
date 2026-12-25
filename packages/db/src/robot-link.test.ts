@@ -4,9 +4,11 @@ import type { Query, TxOptions } from "./audited-tx.js";
 import {
   changedNames,
   DbError,
+  recordEvent,
   recordStateChange,
   writePresence,
   writeTelemetry,
+  type EventRow,
   type RecordedState,
 } from "./robot-link.js";
 
@@ -309,6 +311,76 @@ describe("recordStateChange", () => {
       gapBefore: false,
       requestId: "r",
     });
+    await expect(failed).rejects.toBeInstanceOf(DbError);
+    await expect(failed).rejects.toMatchObject({ code: "23514" });
+  });
+});
+
+describe("recordEvent", () => {
+  // Synthetic event (CLAUDE.md §5.2): no physical data.
+  const ROW: EventRow = {
+    robotId: ROBOT,
+    siteId: SITE,
+    time: new Date("2026-12-25T10:00:00.000Z"),
+    receivedAt: new Date("2026-12-25T10:00:00.300Z"),
+    receivedSeq: 42n,
+    fromPreviousBoot: false,
+    eventId: "9e000000-0000-4000-8000-000000000001",
+    type: "waypoint_reached",
+    runId: "run-1",
+    nodeId: 7,
+    nodeName: "node 7",
+    captureId: null,
+    reason: null,
+    gapBefore: true,
+  };
+  const inserting: Respond = (sql) => (sql.startsWith("INSERT INTO app.robot_events") ? [{}] : []);
+
+  it("sets a 2 s timeout, then one insert with the copy lookup, RETURNING 1 and casts", async () => {
+    const { core, calls } = recordingCore(inserting);
+    const result = await recordEvent(core, TENANT, ROW, { requestId: "robot-link:c1" });
+    expect(result).toBe("inserted");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.options?.auditExempt).toBe("robot telemetry and presence");
+    const [timeout, insert] = calls[0]?.statements ?? [];
+    expect(timeout?.sql).toBe("SET LOCAL statement_timeout = '2s'");
+    expect(insert?.sql).toContain("INSERT INTO app.robot_events");
+    expect(insert?.sql).toContain("WHERE NOT EXISTS");
+    expect(insert?.sql).toContain("INTERVAL '8 days'");
+    expect(insert?.sql).toContain("RETURNING 1");
+    expect(insert?.sql).toContain("$6::bigint");
+    expect(insert?.params).toEqual([
+      TENANT,
+      ROBOT,
+      SITE,
+      ROW.time,
+      ROW.receivedAt,
+      "42",
+      false,
+      ROW.eventId,
+      "waypoint_reached",
+      "run-1",
+      7,
+      "node 7",
+      null,
+      null,
+      true,
+    ]);
+  });
+
+  it("resolves duplicate when the statement returns no row", async () => {
+    const { core } = recordingCore(() => []);
+    expect(await recordEvent(core, TENANT, ROW, { requestId: "r" })).toBe("duplicate");
+  });
+
+  it("rejects with DbError when the insert fails", async () => {
+    const { core } = recordingCore((sql) => {
+      if (sql.startsWith("INSERT INTO app.robot_events")) {
+        throw Object.assign(new Error("check"), { code: "23514" });
+      }
+      return [];
+    });
+    const failed = recordEvent(core, TENANT, ROW, { requestId: "r" });
     await expect(failed).rejects.toBeInstanceOf(DbError);
     await expect(failed).rejects.toMatchObject({ code: "23514" });
   });

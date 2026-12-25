@@ -281,7 +281,7 @@ Depends on: F-08, F-10, F-14a. Inputs: none.
 - A failed history write never rolls back presence; a graceful stop writes a close row for each robot whose write finishes within the stop deadline.
 - Kept 90 days with the stored positions; row-level security; cross-tenant and fail-closed tests.
 
-### F-46 Robot event recording — Full — approved
+### F-46 Robot event recording — Full — building
 Implements: data model (robot events for F-14b, F-18, F-19, F-23); NFR-06 exception (ADR-0052 note). Design: [`docs/designs/F-46-robot-event-recording.md`](designs/F-46-robot-event-recording.md).
 Depends on: F-08, F-41, F-45. Inputs: none.
 - robot-link stores every robot `Event` in an append-only `app.robot_events`, one row per event, dated by when it happened (receive time minus age; receive time for previous-boot events, which are marked).

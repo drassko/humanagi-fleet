@@ -177,7 +177,7 @@ describe("api's tenant role", () => {
 });
 
 describe("app.robot_link_prune_telemetry", () => {
-  it("drops chunks older than 90 days of both tables and keeps newer ones (ADR-0052)", async () => {
+  it("drops chunks older than 90 days of the three tables and keeps newer ones (ADR-0052)", async () => {
     const old = new Date(Date.now() - 100 * 24 * 3600 * 1000);
     const recent = new Date(Date.now() - 24 * 3600 * 1000);
     for (const time of [old, recent]) {
@@ -190,9 +190,15 @@ describe("app.robot_link_prune_telemetry", () => {
            manual_run, changed) VALUES ($1, $2, $3, true, false, false, '{connected}')`,
         [seed.A.tenantId, seed.A.robotId, time],
       );
+      await superuser.query(
+        `INSERT INTO app.robot_events (tenant_id, robot_id, site_id, time, received_at,
+           received_seq, from_previous_boot, event_id, type, gap_before)
+         VALUES ($1, $2, $3, $4, $4, 1, false, gen_random_uuid()::text, 'mission_started', false)`,
+        [seed.A.tenantId, seed.A.robotId, seed.A.siteIds[0], time],
+      );
     }
-    expect(await pruneTelemetry(dedicated)).toBeGreaterThanOrEqual(2);
-    for (const table of ["telemetry_samples", "robot_state_changes"]) {
+    expect(await pruneTelemetry(dedicated)).toBeGreaterThanOrEqual(3);
+    for (const table of ["telemetry_samples", "robot_state_changes", "robot_events"]) {
       const left = await superuser.query<{ time: Date }>(
         `SELECT time FROM app.${table} WHERE robot_id = $1`,
         [seed.A.robotId],

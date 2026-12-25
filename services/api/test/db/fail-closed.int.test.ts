@@ -16,6 +16,7 @@ import {
   seedCommands,
   seedMaps,
   seedPresence,
+  seedEvents,
   seedStateChanges,
   seedTelemetry,
   seedTwoTenants,
@@ -192,7 +193,7 @@ describe("inside the tenant role without a tenant", () => {
   // A hypertable with no chunks (the tables are emptied above) plans an empty
   // scan: its policy is never evaluated, so it returns no rows instead of
   // raising. Nothing leaks; the test below checks it raises once it has rows.
-  const HYPERTABLES = new Set(["telemetry_samples", "robot_state_changes"]);
+  const HYPERTABLES = new Set(["telemetry_samples", "robot_state_changes", "robot_events"]);
   const plainTables = () => tables.filter((t) => !HYPERTABLES.has(t));
 
   /** expectSqlState, naming the table when the statement does not raise. */
@@ -231,6 +232,7 @@ describe("inside the tenant role without a tenant", () => {
     seed = await seedTwoTenants(platform, db);
     await seedTelemetry(superuser, seed);
     await seedStateChanges(superuser, seed);
+    await seedEvents(superuser, seed);
     for (const table of HYPERTABLES) {
       for (const setting of [null, ""]) {
         const err = await raises(table, inTenantRole(setting, `SELECT * FROM app.${table}`));

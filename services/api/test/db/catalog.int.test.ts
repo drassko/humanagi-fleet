@@ -16,7 +16,7 @@ const RUNTIME_ROLES =
 
 /** Tenant tables robot-link writes (F-08): their policy also names humanagi_robot_link_rw. */
 const ROBOT_LINK_TABLES =
-  "('robot_presence', 'commands', 'telemetry_samples', 'robot_state_changes')";
+  "('robot_presence', 'commands', 'telemetry_samples', 'robot_state_changes', 'robot_events')";
 
 /** Tenant tables ingest writes (F-12 §5), and those it reads to resolve a run's kit (§3): their policy also names humanagi_ingest_rw. */
 const INGEST_TABLES =
@@ -703,6 +703,44 @@ describe("catalog and roles", () => {
        WHERE hypertable_schema = 'app' AND hypertable_name = 'robot_state_changes'`,
     );
     expect(jobs.rows).toEqual([]);
+  });
+
+  // F-46 (ADR-0052 note): robot-link inserts and reads (the copy lookup and
+  // RETURNING); a 1-day hypertable with no jobs and its two indexes.
+  it("grants on app.robot_events are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.oid = 'app.robot_events'::regclass AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "humanagi_robot_link_rw:INSERT",
+      "humanagi_robot_link_rw:SELECT",
+      "humanagi_tenant_rw:SELECT",
+    ]);
+  });
+
+  it("app.robot_events is a hypertable with 1-day chunks, no jobs and its two indexes", async () => {
+    const dims = await superuser.query<{ interval: string }>(
+      `SELECT time_interval::text AS interval FROM timescaledb_information.dimensions
+       WHERE hypertable_schema = 'app' AND hypertable_name = 'robot_events'`,
+    );
+    expect(dims.rows).toEqual([{ interval: "1 day" }]);
+    const jobs = await superuser.query(
+      `SELECT 1 FROM timescaledb_information.jobs
+       WHERE hypertable_schema = 'app' AND hypertable_name = 'robot_events'`,
+    );
+    expect(jobs.rows).toEqual([]);
+    const indexes = await superuser.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = 'app' AND tablename = 'robot_events' AND indexname LIKE 'robot_events_robot_%'
+       ORDER BY 1`,
+    );
+    expect(indexes.rows.map((r) => r.indexname)).toEqual([
+      "robot_events_robot_event",
+      "robot_events_robot_time",
+    ]);
   });
 
   it("robot-link's definer functions are for humanagi_robot_link only", async () => {

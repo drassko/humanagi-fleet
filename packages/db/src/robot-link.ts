@@ -1,8 +1,9 @@
 /**
  * robot-link's database access that cannot go through an ordinary audited
  * transaction (F-08 §3, ADR-0044):
- * - presence and telemetry are written without an audit row, through named
- *   methods with one fixed reason; no caller passes its own;
+ * - presence, telemetry, state changes (F-45) and robot events (F-46) are
+ *   written without an audit row, through named methods with one fixed reason;
+ *   no caller passes its own;
  * - the cross-tenant definer functions are called on a dedicated connection,
  *   outside the pool, so a busy pool cannot starve the certificate list.
  */
@@ -118,8 +119,8 @@ export async function resetPresence(client: DedicatedClient): Promise<number> {
 }
 
 /**
- * Drops telemetry and state-change chunks older than 90 days (F-08 §4, spike A;
- * ADR-0052). Returns the chunks dropped.
+ * Drops telemetry, state-change and event chunks older than 90 days (F-08 §4,
+ * spike A; ADR-0052). Returns the chunks dropped.
  */
 export async function pruneTelemetry(client: DedicatedClient): Promise<number> {
   const rows = await client.query<{ n: number }>("SELECT app.robot_link_prune_telemetry() AS n");
@@ -450,6 +451,96 @@ export async function recordStateChange(
       },
       { auditExempt: UNAUDITED },
     );
+  } catch (err) {
+    throw wrap(err);
+  }
+}
+
+/** One robot event as stored (F-46 Technical Plan §2); robot-link builds it from the Event. */
+export interface EventRow {
+  robotId: string;
+  siteId: string | null;
+  /** When it happened: receivedAt minus the age, or receivedAt for a previous-boot event. */
+  time: Date;
+  receivedAt: Date;
+  /** The Envelope's seq on its connection. */
+  receivedSeq: bigint;
+  fromPreviousBoot: boolean;
+  eventId: string;
+  type: string;
+  runId: string | null;
+  nodeId: number | null;
+  nodeName: string | null;
+  captureId: string | null;
+  reason: string | null;
+  gapBefore: boolean;
+}
+
+/**
+ * How far back the copy lookup reaches from a new row's receive time (F-46
+ * Technical Plan §4): an original's time is at most its age (under 7 days, the
+ * agent's age limit) before its own arrival, and a copy arrives at most 24 h
+ * after the original.
+ */
+export const COPY_WINDOW = "8 days";
+
+const EVENT_SQL = `INSERT INTO app.robot_events (tenant_id, robot_id, site_id, time,
+  received_at, received_seq, from_previous_boot, event_id, type,
+  run_id, node_id, node_name, capture_id, reason, gap_before)
+SELECT $1::uuid, $2::uuid, $3::uuid, $4::timestamptz,
+  $5::timestamptz, $6::bigint, $7::boolean, $8::text, $9::text,
+  $10::text, $11::integer, $12::text, $13::text, $14::text,
+  $15::boolean
+WHERE NOT EXISTS (
+  SELECT 1 FROM app.robot_events
+   WHERE tenant_id = $1::uuid AND robot_id = $2::uuid
+     AND event_id = $8::text
+     AND time >= $5::timestamptz - INTERVAL '${COPY_WINDOW}'
+     AND time <= $5::timestamptz)
+RETURNING 1`;
+
+/**
+ * Stores one robot event unless the robot already has a row with the same
+ * event_id inside the copy window (F-46 Technical Plan §4). Its own
+ * transaction with a 2 s statement timeout. query() returns rows only, so the
+ * statement returns one row when it wrote one; the lookup and RETURNING need
+ * SELECT, which robot-link's role has on this table. Runs with the fixed reason
+ * instead of an audit row (ADR-0044). The caller runs one robot's events one at
+ * a time, so two copies are never checked at once.
+ */
+export async function recordEvent(
+  core: CoreDb,
+  tenantId: string,
+  row: EventRow,
+  options: { requestId: string },
+): Promise<"inserted" | "duplicate"> {
+  const values = [
+    tenantId,
+    row.robotId,
+    row.siteId,
+    row.time,
+    row.receivedAt,
+    row.receivedSeq.toString(),
+    row.fromPreviousBoot,
+    row.eventId,
+    row.type,
+    row.runId,
+    row.nodeId,
+    row.nodeName,
+    row.captureId,
+    row.reason,
+    row.gapBefore,
+  ];
+  try {
+    const rows = await core.tx(
+      { tenantId, requestId: options.requestId, actor: { kind: "system" } },
+      async (q) => {
+        await q.query("SET LOCAL statement_timeout = '2s'");
+        return q.query(EVENT_SQL, values);
+      },
+      { auditExempt: UNAUDITED },
+    );
+    return rows.length === 1 ? "inserted" : "duplicate";
   } catch (err) {
     throw wrap(err);
   }

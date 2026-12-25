@@ -63,6 +63,7 @@ export { LiveTenantMismatch, PgLiveBus, type PgLiveBusOptions } from "./live-pg.
 export {
   certificateList,
   changedNames,
+  COPY_WINDOW,
   DbError,
   dueCommands,
   type DueCommand,
@@ -70,6 +71,7 @@ export {
   openDedicatedClient,
   pruneTelemetry,
   RECORDED_FIELDS,
+  recordEvent,
   recordStateChange,
   resetPresence,
   writePresence,
@@ -77,6 +79,7 @@ export {
   type TelemetryRow,
   type CurrentCertificate,
   type DedicatedClient,
+  type EventRow,
   type PresenceChange,
   type PresenceOptions,
   type RecordedName,

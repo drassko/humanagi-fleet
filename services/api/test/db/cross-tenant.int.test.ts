@@ -14,6 +14,7 @@ import {
   seedCommands,
   seedPresence,
   seedMaps,
+  seedEvents,
   seedStateChanges,
   seedTelemetry,
   seedUploads,
@@ -52,6 +53,7 @@ beforeEach(async () => {
   await seedCommands(superuser, seed);
   await seedTelemetry(superuser, seed);
   await seedStateChanges(superuser, seed);
+  await seedEvents(superuser, seed);
   const kits = await seedSensorKits(platform, superuser, db, seed);
   await seedUploads(superuser, seed, kits);
   await seedMaps(superuser, seed);
@@ -66,6 +68,7 @@ const KEY: Record<string, string> = {
   telemetry_samples: "robot_id",
   // F-45: state changes, keyed by robot and time.
   robot_state_changes: "robot_id",
+  robot_events: "robot_id",
   // F-12: tables keyed by another row's ID, or (refusals) by robot.
   upload_chunks: "upload_file_id",
   analysis_ready: "capture_id",
@@ -130,6 +133,8 @@ const NO_DELETE = new Set([
   "telemetry_samples",
   // F-45: robot-link inserts state changes; nothing deletes them.
   "robot_state_changes",
+  // F-46: robot-link inserts events; nothing deletes them.
+  "robot_events",
   // F-11: assignments and attachments are history; tenants only read them.
   "sensor_platform_assignments",
   "sensor_attachments",
@@ -150,6 +155,8 @@ const NO_UPDATE = new Set([
   "telemetry_samples",
   // F-45: robot-link inserts them.
   "robot_state_changes",
+  // F-46: robot-link inserts them.
+  "robot_events",
   // F-11: the platform and tenant definer functions write them.
   "sensor_platform_assignments",
   "sensor_attachments",

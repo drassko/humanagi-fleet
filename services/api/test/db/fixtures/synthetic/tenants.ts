@@ -330,6 +330,14 @@ export const rowBuilders: Record<
       manual_run, changed, gap_before) VALUES ($1, $2, now(), true, false, false, '{connected}', false)`,
     params: [tenantId, tenantOf(seed, tenantId).robotId],
   }),
+  // F-46: robot-link inserts events; api's tenant role only reads them, so
+  // this INSERT is refused for any tenant (42501), as the test expects.
+  robot_events: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_events (tenant_id, robot_id, site_id, time, received_at,
+      received_seq, from_previous_boot, event_id, type, gap_before)
+      VALUES ($1, $2, $3, now(), now(), 1, false, gen_random_uuid()::text, 'mission_started', false)`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId, tenantOf(seed, tenantId).siteIds[0]],
+  }),
   // F-11: the platform functions write assignments and the tenant functions
   // attachments; api's tenant role only reads both, so these INSERTs are
   // refused for any tenant (42501), as the test expects.
@@ -627,6 +635,18 @@ export async function seedStateChanges(superuser: pg.Client, seed: Seeded): Prom
       `INSERT INTO app.robot_state_changes (tenant_id, robot_id, time, connected, site_id, paused,
          manual_run, changed, gap_before)
        VALUES ($1, $2, now(), true, $3, false, false, '{connected}', false)`,
+      [t.tenantId, t.robotId, t.siteIds[0]],
+    );
+  }
+}
+
+/** One synthetic robot event per seeded tenant (F-46), written as the superuser. */
+export async function seedEvents(superuser: pg.Client, seed: Seeded): Promise<void> {
+  for (const t of [seed.A, seed.B]) {
+    await superuser.query(
+      `INSERT INTO app.robot_events (tenant_id, robot_id, site_id, time, received_at,
+         received_seq, from_previous_boot, event_id, type, gap_before)
+       VALUES ($1, $2, $3, now(), now(), 1, false, gen_random_uuid()::text, 'mission_started', false)`,
       [t.tenantId, t.robotId, t.siteIds[0]],
     );
   }

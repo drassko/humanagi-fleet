@@ -9,11 +9,13 @@ import {
   createCoreDb,
   openDedicatedClient,
   RECORDED_FIELDS,
+  recordEvent,
   recordStateChange,
   resetPresence,
   writePresence,
   type CoreDb,
   type DedicatedClient,
+  type EventRow,
   type PresenceChange,
   type RecordedName,
   type RecordedState,
@@ -23,6 +25,7 @@ import {
   newRequestId,
   resetTenantTables,
   SEED,
+  seedRobot,
   seedTwoTenants,
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
@@ -207,6 +210,35 @@ describe("presence", () => {
   });
 });
 
+/**
+ * Runs `body` with a superuser BEFORE INSERT trigger on `table`, outside app (F-45;
+ * F-46 passes app.robot_events).
+ */
+async function withTrigger(
+  fnBody: string,
+  body: () => Promise<void>,
+  table = "app.robot_state_changes",
+): Promise<void> {
+  await superuser.query("CREATE SCHEMA f45_test");
+  try {
+    await superuser.query(
+      `CREATE FUNCTION f45_test.fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${fnBody} END $$`,
+    );
+    // TimescaleDB runs a hypertable's chunk triggers with a privilege check that
+    // a grant to the inserting role alone does not satisfy; the schema exists
+    // only for this test, so it is opened to every role.
+    await superuser.query("GRANT USAGE ON SCHEMA f45_test TO PUBLIC");
+    await superuser.query(
+      `CREATE TRIGGER f45_test_fail BEFORE INSERT ON ${table}
+       FOR EACH ROW EXECUTE FUNCTION f45_test.fail()`,
+    );
+    await body();
+  } finally {
+    await superuser.query(`DROP TRIGGER IF EXISTS f45_test_fail ON ${table}`);
+    await superuser.query("DROP SCHEMA f45_test CASCADE");
+  }
+}
+
 describe("state changes (F-45)", () => {
   const ALL = Object.keys(RECORDED_FIELDS) as RecordedName[];
 
@@ -296,28 +328,6 @@ describe("state changes (F-45)", () => {
     const got = await rows(a.robotId);
     expect(got[1]).toMatchObject({ site_id: a.siteIds[1], changed: ["site"] });
   });
-
-  /** Runs `body` with a superuser BEFORE INSERT trigger on the table, outside app. */
-  async function withTrigger(fnBody: string, body: () => Promise<void>): Promise<void> {
-    await superuser.query("CREATE SCHEMA f45_test");
-    try {
-      await superuser.query(
-        `CREATE FUNCTION f45_test.fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${fnBody} END $$`,
-      );
-      // TimescaleDB runs a hypertable's chunk triggers with a privilege check that
-      // a grant to the inserting role alone does not satisfy; the schema exists
-      // only for this test, so it is opened to every role.
-      await superuser.query("GRANT USAGE ON SCHEMA f45_test TO PUBLIC");
-      await superuser.query(
-        `CREATE TRIGGER f45_test_fail BEFORE INSERT ON app.robot_state_changes
-         FOR EACH ROW EXECUTE FUNCTION f45_test.fail()`,
-      );
-      await body();
-    } finally {
-      await superuser.query("DROP TRIGGER IF EXISTS f45_test_fail ON app.robot_state_changes");
-      await superuser.query("DROP SCHEMA f45_test CASCADE");
-    }
-  }
 
   it("leaves presence written when the history write fails", async () => {
     const a = seed.A;
@@ -436,6 +446,251 @@ describe("state changes (F-45)", () => {
       ),
       "42501",
     );
+  });
+});
+
+describe("events (F-46)", () => {
+  // Synthetic events (CLAUDE.md §5.2): no physical data.
+  const event = (robotId: string, siteId: string, over: Partial<EventRow> = {}): EventRow => ({
+    robotId,
+    siteId,
+    time: new Date(Date.now() - 300),
+    receivedAt: new Date(),
+    receivedSeq: 7n,
+    fromPreviousBoot: false,
+    eventId: "9e000000-0000-4000-8000-000000000001",
+    type: "waypoint_reached",
+    runId: "run-1",
+    nodeId: 4,
+    nodeName: "node 4",
+    captureId: null,
+    reason: null,
+    gapBefore: true,
+    ...over,
+  });
+  const rows = async (robotId: string) =>
+    (
+      await superuser.query<{
+        event_id: string;
+        type: string;
+        node_id: number | null;
+        node_name: string | null;
+        gap_before: boolean;
+        received_seq: string;
+      }>(
+        `SELECT event_id, type, node_id, node_name, gap_before, received_seq FROM app.robot_events
+         WHERE robot_id = $1 ORDER BY received_at, received_seq`,
+        [robotId],
+      )
+    ).rows;
+  /** A row written directly, as superuser, `ageDays` before now. */
+  const seedOld = (robotId: string, tenantId: string, eventId: string, ageDays: number) =>
+    superuser.query(
+      `INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+         from_previous_boot, event_id, type, gap_before)
+       VALUES ($1, $2, now() - make_interval(days => $4), now() - make_interval(days => $4), 1,
+         false, $3, 'mission_started', false)`,
+      [tenantId, robotId, eventId, ageDays],
+    );
+
+  it("stores an event, and reads it back as given", async () => {
+    const a = seed.A;
+    const row = event(a.robotId, a.siteIds[0]);
+    expect(await recordEvent(link, a.tenantId, row, { requestId: newRequestId() })).toBe(
+      "inserted",
+    );
+    expect(await rows(a.robotId)).toEqual([
+      {
+        event_id: row.eventId,
+        type: "waypoint_reached",
+        node_id: 4,
+        node_name: "node 4",
+        gap_before: true,
+        received_seq: "7",
+      },
+    ]);
+  });
+
+  it("does not store a copy: same event_id, received an hour later, time 10 ms apart", async () => {
+    const a = seed.A;
+    const first = event(a.robotId, a.siteIds[0]);
+    await recordEvent(link, a.tenantId, first, { requestId: newRequestId() });
+    const copy = event(a.robotId, a.siteIds[0], {
+      time: new Date(first.time.getTime() + 10),
+      receivedAt: new Date(first.receivedAt.getTime() + 3_600_000),
+      gapBefore: false,
+    });
+    expect(await recordEvent(link, a.tenantId, copy, { requestId: newRequestId() })).toBe(
+      "duplicate",
+    );
+    expect(await rows(a.robotId)).toHaveLength(1);
+  });
+
+  it("finds a copy of a 6-day-old event, but not of a 9-day-old one", async () => {
+    const a = seed.A;
+    await seedOld(a.robotId, a.tenantId, "old-6", 6);
+    await seedOld(a.robotId, a.tenantId, "old-9", 9);
+    const copy6 = event(a.robotId, a.siteIds[0], { eventId: "old-6" });
+    const copy9 = event(a.robotId, a.siteIds[0], { eventId: "old-9" });
+    expect(await recordEvent(link, a.tenantId, copy6, { requestId: newRequestId() })).toBe(
+      "duplicate",
+    );
+    expect(await recordEvent(link, a.tenantId, copy9, { requestId: newRequestId() })).toBe(
+      "inserted",
+    );
+    expect((await rows(a.robotId)).filter((r) => r.event_id === "old-9")).toHaveLength(2);
+  });
+
+  it("stores the same event_id for another robot of the same tenant", async () => {
+    const a = seed.A;
+    const other = await api.tx(
+      asRobotLink(a.tenantId),
+      (q) => seedRobot(q, a.tenantId, a.siteIds[0], seed.persons.p1, "Robot A2"),
+      SEED,
+    );
+    await recordEvent(link, a.tenantId, event(a.robotId, a.siteIds[0]), {
+      requestId: newRequestId(),
+    });
+    expect(
+      await recordEvent(link, a.tenantId, event(other.robotId, a.siteIds[0]), {
+        requestId: newRequestId(),
+      }),
+    ).toBe("inserted");
+  });
+
+  it("rejects when the insert fails, and stores nothing", async () => {
+    const a = seed.A;
+    await withTrigger(
+      "RAISE EXCEPTION 'synthetic event failure';",
+      async () => {
+        await expectSqlState(
+          recordEvent(link, a.tenantId, event(a.robotId, a.siteIds[0]), {
+            requestId: newRequestId(),
+          }),
+          "P0001",
+        );
+      },
+      "app.robot_events",
+    );
+    expect(await rows(a.robotId)).toEqual([]);
+  });
+
+  it("times an event write out after 2 s", async () => {
+    const a = seed.A;
+    await withTrigger(
+      "PERFORM pg_sleep(3); RETURN NEW;",
+      async () => {
+        await expectSqlState(
+          recordEvent(link, a.tenantId, event(a.robotId, a.siteIds[0]), {
+            requestId: newRequestId(),
+          }),
+          "57014",
+        );
+      },
+      "app.robot_events",
+    );
+    expect(await rows(a.robotId)).toEqual([]);
+  }, 15_000);
+
+  it("refuses values outside its CHECKs", async () => {
+    const insert = (cols: string, vals: string) =>
+      superuser.query(
+        `INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+           from_previous_boot, event_id, type${cols})
+         VALUES ($1, $2, now(), now(), 1, false, 'e1', 'mission_started'${vals})`,
+        [seed.A.tenantId, seed.A.robotId],
+      );
+    const raw = (sql: string) => superuser.query(sql, [seed.A.tenantId, seed.A.robotId]);
+    // time after received_at
+    await expectSqlState(
+      raw(`INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+             from_previous_boot, event_id, type)
+           VALUES ($1, $2, now() + interval '1 second', now(), 1, false, 'e1', 'mission_started')`),
+      "23514",
+    );
+    // a previous-boot row whose time is not its arrival
+    await expectSqlState(
+      raw(`INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+             from_previous_boot, event_id, type)
+           VALUES ($1, $2, now() - interval '1 second', now(), 1, true, 'e1', 'mission_started')`),
+      "23514",
+    );
+    await expectSqlState(
+      raw(`INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+             from_previous_boot, event_id, type)
+           VALUES ($1, $2, now(), now(), 1, false, 'e1', 'Waypoint')`),
+      "23514",
+    );
+    await expectSqlState(
+      raw(`INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+             from_previous_boot, event_id, type)
+           VALUES ($1, $2, now(), now(), 1, false, '', 'mission_started')`),
+      "23514",
+    );
+    await expectSqlState(
+      raw(`INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+             from_previous_boot, event_id, type)
+           VALUES ($1, $2, now(), now(), 1, false, '${"x".repeat(65)}', 'mission_started')`),
+      "23514",
+    );
+    await expectSqlState(insert(", reason", `, '${"x".repeat(257)}'`), "23514");
+    await expectSqlState(insert(", run_id", ", ''"), "23514");
+  });
+
+  it("is append-only: nobody updates or deletes a row; robot-link's role may not either", async () => {
+    const a = seed.A;
+    await recordEvent(link, a.tenantId, event(a.robotId, a.siteIds[0]), {
+      requestId: newRequestId(),
+    });
+    for (const sql of [
+      "UPDATE app.robot_events SET gap_before = gap_before",
+      "DELETE FROM app.robot_events",
+    ]) {
+      await expectSqlState(
+        link.tx(asRobotLink(a.tenantId), (q) => q.query(sql), SEED),
+        "42501",
+      );
+      const err = await expectSqlState(superuser.query(sql), "P0001");
+      expect(err.hint).toBe("humanagi:immutable");
+    }
+  });
+
+  it("keeps tenants apart: no write for another tenant, no read of its rows, no copy across", async () => {
+    const a = seed.A;
+    const b = seed.B;
+    await expectSqlState(
+      recordEvent(link, a.tenantId, event(b.robotId, b.siteIds[0]), { requestId: newRequestId() }),
+      "23503",
+    );
+    await expectSqlState(
+      link.tx(
+        asRobotLink(a.tenantId),
+        (q) =>
+          q.query(
+            `INSERT INTO app.robot_events (tenant_id, robot_id, time, received_at, received_seq,
+               from_previous_boot, event_id, type)
+             VALUES ($1, $2, now(), now(), 1, false, 'e1', 'mission_started')`,
+            [b.tenantId, b.robotId],
+          ),
+        SEED,
+      ),
+      "42501",
+    );
+    const shared = "9e000000-0000-4000-8000-0000000000bb";
+    await recordEvent(link, b.tenantId, event(b.robotId, b.siteIds[0], { eventId: shared }), {
+      requestId: newRequestId(),
+    });
+    const seen = await link.tx(
+      asRobotLink(a.tenantId),
+      (q) => q.query("SELECT event_id FROM app.robot_events"),
+      SEED,
+    );
+    expect(seen).toEqual([]);
+    expect(
+      await recordEvent(link, a.tenantId, event(a.robotId, a.siteIds[0], { eventId: shared }), {
+        requestId: newRequestId(),
+      }),
+    ).toBe("inserted");
   });
 });
 
