@@ -17,6 +17,7 @@ import {
   statusOf,
   stopsOn,
   tracksAt,
+  withSample,
   type Entry,
 } from "../../../map/history-model";
 import type { MapRobot } from "../../../map/MapView";
@@ -29,6 +30,7 @@ import { EventsTable } from "./EventsTable";
 import { parseAddress, writeAddress } from "./history-address";
 import { HistoryRobots, type HistoryRobotRow } from "./HistoryRobots";
 import { HistoryTimelines } from "./HistoryTimelines";
+import { RobotPopover } from "../RobotPopover";
 import { NamedNodes } from "./NamedNodes";
 import { PeriodPicker, periodOf, type PeriodDraft } from "./PeriodPicker";
 import { clockIn, utcToSite } from "./site-time";
@@ -80,12 +82,21 @@ export function HistoryView({ site, robots, search, now }: HistoryViewProps) {
   });
   const drawnMapId = atMap?.mapId ?? live.mapId;
 
-  const tracks: TrackSnapshot = useMemo(
+  const at = useHistoryAt(site.id, committed, applied?.robots ?? []);
+  const pathTracks: TrackSnapshot = useMemo(
     () =>
       data === undefined || drawnMapId === null
         ? (new Map() as TrackSnapshot)
         : tracksAt(data, moment, drawnMapId),
     [data, moment, drawnMapId],
+  );
+  // After the slider's release, each marker moves to the moment read's sample (Technical Plan §5).
+  const tracks: TrackSnapshot = useMemo(
+    () =>
+      drawnMapId !== null && committed !== null && committed === moment
+        ? withSample(pathTracks, at.data, drawnMapId)
+        : pathTracks,
+    [pathTracks, at.data, drawnMapId, committed, moment],
   );
   const stops = useMemo(
     () => (data === undefined || drawnMapId === null ? [] : stopsOn(data, drawnMapId)),
@@ -93,7 +104,6 @@ export function HistoryView({ site, robots, search, now }: HistoryViewProps) {
   );
   const entries: Entry[] = useMemo(() => (data === undefined ? [] : entriesOf(data)), [data]);
   const nodes = useMemo(() => namedNodes(live.graph), [live.graph]);
-  const at = useHistoryAt(site.id, committed, applied?.robots ?? []);
   useEffect(() => setPathsReady(false), [data]);
 
   const names = useMemo(() => new Map(robots.map((r) => [r.id, r.name])), [robots]);
@@ -151,6 +161,24 @@ export function HistoryView({ site, robots, search, now }: HistoryViewProps) {
       ? "On this map (assumed: the robot does not report its map)"
       : "On this map";
   };
+
+  // The selected robot's popover: its place at the moment, with the moment read's age (CUJ 2).
+  const focusedRobot = mapRobots.find((r) => r.id === focused);
+  const focusedLatest = focused === null ? null : (tracks.get(focused)?.latest ?? null);
+  const popover =
+    focusedRobot !== undefined && focusedLatest !== null && focusedLatest.onMap ? (
+      <RobotPopover
+        robotId={focusedRobot.id}
+        name={focusedRobot.name}
+        status={focusedRobot.status}
+        latest={focusedLatest}
+        place={live.placeText(focusedLatest)}
+        lastSeenAt={focusedLatest.at}
+        now={moment}
+        timeZone={tz}
+        seen={{ term: "At the moment", value: placeOf(focusedRobot.id) }}
+      />
+    ) : undefined;
 
   const rows: HistoryRobotRow[] = robots.map((r) => ({
     id: r.id,
@@ -251,9 +279,15 @@ export function HistoryView({ site, robots, search, now }: HistoryViewProps) {
               selectedNode={selectedNode}
               onNodeSelect={setSelectedNode}
               onPathsReady={() => setPathsReady(data !== undefined)}
+              {...(popover !== undefined ? { popover } : {})}
             />
           </Suspense>
         </div>
+      ) : null}
+      {live.versionLoading ? (
+        <p role="status" className="text-small text-hf-secondary">
+          Loading map…
+        </p>
       ) : null}
       {history.isFetching ? (
         <p role="status" className="text-small text-hf-secondary">

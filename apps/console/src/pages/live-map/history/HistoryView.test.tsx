@@ -20,6 +20,7 @@ import { FLEET_RESPONSE } from "../../fleet/fixtures/synthetic/fleet";
 import { historyMain, historyPeriod, historyResponse } from "../fixtures/synthetic/history";
 import {
   GRAPH,
+  MAP_NOW,
   mapList,
   NORTH_ROBOTS,
   Q01,
@@ -74,9 +75,12 @@ function routes(opts: { olderApi?: boolean } = {}) {
                   at: url.searchParams.get("t"),
                   ageSeconds: 4,
                   frame: "map",
-                  x: 3,
-                  y: -1.5,
-                  mapId: null,
+                  x: 4,
+                  y: -1,
+                  h: 0,
+                  mapId: MAP_NOW,
+                  basis: "assumed",
+                  reason: null,
                 },
               ],
             },
@@ -151,6 +155,14 @@ for (const theme of ["dark", "light"] as const) {
         "string",
       );
       await expect.poll(() => api.calls.some((c) => c.path.endsWith("/history/at"))).toBe(true);
+      // The moment read moves the marker to its sample, and the popover gives its age (CUJ 2).
+      await userEvent.click(page.getByRole("button", { name: "Q-05", exact: true }));
+      const popover = page.getByRole("dialog", { name: "Q-05 on the map" });
+      await expect.element(popover).toBeVisible();
+      await expect.element(popover.getByText("x 4.00 m · y -1.00 m")).toBeVisible();
+      await expect.element(popover.getByText("position 4 s before")).toBeVisible();
+      await expect.element(popover.getByText("At the moment")).toBeVisible();
+      await expectNoAxeViolations();
     });
 
     it("opens the default period from the switch, waits for a robot, and asks for no live positions", async () => {

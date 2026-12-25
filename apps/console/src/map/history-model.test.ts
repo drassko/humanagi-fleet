@@ -13,6 +13,7 @@ import {
   timelineOf,
   tracksAt,
   withEvents,
+  withSample,
 } from "./history-model";
 
 const h = historyResponse();
@@ -49,6 +50,39 @@ describe("history-model", () => {
       onMap: false,
       reason: "replaced_map",
     });
+  });
+
+  it("moves a robot to its moment sample, and keeps robots without one (Technical Plan §5)", () => {
+    const tracks = tracksAt(h, at(200), MAP_NOW);
+    expect(withSample(tracks, undefined, MAP_NOW)).toBe(tracks);
+    const sample = (x: number, onMap: string | null, when: string | null) => ({
+      t: "",
+      robots: [
+        {
+          robotId: Q05,
+          at: when,
+          ageSeconds: 4,
+          frame: "map" as const,
+          x,
+          y: -1,
+          h: 0,
+          mapId: onMap,
+          basis: "assumed" as const,
+          reason: null,
+        },
+      ],
+    });
+    const moved = withSample(tracks, sample(4, MAP_NOW, new Date(at(196)).toISOString()), MAP_NOW);
+    expect(moved.get(Q05)?.latest).toMatchObject({ x: 4, y: -1, onMap: true, at: at(196) });
+    expect(moved.get(Q05)?.points).toBe(tracks.get(Q05)?.points);
+    const elsewhere = withSample(
+      tracks,
+      sample(4, MAP_BEFORE, new Date(at(196)).toISOString()),
+      MAP_NOW,
+    );
+    expect(elsewhere.get(Q05)?.latest).toMatchObject({ onMap: false, reason: "replaced_map" });
+    const none = withSample(tracks, sample(4, MAP_NOW, null), MAP_NOW);
+    expect(none.get(Q05)?.latest).toEqual(tracks.get(Q05)?.latest);
   });
 
   it("puts stops on their Map only", () => {

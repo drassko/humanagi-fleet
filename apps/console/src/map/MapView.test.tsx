@@ -2,7 +2,9 @@
 /**
  * MapView with deck.gl mocked (F-14a plan item 40): the no-WebGL2 message, the
  * zoom buttons reachable by keyboard, Escape clears the selection, and the
- * layers handed to deck.gl (markers only for robots on the Map).
+ * layers handed to deck.gl (markers only for robots on the Map). F-14b: the
+ * stop and named-node layers, the node label on hover and selection, and the
+ * click routing (a node pick to the node, a robot pick to the robot).
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -216,6 +218,47 @@ describe("MapView (F-14a)", () => {
     });
     await vi.waitFor(() => expect(layer("grid")).toBeDefined());
     expect((layer("grid")?.props as { image?: unknown }).image).toBe(image);
+  });
+
+  it("draws stops and named nodes, and labels the selected node (F-14b)", async () => {
+    mount({
+      stops: [{ id: "s1", x: 2, y: 1 }],
+      nodes: [{ id: 1, x: 4, y: 0, name: "Pump hall" }],
+      selectedNode: 1,
+    });
+    await vi.waitFor(() => expect(layer("stops")?.props.data).toHaveLength(1));
+    expect(layer("stops")?.kind).toBe("polygon");
+    expect(layer("nodes")?.kind).toBe("scatter");
+    expect(layer("nodes")?.props.data).toEqual([{ nodeId: 1, x: 4, y: 0 }]);
+    await expect.element(page.getByText("Pump hall")).toBeVisible();
+  });
+
+  it("draws no stop or node layer without stops or named nodes (F-14b)", async () => {
+    mount();
+    await vi.waitFor(() => expect(layer("bodies")).toBeDefined());
+    expect(layer("stops")).toBeUndefined();
+    expect(layer("nodes")).toBeUndefined();
+  });
+
+  it("routes a node pick to the node and a robot pick to the robot, and labels a hovered node (F-14b)", async () => {
+    const onNodeSelect = vi.fn();
+    const { onSelect } = mount({
+      nodes: [{ id: 1, x: 4, y: 0, name: "Pump hall" }],
+      onNodeSelect,
+    });
+    await vi.waitFor(() => expect(decks).toHaveLength(1));
+    type Info = { layer?: { id: string }; object?: { id?: string; nodeId?: number } };
+    const onClick = decks[0]?.props["onClick"] as (info: Info) => void;
+    const onHover = decks[0]?.props["onHover"] as (info: Info) => void;
+    act(() => onClick({ layer: { id: "nodes" }, object: { nodeId: 1 } }));
+    act(() => onClick({ layer: { id: "bodies" }, object: { id: R1 } }));
+    expect(onNodeSelect.mock.calls).toEqual([[1]]);
+    expect(onSelect.mock.calls).toEqual([[R1]]);
+    expect(page.getByText("Pump hall").elements()).toHaveLength(0);
+    act(() => onHover({ layer: { id: "nodes" }, object: { nodeId: 1 } }));
+    await expect.element(page.getByText("Pump hall")).toBeVisible();
+    act(() => onHover({}));
+    await vi.waitFor(() => expect(page.getByText("Pump hall").elements()).toHaveLength(0));
   });
 
   it("ends deck.gl when it unmounts", async () => {

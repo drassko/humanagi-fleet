@@ -54,6 +54,8 @@ export interface LiveMap {
   remappedAt: number | null;
   /** "Map 2 · v7 (reported)" or "(assumed — the robot does not report its map)", for a position on the Map. */
   placeText: (latest: TrackLatest) => string;
+  /** F-14b: the previous version is still drawn while the asked version's detail, graph or grid loads. */
+  versionLoading: boolean;
 }
 
 const NO_TRACKS: TrackSnapshot = new Map();
@@ -202,6 +204,7 @@ export function useLiveMap(
             : "unavailable",
     remappedAt,
     placeText,
+    versionLoading: version.isPlaceholderData || graph.isPlaceholderData || codes.isPlaceholderData,
   };
 }
 

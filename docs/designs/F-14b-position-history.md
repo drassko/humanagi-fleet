@@ -649,9 +649,11 @@ bullet to "up to 20 robots".
 
 #### 1. `packages/shared/src/history/` (Create); `packages/shared/package.json`, `eslint.config.js` (Modify)
 
-*   **Files:** `limits.ts`, `gaps.ts`, `stops.ts`, `states.ts`, `events.ts`,
-    `scope.ts`, `placement.ts`, `index.ts`, a `*.test.ts` beside each, and
-    `fixtures/synthetic/walk.ts` (its header says it is synthetic).
+*   **Files:** `limits.ts`, `types.ts`, `gaps.ts` (with `placementRuns`),
+    `stops.ts`, `states.ts` (with `inScope`), `events.ts`, `index.ts`, one
+    `history.test.ts` for all of them, and `fixtures/synthetic/walk.ts` (its
+    header says it is synthetic). (Corrected after the drift report,
+    2026-12-25.)
 *   **`limits.ts`:** `HISTORY_MAX_SPAN_MS = 12 * 3_600_000`,
     `HISTORY_MAX_ROBOTS = 20`, `HISTORY_MAX_AGE_MS = 90 * 86_400_000`,
     `HISTORY_MAX_BUCKETS = 4_320`, `STOP_RADIUS_M = 0.5`, `STOP_MIN_MS =
@@ -793,11 +795,15 @@ bullet to "up to 20 robots".
     site-B event or command; a period crossing a re-map → placement runs on
     each Map.
 *   **`services/api/test/db/fixtures/synthetic/history.ts`** (Create): seeding
-    helpers, as superuser, from `syntheticWalk` at 1 Hz.
-*   **`services/api/test/auth/sessions.int.test.ts`** (Modify): both routes in
-    the matrix as F-14a's positions row (signed-in roles 403; tenant admin,
-    site manager, viewer 404, since the matrix site has no Map), with
-    `from`, `to` (or `t`) and `robots` in `urlOf`.
+    helpers, as superuser: a Map, one sample, one state row, one event, one
+    command; the tests place samples in loops. (Corrected after the drift
+    report, 2026-12-25.)
+*   **`services/api/test/auth/sessions.int.test.ts`** (Modify): the routes in
+    the matrix with signed-in roles 403; for tenant admin, site manager and
+    viewer, `/history` and `/history/events` 404, since the matrix site has no
+    Map, and `/history/at` 200, since the moment read needs no Map (Technical
+    Plan §3); with `from`, `to` (or `t`) and `robots` in `urlOf`. (Corrected
+    after the drift report, 2026-12-25.)
 
 ### Phase P2: design-system components
 
@@ -857,9 +863,11 @@ Gate: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`,
 
 #### 10. `apps/console/src/pages/maps/maps-api.ts` (Modify)
 
-*   `RouteGraph.nodes` gains `name: string | null`; the `History` and
-    `SampleAt` types of Technical Plan §2 and §3; calls `history(siteId,
-    from, to, robots, signal)` and `historyAt(siteId, t, robots)`.
+*   `RouteGraph.nodes` gains `name?: string | null`; the `History` and
+    `HistoryAt` types of Technical Plan §2 and §3; calls `history(siteId,
+    from, to, robots, signal, part)` (`part` "events" for the second read,
+    F14b-R4's fallback) and `historyAt(siteId, t, robots)`. (Corrected after
+    the drift report, 2026-12-25.)
 
 #### 11. `apps/console/src/map/use-live-map.ts` (Modify); `use-history.ts`, `history-model.ts` (Create)
 
@@ -869,9 +877,11 @@ Gate: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`,
     existing keys (`mapVersionKey`, `["map-graph", siteId, n]`, `["map-grid",
     siteId, n]`) instead of the current one; the previous version's data is
     kept while the next loads (`placeholderData`).
-*   `useHistory(siteId, from, to, ids)`: key `["history", siteId, from, to,
-    ids]`, no refetch on focus, aborted when superseded; `useHistoryAt` for the
-    moment read.
+*   `useHistory(siteId, applied, part, enabled)` (`applied` holds `from`,
+    `to` and the robot ids): key `["history" or "history-events", siteId,
+    from, to, ids]`, no refetch on focus, aborted when superseded; the events
+    read enabled once the first has answered; `useHistoryAt` for the moment
+    read. (Corrected after the drift report, 2026-12-25.)
 *   `history-model.ts`: from a `History` and a moment: the Map period and
     version at the moment; `TrackSnapshot`s for `MapView` (each robot's kept
     points on that Map as `points`, the nearest kept point at or before the
@@ -884,9 +894,10 @@ Gate: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`,
 *   New optional props: `stops?: { id: string; x: number; y: number }[]`
     (squares with a square hole, `SolidPolygonLayer`, `--text-secondary`);
     `nodes?: { id: number; x: number; y: number; name: string }[]` (a pickable
-    `ScatterplotLayer` of small hollow circles); `onNodeHover?(id: number |
-    null)`, `selectedNode?: number | null` (the label is HTML over the map,
-    as the popover); `onPathsReady?()` (called from deck.gl's
+    `ScatterplotLayer` of small hollow circles); `selectedNode?: number |
+    null` and `onNodeSelect?(id: number | null)`, with hover kept inside
+    MapView (the label is HTML over the map, as the popover; corrected after
+    the drift report, 2026-12-25); `onPathsReady?()` (called from deck.gl's
     `onAfterRender` after new tracks draw; the page sets
     `data-paths-ready`). The `onClick` handler routes a node pick to
     `onNodeSelect` and a robot pick to `onSelect` by the layer's id. History
@@ -913,7 +924,9 @@ Gate: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`,
 *   `EventsTable`: `DataTable` with a robot and a kind `Select`, 500 rows a page
     with `pagination` (F14b-R6).
 *   `NamedNodes`: the named nodes table.
-*   `words.ts`: the history words (Terms).
+*   The history words (Terms) live in `apps/console/src/map/history-model.ts`
+    beside the entries they name, not in `words.ts`. (Corrected after the
+    drift report, 2026-12-25.)
 
 #### 14. `apps/console/src/pages/robot/RobotMapPanel.tsx` (Modify)
 
@@ -947,8 +960,9 @@ Gate: both measurements within their limits; `pnpm check:docs`; then F-14b
 #### 16. `services/api/scripts/measure-history.ts` (Create); `services/api/package.json` (Modify: `measure:history`)
 
 *   Run with `pnpm --filter @humanagi/api measure:history` on the dev stack. It
-    creates a synthetic tenant and site in the dev database (as the dev
-    fleet's registration does), loads 20 robots: 1 Hz samples for one day
+    registers 20 robots at the site "History measurement" of a tenant named by
+    `--tenant`, with `dev-fleet.ts` (corrected after the drift report,
+    2026-12-25), and loads for them: 1 Hz samples for one day
     (`syntheticWalk`), and 412 state rows, 470 events and 20 commands per robot
     per hour, with batched `INSERT … SELECT unnest(…)` as superuser; one row
     per robot per day for the 89 days before, so all chunks exist. It then
@@ -1049,8 +1063,22 @@ The page was over its limit. Most of the browser's time went to drawing the even
 *   **The page measurement draws on a synthetic Map.** `load` gives a site without a Map one that has been current for 30 days, and a Map imported during the test would start only then. The synthetic Map has no grid or graph files, so the timing leaves out drawing the grid bitmap and the graph.
 *   **Dev images need a rebuild after a package export is added.** The api and console-dev containers mount `src` but keep the `package.json` they were built with. After P1 added `@humanagi/shared/history`, the api crashed on the new import until both images were rebuilt.
 
+### Drift report (2026-12-25)
+
+`/egm:egm-drift-report` on this design found two medium and six low differences. Fixed in code:
+
+*   **The popover and the moment sample** (CUJ 2, Technical Plan §5). History mode now shows the selected robot's popover. Its "At the moment" row replaces "Last seen" and says, for example, "position 4 s before". After the slider's release, each marker moves to the moment read's sample (`withSample` in `history-model.ts`).
+*   **The missing tests:**
+    *   MapView: the stop and node layers, the node label on hover and selection, and the click routing;
+    *   `EventsTable.test.tsx`: the 500-row paging, the filters and Go to, in both themes with axe;
+    *   `withSample` in `history-model.test.ts`, and the popover in `HistoryView.test.tsx`.
+
+    `HistoryView.test.tsx` covers the Live/History switch and the older-api notice at page level, in place of `LiveMapPage.test.tsx`. There are no separate PeriodPicker or HistoryTimelines tests: the page tests drive both.
+*   **"Loading map…"** while the Map version at the moment loads (`versionLoading` from `useLiveMap`).
+
+Corrected in this design: the shared-module files (plan item 1), the database fixtures and the session matrix (item 5), the console's names and signatures (items 10–12), where the history words live (item 13), and the measurement's tenant (item 16). Each change is marked "corrected after the drift report".
+
 ### Still to verify
 
 *   The author's review of History mode on desktop and tablet, in both themes.
 *   The measurements on reference hardware.
-*   A drift report on this design (`/egm:egm-drift-report`).

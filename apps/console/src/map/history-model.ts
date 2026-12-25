@@ -25,7 +25,13 @@ import {
   SquareTerminal,
   type LucideIcon,
 } from "lucide-react";
-import type { History, HistoryFrame, HistoryRobot, RouteGraph } from "../pages/maps/maps-api";
+import type {
+  History,
+  HistoryAt,
+  HistoryFrame,
+  HistoryRobot,
+  RouteGraph,
+} from "../pages/maps/maps-api";
 import type { Track, TrackLatest, TrackSnapshot } from "./pose-store";
 
 /**
@@ -143,6 +149,41 @@ export function tracksAt(history: History, momentMs: number, mapId: string): Tra
       points: points
         .filter((p) => p.mapId === mapId && p.frame === "map" && p.x !== null && p.y !== null)
         .map((p) => ({ t: p.t, x: p.x ?? 0, y: p.y ?? 0 })),
+    });
+  }
+  return out;
+}
+
+/**
+ * The tracks with each robot's moment sample as its place (Technical Plan §5,
+ * "Moment read"): after the slider's release, the marker moves to the last
+ * stored sample at or before the moment. A robot with no sample keeps its track.
+ */
+export function withSample(
+  tracks: TrackSnapshot,
+  sample: HistoryAt | undefined,
+  mapId: string,
+): TrackSnapshot {
+  if (sample === undefined) return tracks;
+  const out = new Map(tracks);
+  for (const r of sample.robots) {
+    const track = out.get(r.robotId);
+    if (track === undefined || r.at === null || r.frame === null) continue;
+    out.set(r.robotId, {
+      ...track,
+      latest: latestOf(
+        {
+          t: Date.parse(r.at),
+          x: r.x,
+          y: r.y,
+          h: r.h,
+          frame: r.frame,
+          mapId: r.mapId,
+          basis: r.basis,
+          reason: r.reason,
+        },
+        mapId,
+      ),
     });
   }
   return out;
