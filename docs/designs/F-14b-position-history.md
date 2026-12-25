@@ -1,7 +1,7 @@
 # F-14b Position history
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-25, on the author's delegation), after two review rounds. Building: built and measured; F14b-R4's fallback applied; the server's cold first read is back with the author (Build notes)
+*   **Status:** Done (2026-12-25). Approved 2026-12-25 on the author's delegation, after two review rounds; F14b-R4's fallback applied after the page measurement; the server's cold first read accepted by the author (Build notes)
 *   **Date:** 2026-12-25
 *   **Backlog item:** F-14b Position history (Full),
     [`docs/backlog.md`](../backlog.md). Split from F-14 by F-14a's design; its
@@ -1025,7 +1025,7 @@ The page was over its limit. Most of the browser's time went to drawing the even
 *   **The page now meets Goal 10** with margin.
 *   **The server's cold first read is over 1.5 s in one series and under it in another.** The paired check alternated the first read and the combined read under the same conditions; the first read was about 0.5 s faster each time.
 *   **Cold runs vary by more than a factor of 1.5 between series on this machine.** The combined read measured 0.93–1.20 s in one series and 1.82–2.33 s in another.
-*   **Under plan item 16's rule, the cold result returns the design to review** ("if still above, stop and return the design to review"). F-14b stays `building` until the author decides.
+*   **Under plan item 16's rule, the cold result returned the design to review** ("if still above, stop and return the design to review"). **Accepted by the author (2026-12-25)** on the strength of the page result, from three options: accept it, measure again on reference hardware, or look for a faster cold path (such as reading state rows and positions in one pass). F-14b is done.
 *   **A first load had every state row change activity,** the worst case, which no real robot produces. It gave 16.1 MB, 1.02–1.16 s warm and 1.43–1.89 s cold. That load also had overlapping stops: its stop and gap counts added up to more than a day.
 
 **Commands.**
@@ -1051,10 +1051,6 @@ The page was over its limit. Most of the browser's time went to drawing the even
 
 ### Still to verify
 
-*   **The author's decision on the server's cold first read** (Measurements, above). The options are:
-    *   accept it with the page result, measured on this machine;
-    *   measure again on reference hardware;
-    *   look for more speed in the cold path, such as reading state rows and positions in one pass.
 *   The author's review of History mode on desktop and tablet, in both themes.
 *   The measurements on reference hardware.
 *   A drift report on this design (`/egm:egm-drift-report`).
