@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-45 ([`docs/designs/F-45-state-change-recording.md`](../designs/F-45-state-change-recording.md))
+- **Amended by:** F-46 (`app.robot_events`, 2026-12-25; see the note below)
 
 ## Context
 
@@ -89,6 +90,10 @@ Stored positions (`app.telemetry_samples`) already keep position, activity, batt
 - A second `robot-link` process is planned.
 - A service exposes license-tier retention.
 - F-14b needs offline spans recovered across restarts, or finds the coverage rules insufficient.
+
+## Note from F-46 (2026-12-25)
+
+F-46 ([`docs/designs/F-46-robot-event-recording.md`](../designs/F-46-robot-event-recording.md)) adds `app.robot_events`, one row per robot event, written by `robot-link`. The 90-day exception, the reason it is not compressed (row-level security) and the daily prune apply to it unchanged; `app.robot_link_prune_telemetry()` now drops old chunks of three tables. Unlike state rows, events are dated by when they happened (receive time minus age; receive time for previous-boot events), so the prune drops them by that time.
 
 ## References
 

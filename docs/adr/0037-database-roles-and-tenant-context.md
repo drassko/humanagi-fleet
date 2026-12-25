@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Refines:** ADR-0009 and ADR-0014 (how row-level security is made to apply)
 - **Amends:** ADR-0026 (request step order; RoleGrant keyed by person; where token-based tests live)
-- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below); F-20a (ADR-0051, the worker's roles and the `app.job_slots` relaxation; see the note below); F-45 (ADR-0052, `app.robot_state_changes`; see the note below)
+- **Amended by:** ADR-0040 (the `humanagi_provisioner` role; see the note below); F-07 (the `humanagi_robot_gateway` role and `app.robot_models`; see the note below); F-08 (ADR-0044, the shared entry point; the `robot-link` roles; see the note below); F-11 (sensor functions and grants; see the note below); F-20a (ADR-0051, the worker's roles and the `app.job_slots` relaxation; see the note below); F-45 (ADR-0052, `app.robot_state_changes`; see the note below); F-46 (ADR-0052 note, `app.robot_events`, 2026-12-25; see the note below)
 
 ## Context
 
@@ -214,6 +214,10 @@ F-20a ([ADR-0051](0051-worker-database-access.md); design [`docs/designs/F-20a-w
 ## Note from F-45 (2026-12-24)
 
 F-45 ([ADR-0052](0052-robot-state-changes.md); design [`docs/designs/F-45-state-change-recording.md`](../designs/F-45-state-change-recording.md)) adds a fourth tenant table whose policy names `humanagi_robot_link_rw`: `app.robot_state_changes`. The role may only insert into it, as into `app.telemetry_samples`. `app.robot_link_prune_telemetry()` now drops old chunks of both tables.
+
+## Note from F-46 (2026-12-25)
+
+F-46 ([`docs/designs/F-46-robot-event-recording.md`](../designs/F-46-robot-event-recording.md)) adds a fifth tenant table whose policy names `humanagi_robot_link_rw`, after `robot_presence`, `commands`, `telemetry_samples` and `robot_state_changes`: `app.robot_events`. Unlike `telemetry_samples` and `robot_state_changes`, the role may also SELECT from it, for the copy lookup and the insert's `RETURNING`; row-level security limits the read to the robot's tenant.
 
 ## References
 

@@ -7,7 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-08 ([`docs/designs/F-08-robot-link.md`](../designs/F-08-robot-link.md), Technical Plan §3)
 - **Amends:** ADR-0037 (where the one entry point lives), ADR-0025 (the repository layout)
-- **Amended by:** [ADR-0051](0051-worker-database-access.md) (2026-12-22; see the note below); F-45 ([ADR-0052](0052-robot-state-changes.md), 2026-12-24; see the note below)
+- **Amended by:** [ADR-0051](0051-worker-database-access.md) (2026-12-22; see the note below); F-45 ([ADR-0052](0052-robot-state-changes.md), 2026-12-24; see the note below); F-46 (ADR-0052 note, `app.robot_events`, 2026-12-25; see the note below)
 
 ## Context
 
@@ -114,6 +114,10 @@ The list of audit actions stays in `actions.ts`. A generated `actions.json` carr
 ## Note from F-45 (2026-12-24)
 
 F-45 ([ADR-0052](0052-robot-state-changes.md)) adds `recordStateChange` to `src/robot-link.ts`: a third named unaudited write for `robot-link`, after `writeTelemetry` and `writePresence`. It passes the same fixed reason, "robot telemetry and presence", which covers state changes as presence history.
+
+## Note from F-46 (2026-12-25)
+
+F-46 adds `recordEvent` to `src/robot-link.ts`: a fourth named unaudited write for `robot-link`, after `writeTelemetry`, `writePresence` and `recordStateChange`. It passes the same fixed reason, "robot telemetry and presence", which covers events as robot telemetry.
 
 ## References
 

@@ -1540,6 +1540,10 @@ Each target names its files, marked (Create), (Modify) or (Delete), and the chan
   - the Risks table's spike statuses;
   - the design index.
 
+## Note from F-46 (2026-12-25)
+
+Events, which F-08 counted and dropped (R9, Non-Goals), are stored from F-46 on in `app.robot_events` ([F-46 design](F-46-robot-event-recording.md)). They are still not published live and still not acknowledged.
+
 ## Review history
 
 Review reports are kept, git-ignored, at the repository root.
