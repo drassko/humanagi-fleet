@@ -297,6 +297,11 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { group: "Telemetry signal", fg: "hf-secondary", bg: "hf-surface", min: 3 },
   // F-10: ProgressBar's fill on its track.
   { group: "ProgressBar", fg: "hf-accent", bg: "hf-raised", min: 3 },
+  // StatusTimeline (F-14b): the moment line on a lane, and neutral span labels.
+  { group: "StatusTimeline", fg: "hf-accent", bg: "hf-raised", min: 3 },
+  { group: "StatusTimeline", fg: "hf-primary", bg: "hf-surface", min: 4.5 },
+  // TimeSlider (F-14b): the typed time on its field.
+  { group: "TimeSlider", fg: "hf-primary", bg: "hf-raised", min: 4.5 },
   // F-10: KpiTile's bad delta.
   { group: "KpiTile", fg: "hf-sev-alarm", bg: "hf-surface", min: 4.5 },
   // F-10: StopButton: label on the 14 % tint, border, icon and hold fill.

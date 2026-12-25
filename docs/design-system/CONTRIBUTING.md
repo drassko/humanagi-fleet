@@ -36,7 +36,7 @@ Status and severity colours (rule 22) appear in TypeScript only in `src/reserved
 
 | Entry | Used by | Sanctioned by |
 | --- | --- | --- |
-| `statusTone[status]`: 14 % chip tint, icon colour; Offline hollow | StatusChip | CLAUDE.md §20.4; [StatusChip.md](components/StatusChip.md) |
+| `statusTone[status]`: 14 % chip tint, icon colour; Offline hollow | StatusChip, StatusTimeline (state spans) | CLAUDE.md §20.4; [StatusChip.md](components/StatusChip.md), [StatusTimeline.md](components/StatusTimeline.md) |
 | `severityTone[severity]`: outline badge; Critical filled | SeverityBadge | CLAUDE.md §20.4; [SeverityBadge.md](components/SeverityBadge.md) |
 | `dangerAction`: `status-error` outline, 12 % hover tint | Button `danger` | CLAUDE.md §20.6; [Button.md](components/Button.md) |
 | `dangerMenuItem`: `status-error` text on the menu highlight | Menu `danger` items | [Menu.md](components/Menu.md) |

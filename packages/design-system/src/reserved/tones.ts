@@ -18,7 +18,7 @@ export type RobotStatus =
 
 export type Severity = "critical" | "alarm" | "warning" | "info" | "ok";
 
-/** StatusChip (CLAUDE.md §20.4; StatusChip.md): 14 % tint and icon colour; Offline is hollow. */
+/** StatusChip and StatusTimeline's state spans (CLAUDE.md §20.4; StatusChip.md, StatusTimeline.md): 14 % tint and icon colour; Offline is hollow. */
 export const statusTone: Record<RobotStatus, { chipClass: string; iconClass: string }> = {
   idle: { chipClass: "bg-hf-status-idle-tint", iconClass: "text-hf-status-idle" },
   charging: { chipClass: "bg-hf-status-charging-tint", iconClass: "text-hf-status-charging" },

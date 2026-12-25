@@ -38,6 +38,16 @@ export { MapMarkerSwatch, type MapMarkerSwatchProps } from "./components/MapMark
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
 export { Notice, type NoticeProps } from "./components/Notice";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
+export {
+  StatusTimeline,
+  type StatusTimelineProps,
+  type TimelineEntry,
+  type TimelineLane,
+  type TimelineMark,
+  type TimelineSpan,
+  type TimelineTick,
+} from "./components/StatusTimeline";
+export { TimeSlider, type TimeSliderProps } from "./components/TimeSlider";
 export { RobotCard, type RobotCardAlert, type RobotCardProps } from "./components/RobotCard";
 export { robotModelImage } from "./assets/robots";
 export { SecretField, type SecretFieldProps } from "./components/SecretField";
