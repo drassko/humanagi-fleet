@@ -6,12 +6,12 @@
  * site. Live positions need an api with the "positions" feature; without one
  * the map is drawn without robots, with a sentence saying why (CUJ 6).
  */
-import { EmptyState, Field, Notice, Select } from "@humanagi/design-system";
+import { EmptyState, Field, Notice, Select, Tabs } from "@humanagi/design-system";
 import { canAtSite } from "@humanagi/shared/access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Map as MapIcon } from "lucide-react";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { MapRobot } from "../../map/MapView";
 import { LazyMapView } from "../../map/MapView.lazy";
 import { useLiveMap } from "../../map/use-live-map";
@@ -24,6 +24,11 @@ import { peopleApi } from "../people-api";
 import { RobotList, type ListRobot } from "./RobotList";
 import { RobotPopover } from "./RobotPopover";
 import { STATUS_TEXT } from "./words";
+
+// F-14b: History mode is its own chunk, loaded when the switch is used.
+const HistoryView = lazy(() =>
+  import("./history/HistoryView").then((m) => ({ default: m.HistoryView })),
+);
 
 /** How long the re-map notice shows after a re-map (Technical Plan §8). */
 export const REMAP_NOTICE_MS = 24 * 60 * 60 * 1000;
@@ -63,7 +68,9 @@ export function LiveMapPage() {
     enabled: siteId !== undefined,
   });
   const robotIds = useMemo(() => (fleet.data?.robots ?? []).map((r) => r.id), [fleet.data]);
-  const live = useLiveMap(siteId, "all", robotIds);
+  // F-14b: `mode=history` shows History; Live keeps the positions subscription, History turns it off.
+  const mode = search["mode"] === "history" ? "history" : "live";
+  const live = useLiveMap(siteId, "all", robotIds, { positions: mode === "live" });
 
   const [selected, setSelected] = useState<string | null>(() => uuid(search["robot"]) ?? null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
@@ -140,17 +147,34 @@ export function LiveMapPage() {
             />
           </Field>
         </div>
-        {live.mapLabel !== null ? (
+        <Tabs
+          items={[
+            { id: "live", label: "Live" },
+            { id: "history", label: "History" },
+          ]}
+          value={mode}
+          onValueChange={(id) => {
+            setSelected(null);
+            void navigate({
+              to: "/live-map",
+              search:
+                id === "history" && siteId !== undefined
+                  ? { site: siteId, mode: "history" }
+                  : { site: siteId },
+            });
+          }}
+        />
+        {mode === "live" && live.mapLabel !== null ? (
           <span className="font-data text-data text-hf-primary">{live.mapLabel}</span>
         ) : null}
-        {siteId !== undefined ? (
+        {siteId !== undefined && mode === "live" ? (
           <span role="status" className="text-small text-hf-secondary">
             {STATUS_TEXT[live.status]}
           </span>
         ) : null}
       </div>
 
-      {remapClock !== null ? (
+      {mode === "live" && remapClock !== null ? (
         <Notice tone="info" title={`Site re-mapped at ${remapClock}`}>
           Robots that don&apos;t report their map are assumed to be on the new map.
         </Notice>
@@ -176,6 +200,15 @@ export function LiveMapPage() {
               }
             : {})}
         />
+      ) : mode === "history" && live.mapId !== null ? (
+        <Suspense fallback={<p className="text-body text-hf-secondary">Loading history…</p>}>
+          <HistoryView
+            site={site}
+            robots={(fleet.data?.robots ?? []).map((r) => ({ id: r.id, name: r.name }))}
+            search={search}
+            now={now}
+          />
+        </Suspense>
       ) : live.mapId !== null ? (
         <div className="flex flex-col gap-6">
           {live.gridState === "pending" || live.gridState === "failed" ? (

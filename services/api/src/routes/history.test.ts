@@ -195,7 +195,7 @@ const robotsParam = (n: number) =>
   ).join(",");
 
 describe("GET …/history", () => {
-  it("answers points, a stop, gaps, state spans, scoped events and commands", async () => {
+  it("answers points, a stop, gaps and state spans; events and commands from /history/events", async () => {
     const { get } = await start();
     const res = await get("history", period(FROM, TO));
     expect(res.statusCode).toBe(200);
@@ -224,9 +224,33 @@ describe("GET …/history", () => {
       ["state", 0, 1800],
       ["other_site", 1800, 3600],
     ]);
-    expect(body.eventTypes[robot?.events.type[0] ?? -1]).toBe("waypoint_reached");
-    expect(robot?.eventGaps).toEqual([{ from: 0, to: 30 }]);
-    expect(robot?.commands.map((c) => c.verb)).toEqual(["pause"]);
+    // F14b-R4's fallback: events and commands are the second read's.
+    expect(body.eventTypes).toEqual([]);
+    expect(robot?.events.t).toEqual([]);
+    expect(robot?.eventGaps).toEqual([]);
+    expect(robot?.commands).toEqual([]);
+
+    const second = await get("history/events", period(FROM, TO));
+    expect(second.statusCode).toBe(200);
+    const events = second.json<typeof body>();
+    const r2 = events.robots[0];
+    expect(r2?.points.t).toEqual([]);
+    expect(r2?.stops).toEqual([]);
+    expect(r2?.gaps).toEqual([]);
+    expect(r2?.states).toEqual([]);
+    expect(events.eventTypes[r2?.events.type[0] ?? -1]).toBe("waypoint_reached");
+    expect(r2?.eventGaps).toEqual([{ from: 0, to: 30 }]);
+    expect(r2?.commands.map((c) => c.verb)).toEqual(["pause"]);
+  });
+
+  it("checks the period and access on /history/events as on /history", async () => {
+    const { get, headers, lines } = await start();
+    const long = await get("history/events", period(new Date(NOW.getTime() - 13 * 3_600_000), NOW));
+    expect(long.json()).toMatchObject({ type: PROBLEM_TYPES["period-too-long"].type });
+    const elsewhere = headers([{ role: "viewer", siteId: OTHER_SITE }]);
+    expect((await get("history/events", period(FROM, TO), elsewhere)).statusCode).toBe(403);
+    await get("history/events", period(FROM, TO));
+    expect(lines.find((l) => l["event"] === "history.events")).toMatchObject({ robotsReturned: 1 });
   });
 
   it("logs one history.read line", async () => {

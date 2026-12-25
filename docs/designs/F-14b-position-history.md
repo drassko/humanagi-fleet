@@ -1,7 +1,7 @@
 # F-14b Position history
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-25, on the author's delegation), after two review rounds
+*   **Status:** Approved (2026-12-25, on the author's delegation), after two review rounds. Building: built and measured; F14b-R4's fallback applied; the server's cold first read is back with the author (Build notes)
 *   **Date:** 2026-12-25
 *   **Backlog item:** F-14b Position history (Full),
     [`docs/backlog.md`](../backlog.md). Split from F-14 by F-14a's design; its
@@ -982,3 +982,79 @@ Gate: both measurements within their limits; `pnpm check:docs`; then F-14b
     `pnpm --filter @humanagi/console check:budget`; every CI job green.
 *   Items 16 and 17, results in the build notes.
 *   **Manual:** the claude.ai design-system pages of item 9.
+
+## Build notes
+
+Built in four phases on `develop`: P1 shared derivations and the two reads (`f205f33`), P2 StatusTimeline and TimeSlider (`44ccb95`), P3 the console, then P4 the measurements, F14b-R4's fallback and these notes, committed together.
+
+### Measurements (items 16 and 17)
+
+Run on the dev stack: PostgreSQL 17 with TimescaleDB on an Apple-silicon Mac, SSD, Docker VM of 8 GB and 14 CPUs. This is **not reference hardware**, and other work ran on the same machine. The data is synthetic (CLAUDE.md §5.2): 20 robots walk fixture site A's real graph (input 5) at 0.8 m/s, one sample a second for a day. Each robot has:
+
+*   3 stops an hour of 30 s to 15 min, and 1 gap an hour of 1 to 10 min;
+*   412 state rows an hour, where a drawn field (activity, paused) changes on every 20th row and the rows between record waypoint progress only;
+*   470 events and 20 commands an hour;
+*   one sample a day for the 89 days before, so every daily chunk exists.
+
+The period read is 12 hours × 20 robots.
+
+**First measurement: one read, as designed.**
+
+| | Measured | Limit |
+| --- | --- | --- |
+| Server, warm | 0.72–0.80 s | 1.5 s |
+| Server, cold | 0.93–1.20 s | 1.5 s |
+| Response | 6,167,332 bytes: 75,960 points, 640 stops, 98,940 state rows, 112,820 events | 6 MB |
+| Page, Vite dev server | 7.3–8.8 s | 3 s |
+| Page, production build | 4.5–5.0 s | 3 s |
+
+The page was over its limit. Most of the browser's time went to drawing the event marks: grouped one per pixel, there were still about 1,000 per robot, about 20,000 buttons with icons. Deriving the entries took about 115 ms of it.
+
+**F14b-R4's fallback was applied, as plan item 17 says.** Events, event gaps and commands moved to a second read, `GET /v1/sites/{siteId}/history/events`. It takes the same query and returns the same shape, holding only those parts. `/history` returns the rest, with its event parts empty. The console asks for the second read once the first has answered, and merges the two (`withEvents`). Until the second read answers, it shows "Loading events and commands…".
+
+**Second measurement: the first read alone** (`--part main`; the events read is the second):
+
+| | Measured | Limit |
+| --- | --- | --- |
+| Server, warm | 0.50–0.56 s | 1.5 s |
+| Server, cold, five-run series | 1.69–1.93 s | 1.5 s: **over** |
+| Server, cold, paired check | 1.35–1.46 s (all in one: 1.82–2.33 s) | 1.5 s |
+| Response | 2,098,785 bytes: 73,440 points, 560 stops, 98,940 state rows | 6 MB |
+| Page, production build | 1.32–1.83 s (1,832, 1,477, 1,453, 1,319, 1,406 ms) | 3 s |
+
+*   **The page now meets Goal 10** with margin.
+*   **The server's cold first read is over 1.5 s in one series and under it in another.** The paired check alternated the first read and the combined read under the same conditions; the first read was about 0.5 s faster each time.
+*   **Cold runs vary by more than a factor of 1.5 between series on this machine.** The combined read measured 0.93–1.20 s in one series and 1.82–2.33 s in another.
+*   **Under plan item 16's rule, the cold result returns the design to review** ("if still above, stop and return the design to review"). F-14b stays `building` until the author decides.
+*   **A first load had every state row change activity,** the worst case, which no real robot produces. It gave 16.1 MB, 1.02–1.16 s warm and 1.43–1.89 s cold. That load also had overlapping stops: its stop and gap counts added up to more than a day.
+
+**Commands.**
+
+*   Server: `pnpm --filter @humanagi/api measure:history -- --tenant <id> --prefix <p> --part main`.
+*   Page: `STACK_TRUST_ANY_CERT=1 pnpm --filter @humanagi/console test:measure`, with the stack's nginx swapped for its production image for the run. The commands for the swap are `docker compose -f docker-compose.yml build nginx`, then `KEYCLOAK_LOGIN_RATE_PER_MIN=600 docker compose -f docker-compose.yml up -d --no-deps nginx`, and the dev override's `up -d --no-deps nginx` afterwards. With the dev override, the page measures development React through the Vite dev server.
+
+### Departures from the plan
+
+*   **TimeSlider is a native range input,** not a shadcn part, so pointer, touch, the Arrow keys, Home and End behave as they do everywhere (its guideline).
+*   **`packages/shared/src/history/types.ts` was added,** and `placementRuns` lives in `gaps.ts` beside the gap rule that splits the runs.
+*   **The robot list in History mode is a new `HistoryRobots`** ("Show in history", the place at the moment), not a mode of F-14a's `RobotList`. The live list's show and hide meaning differs.
+*   **No markers for unknown or other-site states:** no neutral marker style exists for them, and the status words are reserved, so those robots have no marker at the moment. They stay in the robot list.
+*   **The history sections' headings use `text-h2`,** and the timelines have a visible "Timelines" heading. The end-to-end axe run found the per-robot h3 headings under no h2.
+*   **`v` in the address is written as the number 1.** TanStack Router quotes a string that looks like a number (`v=%221%22`).
+*   **The measurement is one script with two modes,** not one in-process run:
+    *   `load` runs on the host and writes as the superuser through `docker exec … psql`, because the tools container has no superuser password;
+    *   `read` runs in the dev-fleet container as the api's login;
+    *   a host wrapper, `deploy/compose/scripts/measure-history.sh`, restarts PostgreSQL for the cold runs and restarts Keycloak at the end, because Keycloak's connection pool keeps the closed connections and its sign-ins fail until it restarts.
+*   **Measurement robots are new each load (`--prefix`).** State rows and Map periods are append-only, so a load cannot be replaced or backdated.
+*   **The page measurement draws on a synthetic Map.** `load` gives a site without a Map one that has been current for 30 days, and a Map imported during the test would start only then. The synthetic Map has no grid or graph files, so the timing leaves out drawing the grid bitmap and the graph.
+*   **Dev images need a rebuild after a package export is added.** The api and console-dev containers mount `src` but keep the `package.json` they were built with. After P1 added `@humanagi/shared/history`, the api crashed on the new import until both images were rebuilt.
+
+### Still to verify
+
+*   **The author's decision on the server's cold first read** (Measurements, above). The options are:
+    *   accept it with the page result, measured on this machine;
+    *   measure again on reference hardware;
+    *   look for more speed in the cold path, such as reading state rows and positions in one pass.
+*   The author's review of History mode on desktop and tablet, in both themes.
+*   The measurements on reference hardware.
+*   A drift report on this design (`/egm:egm-drift-report`).

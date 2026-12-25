@@ -9687,8 +9687,700 @@
     },
     "/v1/sites/{siteId}/history": {
       "get": {
-        "summary": "A site's history for a period: paths, stops, state, events and commands (F-14b)",
-        "description": "For 1–20 robots (`robots`, comma-separated) and a period (`from`, `to`) of at most 12 hours, ending at or before now and starting at most 90 days back: the last stored sample per bucket, stops, gaps, state spans, events and commands, limited to the time each robot was at the site. One response holds the whole period: an exception to the rule that lists are pages of at most 1,000 rows. A longer period is `period-too-long`; one out of range is `period-out-of-range`; more than 20 robots is `too-many-robots`; a site with no Map is `unknown-map`. Robots never at the site are omitted.",
+        "summary": "A site's history for a period: paths, stops, gaps and state (F-14b)",
+        "description": "The last stored sample per bucket, stops, gaps and state spans; events, event gaps and commands are left empty and come from `/history/events`. For 1–20 robots (`robots`, comma-separated) and a period (`from`, `to`) of at most 12 hours, ending at or before now and starting at most 90 days back, limited to the time each robot was at the site. One response holds the whole period: an exception to the rule that lists are pages of at most 1,000 rows. A longer period is `period-too-long`; one out of range is `period-out-of-range`; more than 20 robots is `too-many-robots`; a site with no Map is `unknown-map`. Robots never at the site are omitted.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "in": "query",
+            "name": "from",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "in": "query",
+            "name": "to",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})*$",
+              "maxLength": 37000
+            },
+            "in": "query",
+            "name": "robots",
+            "required": true,
+            "description": "1–20 robot ids, comma-separated"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "to",
+                    "bucketSeconds",
+                    "maps",
+                    "periods",
+                    "eventTypes",
+                    "strings",
+                    "robots"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "bucketSeconds": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "maps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "mapId",
+                          "name"
+                        ],
+                        "properties": {
+                          "mapId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "periods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "mapId",
+                          "versionNumber",
+                          "currentFrom"
+                        ],
+                        "properties": {
+                          "mapId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "versionNumber": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "currentFrom": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "eventTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "strings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "robots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "robotId",
+                          "topSpeedMps",
+                          "points",
+                          "placement",
+                          "stops",
+                          "gaps",
+                          "states",
+                          "events",
+                          "eventGaps",
+                          "commands"
+                        ],
+                        "properties": {
+                          "robotId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "topSpeedMps": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "points": {
+                            "type": "object",
+                            "required": [
+                              "t",
+                              "x",
+                              "y",
+                              "h"
+                            ],
+                            "properties": {
+                              "t": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "x": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "y": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "h": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "placement": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "first",
+                                "last",
+                                "frame",
+                                "map",
+                                "basis",
+                                "reason"
+                              ],
+                              "properties": {
+                                "first": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "last": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "frame": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "map"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "geo"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "map": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "basis": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "reported"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "assumed"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "reason": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown_version"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "before_first_map"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "stops": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "from",
+                                "to",
+                                "x",
+                                "y",
+                                "map",
+                                "openStart",
+                                "openEnd"
+                              ],
+                              "properties": {
+                                "from": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "to": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "x": {
+                                  "type": "number"
+                                },
+                                "y": {
+                                  "type": "number"
+                                },
+                                "map": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "openStart": {
+                                  "type": "boolean"
+                                },
+                                "openEnd": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "gaps": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "from",
+                                "to",
+                                "kind"
+                              ],
+                              "properties": {
+                                "from": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "to": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "kind": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "no_position"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_localized"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "off_frame"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "states": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "from",
+                                "to",
+                                "kind"
+                              ],
+                              "properties": {
+                                "from": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "to": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "kind": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "state"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "unknown"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "offline"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "other_site"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "activity": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "paused": {
+                                  "type": "boolean"
+                                },
+                                "error": {
+                                  "type": "object",
+                                  "required": [
+                                    "reason",
+                                    "message"
+                                  ],
+                                  "properties": {
+                                    "reason": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "message": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "runId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "missionName": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "events": {
+                            "type": "object",
+                            "required": [
+                              "t",
+                              "type",
+                              "node",
+                              "nodeName",
+                              "reason",
+                              "runId",
+                              "previousBoot"
+                            ],
+                            "properties": {
+                              "t": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "type": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "node": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "nodeName": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "reason": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "runId": {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "previousBoot": {
+                                "type": "array",
+                                "items": {
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "eventGaps": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "properties": {
+                                "from": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "to": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "commands": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "at",
+                                "verb",
+                                "state",
+                                "answeredAt",
+                                "rejectReason"
+                              ],
+                              "properties": {
+                                "at": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "verb": {
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "type": "string"
+                                },
+                                "answeredAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rejectReason": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/history/events": {
+      "get": {
+        "summary": "A site's events and commands for a period (F-14b)",
+        "description": "The same shape as `/history`, holding only events, event gaps and commands (and the event dictionaries); points, placement, stops, gaps and states are empty. For 1–20 robots (`robots`, comma-separated) and a period (`from`, `to`) of at most 12 hours, ending at or before now and starting at most 90 days back, limited to the time each robot was at the site. One response holds the whole period: an exception to the rule that lists are pages of at most 1,000 rows. A longer period is `period-too-long`; one out of range is `period-out-of-range`; more than 20 robots is `too-many-robots`; a site with no Map is `unknown-map`. Robots never at the site are omitted.",
         "parameters": [
           {
             "schema": {

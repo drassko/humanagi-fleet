@@ -58,14 +58,23 @@ export interface LiveMap {
 
 const NO_TRACKS: TrackSnapshot = new Map();
 
+export interface LiveMapOptions {
+  /** False in History mode (F-14b): no positions read and no live subscription. */
+  positions?: boolean;
+  /** F-14b: draw this site version (the Map current at the slider's moment) instead of the current one. */
+  versionNumber?: number | null;
+}
+
 export function useLiveMap(
   siteId: string | undefined,
   robots: "all" | readonly string[],
   robotIds: readonly string[],
+  options: LiveMapOptions = {},
 ): LiveMap {
   const features = useLiveFeatures();
   const liveStatus = useLiveStatus();
-  const positionsAvailable = features?.includes("positions") ?? false;
+  const positionsWanted = options.positions ?? true;
+  const positionsAvailable = positionsWanted && (features?.includes("positions") ?? false);
   useWatchSites(siteId === undefined ? [] : [siteId]);
 
   const maps = useQuery({
@@ -73,9 +82,14 @@ export function useLiveMap(
     queryFn: () => mapsApi.listMaps(siteId ?? ""),
     enabled: siteId !== undefined,
   });
-  const mapId = maps.data?.currentMapId ?? null;
-  const current = maps.data?.maps.find((m) => m.id === mapId) ?? null;
-  const number = current?.currentVersion ?? null;
+  const currentMapId = maps.data?.currentMapId ?? null;
+  const current = maps.data?.maps.find((m) => m.id === currentMapId) ?? null;
+  // F-14b: an earlier version's Map, from the site's periods (version numbers count per site).
+  const askedVersion = options.versionNumber ?? null;
+  const askedPeriod =
+    askedVersion === null ? undefined : maps.data?.periods?.find((p) => p.number === askedVersion);
+  const mapId = askedPeriod?.mapId ?? currentMapId;
+  const number = askedPeriod !== undefined ? askedVersion : (current?.currentVersion ?? null);
   const labels = useMemo(() => mapLabels(maps.data?.maps ?? []), [maps.data]);
   const periods = useMemo(() => periodsOf(maps.data?.periods), [maps.data]);
 
@@ -83,6 +97,8 @@ export function useLiveMap(
     queryKey: mapVersionKey(siteId ?? "", number ?? 0),
     queryFn: () => mapsApi.versionDetail(siteId ?? "", number ?? 0),
     enabled: siteId !== undefined && number !== null,
+    // F-14b: keep drawing the previous version while the slider's next one loads.
+    placeholderData: (previous) => previous,
     // The grid is derived after an import: poll while it is pending.
     refetchInterval: (q) => (q.state.data?.grid?.state === "pending" ? 5_000 : false),
   });
@@ -91,6 +107,7 @@ export function useLiveMap(
     queryFn: () => mapsApi.graph(siteId ?? "", number ?? 0),
     enabled: siteId !== undefined && number !== null,
     staleTime: Infinity,
+    placeholderData: (previous) => previous,
   });
   const g = version.data?.grid ?? null;
   // Fetched once per version: the signed link may expire while the page stays open.
@@ -99,6 +116,7 @@ export function useLiveMap(
     queryFn: () => fetchGrid(g?.url ?? ""),
     enabled: g?.state === "ready" && g.url !== null,
     staleTime: Infinity,
+    placeholderData: (previous) => previous,
     retry: 1,
   });
   // Built only when its values change: a new grid object repaints the whole

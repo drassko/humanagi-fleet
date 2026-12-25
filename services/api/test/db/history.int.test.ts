@@ -69,10 +69,11 @@ interface HistoryBody {
   }[];
 }
 
-function read(robots: string[], siteId = t.siteIds[0], headers = admin.headers) {
+/** `/history`, or with `path` "history/events" the second read (F14b-R4's fallback). */
+function read(robots: string[], siteId = t.siteIds[0], headers = admin.headers, path = "history") {
   return h.inject({
     method: "GET",
-    url: `/v1/sites/${siteId}/history?from=${FROM.toISOString()}&to=${TO.toISOString()}&robots=${robots.join(",")}`,
+    url: `/v1/sites/${siteId}/${path}?from=${FROM.toISOString()}&to=${TO.toISOString()}&robots=${robots.join(",")}`,
     headers,
   });
 }
@@ -111,8 +112,12 @@ describe("the history read (F-14b §2)", () => {
     expect(got?.gaps.some((g) => g.kind === "no_position" && g.to === 3600)).toBe(true);
     expect(got?.states.map((s) => s.kind)).toEqual(["state", "state"]);
     expect(got?.states[1]?.from).toBe(150);
-    expect(body.eventTypes[got?.events.type[0] ?? -1]).toBe("capture_done");
-    expect(got?.commands).toEqual([expect.objectContaining({ at: 200, verb: "pause" })]);
+    expect(got?.events.t).toEqual([]);
+    const second = (await read([r], site, admin.headers, "history/events")).json<HistoryBody>();
+    const ev = second.robots[0];
+    expect(ev?.points.t).toEqual([]);
+    expect(second.eventTypes[ev?.events.type[0] ?? -1]).toBe("capture_done");
+    expect(ev?.commands).toEqual([expect.objectContaining({ at: 200, verb: "pause" })]);
   });
 
   it("scopes a robot that moved from another site to this one", async () => {
@@ -143,9 +148,11 @@ describe("the history read (F-14b §2)", () => {
       ["other_site", 0, 1800],
       ["state", 1800, 3600],
     ]);
-    expect(got?.events.t).toEqual([2000]);
-    expect(body.eventTypes).toEqual(["waypoint_reached"]);
-    expect(got?.commands.map((c) => c.verb)).toEqual(["resume"]);
+    const second = (await read([r], siteA, admin.headers, "history/events")).json<HistoryBody>();
+    const ev = second.robots[0];
+    expect(ev?.events.t).toEqual([2000]);
+    expect(second.eventTypes).toEqual(["waypoint_reached"]);
+    expect(ev?.commands.map((c) => c.verb)).toEqual(["resume"]);
   });
 
   it("tags points with each Map across a re-map", async () => {

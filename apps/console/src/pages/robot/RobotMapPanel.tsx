@@ -73,13 +73,23 @@ export function RobotMapPanel({ siteId, robot, lastSeenAt, now }: RobotMapPanelP
           {seenText(lastSeenAt, now, timeZone)}
         </p>
       ) : null}
-      <Link
-        to="/live-map"
-        search={{ site: siteId, robot: robot.id }}
-        className="text-small text-hf-accent"
-      >
-        Open in live map
-      </Link>
+      <div className="flex flex-wrap gap-4">
+        <Link
+          to="/live-map"
+          search={{ site: siteId, robot: robot.id }}
+          className="text-small text-hf-accent"
+        >
+          Open in live map
+        </Link>
+        {/* F-14b: the default period for this robot. */}
+        <Link
+          to="/live-map"
+          search={{ site: siteId, mode: "history", robots: robot.id, v: 1 }}
+          className="text-small text-hf-accent"
+        >
+          Open history
+        </Link>
+      </div>
     </div>
   );
 }

@@ -236,6 +236,10 @@ describe("the robot page's map panel (F-14a)", () => {
     await expect
       .element(page.getByRole("link", { name: "Open in live map" }))
       .toHaveAttribute("href", `/live-map?site=${r.siteId}&robot=${r.id}`);
+    // F-14b: the robot's history, in the live map's History mode.
+    await expect
+      .element(page.getByRole("link", { name: "Open history" }))
+      .toHaveAttribute("href", `/live-map?site=${r.siteId}&mode=history&robots=${r.id}&v=1`);
     // The panel asks for this robot's positions only.
     expect([...live.last().positionRequests].map((p) => p.robots)).toEqual([[r.id]]);
   });

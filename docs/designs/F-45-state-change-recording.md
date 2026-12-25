@@ -1507,3 +1507,7 @@ How they were run, and where this differs from the Verification Plan:
 *   **Dev fleet.** On a freshly reset dev database, `pnpm dev:fleet` needs
     `pnpm catalogue:import` first ("the sensor catalogue is empty"). This
     comes from F-43, not F-45, and needed no code change.
+
+## Note from F-14b (2026-12-25)
+
+State rows are the source of activity over time. F-14b's history read takes activity, paused, error, run and connected from this table's rows under the rules above, and takes only the path, stops and position gaps from telemetry samples (F14b-D6, [F-14b design](F-14b-position-history.md)). This replaces the statement in Technical Plan §2 (The table) that samples stay the source for activity over time.

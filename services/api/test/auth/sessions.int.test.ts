@@ -717,6 +717,12 @@ describe("the permission matrix (§14)", () => {
       siteManager: 404,
       viewer: 404,
     },
+    "GET /v1/sites/:siteId/history/events": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
     // The moment read needs no Map: 200 where permitted.
     "GET /v1/sites/:siteId/history/at": {
       ...signedIn(403),
@@ -926,7 +932,7 @@ describe("the permission matrix (§14)", () => {
         ) +
       (url.endsWith("/live-map/positions")
         ? `?mapId=${MATRIX_IMPORT}&robots=${matrixRobot.robotId}`
-        : url.endsWith("/history")
+        : url.endsWith("/history") || url.endsWith("/history/events")
           ? `?from=${new Date(Date.now() - 3_600_000).toISOString()}&to=${new Date().toISOString()}&robots=${matrixRobot.robotId}`
           : url.endsWith("/history/at")
             ? `?t=${new Date().toISOString()}&robots=${matrixRobot.robotId}`

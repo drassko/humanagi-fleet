@@ -75,6 +75,14 @@ export interface MapViewProps {
   focus?: string | null;
   /** For tests: whether WebGL2 exists, and the texture limit. */
   probe?: () => WebGLProbe;
+  /** F-14b: stop markers (squares with a hole, `--text-secondary`, never a status colour). */
+  stops?: readonly { id: string; x: number; y: number }[];
+  /** F-14b: the route graph's named nodes, labelled on hover and selection (CLAUDE.md §20.7). */
+  nodes?: readonly { id: number; x: number; y: number; name: string }[];
+  selectedNode?: number | null;
+  onNodeSelect?: (nodeId: number | null) => void;
+  /** F-14b: called once the tracks given last have been drawn (for measurements). */
+  onPathsReady?: () => void;
 }
 
 export interface WebGLProbe {
@@ -162,6 +170,23 @@ function readGraphColour(): Rgba {
   return parseColour(raw) ?? [128, 128, 128, 255];
 }
 
+/** F-14b: the neutral colour of stop and node markers. */
+function readSecondaryColour(): Rgba {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue("--text-secondary");
+  return parseColour(raw) ?? [160, 160, 160, 255];
+}
+
+/** A square outline (outer ring, inner hole) centred on (x, y), half-sizes in world units. */
+function squareRing(x: number, y: number, outer: number, inner: number): [number, number][][] {
+  const ring = (h: number): [number, number][] => [
+    [x - h, y - h],
+    [x + h, y - h],
+    [x + h, y + h],
+    [x - h, y + h],
+  ];
+  return [ring(outer), ring(inner)];
+}
+
 interface Polygon {
   polygon: [number, number][];
   colour: Rgba;
@@ -228,6 +253,8 @@ function wedge(
 
 export function MapView(props: MapViewProps) {
   const { label, grid, graph, tracks, robots, selected, onSelect, popover, focus } = props;
+  const { stops, nodes: namedNodes, selectedNode, onNodeSelect, onPathsReady } = props;
+  const [hoveredNode, setHoveredNode] = useState<number | null>(null);
   const probe = useMemo(() => (props.probe ?? probeWebGL2)(), [props.probe]);
   const { theme } = useTheme();
   const host = useRef<HTMLDivElement>(null);
@@ -244,6 +271,10 @@ export function MapView(props: MapViewProps) {
   const graphColour = useMemo(() => {
     void theme;
     return readGraphColour();
+  }, [theme]);
+  const secondaryColour = useMemo(() => {
+    void theme;
+    return readSecondaryColour();
   }, [theme]);
 
   // The grid painted in the theme's colours, within the texture limit. Keyed
@@ -326,9 +357,18 @@ export function MapView(props: MapViewProps) {
 
   // deck.gl: one instance for the component's life.
   const select = useRef(onSelect);
+  const nodeSelect = useRef(onNodeSelect);
+  const pathsReady = useRef(onPathsReady);
+  const readyPending = useRef(false);
   useEffect(() => {
     select.current = onSelect;
+    nodeSelect.current = onNodeSelect;
+    pathsReady.current = onPathsReady;
   });
+  // F-14b: new tracks are reported drawn after the next render.
+  useEffect(() => {
+    readyPending.current = true;
+  }, [tracks]);
   useEffect(() => {
     const parent = host.current;
     if (!probe.webgl2 || parent === null) return;
@@ -343,7 +383,22 @@ export function MapView(props: MapViewProps) {
         setView(viewState);
         return viewState;
       },
-      onClick: (info: PickingInfo<{ id?: string }>) => select.current(info.object?.id ?? null),
+      onClick: (info: PickingInfo<{ id?: string; nodeId?: number }>) => {
+        // F-14b: a named node pick goes to the node selection, a robot pick to the robot's.
+        if (info.layer?.id === "nodes") {
+          nodeSelect.current?.(info.object?.nodeId ?? null);
+          return;
+        }
+        select.current(info.object?.id ?? null);
+      },
+      onHover: (info: PickingInfo<{ nodeId?: number }>) =>
+        setHoveredNode(info.layer?.id === "nodes" ? (info.object?.nodeId ?? null) : null),
+      onAfterRender: () => {
+        if (readyPending.current) {
+          readyPending.current = false;
+          pathsReady.current?.();
+        }
+      },
       getCursor: ({ isHovering, isDragging }) =>
         isDragging ? "grabbing" : isHovering ? "pointer" : "grab",
       layers: [],
@@ -552,9 +607,49 @@ export function MapView(props: MapViewProps) {
         getPolygon: (p) => p.polygon,
         getFillColor: (p) => p.colour,
       }),
+      // F-14b: stop markers, neutral squares with a hole, 12 px wide.
+      stops !== undefined && stops.length > 0
+        ? new SolidPolygonLayer<{ id: string; x: number; y: number }>({
+            id: "stops",
+            data: stops,
+            getPolygon: (st) => squareRing(st.x, st.y, 6 * px, 4 * px),
+            getFillColor: secondaryColour,
+            updateTriggers: { getPolygon: [px] },
+          })
+        : null,
+      // F-14b: named nodes, small hollow circles, pickable for their label.
+      namedNodes !== undefined && namedNodes.length > 0
+        ? new ScatterplotLayer<{ nodeId: number; x: number; y: number }>({
+            id: "nodes",
+            data: namedNodes.map((n) => ({ nodeId: n.id, x: n.x, y: n.y })),
+            getPosition: (n) => [n.x, n.y],
+            getRadius: 4,
+            radiusUnits: "pixels",
+            filled: false,
+            stroked: true,
+            getLineColor: secondaryColour,
+            getLineWidth: 1.5,
+            lineWidthUnits: "pixels",
+            pickable: true,
+          })
+        : null,
     ];
     d.setProps({ layers, viewState: view });
-  }, [view, px, gridImage, graph, graphColour, tracks, robots, selected, colours, pulse]);
+  }, [
+    view,
+    px,
+    gridImage,
+    graph,
+    graphColour,
+    secondaryColour,
+    tracks,
+    robots,
+    selected,
+    colours,
+    pulse,
+    stops,
+    namedNodes,
+  ]);
 
   if (!probe.webgl2) {
     return (
@@ -580,6 +675,21 @@ export function MapView(props: MapViewProps) {
     const [sx, sy] = viewport.project([selectedAt.x, selectedAt.y]);
     if (sx !== undefined && sy !== undefined) screen = [sx, sy];
   }
+  // F-14b: the hovered or selected named node's label, placed over it.
+  const labelNodeId = hoveredNode ?? selectedNode ?? null;
+  const labelNode =
+    labelNodeId === null ? undefined : namedNodes?.find((n) => n.id === labelNodeId);
+  let nodeScreen: [number, number] | null = null;
+  if (labelNode !== undefined && view !== null && size !== null) {
+    const viewport = new OrthographicViewport({
+      ...view,
+      width: size.width,
+      height: size.height,
+      flipY: false,
+    });
+    const [nx, ny] = viewport.project([labelNode.x, labelNode.y]);
+    if (nx !== undefined && ny !== undefined) nodeScreen = [nx, ny];
+  }
   const fit = () => {
     if (bounds !== null && size !== null) setView(fitView(bounds, size.width, size.height));
   };
@@ -599,6 +709,14 @@ export function MapView(props: MapViewProps) {
           </span>
           {popover !== undefined ? <div className="pointer-events-auto">{popover}</div> : null}
         </div>
+      ) : null}
+      {nodeScreen !== null && labelNode !== undefined ? (
+        <span
+          className="pointer-events-none absolute rounded-sm bg-hf-overlay px-2 text-small text-hf-primary shadow-hf-overlay"
+          style={{ left: nodeScreen[0] + 8, top: nodeScreen[1] - 24 }}
+        >
+          {labelNode.name}
+        </span>
       ) : null}
       <div className="absolute top-3 right-3 flex flex-col gap-2">
         <Button

@@ -21,7 +21,7 @@ import {
   type KeptPoint,
 } from "@humanagi/shared/history";
 import { mapOfPosition, type MapPeriod } from "@humanagi/shared/maps/map-rule";
-import type { FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { Static } from "typebox";
 import type { Query } from "../db/audited-tx.js";
 import {
@@ -121,6 +121,14 @@ export interface HistoryCounts {
 }
 
 /**
+ * Which part of the history a read returns (F14b-R4's fallback, applied after
+ * the measurement, plan item 17): `main` everything but events and commands,
+ * `events` only events, event gaps and commands (state rows are still read,
+ * for the site-scope rule, but not returned), `all` both, for the measurement.
+ */
+export type HistoryPart = "all" | "main" | "events";
+
+/**
  * The history read inside a tenant transaction: the queries, then every
  * derivation (Technical Plan §2, §4). Exported for the measurement script
  * (plan item 16).
@@ -131,7 +139,10 @@ export async function readHistory(
   asked: readonly string[],
   from: Date,
   to: Date,
+  part: HistoryPart = "all",
 ): Promise<{ history: History; counts: HistoryCounts }> {
+  const withMain = part !== "events";
+  const withEvents = part !== "main";
   const fromMs = from.getTime();
   const toMs = to.getTime();
   const sitePeriodRows = await sitePeriods(q, siteId);
@@ -145,7 +156,7 @@ export async function readHistory(
   const ids = robots.map((r) => r.robot_id);
   const bucket = bucketSeconds(toMs - fromMs);
   const pointRows =
-    ids.length === 0
+    ids.length === 0 || !withMain
       ? []
       : await positionPoints(q, siteId, ids, from, to, {
           bucketSeconds: bucket,
@@ -153,8 +164,10 @@ export async function readHistory(
           origin: from,
         });
   const stateRows = ids.length === 0 ? [] : await historyStates(q, ids, from, to);
-  const eventRows = ids.length === 0 ? [] : await historyEvents(q, siteId, ids, from, to);
-  const commandRows = ids.length === 0 ? [] : await historyCommands(q, ids, from, to);
+  const eventRows =
+    ids.length === 0 || !withEvents ? [] : await historyEvents(q, siteId, ids, from, to);
+  const commandRows =
+    ids.length === 0 || !withEvents ? [] : await historyCommands(q, ids, from, to);
   const siteMaps = await historyMaps(q, siteId);
 
   // Dictionaries for the columnar events (F14b-R4).
@@ -179,7 +192,7 @@ export async function readHistory(
   const counts: HistoryCounts = {
     points: pointRows.length,
     stops: 0,
-    stateRows: stateRows.length,
+    stateRows: withMain ? stateRows.length : 0,
     events: 0,
   };
 
@@ -240,12 +253,12 @@ export async function readHistory(
         openStart: s.openStart,
         openEnd: s.openEnd,
       })),
-      gaps: gaps(kept, fromMs, toMs).map((g) => ({
+      gaps: (withMain ? gaps(kept, fromMs, toMs) : []).map((g) => ({
         from: sec(g.from),
         to: sec(g.to),
         kind: g.kind,
       })),
-      states: spans.map((s) => ({ ...s, from: sec(s.from), to: sec(s.to) })),
+      states: withMain ? spans.map((s) => ({ ...s, from: sec(s.from), to: sec(s.to) })) : [],
       events: {
         t: events.map((e) => sec(e.displayTime)),
         type: events.map((e) => indexIn(eventTypes, e.type)),
@@ -297,28 +310,14 @@ export function historyRoutes() {
   return (app: FastifyInstance) => {
     const r = app.withTypeProvider<TypeBoxTypeProvider>();
 
-    r.get(
-      "/v1/sites/:siteId/history",
-      {
-        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
-        schema: {
-          summary:
-            "A site's history for a period: paths, stops, state, events and commands (F-14b)",
-          description:
-            "For 1–20 robots (`robots`, comma-separated) and a period (`from`, `to`) of at most " +
-            "12 hours, ending at or before now and starting at most 90 days back: the last stored " +
-            "sample per bucket, stops, gaps, state spans, events and commands, limited to the time " +
-            "each robot was at the site. One response holds the whole period: an exception to the " +
-            "rule that lists are pages of at most 1,000 rows. A longer period is `period-too-long`; " +
-            "one out of range is `period-out-of-range`; more than 20 robots is `too-many-robots`; " +
-            "a site with no Map is `unknown-map`. Robots never at the site are omitted.",
-          security: [{ consoleSession: [] }],
-          params: SiteParams,
-          querystring: HistoryQuery,
-          response: { 200: HistorySchema },
-        },
-      },
-      async (request) => {
+    const periodRead =
+      (part: HistoryPart) =>
+      async (request: {
+        params: { siteId: string };
+        query: { from: string; to: string; robots: string };
+        tenantTx: <T>(fn: (q: Query) => Promise<T>) => Promise<T>;
+        log: FastifyBaseLogger;
+      }) => {
         const started = performance.now();
         const { siteId } = request.params;
         const asked = robotIds(request.query.robots);
@@ -328,12 +327,12 @@ export function historyRoutes() {
           await assertSite(q, siteId);
           const now = await serverTime(q);
           checkPeriod(from.getTime(), to.getTime(), now.getTime(), asked.length);
-          return readHistory(q, siteId, asked, from, to);
+          return readHistory(q, siteId, asked, from, to, part);
         });
         const bytes = Buffer.byteLength(JSON.stringify(read.history));
         const durationMs = Math.round(performance.now() - started);
         const line = {
-          event: "history.read",
+          event: part === "events" ? "history.events" : "history.read",
           siteId,
           spanSeconds: Math.round((to.getTime() - from.getTime()) / 1000),
           robotsAsked: asked.length,
@@ -345,7 +344,51 @@ export function historyRoutes() {
         if (durationMs > SLOW_HISTORY_READ_MS) request.log.warn(line, "slow history read");
         else request.log.info(line, "history read");
         return read.history;
+      };
+    const PERIOD_RULES =
+      "For 1–20 robots (`robots`, comma-separated) and a period (`from`, `to`) of at most " +
+      "12 hours, ending at or before now and starting at most 90 days back, limited to the " +
+      "time each robot was at the site. One response holds the whole period: an exception to " +
+      "the rule that lists are pages of at most 1,000 rows. A longer period is " +
+      "`period-too-long`; one out of range is `period-out-of-range`; more than 20 robots is " +
+      "`too-many-robots`; a site with no Map is `unknown-map`. Robots never at the site are omitted.";
+
+    r.get(
+      "/v1/sites/:siteId/history",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A site's history for a period: paths, stops, gaps and state (F-14b)",
+          description:
+            "The last stored sample per bucket, stops, gaps and state spans; events, event gaps " +
+            "and commands are left empty and come from `/history/events`. " +
+            PERIOD_RULES,
+          security: [{ consoleSession: [] }],
+          params: SiteParams,
+          querystring: HistoryQuery,
+          response: { 200: HistorySchema },
+        },
       },
+      periodRead("main"),
+    );
+
+    r.get(
+      "/v1/sites/:siteId/history/events",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A site's events and commands for a period (F-14b)",
+          description:
+            "The same shape as `/history`, holding only events, event gaps and commands (and " +
+            "the event dictionaries); points, placement, stops, gaps and states are empty. " +
+            PERIOD_RULES,
+          security: [{ consoleSession: [] }],
+          params: SiteParams,
+          querystring: HistoryQuery,
+          response: { 200: HistorySchema },
+        },
+      },
+      periodRead("events"),
     );
 
     r.get(

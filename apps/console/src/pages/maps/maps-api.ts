@@ -118,7 +118,8 @@ export interface Positions {
 
 /** F-14a: F-13's route graph of a version, as the live map draws it. */
 export interface RouteGraph {
-  nodes: { id: number; x: number; y: number }[];
+  /** `name`: the robot's node name, null when the graph gives none (F-14b labels them). */
+  nodes: { id: number; x: number; y: number; name?: string | null }[];
   edges: { a: number; b: number; blind: boolean }[];
 }
 
@@ -349,7 +350,106 @@ async function positions(siteId: string, mapId: string, robots: string[]): Promi
   };
 }
 
+/** F-14b: the history read (Technical Plan §2); times inside a robot are seconds after `from`. */
+export interface History {
+  from: string;
+  to: string;
+  bucketSeconds: number;
+  maps: { mapId: string; name: string }[];
+  periods: { mapId: string; versionNumber: number; currentFrom: string }[];
+  eventTypes: string[];
+  strings: string[];
+  robots: HistoryRobot[];
+}
+
+export type HistoryFrame = "map" | "geo" | "unknown";
+
+export interface HistoryRobot {
+  robotId: string;
+  topSpeedMps: number | null;
+  points: { t: number[]; x: (number | null)[]; y: (number | null)[]; h: (number | null)[] };
+  placement: {
+    first: number;
+    last: number;
+    frame: HistoryFrame;
+    map: number | null;
+    basis: "reported" | "assumed" | null;
+    reason: "unknown_version" | "before_first_map" | null;
+  }[];
+  stops: {
+    from: number;
+    to: number;
+    x: number;
+    y: number;
+    map: number;
+    openStart: boolean;
+    openEnd: boolean;
+  }[];
+  gaps: { from: number; to: number; kind: "no_position" | "not_localized" | "off_frame" }[];
+  states: {
+    from: number;
+    to: number;
+    kind: "state" | "unknown" | "offline" | "other_site";
+    activity?: string | null;
+    paused?: boolean;
+    error?: { reason: string | null; message: string | null };
+    runId?: string | null;
+    missionName?: string | null;
+  }[];
+  events: {
+    t: number[];
+    type: number[];
+    node: (number | null)[];
+    nodeName: (number | null)[];
+    reason: (number | null)[];
+    runId: (number | null)[];
+    previousBoot: boolean[];
+  };
+  eventGaps: { from: number; to: number }[];
+  commands: {
+    at: number;
+    verb: string;
+    state: string;
+    answeredAt: number | null;
+    rejectReason: string | null;
+  }[];
+}
+
+/** F-14b: the moment read (Technical Plan §3). */
+export interface HistoryAt {
+  t: string;
+  robots: {
+    robotId: string;
+    at: string | null;
+    ageSeconds: number | null;
+    frame: HistoryFrame | null;
+    x: number | null;
+    y: number | null;
+    h: number | null;
+    mapId: string | null;
+    basis: "reported" | "assumed" | null;
+    reason: "unknown_version" | "before_first_map" | null;
+  }[];
+}
+
 export const mapsApi = {
+  /** `part` "events" is the second read (F14b-R4's fallback): events, event gaps and commands only. */
+  history: (
+    siteId: string,
+    from: string,
+    to: string,
+    robots: readonly string[],
+    signal?: AbortSignal,
+    part: "main" | "events" = "main",
+  ) =>
+    call<History>(
+      `${base(siteId)}/${part === "events" ? "history/events" : "history"}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&robots=${robots.join(",")}`,
+      signal === undefined ? {} : { signal },
+    ),
+  historyAt: (siteId: string, t: string, robots: readonly string[]) =>
+    call<HistoryAt>(
+      `${base(siteId)}/history/at?t=${encodeURIComponent(t)}&robots=${robots.join(",")}`,
+    ),
   positions,
   graph: (siteId: string, number: number) =>
     call<RouteGraph>(`${base(siteId)}/map-versions/${number}/graph`),
