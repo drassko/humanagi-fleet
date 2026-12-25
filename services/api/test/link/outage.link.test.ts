@@ -5,12 +5,14 @@
 // and opened again after it, because a client whose server goes away throws.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ErrorReason } from "@humanagi/proto";
 import type { SimRobot } from "@humanagi/robot-sim";
 import {
   clients,
   commandAudit,
   commandRow,
   docker,
+  eventRows,
   onlineRobots,
   operator,
   robotLinkLogs,
@@ -131,5 +133,21 @@ describe("a 2-minute PostgreSQL stop (CUJ 5)", () => {
       await until(async () => (await firstAfter(robot.robotId)) !== undefined, 30_000);
       expect((await firstAfter(robot.robotId))?.gapBefore, robot.robotId).toBe(true);
     }
+
+    // F-46 CUJ 4: the dispatched run was accepted before the database stopped and
+    // ended during the outage (its COMPLETED answer was buffered), so its
+    // waypoint and mission-finished events arrived inside the outage and their
+    // writes failed. The robot's next stored event carries the gap. Not gated
+    // on OUTAGE_MS, unlike the idle-robot check above.
+    expect(
+      logs.some((l) => l["event"] === "robot_link.event.dropped" && l["robot_id"] === r.robotId),
+    ).toBe(true);
+    sims[0]?.latchError(ErrorReason.ERROR_REASON_STOP_REQUEST, "after the outage");
+    const raised = async () =>
+      (await eventRows(c.superuser, r.robotId)).find(
+        (row) => row.type === "error_raised" && row.time > downAt,
+      );
+    await until(async () => (await raised()) !== undefined, 20_000);
+    expect((await raised())?.gapBefore).toBe(true);
   });
 });

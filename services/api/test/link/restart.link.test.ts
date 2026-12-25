@@ -4,11 +4,13 @@
 // (A robot answering a re-offer from memory, R5, is F-06's CUJ 4, covered
 // against TestLinkServer: through api the platform cannot lose an answer.)
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ErrorReason } from "@humanagi/proto";
 import type { SimRobot } from "@humanagi/robot-sim";
 import {
   clients,
   commandRow,
   docker,
+  eventRows,
   onlineRobots,
   operator,
   robotLinkLogs,
@@ -47,6 +49,32 @@ describe("a restart with 3 commands pending (CUJ 6)", () => {
   it("resets presence, reconnects every robot within 60 s and delivers the commands", async () => {
     const ids = fleet.robots.map((r) => r.robotId);
     const pending = fleet.robots.slice(0, 3);
+    // F-46 CUJ 5: the three robots send two events each just before the stop, so
+    // they re-offer them on reconnecting. Their event rows, and the state-change
+    // row clearing the error, are waited for, so nothing from them lands after
+    // beforeStop and blurs F-45's checks below.
+    for (const [i, r] of pending.entries()) {
+      sims[i]?.latchError(ErrorReason.ERROR_REASON_STOP_REQUEST, "pre-stop fault");
+      sims[i]?.clearError();
+      await until(async () => (await eventRows(c.superuser, r.robotId)).length >= 2, 20_000);
+      await until(async () => {
+        const rows = await stateChanges(c.superuser, r.robotId);
+        const raised = rows.findIndex((row) => row.errorId !== null);
+        return raised >= 0 && rows.slice(raised + 1).some((row) => row.errorId === null);
+      }, 20_000);
+    }
+    const preStop = new Map<string, string[]>();
+    for (const r of pending) {
+      const rows = await eventRows(c.superuser, r.robotId);
+      expect(rows.map((row) => [row.type, row.gapBefore])).toEqual([
+        ["error_raised", true],
+        ["error_cleared", false],
+      ]);
+      preStop.set(
+        r.robotId,
+        rows.map((row) => row.eventId),
+      );
+    }
     // Before the stop: the graceful stop writes the close rows (F-45 CUJ 4).
     const beforeStop = new Date();
     docker("stop", "robot-link");
@@ -106,6 +134,26 @@ describe("a restart with 3 commands pending (CUJ 6)", () => {
     // The robots sent stop_request latch an error on reconnect: some row says so.
     for (const r of pending) {
       await until(async () => (await after(r.robotId)).some((row) => row.errorId !== null), 20_000);
+    }
+    // F-46 CUJ 5: robot-link delivers each queued stop_request after the restart,
+    // and the simulator latches an error and sends error_raised. That event is
+    // the robot's first stored after the start, so it carries the gap; it is
+    // waited for first, because one robot's events are written in order, so the
+    // re-offered copies, which arrived before it, were handled by then.
+    for (const r of pending) {
+      const raised = async () =>
+        (await eventRows(c.superuser, r.robotId)).find(
+          (row) => row.type === "error_raised" && row.time > beforeStop,
+        );
+      await until(async () => (await raised()) !== undefined, 20_000);
+      expect((await raised())?.gapBefore, r.robotId).toBe(true);
+      const rows = await eventRows(c.superuser, r.robotId);
+      for (const id of preStop.get(r.robotId) ?? []) {
+        expect(
+          rows.filter((row) => row.eventId === id),
+          id,
+        ).toHaveLength(1);
+      }
     }
     const stopping = robotLinkLogs(beforeStop.toISOString()).find(
       (l) => l["event"] === "robot_link.stopping",

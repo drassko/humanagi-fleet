@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SimRobot } from "@humanagi/robot-sim";
 import { linkServerCredentials } from "@humanagi/robot-identity/tls";
 import { createLogger } from "@humanagi/shared";
-import type { StateSnapshot } from "@humanagi/proto";
+import { ErrorReason, EventType, type Event, type StateSnapshot } from "@humanagi/proto";
 import type { SupportedCommand } from "@humanagi/db";
 import { CertificateCache, type CertificateRow } from "@humanagi/robot-identity/cache";
+import type { EventSink } from "./events.js";
 import type { PresenceSink, PresenceTarget } from "./presence.js";
 import { LinkServer } from "./server.js";
 import { Stats } from "./stats.js";
@@ -65,20 +66,31 @@ afterEach(async () => {
   for (const c of cleanup.splice(0).reverse()) await c();
 });
 
+/** Records each event handed over (F-46). */
+class RecordingEvents implements EventSink {
+  readonly events: { target: PresenceTarget; event: Event }[] = [];
+  received(target: PresenceTarget, event: Event): void {
+    this.events.push({ target, event });
+  }
+}
+
 async function start(opts: { helloTimeoutMs?: number } = {}): Promise<{
   server: LinkServer;
   port: number;
   presence: RecordingPresence;
+  events: RecordingEvents;
   stats: Stats;
   cache: CertificateCache;
 }> {
   const cache = new CertificateCache({ load: () => Promise.resolve(rows), log: silent });
   const presence = new RecordingPresence();
+  const events = new RecordingEvents();
   const stats = new Stats();
   const server = new LinkServer({
     credentials: linkServerCredentials(SERVER_TLS),
     cache,
     presence,
+    events,
     stats,
     log: silent,
     renewMs: 200,
@@ -90,7 +102,7 @@ async function start(opts: { helloTimeoutMs?: number } = {}): Promise<{
     cache.stop();
     await server.close();
   });
-  return { server, port, presence, stats, cache };
+  return { server, port, presence, events, stats, cache };
 }
 
 function robot(
@@ -135,6 +147,19 @@ describe("LinkServer", () => {
     );
     expect(server.connection(TENANT_ID, ROBOT_IDS[0])?.ready).toBe(true);
     await until(() => presence.kinds(ROBOT_IDS[0]).includes("renew"));
+  });
+
+  it("hands a real stream's events to the event writer (F-46)", async () => {
+    rows = [rowFor(ROBOT_IDS[0], ROBOT_IDS[0])];
+    const { port, presence, events } = await start();
+    const r = robot(port, ROBOT_IDS[0]);
+    await r.start();
+    await until(() => presence.kinds(ROBOT_IDS[0]).includes("snapshot"));
+    r.latchError(ErrorReason.ERROR_REASON_STOP_REQUEST, "test fault");
+    await until(() =>
+      events.events.some((e) => e.event.type === EventType.EVENT_TYPE_ERROR_RAISED),
+    );
+    expect(events.events[0]?.target.robotId).toBe(ROBOT_IDS[0]);
   });
 
   it("refuses a superseded certificate (a valid chain, but not the current fingerprint)", async () => {

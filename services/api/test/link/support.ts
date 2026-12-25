@@ -398,6 +398,31 @@ export async function stateChanges(
   return r.rows;
 }
 
+/** A robot's event rows (F-46), in read order, as the superuser. */
+export interface EventRowRead {
+  time: Date;
+  receivedAt: Date;
+  fromPreviousBoot: boolean;
+  eventId: string;
+  type: string;
+  gapBefore: boolean;
+}
+
+export async function eventRows(superuser: pg.Client, robotId: string): Promise<EventRowRead[]> {
+  const r = await superuser.query<EventRowRead>(
+    `SELECT time, received_at AS "receivedAt", from_previous_boot AS "fromPreviousBoot",
+       event_id AS "eventId", type, gap_before AS "gapBefore"
+     FROM app.robot_events WHERE robot_id = $1 ORDER BY time, received_at, received_seq`,
+    [robotId],
+  );
+  return r.rows;
+}
+
+/** The event IDs a simulated robot sent from transcript index `since` on, in order (F-46). */
+export function sentEventIds(sim: SimRobot, since: number): string[] {
+  return sim.transcript.slice(since).flatMap((e) => (e.event ? [e.event.eventId] : []));
+}
+
 /** `kill` is a crash: no graceful stop (F-45 CUJ 6). */
 export function docker(action: "restart" | "stop" | "start" | "kill", service: string): void {
   execFileSync("docker", [action, containerOf(service, action === "start")], { stdio: "pipe" });

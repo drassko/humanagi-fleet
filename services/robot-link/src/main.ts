@@ -2,8 +2,8 @@
  * robot-link (F-08): the only platform component that talks to robots. Robots
  * dial it on port 8443 (rule 1); it accepts a robot only while its certificate
  * is the robot's current one (rule 13, ADR-0045), keeps its presence, delivers
- * commands, samples telemetry, and publishes `robot.state` and `robot.pose`
- * live events.
+ * commands, samples telemetry, stores robot events (F-46), and publishes
+ * `robot.state` and `robot.pose` live events.
  */
 import {
   certificateList,
@@ -23,6 +23,7 @@ import { CertificateCache } from "@humanagi/robot-identity/cache";
 import { CommandPath } from "./commands.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { PosePublisher } from "./pose-events.js";
+import { DbEvents } from "./events.js";
 import { DbPresence } from "./presence.js";
 import { startReadiness } from "./ready.js";
 import { Repo } from "./repo.js";
@@ -91,10 +92,12 @@ async function main(): Promise<void> {
     due: () => dueCommands(certificates),
   });
   const presence = new DbPresence(core, bus, stats, log);
+  const events = new DbEvents(core, stats, log);
   const link = new LinkServer({
     credentials: linkServerCredentials(config.tls),
     cache,
     presence,
+    events,
     stats,
     log,
     commands: {
@@ -144,14 +147,14 @@ async function main(): Promise<void> {
     every(Math.round(1000 / config.poseEventHz), () => poses.tick());
   }
 
-  // Retention: telemetry and state changes older than 90 days, at start-up and every
-  // 24 h (spike A; ADR-0052).
+  // Retention: telemetry, state changes and events older than 90 days, at start-up
+  // and every 24 h (spike A; ADR-0052).
   const prune = async () => {
     try {
       const chunks = await pruneTelemetry(certificates);
       log.info(
         { event: "robot_link.telemetry.pruned", chunks },
-        "old telemetry and state changes dropped",
+        "old telemetry, state changes and events dropped",
       );
     } catch (err) {
       log.warn({ event: "robot_link.telemetry.prune_failed", err }, "telemetry not pruned");
@@ -206,8 +209,9 @@ async function main(): Promise<void> {
       // Buffered answers get one last chance; what remains is logged as unrecorded.
       await commands.drain();
       // Then the close writes link.close() queued, so each robot's close row is
-      // recorded before the pool closes (F-45 CUJ 4).
-      await presence.drain();
+      // recorded before the pool closes (F-45 CUJ 4), and the events still queued
+      // (F-46 Technical Plan §6).
+      await Promise.all([presence.drain(), events.drain()]);
       commands.stop();
       cache.stop();
       stats.stop();

@@ -11,6 +11,7 @@ import type { CommandAck } from "@humanagi/proto";
 import type { CacheListener, CertificateCache } from "@humanagi/robot-identity/cache";
 import { BadIdentity, peerIdentity } from "@humanagi/robot-identity/peer";
 import { Connection } from "./connection.js";
+import type { EventSink } from "./events.js";
 import type { PresenceSink } from "./presence.js";
 import type { Stats } from "./stats.js";
 
@@ -18,6 +19,8 @@ export interface LinkServerDeps {
   credentials: ServerCredentials;
   cache: CertificateCache;
   presence: PresenceSink;
+  /** Where each stream's events go (F-46). */
+  events: EventSink;
   stats: Stats;
   log: Logger;
   helloTimeoutMs?: number;
@@ -168,6 +171,7 @@ export class LinkServer implements CacheListener {
 
     const connection = new Connection(call, identity, entry.siteId, {
       presence: this.deps.presence,
+      events: this.deps.events,
       stats: this.deps.stats,
       log: this.deps.log,
       ...(this.deps.helloTimeoutMs === undefined

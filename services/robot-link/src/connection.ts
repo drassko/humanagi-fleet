@@ -2,7 +2,8 @@
  * One robot's stream (F-08 §6). The robot opens it (rule 1) and sends Hello,
  * ClockProbe, StateSnapshot, MissionInventory, replayed events, then telemetry
  * (R2). robot-link answers every ClockProbe at once from the clock that stamps
- * Command.issued_at; the first answer makes the stream ready.
+ * Command.issued_at; the first answer makes the stream ready. Events are handed
+ * to the event writer and stored (F-46); the mission inventory is only counted.
  */
 import { randomUUID } from "node:crypto";
 import { status, type ServerDuplexStream } from "@grpc/grpc-js";
@@ -16,6 +17,7 @@ import {
   type PresenceSink,
   type PresenceTarget,
 } from "./presence.js";
+import type { EventSink } from "./events.js";
 import type { Stats } from "./stats.js";
 
 export const HELLO_TIMEOUT_MS = 5_000;
@@ -40,6 +42,8 @@ export interface Carried {
 
 export interface ConnectionDeps {
   presence: PresenceSink;
+  /** Stores the stream's events (F-46). */
+  events: EventSink;
   stats: Stats;
   log: Logger;
   helloTimeoutMs?: number;
@@ -256,9 +260,19 @@ export class Connection {
       this.deps.onAck?.(this, envelope.ack);
       return;
     }
-    if (envelope.event || envelope.inventory) {
-      // Counted only: events and the inventory are not stored or published (R9;
-      // F-08 Non-Goals).
+    if (envelope.event) {
+      // Stored (F-46), with the time it was read; not published live (R9). No
+      // Hello gate, as for snapshots: the target comes from the certificate.
+      this.deps.events.received(
+        this.target,
+        envelope.event,
+        this.deps.now?.() ?? new Date(),
+        envelope.seq,
+      );
+      return;
+    }
+    if (envelope.inventory) {
+      // Counted only (F-08 Non-Goals; F-46 stores events, not the inventory).
       return;
     }
     // A body robot-link does not handle, or an unknown one: logged once per stream (R11).

@@ -3,10 +3,11 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerDuplexStream } from "@grpc/grpc-js";
-import { Activity, LinkType, type Envelope } from "@humanagi/proto";
+import { Activity, EventType, LinkType, type Envelope, type Event } from "@humanagi/proto";
 import { createLogger } from "@humanagi/shared";
 import { bodyOf, Connection } from "./connection.js";
-import type { PresenceSink } from "./presence.js";
+import type { EventSink } from "./events.js";
+import type { PresenceSink, PresenceTarget } from "./presence.js";
 import { Stats } from "./stats.js";
 
 const T = "00000000-0000-4000-8000-0000000000a1";
@@ -42,6 +43,8 @@ const env = (seq: number, body: Partial<Envelope>, ids: Partial<Envelope> = {}):
   ...body,
 });
 
+const NOW = new Date("2026-12-25T10:00:00.000Z");
+
 function open() {
   const call = new FakeCall();
   const connected = vi.fn();
@@ -54,14 +57,18 @@ function open() {
   };
   const stats = new Stats();
   const ends: string[] = [];
+  const received: { target: PresenceTarget; event: Event; at: Date; seq: bigint }[] = [];
+  const events: EventSink = {
+    received: (target, event, at, seq) => received.push({ target, event, at, seq }),
+  };
   const conn = new Connection(
     call as unknown as ServerDuplexStream<Envelope, Envelope>,
     { tenantId: T, robotId: R, fingerprint: "ab", notAfter: new Date(Date.now() + 3_600_000) },
     "5e000000-0000-4000-8000-000000000001",
-    { presence, stats, log, onEnd: (_c, reason) => ends.push(reason) },
+    { presence, events, stats, log, onEnd: (_c, reason) => ends.push(reason) },
   );
   conn.start();
-  return { call, conn, connected, stats, ends };
+  return { call, conn, connected, stats, ends, received };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -185,6 +192,29 @@ describe("Connection", () => {
     expect(ends).toEqual([]);
   });
 
+  // F-46: events are handed to the event writer, with the read time and seq;
+  // the mission inventory is still only counted.
+  it("hands each event to the event writer with the time it was read and its seq", () => {
+    vi.setSystemTime(NOW);
+    const { call, received } = open();
+    const event: Event = {
+      eventId: "9e000000-0000-4000-8000-000000000001",
+      type: EventType.EVENT_TYPE_WAYPOINT_REACHED,
+      runId: "run-1",
+      nodeId: 2,
+      nodeName: "node 2",
+      captureId: "",
+      reason: "",
+      ageMs: 300,
+      fromPreviousBoot: false,
+    };
+    call.emit("data", env(1, { event }));
+    call.emit("data", env(2, { inventory: { files: [], truncated: false } }));
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ event, at: NOW, seq: 1n });
+    expect(received[0]?.target).toMatchObject({ tenantId: T, robotId: R });
+  });
+
   it("logs an unknown body once per stream and ignores it (R11)", () => {
     const { call, stats } = open();
     call.emit("data", env(1, {}));
@@ -207,6 +237,7 @@ describe("Connection", () => {
           disconnected: vi.fn(),
           moved: vi.fn(),
         },
+        events: { received: vi.fn() },
         stats: new Stats(),
         log,
         helloTimeoutMs: 60_000,
