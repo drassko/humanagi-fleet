@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10, F-45 comes before F-14b).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10, F-45 and F-46 come before F-14b).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -281,10 +281,20 @@ Depends on: F-08, F-10, F-14a. Inputs: none.
 - A failed history write never rolls back presence; a graceful stop writes a close row for each robot whose write finishes within the stop deadline.
 - Kept 90 days with the stored positions; row-level security; cross-tenant and fail-closed tests.
 
+### F-46 Robot event recording — Full — approved
+Implements: data model (robot events for F-14b, F-18, F-19, F-23); NFR-06 exception (ADR-0052 note). Design: [`docs/designs/F-46-robot-event-recording.md`](designs/F-46-robot-event-recording.md).
+Depends on: F-08, F-41, F-45. Inputs: none.
+- robot-link stores every robot `Event` in an append-only `app.robot_events`, one row per event, dated by when it happened (receive time minus age; receive time for previous-boot events, which are marked).
+- Outside the spans before gap rows (Technical Plan §5), every event robot-link receives with a valid `event_id` is stored once: copies are not stored again (an 8-day lookup, Technical Plan §4).
+- A failed write, an invalid `event_id`, and every robot-link start mark the robot's next stored event as a gap.
+- Event writes run in their own per-robot chain and never wait on presence or command writes; they share robot-link's database pool, and the presence chain step rises by at most 5 ms at p95, in steady running and during a fleet-wide replay.
+- Kept 90 days with the stored positions and state changes; row-level security; cross-tenant and fail-closed tests.
+
 ### F-14b Position history — Full — designing
 Implements: Maps, localization and live position (the 1 Hz trail stored for replay); screen 03 (history).
-Depends on: F-14a, F-45. Inputs: 5.
+Depends on: F-14a, F-45, F-46. Inputs: 5.
 - The status timeline reads `app.robot_state_changes` (F-45).
+- Robot events: reads `app.robot_events` (F-46), following its inputs to F-14b: read a node only on `waypoint_reached` and `waypoint_skipped`; don't show 'reached' until the team confirms the node is the one reached; show gaps as 'may be missing' over spans in arrival order; order previous-boot rows by arrival within their replay.
 - A Live/History switch on the live map page, and history from the robot page (that robot only) or the site map (all robots, with the filter).
 - A chosen past period with thinned paths and a time slider that places every selected robot at a moment; periods crossing a re-map; sharable links.
 - Uses F-14a's positions read, site column and `app.site_map_periods`.
