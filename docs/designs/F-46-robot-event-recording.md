@@ -1,9 +1,10 @@
 # F-46 Robot event recording
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-25), after `/egm:egm-review` Stages 5–9
-    (2026-12-24) and a Stage 9 re-audit (2026-12-25); every finding resolved
-    with the author
+*   **Status:** Done (2026-12-25; built in three phases, measurements and
+    departures from the plan in [Build notes](#build-notes)). Approved
+    (2026-12-25), after `/egm:egm-review` Stages 5–9 (2026-12-24) and a Stage 9
+    re-audit (2026-12-25); every finding resolved with the author
 *   **Date:** 2026-12-24
 *   **Backlog item:** F-46; its entry was added to
     [`docs/backlog.md`](../backlog.md) at approval, as F-45's was (plan item
@@ -1095,3 +1096,121 @@ gate passes and the definition of done is met, set F-46 to `done` and add a
         the same run; above it, the author decides whether to keep the design
         or reduce what is stored.
 *   **Manual:** the claude.ai edits of plan item 3.
+
+## Build notes
+
+Built in three phases on `develop`: P1 `3f520e2` (documents), P2 `d90b4ae`
+(migration, `packages/db`, database tests), P3 `5f71fa3` (robot-link, link
+tests). The claude.ai original of the architecture document got plan item 3's
+edits on 2026-12-25.
+
+### Checks
+
+*   `pnpm lint`, `pnpm typecheck`, `pnpm check:docs` and
+    `pnpm check:migrations` are clean.
+*   `pnpm test` passes (`packages/db` 72, robot-link 119, api 508, and the
+    other workspaces), `pnpm test:db` 746 of 746, and `pnpm test:link` 23 of
+    23. The restart link test reported "200/200 robots had a close row;
+    drain 102 ms".
+*   CI for `5f71fa3` failed in `robot-link-stack`: the outage test's last
+    assertion (see Departures). The corrected test is in the commit with these
+    notes.
+
+### Measurements (2026-12-25)
+
+How they were run:
+
+*   As in F-45's build notes, both versions ran in the dev stack's robot-link
+    container, which mounts `services/robot-link/src` and `packages/db/src`
+    and reloads them with `tsx watch`, with an uncommitted timing patch: an
+    info line `f46.chain` with `ms` for each chain step that publishes (connect,
+    snapshot changes, close; renewals record nothing), and `f46.event` with
+    `ms` and the result for each `recordEvent`. The baseline (run B) is the
+    commit before P3: `connection.ts`, `server.ts` and `main.ts` from
+    `d90b4ae`. Afterwards every file was restored from `HEAD`.
+*   `pnpm test:db` resets the dev database's tenant tables, so the dev tenant
+    and the sensor catalogue were gone. The fleet ran on a synthetic test
+    tenant by ID, after `pnpm catalogue:import`; 15 of its 16 robots connect.
+*   Each run was 30 minutes of dev-fleet traffic, through a control pipe. One
+    minute in, the scripted robot SIM-14 was held offline for 1,800 s
+    (`SIM-14 offline 1800`); it keeps emitting events while held. At 29.5
+    minutes nine unscripted robots raised and cleared an error, so each
+    re-offers recent events; at 30 minutes robot-link was restarted
+    gracefully, and the 3 minutes after it are the fleet-wide replay. Run B
+    did the same, so the replay window has a baseline too.
+
+| Chain step time | Steps | p50 | p95 | p99 |
+| --- | --- | --- | --- | --- |
+| Baseline (`d90b4ae`), 29.6 min steady | 1,544 | 7.66 ms | 14.60 ms | 27.88 ms |
+| F-46, 29.6 min steady | 1,530 | 8.79 ms | 15.45 ms | 40.80 ms |
+| Baseline, 3 min after the restart | 69 | 10.53 ms | 50.78 ms | 56.14 ms |
+| F-46, 3 min after the restart | 69 | 11.11 ms | 45.02 ms | 49.95 ms |
+
+*   **Measurement 1, presence is not slowed: within the limit.** Steady p95
+    rose by 0.85 ms, under the 5 ms limit. Neither run logged a warning or an
+    error.
+*   **Measurement 2, the event write.** 1,744 writes in the steady window:
+    p50 5.06 ms, p95 10.98 ms, p99 14.09 ms. Over the whole run, 1,893
+    inserts and 51 copies found.
+*   **Measurement 3, the fleet-wide replay: within the limit.** The
+    presence p95 in the 3 minutes after the restart was 45.02 ms against the
+    baseline's 50.78 ms: the reconnect burst slows presence with or without
+    events, and events added nothing measurable. The concurrency limit
+    (`EVENT_WRITE_SLOTS`) was not needed. SIM-14 reconnected to the new
+    process with 131 events from 29 minutes held offline; the write log shows
+    them stored within about 0.1 s, and its first stored event carried the
+    gap. After the restart, 162 events were stored and 21 copies found.
+*   **Measurement 4, row rate and size: above the Goal 8 limit.** In the
+    steady window of run A, the fleet wrote 1,717 event rows against 1,506
+    state-change rows: 14% more. That is about 3,500 events an hour, or about
+    230 per robot per hour across the 15 robots. By type: `waypoint_reached`
+    713, `capture_done` 493, `mission_started` 242, `mission_finished` 240,
+    `error_raised` 20, `error_cleared` 9. `capture_done`, 29% of the events,
+    matches no state-change field of its own, which is why the rate is above
+    the state-change rate (Technical Plan §7 "Rate"). As in F-45, the dev
+    fleet's scripts repeat short missions back to back, so this is an upper
+    bound rather than a forecast.
+*   **Size.** The average stored row is 213 bytes (`pg_column_size`; F-45's
+    was 193). `hypertable_size` gives 638 bytes a row, but over only 1,926
+    rows in one chunk, so fixed page and index overhead dominates; F-45
+    measured 369 bytes on 18,128 rows. Scaling F-45's figure by the row width
+    and adding the second index gives about 450 bytes a row, an estimate. At
+    230 rows per robot per hour, 200 robots and 92 days: about 102 million
+    rows and about 46 GB.
+*   **Decision on the Goal 8 limit (2026-12-25, by Claude on the author's
+    delegation to finish F-46 without approval gates).** The design is kept:
+    the excess is 14%, it comes from one event type that F-14b needs (where
+    the robot captured data), and dropping or sampling `capture_done` would
+    lose the very facts F-46 exists to keep. The author can reverse this;
+    the options would be to stop storing `capture_done` (about 30% fewer
+    rows) or to shorten its retention.
+
+### Departures from the plan
+
+*   **The gap for an invalid `event_id` goes through the robot's chain.**
+    Plan item 10 cleared the gap memory at once in `received`. A unit test
+    showed the gap was lost when an earlier event's write was still queued:
+    when that write finished it marked the robot recorded again. The
+    clearing now runs as a step in the robot's chain, after the writes
+    before it.
+*   **Outage link test.** Plan item 14 asserted that the error raised after
+    the outage is a gap row. CI showed otherwise: event writes still waiting
+    for a pool connection when the database came back succeed (the wait has
+    no limit, Technical Plan §6), and the first of them stored after a failed
+    write is the gap row. The test now asserts that some event received after
+    the database stopped carries the gap, after at least one
+    `robot_link.event.dropped` line; the error raised after the outage makes
+    sure one is stored.
+*   **Connection unit test.** It sets the fake clock with `vi.setSystemTime`
+    instead of passing a fixed `now` in the shared helper, which also times
+    poses and broke an existing test.
+*   **Measurement 3 setup.** Instead of the fleet-control `error` then
+    `clear` on every robot and `offline 1800` before the stop, the held robot
+    was put offline one minute into the run, so its 30-minute hold ended
+    with the restart, and the unscripted robots raised and cleared an error
+    (SIM-09 is not started in the scene). The held robot's replay was timed
+    from the write log, because `received_at` is the time robot-link read the
+    Envelope, not when the row was written.
+*   **The dev database reset.** On a database reset by `pnpm test:db`,
+    `pnpm dev:fleet` needs a tenant and `pnpm catalogue:import` first (as F-45
+    noted for the catalogue).
