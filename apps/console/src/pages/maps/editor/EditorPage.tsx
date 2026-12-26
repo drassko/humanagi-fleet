@@ -55,7 +55,7 @@ import { useMe } from "../../../shell/registry";
 import { ShellPage } from "../../../shell/states/states";
 import { ApiError, peopleApi } from "../../people-api";
 import { robotsApi } from "../../robots/robots-api";
-import { mapsApi } from "../maps-api";
+import { mapsApi, reasonText } from "../maps-api";
 import { ComparePanel } from "./ComparePanel";
 import { EditorCanvas, type CanvasEvent, type LayerId, type Tool } from "./EditorCanvas";
 import { editorApi, editorRefusalText } from "./editor-api";
@@ -421,8 +421,16 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
       const p = await editorApi.publishState(siteId, requested.publishId);
       if (p.state === "committed") {
         setPublishing(false);
+        // Grid warnings come from the publish job (design §5); they don't block, they are fixed next time.
+        const warned = p.findings.filter((f) => f.severity === "warning");
         setMessage(
-          `Published as version ${p.versionNumber ?? "?"}. Hand it to the robots from the Maps page.`,
+          `Published as version ${p.versionNumber ?? "?"}. Hand it to the robots from the Maps page.` +
+            (warned.length === 0
+              ? ""
+              : ` ${warned.length} grid warning${warned.length === 1 ? "" : "s"} to check in the next draft: ${warned
+                  .slice(0, 5)
+                  .map((f) => f.detail)
+                  .join(" ")}${warned.length > 5 ? ` and ${warned.length - 5} more.` : ""}`),
         );
         await act.reload();
         await maps.refetch();
@@ -430,7 +438,12 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
       }
       if (p.state === "failed") {
         await act.reload();
-        throw new Error(`The publish failed: ${p.failureReason ?? "unknown reason"}.`);
+        const nodes = (p.failureDetail as { nodes?: unknown } | null)?.nodes;
+        const list =
+          Array.isArray(nodes) && nodes.length > 0
+            ? ` Nodes ${nodes.slice(0, 20).join(", ")}${nodes.length > 20 ? ` and ${nodes.length - 20} more` : ""}.`
+            : "";
+        throw new Error(`The publish failed. ${reasonText(p.failureReason ?? "unknown")}${list}`);
       }
     }
   };

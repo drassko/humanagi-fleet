@@ -509,6 +509,12 @@ export async function acceptReview(
     });
     applied.push(conflict.key);
   }
+  // A robot id past the counter (outside its window) must never be handed out again.
+  const highest = Math.max(0, ...doc.nodes.map((n) => n.id));
+  await q.query("UPDATE app.maps SET next_node_id = $2 WHERE id = $1 AND next_node_id <= $2 - 1", [
+    row.map_id,
+    highest + 1,
+  ]);
   const saved = await q.query<{ revision: number }>(
     `UPDATE app.map_drafts SET document = $2, revision = revision + 1, updated_at = now()
      WHERE map_id = $1 RETURNING revision`,

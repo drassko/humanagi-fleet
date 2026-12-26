@@ -171,7 +171,13 @@ export function ImportDialog({
       const body = await prepareImport(pcd, graph, (share) => setStage({ kind: "hashing", share }));
       if (current !== null && body.pcd.sha256 !== current.baseSha256) {
         const counts = await remapCounts(current);
-        if (counts.zones + counts.docks + counts.notes > 0) {
+        // F-15a §12: also when the current Map's draft holds saved, unpublished edits,
+        // which the import's commit discards.
+        const edited = await editorApi
+          .getDraft(siteId, current.mapId)
+          .then((d) => d.state === "editing" && (d.revision > 1 || d.isRollback))
+          .catch(() => false);
+        if (counts.zones + counts.docks + counts.notes > 0 || edited) {
           setUnderstood(false);
           setStage({ kind: "gate", body, counts });
           return;

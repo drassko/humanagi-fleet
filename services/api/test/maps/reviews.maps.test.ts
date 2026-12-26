@@ -274,6 +274,14 @@ describe("robot reviews (CUJ 4)", () => {
     expect(moved).toBeGreaterThan(first);
     const after = (await call<Draft>(t, "GET", draftUrl(site, mapId))).body;
     expect(after.document.nodes.find((n) => n.id === moved)?.y).toBeCloseTo(template.y + 2, 5);
+    // The counter is past every id the draft now holds (drift L6).
+    const counter = await s.superuser.query<{ next_node_id: number }>(
+      "SELECT next_node_id FROM app.maps WHERE id = $1",
+      [mapId],
+    );
+    expect(counter.rows[0]?.next_node_id).toBeGreaterThan(
+      Math.max(...after.document.nodes.map((n) => n.id)),
+    );
     expect(after.document.edges).toContainEqual(expect.objectContaining({ a: 5, b: first }));
   });
 

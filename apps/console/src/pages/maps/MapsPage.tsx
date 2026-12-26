@@ -368,6 +368,10 @@ function VersionDetail({
         {grid === null ? null : <Findings title="Grid warnings" findings={grid.warnings} />}
       </section>
       <Findings title="Warnings" findings={v.warnings} />
+      <Findings
+        title="Publish findings"
+        findings={(v.findings ?? []).map((f) => ({ code: f.rule, detail: f.detail }))}
+      />
       <EdgeLists version={v} />
     </section>
   );

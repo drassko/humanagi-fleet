@@ -300,6 +300,22 @@ describe("the re-map gate (F-15a §12)", () => {
     });
   });
 
+  it("shows the gate when the current map's draft has saved edits, even with nothing drawn (F-15a §12)", async () => {
+    const api = routes({
+      extra: {
+        [`GET /v1/sites/${SITE_A}/maps/${MAP_LIST.currentMapId}/draft`]: () => ({
+          body: { mapId: MAP_LIST.currentMapId, state: "editing", revision: 4, isRollback: false },
+        }),
+      },
+    });
+    await openAndChoose();
+    await page.getByRole("button", { name: "Import map" }).last().click();
+    await expect.element(page.getByText("This point cloud replaces the current map")).toBeVisible();
+    expect(api.calls.some((c) => c.method === "POST" && c.path.endsWith("/map-imports"))).toBe(
+      false,
+    );
+  });
+
   it("switches to Robot graph only on the current map's cloud and brings the graph back for review (F-15a §10)", async () => {
     const robot = "6b000000-0000-4000-8000-000000000003";
     let first = true;

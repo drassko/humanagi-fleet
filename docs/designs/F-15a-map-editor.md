@@ -1356,14 +1356,14 @@ no diff left.
             old_zones_acknowledged_at)`, `map_grids(ground_key)`.
     *   **Data step.** After `RESET ROLE`, one `DO` block loops over the
         tenants that have a Map and, per tenant, sets `app.tenant_id` and
-        `app.request_id = 'migration:20270101100000'` with `set_config(…,
+        `app.request_id = 'migration-20270101100000'` with `set_config(…,
         true)`, then:
         *   sets each Map's `next_node_id` to 1,000 + the maximum, over all its
             versions, of (highest node id + 1) and
             `graph_header ->> 'next_node_id'`;
         *   for each base, inserts a `map_grids` row at algorithm version 3
             and enqueues `app.job_enqueue('map.grid', {"gridId": id},
-            {"unique_key": "map-grid:<id>"})`, as `import_job.py` does.
+            {"uniqueKey": "map-grid:<id>"})`, as `import_job.py` does.
         The `map.backfill_keys` job is enqueued by item 25a in P3, where its
         handler lands.
     *   **Functions** (SECURITY INVOKER unless stated):
@@ -1872,8 +1872,8 @@ Gate: `pnpm test:maps`, `pnpm test:worker`, `pnpm check:migrations`,
 
 *   **Type / Scope:** SQL migration, data only.
 *   **Proposed Changes:** after `RESET ROLE`, per tenant with a version and
-    with `app.tenant_id` and `app.request_id = 'migration:20270104100000'`
-    set, `app.job_enqueue('map.backfill_keys', {}, {"unique_key":
+    with `app.tenant_id` and `app.request_id = 'migration-20270104100000'`
+    set, `app.job_enqueue('map.backfill_keys', {}, {"uniqueKey":
     "map-backfill-keys"})`.
 *   **Why:** the job is enqueued in the phase that adds its handler, so it
     can't expire before the handler exists (24 hours, `job_enqueue`'s
@@ -2410,6 +2410,22 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
         item 18's 100 ms. **Not measured:** a site A publish, the ground index's
         size and the editor's load time on site A; these and the bench-robot
         load of a generated file (Manual) are still to verify.
+*   **Drift report (2026-12-26, after P6).** A fresh-context review found
+    no High drift. Fixed: the publish result now lists the grid warnings and
+    a failed publish names its nodes, and the Maps page shows a version's
+    publish findings (M1); the re-map gate also appears when the current
+    Map's draft holds saved, unpublished edits (M2); accepting a review raises
+    the Map's counter past every id the draft holds (L6); the migration
+    snippets above use `uniqueKey` and `migration-…` as the code does (L7).
+    Accepted as they stand: "Version given" shows the version number without
+    its age, from the robot's latest handover at the site (L1);
+    `review-refused` also uses `robot_not_at_site`, `resolved` and
+    `published_collision` (L2); the draft, findings and review reads need
+    `maps.manage` (L3); saves are not validated in the api, since findings
+    never block a save (L4); a generated file over 4 MiB answers 500, not a
+    refusal (L5); comparing a version whose keys aren't backfilled answers
+    `draft-not-ready` (L8); a take-over during a publish is refused, as item
+    21 says (L9).
 
 ### Verification Plan
 

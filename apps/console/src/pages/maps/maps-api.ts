@@ -150,6 +150,8 @@ export interface MapVersion {
     nextNodeId: number | null;
   };
   warnings: Finding[];
+  /** F-15a: the findings recorded at publish (grid warnings, acknowledged inherited findings); null for imports. */
+  findings?: { rule: string; id: string; severity: string; detail: string }[] | null;
   base: { fileName: string; size: number; sha256: string; points: number };
   grid: MapGrid | null;
   nodeCount: number;
