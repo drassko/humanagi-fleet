@@ -261,6 +261,20 @@ export async function hashFile(
   return bytesToHex(hash.digest());
 }
 
+/** F-15a P5: a robot's graph file for a review (design §10), with the import's name check. */
+export async function prepareGraph(graph: File): Promise<{ fileName: string; fileBase64: string }> {
+  if (!GRAPH_NAME.test(graph.name)) {
+    throw new FileRefused(
+      "graph",
+      "The file name must end in .json and use letters, digits, dots, dashes or underscores.",
+    );
+  }
+  return {
+    fileName: graph.name,
+    fileBase64: toBase64(new Uint8Array(await graph.arrayBuffer())),
+  };
+}
+
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
   const step = 0x8000;
@@ -495,6 +509,12 @@ const REASON_TEXT: Record<string, string> = {
   map_changed: "The site's map changed while this was running. Start again.",
   edits_present:
     "This point cloud is the current map's, and the map has published edits. A robot's changed graph is reviewed, not imported.",
+  use_robot_review:
+    "This point cloud is the current map's. A robot's changed graph is reviewed onto the draft: use Robot graph only.",
+  foreign_stamp:
+    "The robot's file was made from another map, or one that was replaced. Give the robot the current map first.",
+  base_required: "Choose the version the robot's file was copied from.",
+  robot_not_at_site: "The robot isn't at this site.",
   remap_unconfirmed:
     "This point cloud replaces the current map, whose zones, notes or docks stay behind. Confirm what stays behind.",
   remap_counts_changed:

@@ -309,6 +309,17 @@ export const PROBLEM_TYPES = {
     title: "Map not given to the robot",
     status: 422,
   },
+  // F-15a P5 (design §10): robot reviews.
+  "review-outdated": {
+    type: "urn:humanagi:problem:review-outdated",
+    title: "The draft changed since the review was read",
+    status: 409,
+  },
+  "review-refused": {
+    type: "urn:humanagi:problem:review-refused",
+    title: "Robot review refused",
+    status: 422,
+  },
   "map-make-current-replaced": {
     type: "urn:humanagi:problem:map-make-current-replaced",
     title: "Make-current was replaced by rollback",

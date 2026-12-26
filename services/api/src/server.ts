@@ -44,6 +44,7 @@ import { sensorKitRoutes } from "./routes/sensor-kits.js";
 import { fleetRoutes } from "./routes/fleet.js";
 import { captureRoutes } from "./routes/captures.js";
 import { mapEditorRoutes } from "./routes/map-editor.js";
+import { robotReviewRoutes } from "./routes/robot-reviews.js";
 import { mapRoutes } from "./routes/maps.js";
 import { historyRoutes } from "./routes/history.js";
 import { liveMapRoutes } from "./routes/live-map.js";
@@ -263,6 +264,7 @@ export async function buildServer({
   );
   // F-15a: the map editor's drafts, publishes and handovers.
   await app.register(mapEditorRoutes());
+  await app.register(robotReviewRoutes());
   // F-14a: the live map's positions read.
   await app.register(liveMapRoutes());
   await app.register(historyRoutes());

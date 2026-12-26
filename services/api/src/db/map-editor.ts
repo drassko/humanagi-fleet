@@ -56,7 +56,7 @@ export interface DraftView {
   document: MapDocument;
 }
 
-interface DraftRow {
+export interface DraftRow {
   map_id: string;
   site_id: string;
   base_version_id: string;
@@ -80,7 +80,7 @@ const DRAFT_SELECT = `
   JOIN app.map_versions v ON v.id = d.base_version_id
   LEFT JOIN app.tenant_people() p ON p.out_person_id = d.holder_id`;
 
-function view(r: DraftRow): DraftView {
+export function view(r: DraftRow): DraftView {
   return {
     mapId: r.map_id,
     baseVersion: r.base_number,
@@ -95,7 +95,7 @@ function view(r: DraftRow): DraftView {
   };
 }
 
-async function draftRow(q: Query, mapId: string, lock = false): Promise<DraftRow | null> {
+export async function draftRow(q: Query, mapId: string, lock = false): Promise<DraftRow | null> {
   // Lock the draft row alone: FOR UPDATE OF d (the person function can't be locked).
   const rows = await q.query<DraftRow>(
     `${DRAFT_SELECT} WHERE d.map_id = $1${lock ? " FOR UPDATE OF d" : ""}`,

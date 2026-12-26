@@ -34,6 +34,7 @@ import {
   type Seeded,
 } from "./fixtures/synthetic/tenants.js";
 import { connect, dbConfig, expectSqlState } from "./support/connections.js";
+import { publishSeedVersion } from "./support/maps.js";
 
 let superuser: pg.Client;
 let platform: pg.Client;
@@ -344,15 +345,19 @@ describe("committing an import (§2 step 5.3, app.map_import_commit)", () => {
     expect(mapId).toBeTruthy();
   });
 
-  it("a graph change on the same cloud adds a version to the current Map; a re-map replaces it", async () => {
+  it("a graph change on the same cloud is refused (use_robot_review, F-15a P5); a re-map replaces the Map", async () => {
     const first = await importAndCommit();
     const second = await importAndCommit({ graph: "graph-2", mapId: first.mapId });
-    expect(second.number).toBe(2);
+    expect(second.number).toBeNull();
+    expect(
+      await rows("SELECT state, failure_reason FROM app.map_imports WHERE id = $1", [
+        second.importId,
+      ]),
+    ).toEqual([{ state: "failed", failure_reason: "use_robot_review" }]);
     expect(await rows("SELECT count(*)::int AS n FROM app.maps")).toEqual([{ n: 1 }]);
     expect(await rows("SELECT count(*)::int AS n FROM app.map_bases")).toEqual([{ n: 1 }]);
-    expect(await rows("SELECT count(*)::int AS n FROM app.map_grids")).toEqual([{ n: 1 }]);
     const remap = await importAndCommit({ cloud: "cloud-2", graph: "graph-3" });
-    expect(remap.number).toBe(3);
+    expect(remap.number).toBe(2);
     expect(
       await rows(
         "SELECT id, replaced_by_map_id IS NOT NULL AS replaced FROM app.maps ORDER BY created_at",
@@ -363,22 +368,23 @@ describe("committing an import (§2 step 5.3, app.map_import_commit)", () => {
     ]);
     const maps = await tx<Awaited<ReturnType<typeof listMaps>>>((q) => listMaps(q, A().siteIds[0]));
     expect(maps.map((m) => [m.id, m.is_current, m.current_version])).toEqual([
-      [remap.mapId, true, 3],
-      [first.mapId, false, 2],
+      [remap.mapId, true, 2],
+      [first.mapId, false, 1],
     ]);
     await expectInvariant(A().siteIds[0]);
   });
 
-  it("fills a Map's unknown robot ids from the first import that carries them, never changing them", async () => {
-    const first = await importAndCommit();
+  it("records a Map's robot ids from the import that carries them; a same-cloud file can't change them", async () => {
     const robotMap = randomUUID();
     const robotGraph = randomUUID();
-    await importAndCommit({
+    const first = await importAndCommit({ robotMapId: robotMap, robotGraphId: robotGraph });
+    const again = await importAndCommit({
       graph: "graph-2",
       mapId: first.mapId,
       robotMapId: robotMap,
-      robotGraphId: robotGraph,
+      robotGraphId: randomUUID(),
     });
+    expect(again.number).toBeNull();
     expect(await rows("SELECT robot_map_id, robot_graph_id FROM app.maps")).toEqual([
       { robot_map_id: robotMap, robot_graph_id: robotGraph },
     ]);
@@ -813,7 +819,7 @@ describe("rollback through the draft (F-15a §11)", () => {
 
   it("loads an older version into the draft as its base, and needs the lease", async () => {
     const first = await importAndCommit();
-    await importAndCommit({ graph: "graph-2", mapId: first.mapId });
+    await publishSeedVersion(superuser, db, A().tenantId, seed.persons.p1, site());
     const opened = await asP1<{ draft: { fencing: number; baseVersion: number } }>((q) =>
       openDraft(q, site(), first.mapId, seed.persons.p1),
     );
@@ -858,8 +864,9 @@ describe("F-15a: what an import records and commits (plan item 9)", () => {
       await rows("SELECT base_version_id FROM app.map_imports WHERE id = $1", [first.importId]),
     ).toEqual([{ base_version_id: null }]);
 
+    // A re-map: a second graph on the same cloud is a robot review (F-15a P5).
     const second = await importAndCommit({
-      mapId: first.mapId,
+      cloud: "cloud-2",
       graph: "graph-2",
       extraKeys: [
         ["z", 1],
@@ -874,7 +881,7 @@ describe("F-15a: what an import records and commits (plan item 9)", () => {
       await rows(
         `SELECT x.extra_keys FROM app.map_version_extras x JOIN app.map_versions v ON v.id = x.version_id
          WHERE v.map_id = $1 AND v.number = 2`,
-        [first.mapId],
+        [second.mapId],
       ),
     ).toEqual([
       {

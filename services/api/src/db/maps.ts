@@ -24,7 +24,11 @@ export type SiteCheckReason =
  * the commit's compare-and-swap (`map_changed`).
  */
 export type EditorCheckReason =
-  "map_changed" | "edits_present" | "remap_unconfirmed" | "remap_counts_changed";
+  | "map_changed"
+  | "edits_present"
+  | "use_robot_review"
+  | "remap_unconfirmed"
+  | "remap_counts_changed";
 
 /** The re-map confirmation the import dialog sends (F-15a Technical Plan §12). */
 export interface RemapConfirmed {

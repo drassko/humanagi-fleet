@@ -58,20 +58,25 @@ describe("importing a map through the stack", () => {
     }
   });
 
-  it("adds a version for a new graph on the current Map's cloud, with no upload (fixture C with its header)", async () => {
+  it("refuses a new graph on the current Map's cloud: a robot's graph is reviewed (use_robot_review, F-15a P5)", async () => {
     const t = await tenant(s);
     const site = t.sites[0];
     await importMap(t, site, cloudC, graphC);
-    const { created, result } = await importMap(t, site, cloudC, graphCHeader);
-    expect(created.upload).toBeNull();
-    expect(result).toMatchObject({ state: "committed", versionNumber: 2 });
-    const maps = await call<{ maps: { versions: unknown[] }[] }>(
+    const res = await call<{ type: string; reasons: { code: string }[] }>(
       t,
-      "GET",
-      `/v1/sites/${site}/maps`,
+      "POST",
+      `/v1/sites/${site}/map-imports`,
+      importBody(cloudC, graphCHeader),
     );
-    expect(maps.body.maps).toHaveLength(1);
-    expect(maps.body.maps[0]?.versions).toHaveLength(2);
+    expect(res.status).toBe(422);
+    expect(res.body.reasons.map((r) => r.code)).toEqual(["use_robot_review"]);
+    const again = await call<{ type: string }>(
+      t,
+      "POST",
+      `/v1/sites/${site}/map-imports`,
+      importBody(cloudC, graphC),
+    );
+    expect(again.body.type).toBe("urn:humanagi:problem:already-current");
   });
 
   it("fails a corrupted upload with upload_mismatch and records no version", async () => {
@@ -168,7 +173,7 @@ describe("importing a map through the stack", () => {
     ).toBe(204);
   });
 
-  it("exports both files byte for byte under their original names (A, C and C with its header) (P5)", async () => {
+  it("exports both files byte for byte under their original names (A and C) (P5)", async () => {
     const t = await tenant(s);
     const cases = [
       {
@@ -182,13 +187,6 @@ describe("importing a map through the stack", () => {
         cloud: cloudC,
         graph: graphC,
         names: { pcd: "site-c.pcd", graph: "site-c.json" },
-      },
-      // On C's cloud: version 2 of the same Map, with the header graph.
-      {
-        site: t.sites[1],
-        cloud: cloudC,
-        graph: graphCHeader,
-        names: { pcd: "site-c.pcd", graph: "site-c-header.json" },
       },
     ];
     for (const c of cases) {
@@ -204,10 +202,7 @@ describe("importing a map through the stack", () => {
       const pcd = await download(cloud.body.url);
       expect(pcd.status).toBe(200);
       expect(pcd.bytes.equals(c.cloud)).toBe(true);
-      // The base keeps the name of the import that created it.
-      expect(pcd.disposition).toBe(
-        `attachment; filename="${c === cases[2] ? "site-c.pcd" : c.names.pcd}"`,
-      );
+      expect(pcd.disposition).toBe(`attachment; filename="${c.names.pcd}"`);
       const graph = await call<{ url: string }>(
         t,
         "GET",
@@ -223,7 +218,6 @@ describe("importing a map through the stack", () => {
     const t = await tenant(s);
     const site = t.sites[0];
     await importMap(t, site, cloudC, graphC);
-    await importMap(t, site, cloudC, graphCHeader);
     const made = await call<{ type: string }>(
       t,
       "POST",
@@ -236,6 +230,6 @@ describe("importing a map through the stack", () => {
       "GET",
       `/v1/sites/${site}/maps`,
     );
-    expect(maps.body.maps[0]?.versions).toHaveLength(2);
+    expect(maps.body.maps[0]?.versions).toHaveLength(1);
   });
 });

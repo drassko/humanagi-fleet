@@ -2351,6 +2351,37 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
         manifest: the editable layers need `docker compose build console-dev`
         (`pnpm dev` does it). The stack spec registers its robot at a site of
         its own (`registerRobots(…, { site })`).
+*   **P5 (2026-12-26).**
+    *   **The review read** adds `noChange` (no change in meaning against the
+        base, compared on what a robot's file carries), and dismiss answers
+        `{ state, noChange }`; both are additive to the contract table.
+        `draftRevision` is `null` when the Map has no live draft, and accept
+        sends `null` back in that case.
+    *   **Accepting and the lease.** Accept opens the draft when the Map has
+        none and takes the lease when it is free (the same `openDraft` the
+        editor calls); another person's live lease answers `lease-required`
+        with their name. The robot's nodes land with height source `robot`.
+    *   **Audit.** An unknown key whose name falls outside the audit's change
+        key pattern is recorded as `key:other` in `maps.review.accepted`.
+    *   **The same file again** stays `already-current`: the request-time
+        check drops `use_robot_review` when the file is already the current
+        version.
+    *   **The console.** "Robot graph only" appears in the import dialog when
+        the site has a current Map; a `use_robot_review` refusal switches to
+        it, keeping the chosen graph. A `base_required` answer shows a version
+        picker defaulting to the current version, with the warning about
+        nodes added after it. A created review opens the editor with
+        `?review=<id>`; the panel saves unsaved edits before comparing. The
+        editor's "Compare versions" panel and the review panel outline their
+        keys on the canvas (an edge's settings outline the edge).
+    *   **Existing tests.** `seedMapSite` makes version 2 with
+        `publishSeedVersion`; the F-13 tests that imported a second graph on
+        the same cloud now expect `use_robot_review`, or use a re-map where
+        they test something else (unknown keys, the recorded base). The Maps
+        stack spec publishes version 2 from the editor.
+    *   **Not covered by item 42's tests:** two robots from one export, and
+        an island a robot adds blocking the next publish. The second runs
+        through the same validator as any draft edit.
 
 ### Verification Plan
 

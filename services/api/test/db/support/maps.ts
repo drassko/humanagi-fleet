@@ -34,7 +34,11 @@ const SITE_C = CHECK;
 
 const sha = (s: string): Buffer => createHash("sha256").update(s).digest();
 
-/** A new site with versions 1 and 2 of one Map; returns the site and the Map. */
+/**
+ * A new site with versions 1 and 2 of one Map; returns the site and the Map.
+ * Version 1 is an import; version 2 is a publish of it (F-15a P5: a second
+ * graph on the same cloud is a robot review, not an import).
+ */
 export async function seedMapSite(
   superuser: pg.Client,
   db: Db,
@@ -52,7 +56,7 @@ export async function seedMapSite(
     SEED,
   );
   const mapId = randomUUID();
-  for (const graph of ["graph-1", "graph-2"]) {
+  for (const graph of ["graph-1"]) {
     const importId = randomUUID();
     await db.tx(ctx(), async (q) => {
       // F-15a: the site's current version when requested (null for the first import).
@@ -109,6 +113,7 @@ export async function seedMapSite(
       throw err;
     }
   }
+  await publishSeedVersion(superuser, db, tenantId, personId, siteId);
   return { siteId, mapId };
 }
 

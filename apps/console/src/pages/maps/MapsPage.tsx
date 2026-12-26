@@ -201,6 +201,13 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
         siteId={site.id}
         siteName={site.name}
         onCommitted={() => void refresh()}
+        versions={(current?.versions ?? []).map((v) => v.number).sort((x, y) => x - y)}
+        {...(canManage
+          ? {
+              onReview: (id: string) =>
+                void navigate({ to: `/maps/${site.id}/edit`, search: { review: id } }),
+            }
+          : {})}
         current={
           current === null || currentNumber === null || version.data?.number !== currentNumber
             ? null

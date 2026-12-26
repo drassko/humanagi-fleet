@@ -525,22 +525,23 @@ describe("the import commit's F-15a checks (Technical Plan §8, §12)", () => {
       "SELECT id FROM app.map_versions WHERE map_id = $1 AND number = 1",
       [site.mapId],
     );
-    const r = await importCloud("cloud-1", { baseVersionId: v1?.id ?? null });
+    const r = await importCloud("cloud-2", { baseVersionId: v1?.id ?? null });
     expect(r.number).toBeNull();
     expect(await failureOf(r.importId)).toBe("map_changed");
   });
 
-  it("refuses a same-cloud file over a Map with a published version (edits_present, until P5)", async () => {
+  it("refuses every same-cloud file with use_robot_review (P5, F15a-R12)", async () => {
+    const checks = () =>
+      asPerson<{ r: string[] }[]>((q) =>
+        q.query("SELECT app.map_editor_checks($1, $2, NULL) AS r", [site.siteId, sha("cloud-1")]),
+      );
+    expect(await checks()).toEqual([{ r: ["use_robot_review"] }]);
     const { id } = await park();
     await commitPublish(id);
     const r = await importCloud("cloud-1");
     expect(r.number).toBeNull();
-    expect(await failureOf(r.importId)).toBe("edits_present");
-    expect(
-      await asPerson<{ r: string[] }[]>((q) =>
-        q.query("SELECT app.map_editor_checks($1, $2, NULL) AS r", [site.siteId, sha("cloud-1")]),
-      ),
-    ).toEqual([{ r: ["edits_present"] }]);
+    expect(await failureOf(r.importId)).toBe("use_robot_review");
+    expect(await checks()).toEqual([{ r: ["use_robot_review"] }]);
   });
 
   it("a re-map over zones needs the confirmed counts, then closes the old draft", async () => {

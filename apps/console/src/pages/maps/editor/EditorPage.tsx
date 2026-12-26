@@ -47,18 +47,21 @@ import {
 } from "@humanagi/shared/maps/editor";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { Map as MapIcon, Redo2, Undo2 } from "lucide-react";
+import { GitCompare, Map as MapIcon, Redo2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchGrid, type GridCodes } from "../../../map/grid-image";
 import type { MapGridImage } from "../../../map/MapView";
 import { useMe } from "../../../shell/registry";
 import { ShellPage } from "../../../shell/states/states";
 import { ApiError, peopleApi } from "../../people-api";
+import { robotsApi } from "../../robots/robots-api";
 import { mapsApi } from "../maps-api";
+import { ComparePanel } from "./ComparePanel";
 import { EditorCanvas, type CanvasEvent, type LayerId, type Tool } from "./EditorCanvas";
 import { editorApi, editorRefusalText } from "./editor-api";
 import { LevelPicker } from "./LevelPicker";
 import { PublishDialog, type OldZone } from "./PublishDialog";
+import { ReviewPanel } from "./ReviewPanel";
 import { addAt, heightResolver } from "./tools/add-node";
 import { connectStep } from "./tools/connect";
 import { zoneFrom } from "./tools/draw-polygon";
@@ -195,6 +198,15 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
   const [publishing, setPublishing] = useState(false);
   const [rollbackTo, setRollbackTo] = useState<number | null>(null);
   const [tab, setTab] = useState("nodes");
+  const [comparing, setComparing] = useState(false);
+  const [outlined, setOutlined] = useState<ReadonlySet<string>>(new Set());
+  // ?review=<id> from the Maps page's import dialog: the robot review panel (design §10).
+  const reviewId = typeof search["review"] === "string" ? search["review"] : null;
+  const robots = useQuery({
+    queryKey: ["robots", siteId],
+    queryFn: () => robotsApi.list(siteId),
+    enabled: reviewId !== null,
+  });
 
   // ?rollback=N from the Maps page: confirm, then load version N into the draft (design §11).
   useEffect(() => {
@@ -586,6 +598,14 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             </Button>
           ) : null}
           <Button
+            variant="secondary"
+            icon={GitCompare}
+            aria-pressed={comparing}
+            onClick={() => setComparing((c) => !c)}
+          >
+            {comparing ? "Close comparison" : "Compare versions"}
+          </Button>
+          <Button
             variant="ghost"
             icon={MapIcon}
             onClick={() => void navigate({ to: `/maps/${siteId}` })}
@@ -676,6 +696,7 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             locked={locked}
             held={held}
             measure={measure}
+            outlined={outlined}
             readOnly={!editing}
             onClick={onClick}
             onDrag={onDrag}
@@ -763,6 +784,24 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
           )}
         </section>
       </div>
+      {reviewId === null ? null : (
+        <ReviewPanel
+          siteId={siteId}
+          reviewId={reviewId}
+          robotName={(id) => robots.data?.items.find((r) => r.id === id)?.name ?? null}
+          flush={() => act.flush()}
+          onAccepted={() => act.reload()}
+          onOutline={setOutlined}
+          onClose={() => void navigate({ to: `/maps/${siteId}/edit`, search: {} })}
+        />
+      )}
+      {!comparing ? null : (
+        <ComparePanel
+          siteId={siteId}
+          versions={(thisMap?.versions ?? []).map((v) => v.number).sort((a, b) => a - b)}
+          onOutline={setOutlined}
+        />
+      )}
       <FindingsPanel
         blocking={findings?.blocking ?? []}
         inheritable={findings?.inheritable ?? []}

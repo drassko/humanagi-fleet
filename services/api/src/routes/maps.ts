@@ -83,6 +83,8 @@ const EDITOR_REASON_DETAIL: Record<EditorCheckReason, string> = {
   map_changed: "The site's map changed while this import was running. Start the import again.",
   edits_present:
     "This point cloud is the current map's, and the map has published edits. A robot's changed graph is reviewed, not imported.",
+  use_robot_review:
+    "This point cloud is the current map's. A robot's changed graph is reviewed onto the draft: use Robot graph only (POST …/robot-reviews).",
   remap_unconfirmed:
     "This point cloud replaces the current map, whose zones, notes or docks stay behind. Confirm what stays behind.",
   remap_counts_changed:
@@ -200,6 +202,8 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
             }
             // F-15a: the editor's checks, run again by the commit (Technical Plan §12).
             for (const reason of await editorChecks(q, siteId, pcdSha256, remapConfirmed ?? null)) {
+              // The same file again is already-current, not a robot review.
+              if (reason === "use_robot_review" && reasons.includes("already_current")) continue;
               refusals.push({ code: reason, detail: EDITOR_REASON_DETAIL[reason] });
             }
             if (refusals.length > 0 || parsed === null || bytes === null || graphSha256 === null) {

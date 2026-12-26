@@ -11754,6 +11754,530 @@
         }
       }
     },
+    "/v1/sites/{siteId}/robot-reviews": {
+      "post": {
+        "summary": "Bring a robot's changed graph file back for review against the draft (F-15a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "robotId",
+                  "graph"
+                ],
+                "properties": {
+                  "robotId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "graph": {
+                    "type": "object",
+                    "required": [
+                      "fileName",
+                      "fileBase64"
+                    ],
+                    "properties": {
+                      "fileName": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._-]{1,128}\\.json$"
+                      },
+                      "fileBase64": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 6291456
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "baseVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/robot-reviews/{reviewId}": {
+      "get": {
+        "summary": "A robot review compared with its base and the live draft (F-15a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "reviewId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "robotId",
+                    "baseVersion",
+                    "baseSource",
+                    "baseNote",
+                    "draftRevision",
+                    "changes",
+                    "conflicts",
+                    "collisions",
+                    "outsideWindow",
+                    "noChange",
+                    "state"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "robotId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "baseVersion": {
+                      "type": "integer"
+                    },
+                    "baseSource": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "stamp"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "handover"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chosen"
+                          ]
+                        }
+                      ]
+                    },
+                    "baseNote": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "draftRevision": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    },
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "kind",
+                          "before",
+                          "after"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "added"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "removed"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "moved"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "changed"
+                                ]
+                              }
+                            ]
+                          },
+                          "before": {},
+                          "after": {}
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "base",
+                          "robot",
+                          "draft",
+                          "reason"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "base": {},
+                          "robot": {},
+                          "draft": {},
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "both_changed"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "deleted_but_connected"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "collisions": {
+                      "type": "object",
+                      "required": [
+                        "draftOnly",
+                        "published"
+                      ],
+                      "properties": {
+                        "draftOnly": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "published": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "outsideWindow": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "noChange": {
+                      "type": "boolean"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "proposed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "dismissed"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "superseded"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "expired"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/robot-reviews/{reviewId}/accept": {
+      "post": {
+        "summary": "Apply chosen changes of a robot review to the draft (F-15a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "draftRevision",
+                  "accept",
+                  "choices"
+                ],
+                "properties": {
+                  "draftRevision": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    ]
+                  },
+                  "accept": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 300
+                    },
+                    "maxItems": 10000
+                  },
+                  "choices": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "robot"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "draft"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "reviewId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "draftRevision",
+                    "renumbered"
+                  ],
+                  "properties": {
+                    "draftRevision": {
+                      "type": "integer"
+                    },
+                    "renumbered": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/robot-reviews/{reviewId}/dismiss": {
+      "post": {
+        "summary": "Dismiss a robot review; a file with no change confirms the robot's base (F-15a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "reviewId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "noChange"
+                  ],
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "dismissed"
+                      ]
+                    },
+                    "noChange": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sites/{siteId}/live-map/positions": {
       "get": {
         "summary": "Robots' newest positions and last-hour paths on a site's Map (F-14a)",

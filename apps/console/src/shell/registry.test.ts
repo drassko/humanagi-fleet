@@ -204,7 +204,12 @@ describe("isChunkLoadError", () => {
 });
 
 describe("childAllowed (F-15a plan item 30)", () => {
-  const editor = { path: "/maps/$siteId/edit", load: page, capability: "maps.manage" as const, atSite: true };
+  const editor = {
+    path: "/maps/$siteId/edit",
+    load: page,
+    capability: "maps.manage" as const,
+    atSite: true,
+  };
 
   it("checks a child's own capability at the route's site", () => {
     const manager = me("site-manager");

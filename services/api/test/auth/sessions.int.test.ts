@@ -850,6 +850,27 @@ describe("the permission matrix (§14)", () => {
       siteManager: 200,
       viewer: 200,
     },
+    // F-15a P5: robot reviews; the robot and the review don't exist (404 where permitted).
+    "POST /v1/sites/:siteId/robot-reviews": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/robot-reviews/:reviewId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/robot-reviews/:reviewId/accept": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/robot-reviews/:reviewId/dismiss": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
     "GET /v1/robot-enrollment/ca": all(503),
     "POST /v1/robot-enrollment": all(503),
     // Run after the routes above: the tenant admin retires the robot; it then
@@ -955,6 +976,22 @@ describe("the permission matrix (§14)", () => {
     get "POST /v1/sites/:siteId/map-versions/:number/handovers"() {
       return { robotId: MATRIX_IMPORT };
     },
+    get "POST /v1/sites/:siteId/robot-reviews"() {
+      return {
+        robotId: MATRIX_IMPORT,
+        graph: {
+          fileName: "graph.json",
+          fileBase64: readFileSync(
+            new URL("../../../../packages/shared/fixtures/maps/site-c/graph.json", import.meta.url),
+          ).toString("base64"),
+        },
+      };
+    },
+    "POST /v1/sites/:siteId/robot-reviews/:reviewId/accept": {
+      draftRevision: null,
+      accept: [],
+      choices: {},
+    },
     // F-13: the real site C graph (CLAUDE.md §5.2) and a synthetic point cloud's metadata.
     "POST /v1/sites/:siteId/map-imports": {
       pcd: { fileName: "cloud.pcd", size: 1_666_840, sha256: "ab".repeat(32), points: 138_882 },
@@ -1047,6 +1084,7 @@ describe("the permission matrix (§14)", () => {
         .replace(":importId", MATRIX_IMPORT)
         .replace(":mapId", MATRIX_IMPORT)
         .replace(":publishId", MATRIX_IMPORT)
+        .replace(":reviewId", MATRIX_IMPORT)
         .replace(":other", "1")
         .replace(":number", "1")
         .replace(

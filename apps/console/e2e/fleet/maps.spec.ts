@@ -3,9 +3,11 @@
 /**
  * The Maps page against the dev stack (F-13 plan P6): the site manager of the
  * global setup imports fixture C at "Maps e2e", sees it become current with
- * its warnings and display grid, exports both files byte for byte, imports C's
- * graph with its header as version 2, and (F-15a) rolls back to version 1
- * through the editor and publishes it as version 3; axe in both themes.
+ * its warnings and display grid, exports both files byte for byte, sees C's
+ * graph with its header on the same cloud switch the dialog to "Robot graph
+ * only" (F-15a P5), publishes version 2 from the editor, and rolls back to
+ * version 1 through the editor and publishes it as version 3; axe in both
+ * themes.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -76,8 +78,31 @@ test("a site manager imports a map, sees its grid, exports both files and rolls 
   expect(cloud.name).toBe("cloud.pcd");
   expect(cloud.bytes.equals(readFileSync(CLOUD))).toBe(true);
 
-  // C's graph with its header, on the same cloud: version 2 of the same Map.
-  await importMap(page, mapsSite, GRAPH_HEADER, 2);
+  // C's graph with its header, on the same cloud: a robot's graph is reviewed, not imported.
+  await page.getByRole("button", { name: "Import map" }).click();
+  const dialog = page.getByRole("dialog", { name: `Import a map at ${mapsSite}` });
+  await dialog.getByLabel("Point cloud").setInputFiles(CLOUD);
+  await dialog.getByLabel("Pose graph").setInputFiles(GRAPH_HEADER);
+  await dialog.getByRole("button", { name: "Import map" }).click();
+  await expect(dialog.getByText("This point cloud is the current map's")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Robot graph only" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // Version 2 is published from the editor.
+  await page.getByRole("button", { name: "Edit map" }).click();
+  await expect(page.getByText("You hold the draft · version 1", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Publish to hand over" }).click();
+  const first = page.getByRole("dialog", { name: "Publish to hand over" });
+  await first.getByRole("button", { name: "Publish to hand over" }).click();
+  await expect(page.getByText("Published as version 2.", { exact: false })).toBeVisible({
+    timeout: 120_000,
+  });
+  await page.getByRole("button", { name: "Back to maps" }).click();
+  await expect(page.getByRole("heading", { name: "Current map · version 2" })).toBeVisible();
 
   // F-15a: version 1 rolled back through the editor and published as version 3.
   await page.getByRole("button", { name: "Roll back to version 1" }).click();

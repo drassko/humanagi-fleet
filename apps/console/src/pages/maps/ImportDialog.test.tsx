@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { productionFeatures } from "../../features";
 import { expectNoAxeViolations } from "../../test/axe";
-import { stubApi } from "../../test/fake-api";
+import { stubApi, type Handler } from "../../test/fake-api";
 import { renderApp, unmountApp } from "../../test/render-app";
 import {
   graphFile,
@@ -79,9 +79,11 @@ function routes(
     create?: () => { status?: number; body: unknown };
     state?: unknown;
     zones?: unknown[];
+    extra?: Record<string, Handler>;
   } = {},
 ) {
   return stubApi({
+    ...answers.extra,
     "GET /v1/sites": () => ({ body: SITES }),
     [`GET /v1/sites/${SITE_A}/maps`]: () => ({ body: MAP_LIST }),
     [`GET /v1/sites/${SITE_A}/map-versions/2`]: () => ({ body: VERSION_2 }),
@@ -296,6 +298,59 @@ describe("the re-map gate (F-15a §12)", () => {
       docks: 0,
       notes: 0,
     });
+  });
+
+  it("switches to Robot graph only on the current map's cloud and brings the graph back for review (F-15a §10)", async () => {
+    const robot = "6b000000-0000-4000-8000-000000000003";
+    let first = true;
+    const api = routes({
+      create: () => ({
+        status: 422,
+        body: {
+          type: "urn:humanagi:problem:map-import-refused",
+          status: 422,
+          reasons: [{ code: "use_robot_review", detail: "Use a robot review." }],
+        },
+      }),
+      extra: {
+        [`GET /v1/sites/${SITE_A}/robots`]: () => ({
+          body: { items: [{ id: robot, name: "Q-03" }], nextCursor: null },
+        }),
+        [`POST /v1/sites/${SITE_A}/robot-reviews`]: () => {
+          if (!first) return { status: 201, body: { id: "7e000000-0000-4000-8000-000000000009" } };
+          first = false;
+          return {
+            status: 422,
+            body: {
+              type: "urn:humanagi:problem:review-refused",
+              status: 422,
+              reasons: [{ code: "base_required", detail: "Choose a base." }],
+            },
+          };
+        },
+      },
+    });
+    await openAndChoose();
+    await page.getByRole("button", { name: "Import map" }).last().click();
+    await expect.element(page.getByText("This point cloud is the current map's")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Robot graph only" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expectNoAxeViolations();
+    await page.getByRole("combobox", { name: "Robot" }).click();
+    await page.getByRole("option", { name: "Q-03" }).click();
+    await page.getByRole("button", { name: "Review the robot's changes" }).click();
+    await expect.element(page.getByText("The file has no platform stamp")).toBeVisible();
+    await page.getByRole("button", { name: "Review the robot's changes" }).click();
+    await expect
+      .poll(() => api.calls.filter((c) => c.path.endsWith("/robot-reviews")).length)
+      .toBe(2);
+    const bodies = api.calls
+      .filter((c) => c.path.endsWith("/robot-reviews"))
+      .map((c) => c.body as { robotId: string; baseVersion?: number; graph: { fileName: string } });
+    expect(bodies[0]).toMatchObject({ robotId: robot, graph: { fileName: "plant-north.json" } });
+    expect(bodies[0]?.baseVersion).toBeUndefined();
+    expect(bodies[1]).toMatchObject({ robotId: robot, baseVersion: 2 });
   });
 });
 

@@ -6,6 +6,7 @@ import {
   FileInput,
   Notice,
   ProgressBar,
+  Select,
 } from "@humanagi/design-system";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../people-api";
@@ -15,6 +16,7 @@ import {
   ImportRefused,
   mapsApi,
   mapsRefusalText,
+  prepareGraph,
   prepareImport,
   reasonText,
   uploadCloud,
@@ -23,7 +25,9 @@ import {
   type ImportState,
 } from "./maps-api";
 import { call } from "../people-api";
-import { editorApi } from "./editor/editor-api";
+import { robotsApi } from "../robots/robots-api";
+import { editorApi, Refused, reviewApi } from "./editor/editor-api";
+import { useQuery } from "@tanstack/react-query";
 
 type Stage =
   | { kind: "choosing" }
@@ -31,6 +35,7 @@ type Stage =
   | { kind: "gate"; body: ImportBody; counts: RemapCounts }
   | { kind: "uploading"; share: number }
   | { kind: "verifying" }
+  | { kind: "reviewing" }
   | { kind: "committed"; version: number | null; warnings: Finding[] }
   | { kind: "failed"; reason: string; detail: unknown }
   | { kind: "refused"; reasons: Finding[]; requestId?: string }
@@ -60,9 +65,15 @@ export interface ImportDialogProps {
   onCommitted: () => void;
   /** F-15a: the site's current Map, for the re-map gate; null when the site has none. */
   current?: CurrentMapRef | null;
+  /** F-15a P5: the current Map's version numbers, for a review's chosen base. */
+  versions?: number[];
+  /** F-15a P5: called with a robot review's id once "Robot graph only" brought it back. */
+  onReview?: (reviewId: string) => void;
 }
 
-const ACTIVE: Stage["kind"][] = ["hashing", "uploading", "verifying"];
+type Mode = "files" | "robot";
+
+const ACTIVE: Stage["kind"][] = ["hashing", "uploading", "verifying", "reviewing"];
 
 /**
  * Imports a robot's point cloud and pose graph (F-13 design §2, §10): the
@@ -76,7 +87,19 @@ export function ImportDialog({
   siteName,
   onCommitted,
   current = null,
+  versions = [],
+  onReview,
 }: ImportDialogProps) {
+  const [mode, setMode] = useState<Mode>("files");
+  const [robotId, setRobotId] = useState<string | null>(null);
+  const [baseVersion, setBaseVersion] = useState<number | null>(null);
+  const [baseRequired, setBaseRequired] = useState(false);
+  const [switched, setSwitched] = useState(false);
+  const robots = useQuery({
+    queryKey: ["robots", siteId],
+    queryFn: () => robotsApi.list(siteId),
+    enabled: open && mode === "robot",
+  });
   const [understood, setUnderstood] = useState(false);
   const [pcd, setPcd] = useState<File | null>(null);
   const [graph, setGraph] = useState<File | null>(null);
@@ -98,6 +121,11 @@ export function ImportDialog({
     setFileError(null);
     setStage({ kind: "choosing" });
     awaitingUpload.current = null;
+    setMode("files");
+    setRobotId(null);
+    setBaseVersion(null);
+    setBaseRequired(false);
+    setSwitched(false);
   };
 
   const close = (next: boolean) => {
@@ -159,6 +187,15 @@ export function ImportDialog({
     if (err instanceof FileRefused) {
       setFileError(err);
       setStage({ kind: "choosing" });
+    } else if (
+      err instanceof ImportRefused &&
+      current !== null &&
+      err.reasons.some((r) => r.code === "use_robot_review")
+    ) {
+      // The current Map's cloud: the robot's graph is reviewed onto the draft (design §10).
+      setMode("robot");
+      setSwitched(true);
+      setStage({ kind: "choosing" });
     } else if (err instanceof ImportRefused) {
       setStage({
         kind: "refused",
@@ -198,6 +235,39 @@ export function ImportDialog({
     }
   };
 
+  /** "Robot graph only" (design §10): the robot's changed graph becomes a review. */
+  const review = async () => {
+    if (graph === null || robotId === null) return;
+    setFileError(null);
+    try {
+      setStage({ kind: "reviewing" });
+      const file = await prepareGraph(graph);
+      const created = await reviewApi.create(
+        siteId,
+        robotId,
+        file,
+        baseRequired && baseVersion !== null ? baseVersion : undefined,
+      );
+      reset();
+      onOpenChange(false);
+      onReview?.(created.id);
+    } catch (err) {
+      if (err instanceof Refused && err.reasons.some((r) => r.code === "base_required")) {
+        setBaseRequired(true);
+        setBaseVersion((v) => v ?? current?.versionNumber ?? versions[versions.length - 1] ?? null);
+        setStage({ kind: "choosing" });
+      } else if (err instanceof Refused && err.reasons.length > 0) {
+        setStage({
+          kind: "refused",
+          reasons: err.reasons,
+          ...(err.requestId === undefined ? {} : { requestId: err.requestId }),
+        });
+      } else {
+        fail(err);
+      }
+    }
+  };
+
   const busy = ACTIVE.includes(stage.kind);
   const finished = stage.kind === "committed";
   const gate = stage.kind === "gate" ? stage : null;
@@ -211,6 +281,27 @@ export function ImportDialog({
           {...(understood ? {} : { disabledReason: "Confirm what stays behind first" })}
         >
           Replace the map
+        </Button>
+      </>
+    ) : mode === "robot" ? (
+      <>
+        <Button
+          onClick={() => close(false)}
+          {...(busy ? { disabledReason: "The file is being checked" } : {})}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          onClick={() => void review()}
+          loading={busy}
+          {...(robotId === null
+            ? { disabledReason: "Choose the robot first" }
+            : graph === null
+              ? { disabledReason: "Choose the robot's graph file first" }
+              : {})}
+        >
+          Review the robot's changes
         </Button>
       </>
     ) : finished ? (
@@ -241,23 +332,87 @@ export function ImportDialog({
       open={open}
       onOpenChange={close}
       title={`Import a map at ${siteName}`}
-      description="The robot's point cloud (.pcd) and its pose graph (.json), as the mapping run saved them."
+      description={
+        mode === "robot"
+          ? "A robot's changed pose graph (.json) for the current map. Its changes are reviewed onto the draft, not imported."
+          : "The robot's point cloud (.pcd) and its pose graph (.json), as the mapping run saved them."
+      }
       dismissible={!busy}
       footer={footer}
     >
       <div className="flex flex-col gap-4">
-        <Field
-          label="Point cloud"
-          help="PCD v0.7, binary, x y z"
-          {...(fileError?.file === "pcd" ? { error: fileError.message } : {})}
-        >
-          <FileInput
-            value={pcd}
-            onValueChange={setPcd}
-            accept=".pcd"
-            chooseLabel="Choose point cloud"
-          />
-        </Field>
+        {current === null ? null : (
+          <div role="group" aria-label="What to bring back" className="flex flex-wrap gap-1">
+            {(
+              [
+                ["files", "Point cloud and graph"],
+                ["robot", "Robot graph only"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={mode === id}
+                disabled={busy}
+                onClick={() => {
+                  setMode(id);
+                  setStage({ kind: "choosing" });
+                }}
+                className={
+                  mode === id
+                    ? "h-control-sm rounded-md border border-hf-control bg-hf-accent-soft px-3 text-small font-semibold text-hf-primary"
+                    : "h-control-sm rounded-md border border-hf-control bg-hf-raised px-3 text-small text-hf-primary"
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === "robot" && switched ? (
+          <Notice tone="info" title="This point cloud is the current map's">
+            A robot's changed graph is reviewed onto the draft. Choose the robot it came from.
+          </Notice>
+        ) : null}
+        {mode === "robot" ? (
+          <Field label="Robot">
+            <Select
+              options={(robots.data?.items ?? []).map((r) => ({ value: r.id, label: r.name }))}
+              value={robotId}
+              onValueChange={setRobotId}
+              placeholder="Choose the robot"
+            />
+          </Field>
+        ) : null}
+        {mode === "robot" && baseRequired ? (
+          <>
+            <Field label="Copied from version">
+              <Select
+                options={versions.map((n) => ({ value: String(n), label: `Version ${n}` }))}
+                value={baseVersion === null ? null : String(baseVersion)}
+                onValueChange={(v) => setBaseVersion(Number(v))}
+              />
+            </Field>
+            <Notice tone="info" title="The file has no platform stamp">
+              The robot was never given a version from the platform. Choose the version it was
+              copied from. Nodes added after that version appear as deleted by the robot.
+            </Notice>
+          </>
+        ) : null}
+        {mode === "robot" ? null : (
+          <Field
+            label="Point cloud"
+            help="PCD v0.7, binary, x y z"
+            {...(fileError?.file === "pcd" ? { error: fileError.message } : {})}
+          >
+            <FileInput
+              value={pcd}
+              onValueChange={setPcd}
+              accept=".pcd"
+              chooseLabel="Choose point cloud"
+            />
+          </Field>
+        )}
         <Field
           label="Pose graph"
           help="The robot's graph file, at most 4 MiB"
@@ -312,6 +467,12 @@ function StageView({ stage }: { stage: Stage }) {
           value={Math.round(stage.share * 100)}
           max={100}
         />
+      );
+    case "reviewing":
+      return (
+        <p role="status" className="text-body text-hf-secondary">
+          Checking the robot's graph file…
+        </p>
       );
     case "verifying":
       return (

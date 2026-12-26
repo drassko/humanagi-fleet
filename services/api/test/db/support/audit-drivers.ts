@@ -531,7 +531,77 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-15a P5: robot reviews of a file the robot was given (stamped with its version).
+  "POST /v1/sites/:siteId/robot-reviews": async (h) => {
+    const { siteId, payload, headers } = await givenFile(h);
+    return expectStatus(
+      h,
+      { method: "POST", url: `/v1/sites/${siteId}/robot-reviews`, headers, payload },
+      201,
+    );
+  },
+  "POST /v1/sites/:siteId/robot-reviews/:reviewId/accept": async (h) => {
+    const { siteId, reviewId, headers } = await createdReview(h);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${siteId}/robot-reviews/${reviewId}/accept`,
+        headers,
+        payload: { draftRevision: null, accept: [], choices: {} },
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/robot-reviews/:reviewId/dismiss": async (h) => {
+    const { siteId, reviewId, headers } = await createdReview(h);
+    return expectStatus(
+      h,
+      { method: "POST", url: `/v1/sites/${siteId}/robot-reviews/${reviewId}/dismiss`, headers },
+      200,
+    );
+  },
 };
+
+/** F-15a P5: a published site, a robot given its current version, and that file as a review body. */
+async function givenFile(h: DriverHarness): Promise<{
+  siteId: string;
+  headers: Record<string, string>;
+  payload: { robotId: string; graph: { fileName: string; fileBase64: string } };
+}> {
+  const { siteId, number, robotId } = await h.seedPublishedMapSite();
+  const headers = await h.headers(h.seed.persons.p1);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${siteId}/map-versions/${number}/handovers`,
+    headers: { ...headers, "sec-fetch-site": "same-origin" },
+    payload: { robotId },
+  });
+  if (res.statusCode !== 200) throw new Error(`handover answered ${res.statusCode}`);
+  return {
+    siteId,
+    headers,
+    payload: {
+      robotId,
+      graph: { fileName: "robot.json", fileBase64: res.rawPayload.toString("base64") },
+    },
+  };
+}
+
+/** F-15a P5: a proposed review of a file the robot was given. */
+async function createdReview(
+  h: DriverHarness,
+): Promise<{ siteId: string; reviewId: string; headers: Record<string, string> }> {
+  const { siteId, headers, payload } = await givenFile(h);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${siteId}/robot-reviews`,
+    headers: { ...headers, "sec-fetch-site": "same-origin" },
+    payload,
+  });
+  if (res.statusCode !== 201) throw new Error(`review answered ${res.statusCode}: ${res.body}`);
+  return { siteId, headers, reviewId: res.json<{ id: string }>().id };
+}
 
 /** F-15a: the site's current Map, read through the maps list. */
 async function currentMapOf(h: DriverHarness, site: string): Promise<string> {

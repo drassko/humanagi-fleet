@@ -234,9 +234,79 @@ export function editorRefusalText(err: unknown): string {
       return "The ground index isn't ready yet, so nodes placed here can't be checked. Try again in a few minutes.";
     case "handover-refused":
       return detail ?? "The map wasn't given to the robot.";
+    case "review-outdated":
+      return "The draft changed since this review was read. The list is updated; check it again.";
+    case "review-refused": {
+      const reason = (err as { reasons?: { detail: string }[] } | null)?.reasons?.[0]?.detail;
+      return reason ?? detail ?? "The robot's file can't be reviewed.";
+    }
     case "forbidden":
       return detail ?? "You can't do that here.";
     default:
       return detail ?? "The map editor couldn't do that. Try again.";
   }
 }
+
+/** A robot review (design Technical Plan §10), compared with its base and the live draft. */
+export interface ReviewView {
+  id: string;
+  robotId: string;
+  baseVersion: number;
+  baseSource: "stamp" | "handover" | "chosen";
+  baseNote: string | null;
+  draftRevision: number | null;
+  changes: Change[];
+  conflicts: {
+    key: string;
+    base: unknown;
+    robot: unknown;
+    draft: unknown;
+    reason: "both_changed" | "deleted_but_connected";
+  }[];
+  collisions: { draftOnly: number[]; published: number[] };
+  outsideWindow: number[];
+  noChange: boolean;
+  state: "proposed" | "accepted" | "dismissed" | "superseded" | "expired";
+}
+
+/** The review routes (plan item 41); refusals keep their reasons (`review-refused`). */
+export const reviewApi = {
+  create: (
+    siteId: string,
+    robotId: string,
+    graph: { fileName: string; fileBase64: string },
+    baseVersion?: number,
+  ) =>
+    callWithReasons<{ id: string }>(`${base(siteId)}/robot-reviews`, {
+      method: "POST",
+      body: JSON.stringify({
+        robotId,
+        graph,
+        ...(baseVersion === undefined ? {} : { baseVersion }),
+      }),
+    }),
+  get: (siteId: string, reviewId: string) =>
+    call<ReviewView>(`${base(siteId)}/robot-reviews/${reviewId}`),
+  accept: (
+    siteId: string,
+    reviewId: string,
+    body: {
+      draftRevision: number | null;
+      accept: string[];
+      choices: Record<string, "robot" | "draft">;
+    },
+  ) =>
+    callWithReasons<{ draftRevision: number; renumbered: Record<string, number> }>(
+      `${base(siteId)}/robot-reviews/${reviewId}/accept`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  dismiss: (siteId: string, reviewId: string) =>
+    call<{ state: "dismissed"; noChange: boolean }>(
+      `${base(siteId)}/robot-reviews/${reviewId}/dismiss`,
+      { method: "POST" },
+    ),
+};
+
+/** The canvas outline key of a change key: an edge's settings outline the edge. */
+export const outlineKey = (key: string): string =>
+  key.startsWith("settings:") ? `edge:${key.slice("settings:".length)}` : key;
