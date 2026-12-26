@@ -1,0 +1,35 @@
+{
+  "synthetic": "Synthetic editor layers (CLAUDE.md §5.2, fixture policy; F-15a plan item 19): made-up zones, docks and notes drawn on the real reduced graph of site A (packages/shared/fixtures/maps/site-a). Only the graph is real; nothing here describes the real site.",
+  "graph": "packages/shared/fixtures/maps/site-a/graph.json",
+  "docks": [3],
+  "zones": [
+    {
+      "id": "7a2b3c4d-5e6f-4a70-8b81-1c2d3e4f5a61",
+      "kind": "speed",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [6.5, 5.0],
+            [9.5, 5.0],
+            [9.5, 8.0],
+            [6.5, 8.0],
+            [6.5, 5.0]
+          ]
+        ]
+      },
+      "speedLimitMps": 0.4,
+      "zMin": -1.0,
+      "zMax": 1.0,
+      "name": "Loading bay"
+    }
+  ],
+  "notes": [
+    {
+      "id": "7a2b3c4d-5e6f-4a70-8b81-1c2d3e4f5a71",
+      "x": 7.0,
+      "y": 2.0,
+      "text": "Forklift route crosses here"
+    }
+  ]
+}

@@ -17,6 +17,7 @@
     "./files": "./src/files.ts",
     "./maps": "./src/maps/index.ts",
     "./maps/constants": "./src/maps/constants.ts",
+    "./maps/editor": "./src/maps/editor/index.ts",
     "./maps/pcd-header": "./src/maps/pcd-header.ts",
     "./maps/path": "./src/maps/path.ts",
     "./maps/map-rule": "./src/maps/map-rule.ts",
@@ -31,7 +32,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "gen:queues": "UPDATE_GENERATED=1 vitest run src/jobs/queues.test.ts"
+    "gen:queues": "UPDATE_GENERATED=1 vitest run src/jobs/queues.test.ts",
+    "gen:validators": "UPDATE_GENERATED=1 vitest run src/maps/editor/validators.test.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -39,6 +41,9 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@turf/boolean-intersects": "catalog:",
+    "@turf/boolean-point-in-polygon": "catalog:",
+    "@turf/kinks": "catalog:",
     "ajv": "catalog:",
     "pino": "catalog:",
     "typebox": "catalog:"

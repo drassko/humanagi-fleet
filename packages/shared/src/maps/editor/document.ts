@@ -1,0 +1,487 @@
+/**
+ * The draft document (F-15a design §3, plan item 11): one model for the
+ * editor, the api, the publish commit and the tests. Browser-safe: it imports
+ * only `../constants.ts`, never the ajv-loading `../index.ts`; its validator
+ * is generated ahead of time (`validators.gen.ts`, `gen:validators`).
+ */
+import type { ExtraKeys, RouteRows } from "../constants.js";
+
+export type ZSource = "robot" | "ground_index";
+export type Direction = "both" | "a_to_b" | "b_to_a";
+export type ZoneKind = "wall" | "no_go" | "speed";
+
+export interface DocNode {
+  id: number;
+  name: string | null;
+  /** Map frame, metres; z is the robot's own height above the ground (as it records it). */
+  x: number;
+  y: number;
+  z: number;
+  zSource: ZSource;
+  qW: number;
+  qX: number;
+  qY: number;
+  qZ: number;
+  /** An extra dock (F15a-D19); node 0 is always the recovery home and needs no flag. */
+  dock: boolean;
+}
+
+/** An undirected edge, `a < b`; `direction` and `costFactor` are planning-only (F15a-D4). */
+export interface DocEdge {
+  a: number;
+  b: number;
+  /** The authored speed, m/s; null for the robot's default. */
+  speed: number | null;
+  blind: boolean;
+  direction: Direction;
+  costFactor: number | null;
+}
+
+export interface LineString {
+  type: "LineString";
+  coordinates: [number, number][];
+}
+export interface Polygon {
+  type: "Polygon";
+  /** One outer ring, closed (first point repeated last). */
+  coordinates: [number, number][][];
+}
+
+export interface DocZone {
+  /** Stable across versions (F15a-D3). */
+  id: string;
+  kind: ZoneKind;
+  /** A LineString for a wall, a Polygon otherwise; map frame, metres. */
+  geometry: LineString | Polygon;
+  /** Speed zones only, m/s. */
+  speedLimitMps: number | null;
+  /** The optional height band; null means all heights (F15a-D17). */
+  zMin: number | null;
+  zMax: number | null;
+  name: string | null;
+}
+
+export interface DocNote {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+}
+
+export interface DocHeader {
+  mapId: string | null;
+  mapName: string | null;
+  graphId: string | null;
+  graphName: string | null;
+}
+
+export interface MapDocument {
+  nodes: DocNode[];
+  edges: DocEdge[];
+  zones: DocZone[];
+  notes: DocNote[];
+  settings: { assumedRobotSpeedMps: number };
+  /** The robot file's unknown top-level keys, in order (F15a-D18). */
+  extraKeys: ExtraKeys;
+  header: DocHeader;
+}
+
+/** The version read a draft opens from (`GET …/map-versions/{n}/graph`, plan item 6). */
+export interface VersionGraphInput {
+  nodes: {
+    id: number;
+    name: string | null;
+    x: number;
+    y: number;
+    z: number;
+    qw: number;
+    qx: number;
+    qy: number;
+    qz: number;
+    dock: boolean;
+    zSource: ZSource;
+  }[];
+  edges: {
+    a: number;
+    b: number;
+    blind: boolean;
+    speed: number | null;
+    direction: Direction;
+    costFactor: number | null;
+  }[];
+  settings: { assumedRobotSpeedMps: number };
+  header: DocHeader;
+  extraKeys: ExtraKeys | null;
+}
+
+/** A version's zones and notes, as `GET …/zones` and `…/notes` return them. */
+export interface VersionLayersInput {
+  zones: DocZone[];
+  notes: DocNote[];
+}
+
+export const DEFAULT_SETTINGS = { assumedRobotSpeedMps: 0.5 } as const;
+
+const byId = <T extends { id: number }>(a: T, b: T) => a.id - b.id;
+const byEdge = (e: DocEdge, f: DocEdge) => e.a - f.a || e.b - f.b;
+
+/** A document from a stored version (plan item 11). Refuses a version without its stored keys. */
+export function fromVersion(graph: VersionGraphInput, layers: VersionLayersInput): MapDocument {
+  if (graph.extraKeys === null) {
+    throw new Error("the version's unknown keys aren't stored yet (draft-not-ready)");
+  }
+  return {
+    nodes: graph.nodes
+      .map((n) => ({
+        id: n.id,
+        name: n.name,
+        x: n.x,
+        y: n.y,
+        z: n.z,
+        zSource: n.zSource,
+        qW: n.qw,
+        qX: n.qx,
+        qY: n.qy,
+        qZ: n.qz,
+        dock: n.dock,
+      }))
+      .sort(byId),
+    edges: graph.edges
+      .map((e) => ({
+        a: e.a,
+        b: e.b,
+        speed: e.speed,
+        blind: e.blind,
+        direction: e.direction,
+        costFactor: e.costFactor,
+      }))
+      .sort(byEdge),
+    zones: layers.zones.map((z) => ({ ...z })),
+    notes: layers.notes.map((n) => ({ ...n })),
+    settings: { ...graph.settings },
+    extraKeys: graph.extraKeys.map(([k, v]) => [k, v]),
+    header: { ...graph.header },
+  };
+}
+
+/**
+ * A document from a robot's parsed graph file (its route rows, header and
+ * unknown keys), for comparing a robot review (plan item 17). Every node is
+ * the robot's own (`zSource: robot`); no docks, zones or notes.
+ */
+export function fromRouteRows(
+  rows: RouteRows,
+  header: DocHeader,
+  extraKeys: ExtraKeys,
+  settings: { assumedRobotSpeedMps: number } = DEFAULT_SETTINGS,
+): MapDocument {
+  return {
+    nodes: rows.nodes
+      .map((n) => ({
+        id: n.node_id,
+        name: n.name,
+        x: n.x,
+        y: n.y,
+        z: n.z,
+        zSource: "robot" as const,
+        qW: n.q_w,
+        qX: n.q_x,
+        qY: n.q_y,
+        qZ: n.q_z,
+        dock: false,
+      }))
+      .sort(byId),
+    edges: rows.edges
+      .map((e) => ({
+        a: e.node_a,
+        b: e.node_b,
+        speed: e.speed,
+        blind: e.blind,
+        direction: "both" as const,
+        costFactor: null,
+      }))
+      .sort(byEdge),
+    zones: [],
+    notes: [],
+    settings: { ...settings },
+    extraKeys: extraKeys.map(([k, v]) => [k, v]),
+    header: { ...header },
+  };
+}
+
+/** The publish's `rows` (design Technical Plan §8 step 4), read by `app.map_publish_commit`. */
+export interface PublishRows {
+  nodes: {
+    node_id: number;
+    name: string | null;
+    x: number;
+    y: number;
+    z: number;
+    q_w: number;
+    q_x: number;
+    q_y: number;
+    q_z: number;
+    neighbors: number[];
+    dock: boolean;
+    z_source: ZSource;
+  }[];
+  edges: {
+    node_a: number;
+    node_b: number;
+    length_m: number;
+    blind: boolean;
+    speed: number | null;
+    direction: Direction;
+    cost_factor: number | null;
+  }[];
+  zones: {
+    zone_id: string;
+    kind: ZoneKind;
+    geometry: LineString | Polygon;
+    speed_limit_mps: number | null;
+    z_min: number | null;
+    z_max: number | null;
+    name: string | null;
+  }[];
+  notes: { note_id: string; x: number; y: number; text: string }[];
+  header: {
+    map_id: string | null;
+    map_name: string | null;
+    graph_id: string | null;
+    graph_name: string | null;
+  };
+  settings: { assumed_robot_speed_mps: number };
+  extra_keys: ExtraKeys;
+  /** The compiled list (compile.ts), as the generated file carries it. */
+  edge_settings: { nodes: [number, number]; blind?: true; speed?: number }[];
+}
+
+const flip = (d: Direction): Direction =>
+  d === "a_to_b" ? "b_to_a" : d === "b_to_a" ? "a_to_b" : d;
+
+/** Each node's neighbours: every node it shares an edge with, whatever the direction, sorted. */
+export function neighboursOf(doc: Pick<MapDocument, "nodes" | "edges">): Map<number, number[]> {
+  const out = new Map<number, number[]>(doc.nodes.map((n) => [n.id, []]));
+  for (const e of doc.edges) {
+    out.get(e.a)?.push(e.b);
+    out.get(e.b)?.push(e.a);
+  }
+  for (const list of out.values()) list.sort((p, q) => p - q);
+  return out;
+}
+
+/**
+ * The publish's rows from a document (plan item 11): neighbours computed from
+ * the edges, each edge's length the 3D distance (as the parser computes it),
+ * `node_a < node_b` (an edge stored the other way round swaps its direction).
+ */
+export function toRows(
+  doc: MapDocument,
+  edgeSettings: PublishRows["edge_settings"] = [],
+): PublishRows {
+  const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+  const neighbours = neighboursOf(doc);
+  return {
+    nodes: [...doc.nodes].sort(byId).map((n) => ({
+      node_id: n.id,
+      name: n.name,
+      x: n.x,
+      y: n.y,
+      z: n.z,
+      q_w: n.qW,
+      q_x: n.qX,
+      q_y: n.qY,
+      q_z: n.qZ,
+      neighbors: neighbours.get(n.id) ?? [],
+      dock: n.dock,
+      z_source: n.zSource,
+    })),
+    edges: doc.edges
+      .map((e) => {
+        const swap = e.a > e.b;
+        const a = nodes.get(e.a);
+        const b = nodes.get(e.b);
+        if (a === undefined || b === undefined) {
+          throw new Error(`edge ${e.a}-${e.b} names a node that isn't in the document`);
+        }
+        return {
+          node_a: swap ? e.b : e.a,
+          node_b: swap ? e.a : e.b,
+          length_m: Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z),
+          blind: e.blind,
+          speed: e.speed,
+          direction: swap ? flip(e.direction) : e.direction,
+          cost_factor: e.costFactor,
+        };
+      })
+      .sort((e, f) => e.node_a - f.node_a || e.node_b - f.node_b),
+    zones: doc.zones.map((z) => ({
+      zone_id: z.id,
+      kind: z.kind,
+      geometry: z.geometry,
+      speed_limit_mps: z.speedLimitMps,
+      z_min: z.zMin,
+      z_max: z.zMax,
+      name: z.name,
+    })),
+    notes: doc.notes.map((n) => ({ note_id: n.id, x: n.x, y: n.y, text: n.text })),
+    header: {
+      map_id: doc.header.mapId,
+      map_name: doc.header.mapName,
+      graph_id: doc.header.graphId,
+      graph_name: doc.header.graphName,
+    },
+    settings: { assumed_robot_speed_mps: doc.settings.assumedRobotSpeedMps },
+    extra_keys: doc.extraKeys,
+    edge_settings: edgeSettings,
+  };
+}
+
+/** The document's JSON Schema (plan item 11); `validators.gen.ts` is generated from it. */
+export const documentSchema = {
+  $id: "https://humanagi.dev/schemas/map-document.json",
+  type: "object",
+  additionalProperties: false,
+  required: ["nodes", "edges", "zones", "notes", "settings", "extraKeys", "header"],
+  properties: {
+    nodes: {
+      type: "array",
+      maxItems: 10_000,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "name", "x", "y", "z", "zSource", "qW", "qX", "qY", "qZ", "dock"],
+        properties: {
+          id: { type: "integer", minimum: 0, maximum: 2_147_483_647 },
+          name: { type: ["string", "null"], maxLength: 200 },
+          x: { type: "number" },
+          y: { type: "number" },
+          z: { type: "number" },
+          zSource: { enum: ["robot", "ground_index"] },
+          qW: { type: "number" },
+          qX: { type: "number" },
+          qY: { type: "number" },
+          qZ: { type: "number" },
+          dock: { type: "boolean" },
+        },
+      },
+    },
+    edges: {
+      type: "array",
+      maxItems: 50_000,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["a", "b", "speed", "blind", "direction", "costFactor"],
+        properties: {
+          a: { type: "integer", minimum: 0 },
+          b: { type: "integer", minimum: 0 },
+          speed: { type: ["number", "null"], minimum: 0.1, maximum: 1.0 },
+          blind: { type: "boolean" },
+          direction: { enum: ["both", "a_to_b", "b_to_a"] },
+          costFactor: { type: ["number", "null"], minimum: 1 },
+        },
+      },
+    },
+    zones: {
+      type: "array",
+      maxItems: 2_000,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "kind", "geometry", "speedLimitMps", "zMin", "zMax", "name"],
+        properties: {
+          id: {
+            type: "string",
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          },
+          kind: { enum: ["wall", "no_go", "speed"] },
+          geometry: {
+            oneOf: [
+              {
+                type: "object",
+                additionalProperties: false,
+                required: ["type", "coordinates"],
+                properties: {
+                  type: { const: "LineString" },
+                  coordinates: {
+                    type: "array",
+                    minItems: 2,
+                    maxItems: 1_000,
+                    items: { $ref: "#/$defs/point" },
+                  },
+                },
+              },
+              {
+                type: "object",
+                additionalProperties: false,
+                required: ["type", "coordinates"],
+                properties: {
+                  type: { const: "Polygon" },
+                  coordinates: {
+                    type: "array",
+                    minItems: 1,
+                    maxItems: 1,
+                    items: {
+                      type: "array",
+                      minItems: 4,
+                      maxItems: 1_000,
+                      items: { $ref: "#/$defs/point" },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+          speedLimitMps: { type: ["number", "null"], exclusiveMinimum: 0, maximum: 10 },
+          zMin: { type: ["number", "null"] },
+          zMax: { type: ["number", "null"] },
+          name: { type: ["string", "null"], maxLength: 200 },
+        },
+      },
+    },
+    notes: {
+      type: "array",
+      maxItems: 2_000,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "x", "y", "text"],
+        properties: {
+          id: {
+            type: "string",
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          },
+          x: { type: "number" },
+          y: { type: "number" },
+          text: { type: "string", minLength: 1, maxLength: 2_000 },
+        },
+      },
+    },
+    settings: {
+      type: "object",
+      additionalProperties: false,
+      required: ["assumedRobotSpeedMps"],
+      properties: { assumedRobotSpeedMps: { type: "number", minimum: 0.1, maximum: 1.0 } },
+    },
+    extraKeys: {
+      type: "array",
+      maxItems: 100,
+      items: { type: "array", minItems: 2, maxItems: 2, prefixItems: [{ type: "string" }, true] },
+    },
+    header: {
+      type: "object",
+      additionalProperties: false,
+      required: ["mapId", "mapName", "graphId", "graphName"],
+      properties: {
+        mapId: { type: ["string", "null"] },
+        mapName: { type: ["string", "null"], maxLength: 200 },
+        graphId: { type: ["string", "null"] },
+        graphName: { type: ["string", "null"], maxLength: 200 },
+      },
+    },
+  },
+  $defs: {
+    point: { type: "array", minItems: 2, maxItems: 2, items: { type: "number" } },
+  },
+} as const;

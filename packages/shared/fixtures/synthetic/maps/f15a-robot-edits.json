@@ -1,0 +1,15 @@
+{
+  "synthetic": "Synthetic robot changes (CLAUDE.md §5.2, fixture policy; F-15a plan item 19): made-up edits two robots make to the real reduced graph of site C after one export, applied during tests. Speeds stay within the robot's 0.1–1.0 m/s.",
+  "graph": "packages/shared/fixtures/maps/site-c/graph.json",
+  "robots": {
+    "q03": [
+      { "op": "capture_node", "id": 1000, "x": 6.4, "y": -6.2, "z": -0.15, "connect": [2, 3] },
+      { "op": "set_edge", "a": 2, "b": 3, "speed": 0.6 },
+      { "op": "add_edge", "a": 1, "b": 3 }
+    ],
+    "q04": [
+      { "op": "capture_node", "id": 2000, "x": 10.5, "y": -6.0, "z": -0.2, "connect": [4] },
+      { "op": "delete_edge", "a": 4, "b": 16 }
+    ]
+  }
+}

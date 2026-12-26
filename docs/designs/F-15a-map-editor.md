@@ -587,14 +587,12 @@ Run in the api at publish, in the shared module, after validation:
 
 ### 7. The generated graph file (F15a-D8, D10, D18)
 
-*   **Keys, in order:**
-    *   the known keys in this order: `map_id`, `map_name`, `graph_id`,
-        `graph_name`, `next_node_id`, `graph`, `edge_settings` (to be confirmed
-        against `slam_pose.cpp` when it is copied in P6; the generator test
-        asserts this order);
-    *   then `extra_keys` in their stored order;
-    *   then `"humanagi": { "map_id", "version_id" }`. `humanagi` is a known
-        key to the parser, so a returned stamp never lands in `extra_keys`.
+*   **Keys:** sorted at every level, as the robot's own `slam_pose.cpp` writes
+    them (nlohmann::json's `dump(4)` keeps object keys sorted; build note P2).
+    The file holds the known keys, the stored `extra_keys`, and
+    `"humanagi": { "map_id", "version_id" }`. `humanagi` is a known key to the
+    parser, so a returned stamp never lands in `extra_keys`. Key order carries
+    no meaning to any reader; the unknown keys' stored order is kept as data.
 *   **`next_node_id`.** Each publish reserves one unused window when it is
     requested, in the same transaction that parks the bytes: the stored version
     file's `next_node_id` is the counter at that moment, and the counter moves
@@ -1623,7 +1621,8 @@ Gate: `pnpm --filter @humanagi/shared test`,
 *   **Proposed Changes:** export `./maps/editor` →
     `./src/maps/editor/index.ts`; dependencies `@turf/boolean-intersects`,
     `@turf/boolean-point-in-polygon`, `@turf/kinks`,
-    `@turf/point-to-line-distance`, pinned in the catalog; a `gen:validators`
+    pinned in the catalog (build note P2: `@turf/point-to-line-distance` is
+    left out); a `gen:validators`
     script (ajv standalone code generation with `code: { source: true,
     esm: true }` into `src/maps/editor/validators.gen.ts`, so the module is
     ESM and imports no ajv at run time).
@@ -1696,8 +1695,8 @@ Gate: `pnpm --filter @humanagi/shared test`,
 
 *   **Type / Scope:** TypeScript.
 *   **Proposed Changes:** `generateGraphFile(document, { versionId, mapId,
-    nextNodeId, edgeSettings })` writes the key order of Technical Plan §7 with
-    4-space indentation; a header field that is null and an empty
+    nextNodeId, edgeSettings })` writes the keys sorted at every level
+    (Technical Plan §7) with 4-space indentation; a header field that is null and an empty
     `edge_settings` list are left out of the file (Technical Plan §7);
     `canonicalHash(bytes)` = SHA-256 of `canonicalJson`
     (`packages/shared/src/canonical-json.ts`) of the parsed file with
@@ -2189,10 +2188,9 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
     `75c45ca`; `docs/inputs/edge-navigation/SOURCE.md` (a row per file; a note
     that `NAV_CONTRACT_ANSWERS.md:247` says unknown keys are destroyed, while
     the copied writers keep them).
-*   **Proposed Changes:** confirm item 16's key order against
-    `slam_pose.cpp`, and that `graph_identity.hpp` accepts a file without the
-    null identity keys item 16 leaves out; correct item 16 if either
-    differs.
+*   **Proposed Changes:** none beyond the copies: item 16's key order and
+    `graph_identity.hpp`'s handling of absent identity keys were checked
+    against a clone at `75c45ca` during P2 (build note P2).
 *   **Why:** F15a-D21.
 
 #### 48. `docs/designs/F-15a-map-editor.md`, `docs/designs/README.md` (Modify)
@@ -2236,6 +2234,38 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
     *   **The extra keys travel as `[key, value]` pairs**, because a jsonb
         object doesn't keep key order; the OpenAPI schema describes each pair
         as a two-item array (a tuple's `items` list breaks oasdiff's parser).
+
+*   **P2 (2026-12-26).**
+    *   **Key order.** The robot source, cloned at `75c45ca` early for this
+        check, shows `slam_pose.cpp` writing the graph file with
+        nlohmann::json's `dump(4)`, which keeps object keys sorted at every
+        level (the fixtures' nodes show it: `id`, `name`, `neighbors`, `pose`,
+        and `q_w` … `z` inside `pose`). The robot's web app (`app.py`) keeps
+        insertion order instead. The generator now sorts keys at every level,
+        matching the robot's own writer; §7 and item 16 are corrected. Key
+        order means nothing to either reader.
+    *   **Absent identity keys.** `graph_identity.hpp` reads each identity key
+        only when present and writes only known values ("an empty string or a
+        negative `next_node_id` is not emitted"), so leaving null keys out
+        matches the robot.
+    *   **Turf.** `@turf/point-to-line-distance` is geodesic (longitude and
+        latitude), wrong for map-frame metres; it is left out. The corridor's
+        distance is computed in `geometry.ts`, as item 14 planned. The other
+        three modules are planar.
+    *   **The standalone validator.** ajv's ESM output still `require()`s its
+        string-length helper; the generator inlines it, and the test fails if
+        any `require(` remains. Prettier and ESLint ignore `**/*.gen.ts`.
+    *   **Rule names** (finding identities are the rule plus one element):
+        `edge_crosses_wall`, `edge_crosses_no_go`, `node_in_no_go`,
+        `speed_limit_too_low`, `zone_self_intersects`, `node_zero_missing`,
+        `island`, `duplicate_name`, `corridor_touches_no_go`,
+        `blind_edge_in_zone`; the publish job adds `no_ground` and the grid
+        warnings.
+    *   **`canonicalHash` is async** (Web Crypto's `subtle.digest`), so the
+        module needs no Node built-in and no hashing dependency.
+    *   **Test support.** `editor/test-support.ts` loads the real graphs and
+        the synthetic layers for the tests; it reads files and is never
+        imported by the module.
 
 ### Verification Plan
 
