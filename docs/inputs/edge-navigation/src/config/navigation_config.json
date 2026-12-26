@@ -1,0 +1,165 @@
+{
+  "// NAVIGATION TIMEOUTS": "Duration limits for navigation operations",
+  "navigation_timeout_sec": 30,
+  "mission_node_timeout_sec": 180,
+
+  "// NAVIGATION SPEED": "Edge speed in m/s for SLAM 1102 (navigate to pose). PC2 default 0.4, cap 2.5",
+  "default_navigation_speed": 0.5,
+  "// NAVIGATION GAIT": "A2-W SwitchGait: 0 default walk, 1 run, 2 climb. Only 0 works with SLAM navigation; switchGait is a no-op on the A2-W",
+  "default_navigation_gait": 0,
+  "// NAVIGATION MODE": "A2-W 1102 modes: 0 bypass, 1 stop at obstacle, 3 avoidance off, 4 grid map (unusable: no DWA config on PC2); others fail with 216",
+  "default_navigation_mode": 1,
+
+  "// POSITION TOLERANCES": "Distance thresholds in meters",
+  "position_tolerance_meters": 0.3,
+  "node_arrival_tolerance_meters": 0.7,
+
+  "// FILE PATHS": "Default paths for maps, graphs, and missions",
+  "default_map_path": "/home/unitree/maps/default.pcd",
+  "default_graph_path": "/home/unitree/maps/poses.json",
+  "default_mission_path": "/home/unitree/missions/inspection_mission.json",
+
+  "// RETRY POLICIES": "Error recovery and retry configuration",
+  "max_navigation_retries": 3,
+  "max_sensor_retries": 3,
+  "retry_backoff_base_sec": 1,
+  "// SPORT RETRY BACKOFF": "Base delay for the exponential backoff on sport-service commands (StandUp/StandDown/etc). Doubles per attempt: 2s, 4s, 8s. Retuned on the A2-W robot.",
+  "robot_command_retry_base_delay_ms": 2000,
+
+  "// SENSOR LIMITS": "Gimbal angle limits in degrees",
+  "gimbal_pan_min_deg": -60.0,
+  "gimbal_pan_max_deg": 60.0,
+  "gimbal_tilt_min_deg": -60.0,
+  "gimbal_tilt_max_deg": 60.0,
+  "// GIMBAL VERIFICATION": "Post-move position readback. The PTU move is open loop (it sleeps for an estimated travel time and returns), so a mechanically stuck gimbal that ACKs its command would otherwise report success. Divergence beyond the tolerance is logged as a warning only - it never fails the measurement.",
+  "gimbal_verify_enabled": true,
+  "gimbal_position_tolerance_deg": 1.5,
+  "gimbal_verify_timeout_ms": 2000,
+
+  "// PTU DRIVER": "Hardware connection parameters for IQR PTU-2 gimbal",
+  "ptu_serial_port": "/dev/pan_tilt",
+  "ptu_baudrate": 115200,
+  "ptu_slave_id": 1,
+  "ptu_timeout_sec": 1.0,
+  "ptu_default_speed": 15,
+
+  "// REALSENSE": "RealSense camera capture via Docker container",
+  "realsense_capture_script": "/home/unitree/edge/etc/realsense_capture.sh",
+
+  "// THERMAL CAMERA": "Optris thermal camera (libirimager) config XML; selects calibrated range, formats/cali paths. thermal_config_xml is the boot default range (150-900).",
+  "thermal_config_xml": "/home/unitree/edge/etc/thermal_150-900.xml",
+  "thermal_warmup_frames": 500,
+  "// THERMAL RADIOMETRY": "Defaults for the per-capture radiation parameters. A mission measurement may override any of them (emissivity / transmissivity / reflected_temp_C); an omitted field resets to the value here, it never inherits the previous capture. Cement kiln shell is ~0.90-0.95. thermal_reflected_temp_c null => the camera measures its own ambient.",
+  "thermal_emissivity": 0.95,
+  "thermal_transmissivity": 1.0,
+  "thermal_reflected_temp_c": null,
+  "// THERMAL RANGES": "Mission-level range enum -> calibration XML. Missions set thermal_range to one of these keys; unknown/missing falls back to the boot range above. thermal_switch_warmup_frames is shorter than thermal_warmup_frames since a switch runs on an already-settled camera.",
+  "thermal_ranges": {
+    "M20-100": "/home/unitree/edge/etc/thermal_M20-100.xml",
+    "0-250": "/home/unitree/edge/etc/thermal_0-250.xml",
+    "150-900": "/home/unitree/edge/etc/thermal_150-900.xml"
+  },
+  "thermal_switch_warmup_frames": 150,
+  "// THERMAL BURST": "Defaults for burst capture. A mission measurement sets frames > 1 to shoot that many separate frames at one waypoint, spaced by interval_ms; each frame is a normal .tiff + .meta.json pair tagged with a shared burst_id and ingest reassembles them. A single frame only sees one sector of a rotating kiln shell, so the 6000 ms default walks the burst around the circumference (a kiln turns slowly - pick an interval that is NOT a divisor of the revolution period, or every frame lands on the same sector). thermal_burst_default_interval_ms is used when frames > 1 with no interval_ms, and is served to the web mission builder so its pre-fill cannot drift from this value. thermal_burst_max_frames caps how long one measure step can hold the robot at a waypoint; over-large values are clamped with a warning, never rejected.",
+  "thermal_burst_default_interval_ms": 6000,
+  "thermal_burst_max_frames": 20,
+
+  "// PERFORMANCE": "Parallel execution and threading",
+  "enable_parallel_sensors": false,
+  "max_parallel_sensors": 4,
+
+  "// TESTING": "Test mode configuration",
+  "use_mock_sensors": false,
+
+  "// AUTO-SHUTDOWN": "Thermal management configuration",
+  "auto_shutdown_enabled": true,
+  "auto_shutdown_idle_timeout_sec": 300,
+
+  "// RELOCATION STABILITY": "Post-relocation position stability validation",
+  "relocate_stability_drift_tolerance": 2,
+  "relocate_stability_duration_sec": 10,
+  "// RELOCATION SWEEP": "How many yaw offsets (45 deg apart) to try before giving up. 1 = try only the operator-placed orientation and never rotate. Field data 30 Jul - 18 Aug 2026: all 42 successful relocations converged at angle 1; angles 2-8 were attempted 21 times with zero successes while spinning the robot for ~2 min. Clamped to [1, 8].",
+  "relocate_max_angles": 1,
+
+  "// EDGE COMMS": "Edge communications agent integration",
+  "// robot_id": "The per-robot UUID key was retired in Phase 7; do not re-add it. Sidecars write robot_name below as their robot_id key (Config::getRobotId(), \"unnamed-robot\" if absent). The platform requires the key and replaces the value with its agent's ROBOT_ID (NAV_CONTRACT_ANSWERS E1/E2).",
+  "robot_name": "a2_w_despoinis",
+  "queue_base_dir": "/home/unitree/edge/edge_comms_agent/queue/pending",
+
+  "// SOUND IMAGER": "Acoustic camera — POST to http://{serial_number}.local:{port}/LeakDetection",
+  "sound_imager_serial_number": "285713035",
+  "sound_imager_port": 9017,
+  "sound_imager_username": "admin",
+  "sound_imager_password": "admin",
+  "sound_imager_unit_system": "metric",
+  "sound_imager_gas_cost": 0,
+  "sound_imager_electricity_cost": 0.11,
+  "sound_imager_power_ratio": 6.5,
+  "sound_imager_operating_hours_per_year": 8760,
+  "sound_imager_capture_timeout_sec": 30,
+
+  "luxonis_host": "127.0.0.1",
+  "luxonis_port": 9091,
+  "// LUXONIS TIMEOUT": "Client-side HTTP timeout for the vision stack. Must stay ABOVE the server-side capture_timeout_sec in vision_stack/config_missions/*.json so the client receives the server's own 504 instead of an opaque curl timeout. A cold /inspection/start (GPU probe + YOLO load + OAK firmware upload) was measured at 15-21s.",
+  "luxonis_request_timeout_sec": 45,
+
+  "// RECOVERY POLICIES": "Per-failure-type recovery configuration. Implemented strategies: RETRY_HOP, BACKTRACK_TO_LAST_CONFIRMED, BACKTRACK_TO_START, BACKTRACK_THEN_RETRY, BACKTRACK_THEN_REPATH, BACKTRACK_THEN_RETURN_HOME, REPATH, ABORT. For REPATH/BACKTRACK_THEN_REPATH: max_retries=0 means unlimited (safe - BFS exhausts alternate paths naturally); max_retries=N caps at N repath cycles.",
+  "recovery_policies": {
+    "SLAM_FAILED": {
+      "strategy": "BACKTRACK_THEN_REPATH",
+      "max_retries": 3,
+      "fallback_strategy": "ABORT"
+    },
+    "FALSE_ARRIVAL": {
+      "strategy": "BACKTRACK_THEN_REPATH",
+      "max_retries": 3,
+      "fallback_strategy": "ABORT"
+    },
+    "POSITION_LOST": {
+      "strategy": "RE_RELOCATE",
+      "max_retries": 3,
+      "fallback_strategy": "ABORT"
+    },
+    "SLAM_INTERRUPTED": {
+      "strategy": "ABORT"
+    },
+    "USER_INTERRUPTED": {
+      "strategy": "ABORT"
+    },
+    "// LOCALISATION_LOST": "The localisation monitor (enforce) found SLAM's motion disagreeing with the legs. Every hop is refused until a new relocation, so only ABORT or RE_RELOCATE apply; any other strategy is overridden. RE_RELOCATE (also used for POSITION_LOST) relocates from the leg-odometry estimate and retries the hop, max_retries = 1804 attempts, fallback always ABORT. Enabled 2026-11-25 after the klivanos2 loss; docs/RE_RELOCATE_PLAN.md",
+    "LOCALISATION_LOST": {
+      "strategy": "RE_RELOCATE",
+      "max_retries": 3,
+      "fallback_strategy": "ABORT"
+    }
+  },
+
+  "// LOCALISATION MONITOR": "Compares SLAM motion with leg odometry (rt/dog_odom) over sliding windows, never absolute poses, to catch SLAM losing track while it reports errorCode 0. mode: off | observe (log + CSV only, navigation unaffected) | enforce (a LOST ends the hop with 1203 and the mission in CRITICAL_ERROR, or fails a relocate attempt). WARN and BLIND are only ever logged. Limits from replaying every PC2 log 10-27..11-17; settle LOST 2 m (4 m from 2026-11-25 to 12-03; lowered back after starts placed on the start node relocated 2.85 and 3.98 m wrong on 11-30, so the robot must be placed within about 1 m of its init node); heading_30s LOST 12 deg (15 until 12-03: the 11-30 cooler lost 13.7 deg undetected); see docs/LOCALISATION_MONITOR_PLAN.md. Read at startup: a change needs a navigator restart.",
+  "localisation_monitor": {
+    "mode": "enforce",
+    "settle_s": 3.0,
+    "settle_leg_still_m": 0.05,
+    "settle_leg_still_deg": 1.0,
+    "pose_stale_s": 1.0,
+    "leg_stale_s": 0.2,
+    "csv_dir": "/home/unitree/logs/localisation_monitor",
+    "csv_keep_files": 200,
+    "checks": {
+      "settle":           {"enabled": true,  "warn": {"pos_m": 0.5, "yaw_deg": 5},  "lost": {"pos_m": 2.0, "yaw_deg": 20}},
+      "turn_3s":          {"enabled": true,  "window_s": 3,  "hold_s": 1.0, "warn": 6.0, "lost": 10.0},
+      "forward_speed_1s": {"enabled": true,  "window_s": 1,  "hold_s": 1.5, "warn": 0.4, "lost": 0.6},
+      "distance_3s":      {"enabled": true,  "window_s": 3,  "hold_s": 1.0, "warn": 0.7, "lost": 1.0},
+      "position_30s":     {"enabled": true,  "window_s": 30, "hold_s": 1.0, "warn": 2.0, "lost": 4.0},
+      "heading_30s":      {"enabled": true,  "window_s": 30, "hold_s": 1.0, "warn": 8.0, "lost": 12.0},
+      "height_30s":       {"enabled": false, "window_s": 30, "hold_s": 1.0, "warn": 0.3, "lost": 0.5}
+    }
+  },
+
+  "// BODY TILT": "A measure step's body_tilt entry pitches the robot to aim the Sorama, then waits body_tilt_settle_ms for the body to stop moving before the next entry runs. Cancel and e-stop interrupt the wait.",
+  "body_tilt_settle_ms": 1000,
+
+  "// CUSTOM": "Add custom configuration values here",
+  "custom": {
+    "example_setting": "value"
+  }
+}

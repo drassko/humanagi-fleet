@@ -217,14 +217,14 @@ Depends on: F-03, F-07, F-10. Inputs: 7; 6 (not blocking).
 - JSON Schema for descriptors in `packages/sensor-schema`; upload, validate, version.
 - Sensor kits (sensor units grouped in a sensor platform type's slots) assigned to tenants (super admin, host commands until F-28) and attached to robots (tenant admin, console).
 - Descriptors for the launch sensors (from `docs/inputs/`).
-- The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and the pan-tilt limits; where the aim lives moved to F-15. These missions are usage evidence, not sensor documentation (inputs 6 and 7).
+- The sample missions (`docs/inputs/maps/SOURCE.md`) show the launch sensors as the robots use them: a camera with session actions (start, capture, stop), a pan/tilt gimbal set before a capture, a thermal camera and an acoustic camera. Descriptors must express session actions and the pan-tilt limits; where the aim lives moved to F-15 (now F-15b). These missions are usage evidence, not sensor documentation (inputs 6 and 7).
 - Replaces F-10's empty state for the robot dashboard's sensor platform panel.
 
 ### F-12 Upload and integrity chain — Full — done
 Implements: Inspection missions, upload and data integrity; NFR-07; D-05.
 Depends on: F-06, F-11. Inputs: 6 (partly present: two visual sample images; upload tests use synthetic payloads).
 Design: [`docs/designs/F-12-upload-integrity.md`](designs/F-12-upload-integrity.md) (approved 2026-12-19; review decisions RD1–RD11). Uploads come from simulated robots only; real robots upload from F-34 on.
-**Stub until F-15–F-18 and F-20:** F-12 creates a minimal `mission_runs` table (IDs, tenant, site, robot, robot run ID, origin, kind, sensor kit, data status; RLS) that later items extend additively, never by renaming or dropping columns. No `pois` table: POI references stay as text until F-15. No job queue yet: F-12 writes an `analysis_ready` row per verified capture in the same transaction as the capture (ADR-0046); F-20 relays them into jobs (ADR-0050, from F-20a).
+**Stub until F-15–F-18 and F-20:** F-12 creates a minimal `mission_runs` table (IDs, tenant, site, robot, robot run ID, origin, kind, sensor kit, data status; RLS) that later items extend additively, never by renaming or dropping columns. No `pois` table: POI references stay as text until F-15 (now F-15b). No job queue yet: F-12 writes an `analysis_ready` row per verified capture in the same transaction as the capture (ADR-0046); F-20 relays them into jobs (ADR-0050, from F-20a).
 - Run manifest JSON Schema defined in `packages/shared` (run, POI, task, sensor slot and output, time, pose, file list with size and SHA-256; `lost` and `skipped` entries; `final`); every manifest validated against it. Manifests are sent first and are append-only.
 - `Ingest.Upload` with chunks of up to 1 MiB, SHA-256 per chunk and file, the run checksum (the final manifest's SHA-256), full read-back verification, "verified" ack; reject reasons 8–11 added (additive).
 - Interrupted uploads resume from the last acked chunk; the robot (simulated) never deletes unverified data.
@@ -256,7 +256,7 @@ Implements: Maps, localization and live position; UC-15; D-12, D-19, D-23 (versi
 Depends on: F-03, F-12, F-20a (from P4). Inputs: 4 (LiDAR height, to confirm), 5.
 - Design: [`docs/designs/F-13-map-upload.md`](designs/F-13-map-upload.md) (approved 2026-12-22); ADR-0047, ADR-0048, ADR-0049.
 - A tenant admin or site manager imports a site's stitched `.pcd` and pose graph in the console; the import becomes current as a whole after the worker has verified the cloud and its frame.
-- One Map per coordinate frame: a graph change on the same cloud adds a version; a re-map creates a new Map that replaces the old one. Version numbers count per site and only grow; any earlier version can be made current again.
+- One Map per coordinate frame: a graph change on the same cloud adds a version; a re-map creates a new Map that replaces the old one. Version numbers count per site and only grow; any earlier version can be made current again. (Amended by ADR-0053, F-15a: a graph on the same cloud is now a robot review, and make-current is replaced by rollback through the editor.)
 - The robot's node ids, identity header, `next_node_id` and `edge_settings` are kept; one graph per Map; checks follow the robot's parser.
 - A display-only grid, with ground seeded from the route graph; byte-exact export of the uploaded files for a manual copy onto the robot.
 - Fixtures: reduced copies of sample sites A and C (owner's consent, 2026-12-21), under `packages/shared/fixtures/maps/`. Tests never read the git-ignored `sample_maps/`.
@@ -272,7 +272,7 @@ Depends on: F-09, F-10, F-13. Inputs: 5.
 - Replaces F-10's empty state for the robot dashboard's map panel and shows the fleet overview's Live map action.
 - Adds MapMarkers to `packages/design-system` under F-01's contribution contract; deck.gl with a budget override (ADR-0007).
 - The dev fleet (F-43) moves its simulated robots along fixture site A's pose graph once that map is imported on the dev site (the simulator's made-up `graph_id` goes).
-- POI, zone, route and alarm layers come with F-15 and F-17; no seed data is invented for them.
+- POI, zone, route and alarm layers come with F-15 (zones and docks in F-15a, POIs in F-15b) and F-17; no seed data is invented for them.
 
 ### F-45 State-change recording — Full — done
 Implements: data model (robot state history for F-14b's timeline); NFR-06 exception (ADR-0052). Design: [`docs/designs/F-45-state-change-recording.md`](designs/F-45-state-change-recording.md).
@@ -299,30 +299,39 @@ Depends on: F-14a, F-45, F-46. Inputs: 5.
 - A chosen past period with thinned paths and a time slider that places every selected robot at a moment; periods crossing a re-map; sharable links.
 - Uses F-14a's positions read, site column and `app.site_map_periods`.
 
-### F-15 Map editor — Full — building
-Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
-Depends on: F-05, F-08, F-13. Inputs: 5, 9.
-- All layers in the layers table; tools, snapping, undo/redo; POI placement with field-of-view preview.
-- Validation (errors block, warnings don't); draft → publish → compare → roll back; audited.
-- Signed map bundle compiled and pushed to robots; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027).
-- Temporary closures apply immediately and expire.
-- Live map (F-14a) gains the POI and zone layers from real map data.
-- Publishing inserts a row into `app.site_map_periods` when it changes the current version (F-14a Technical Plan §6).
-- Replaces F-10's empty state for the robot dashboard's points of interest panel.
-- From F-13: the legacy pose graph is already imported as the route graph (`route_nodes`, `route_edges`); named nodes become POI candidates, which a person confirms. F-15 adds:
-  - the graph diff for robot-side edits (re-importing a robot's changed graph as a diff a person accepts);
-  - generating graph files from edited rows, reading the stored graph file for what the rows don't hold (key order, unknown keys);
-  - the node-id policy, so the platform and the robot never hand out the same id;
-  - validation against F-13's display grids gives warnings only (ADR-0049).
-- The sample data's defects are validation test cases: graph islands (isolated nodes), duplicate names, and a mission that targets nodes missing from the current graph.
+### F-15a Map editor and versions — Full — done
+Implements: Map editor (layers except POIs and places, tools, validation, versions, compare, roll back); UC-15, UC-31; D-23. Design: [`docs/designs/F-15a-map-editor.md`](designs/F-15a-map-editor.md) (approved 2026-12-26; F-15 was split into F-15a, F-15b and F-15c by this design, F15a-D1). Done 2026-12-26; its build notes list what is still to verify. ADR-0053, ADR-0054, ADR-0055, ADR-0056.
+Depends on: F-05, F-08, F-13, F-14a. Inputs: 5, 9.
+- A site manager edits the current Map in the console: route nodes and edges (with direction and cost for planning), docks as node roles, walls, no-go and speed zones (with an optional height band), notes; tools, snapping, measure, per-layer visibility and lock, undo and redo, table twins.
+- One draft per Map, autosaved, held by one person with a lease an admin can take over; validation with the ratchet (structural findings inherited from the base version are acknowledged, new ones block; zone findings always block; grid checks warn, ADR-0049).
+- Publishing is a worker job that stores a generated graph file with the platform's stamp and commits a new version, its rows, zones and notes; it inserts the `app.site_map_periods` row and records the site's current version (a change meanwhile fails the publish). Compare any two versions; roll back by loading a version into the draft and publishing it. All audited.
+- Speed zones compile into the file's `edge_settings`; walls and no-go zones block publishing any edge or node that crosses them; the editor's wording never says a zone makes an area safe.
+- Node height from a multi-level ground index built with the display grid; a node placed with no ground under it fails the publish.
+- Handovers: the current published version given to one robot with its own node-id window, shown as "Version given" on the Maps page, the live map and the robot dashboard; a robot's changed graph comes back as a robot review onto the draft. The import refuses a same-cloud graph (`use_robot_review`) and make-current answers 409 (ADR-0053's `/v1` exception).
+- A re-map lists what stays behind and needs a confirmation; the new Map is handed over only after a publish acknowledges the old Map's zones.
+- Live map and robot dashboard (F-14a) gain the zone, dock and note layers with their table twin.
+- The sample data's defects are validation test cases: graph islands and duplicate names.
+
+### F-15b Points of interest — Full — todo
+Implements: Map editor (POIs and their aims); UC-32.
+Depends on: F-11, F-12, F-15a. Inputs: 5, 9.
+- POI placement with the inspection pose and a field-of-view preview; named route nodes become POI candidates, which a person confirms; a mission that targets nodes missing from the current graph is a validation case.
 - From F-11 (deferred here): decide where the sensor aim lives (POI or inspection task), with its own ADR; decide the robot-model body-pitch limits; decide the aim check (confirmed limits block, unconfirmed limits warn). Evidence: legacy missions set pan and tilt per measurement and often reset them; `body_tilt` pitches the A2-W up to 34.4° nose-down, unconfirmed for every A2-W; the pan-tilt limits are on the sensor platform type (`humanagi.a2w-inspection-kit`).
 - From F-12: `captures.poi_ref` is the robot's text; add a nullable resolved POI key and a reconciliation step.
+- Live map gains the POI layer; replaces F-10's empty state for the robot dashboard's points of interest panel.
+
+### F-15c Map bundles, sync and closures — Full — todo
+Implements: Map editor (sync to robots, temporary closures, scheduled zones); NFR-21; D-23; ADR-0027.
+Depends on: F-15a, F-33 (the robot software that loads bundles). Inputs: 5, 9, 13.
+- Signed map bundle compiled and pushed to robots over Robot Link; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027). Replaces F-15a's file handovers.
+- Keep-out and speed masks enforced by the robot's own navigation; no-go zones on a schedule.
+- Temporary closures apply immediately and expire.
 
 ## M6 — Routes and missions
 
 ### F-16 Route planning engine — Full — todo
 Implements: Route planner (auto route creation); NFR-22; D-24.
-Depends on: F-07 (RobotModel), F-13, F-15 (route graph, zones, POIs). Inputs: 4, 5.
+Depends on: F-07 (RobotModel), F-13, F-15a (route graph, zones), F-15b (POIs). Inputs: 4, 5.
 - Planning space from the route graph (a cost grid only from a grid of trust `planning`; F-13's grids are `display`, ADR-0049); OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg re-plan (to confirm), measured on the reference hardware the design names (the minimum self-hosted server specification); a CI benchmark tracks regressions.
 - A priority lane for planning jobs on F-20a's runtime, for example a worker slot that claims only `plan.*` queues, with a `NOTIFY` wake-up if polling misses the 5 s target (F-20a design, RV8; ADR-0050).
@@ -330,7 +339,7 @@ Depends on: F-07 (RobotModel), F-13, F-15 (route graph, zones, POIs). Inputs: 4,
 
 ### F-17 Route planner workspace — Full — todo
 Implements: Route planner (planning a route, validation); UC-33; screen 04; D-23, D-24.
-Depends on: F-15, F-16. Inputs: 9.
+Depends on: F-15a, F-15b, F-16. Inputs: 9.
 - Auto-plan, via-points, reorder, lock legs, approach heading, stop/pass-through, corridor width; partial re-plan on edit; undo/redo; version compare.
 - Route validation; publish route version; dispatch now or schedule.
 - A person reviews both themes against `docs/screens/04-*` and records the review in the PR.
@@ -338,7 +347,7 @@ Depends on: F-15, F-16. Inputs: 9.
 
 ### F-18 Mission dispatch and execution — Full — todo
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24.
-Depends on: F-08, F-12, F-15, F-17. Inputs: 1.
+Depends on: F-08, F-12, F-15b, F-15c, F-17. Inputs: 1.
 - Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
 - Simulated robot runs a mission offline and uploads afterwards.
 - Robot dashboard (F-10) shows route progress (POI n of m) and adds Dispatch, Pause, Resume and Skip POI to the offered verbs.
@@ -426,7 +435,7 @@ Depends on: F-20, F-24. Inputs: none.
 
 ### F-27 Directory, guide routes and live patches — Full — todo
 Implements: Meet & Greet navigation; UC-12, UC-13, UC-14, UC-24; screen 06; D-04, D-24.
-Depends on: F-08, F-15, F-16. Inputs: 9.
+Depends on: F-08, F-15a, F-16. Inputs: 9.
 - Places and people with aliases; `ResolveRequest` with fuzzy matching and candidates; route planning on the graph; `RoutePatch` revisions acknowledged before following; guest queue.
 
 ## M10 — Admin and packaging
@@ -547,7 +556,7 @@ Depends on: F-11, F-34. Inputs: 6, 7, 13.
 
 ### F-38 Config and update client — Full — todo
 Implements: Robot edge agent (config and update client); Map editor (sync to robots); NFR-21; D-23; ADR-0027.
-Depends on: F-15, F-33. Inputs: 13.
+Depends on: F-15c, F-33. Inputs: 13.
 - Receives, verifies and loads map bundles on the config path (body fields 30–39, ADR-0041) and acknowledges them; reports the loaded map version.
 - Positions carry the loaded map version (`map_version`), so the live map uses the reported map (F-14a Technical Plan §6).
 - Pulls descriptors and driver images; reports versions of agent, drivers, descriptors and map.

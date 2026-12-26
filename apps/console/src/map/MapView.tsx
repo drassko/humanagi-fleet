@@ -5,7 +5,9 @@
  * last-hour paths (PathLayer, broken by `pathBreaks`), and the robot markers
  * (ScatterplotLayer and SolidPolygonLayer, from the design system's
  * `robotMarker`). Markers are sized in screen pixels, so the polygons are
- * rebuilt when the zoom changes. Labels, the popover and the zoom buttons are
+ * rebuilt when the zoom changes. F-15a adds the published version's zones
+ * (no-go and speed fills, dashed outlines, walls as dashed lines, speed
+ * labels), docks and notes (labelled on hover). Labels, the popover and the zoom buttons are
  * HTML over the canvas. Loaded only through MapView.lazy.ts.
  */
 import {
@@ -15,12 +17,14 @@ import {
   type OrthographicViewState,
   type PickingInfo,
 } from "@deck.gl/core";
+import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
 import {
   BitmapLayer,
   LineLayer,
   PathLayer,
   ScatterplotLayer,
   SolidPolygonLayer,
+  TextLayer,
 } from "@deck.gl/layers";
 import {
   Button,
@@ -31,6 +35,7 @@ import {
   type RobotStatus,
   type Rgba,
 } from "@humanagi/design-system";
+import type { DocNote, DocZone } from "@humanagi/shared/maps/editor";
 import { pathBreaks } from "@humanagi/shared/maps/path";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -51,6 +56,39 @@ export interface MapRobot {
   offline: boolean;
   /** An extra ring in status-error (also when offline after an error). */
   error: boolean;
+}
+
+/** F-15a: the published version's zones, docks and notes, drawn under the robots. */
+export interface MapOverlay {
+  zones: readonly DocZone[];
+  docks: readonly { id: number; x: number; y: number }[];
+  notes: readonly DocNote[];
+}
+
+interface ZoneDatum {
+  id: string;
+  kind: DocZone["kind"];
+  ring: [number, number][];
+  label: string | null;
+  centre: [number, number];
+}
+
+const DASH = new PathStyleExtension({ dash: true });
+
+function zoneData(zones: readonly DocZone[]): ZoneDatum[] {
+  return zones.map((z) => {
+    const ring =
+      z.geometry.type === "Polygon" ? (z.geometry.coordinates[0] ?? []) : z.geometry.coordinates;
+    const xs = ring.map((p) => p[0]);
+    const ys = ring.map((p) => p[1]);
+    return {
+      id: z.id,
+      kind: z.kind,
+      ring,
+      label: z.kind === "speed" && z.speedLimitMps !== null ? `${z.speedLimitMps} m/s` : null,
+      centre: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2],
+    };
+  });
 }
 
 export interface MapGridImage {
@@ -86,6 +124,8 @@ export interface MapViewProps {
   onNodeSelect?: (nodeId: number | null) => void;
   /** F-14b: called once the tracks given last have been drawn (for measurements). */
   onPathsReady?: () => void;
+  /** F-15a: zones, docks and notes of the version drawn. */
+  overlay?: MapOverlay | null;
 }
 
 function boundsOf(
@@ -227,7 +267,10 @@ const DASH_PX = 0.4;
 export function MapView(props: MapViewProps) {
   const { label, grid, graph, tracks, robots, selected, onSelect, popover, focus } = props;
   const { stops, nodes: namedNodes, selectedNode, onNodeSelect, onPathsReady } = props;
+  const overlay = props.overlay ?? null;
   const [hoveredNode, setHoveredNode] = useState<number | null>(null);
+  const [hoveredNote, setHoveredNote] = useState<string | null>(null);
+  const zones = useMemo(() => zoneData(overlay?.zones ?? []), [overlay]);
   const probe = useMemo(() => (props.probe ?? probeWebGL2)(), [props.probe]);
   const { theme } = useTheme();
   const host = useRef<HTMLDivElement>(null);
@@ -364,8 +407,10 @@ export function MapView(props: MapViewProps) {
         }
         select.current(info.object?.id ?? null);
       },
-      onHover: (info: PickingInfo<{ nodeId?: number }>) =>
-        setHoveredNode(info.layer?.id === "nodes" ? (info.object?.nodeId ?? null) : null),
+      onHover: (info: PickingInfo<{ nodeId?: number; noteId?: string }>) => {
+        setHoveredNode(info.layer?.id === "nodes" ? (info.object?.nodeId ?? null) : null);
+        setHoveredNote(info.layer?.id === "notes" ? (info.object?.noteId ?? null) : null);
+      },
       onAfterRender: () => {
         if (readyPending.current) {
           readyPending.current = false;
@@ -507,6 +552,39 @@ export function MapView(props: MapViewProps) {
             textureParameters: { minFilter: "nearest", magFilter: "nearest" },
           })
         : null,
+      // F-15a: zones in their reserved styles (CLAUDE.md §20.7), under the graph.
+      new SolidPolygonLayer<ZoneDatum>({
+        id: "zones",
+        data: zones.filter((z) => z.kind !== "wall"),
+        getPolygon: (z) => z.ring,
+        getFillColor: (z) =>
+          z.kind === "no_go" ? colours.zones.noGoFill : colours.zones.speedFill,
+        updateTriggers: { getFillColor: [colours] },
+      }),
+      new PathLayer<ZoneDatum, PathStyleExtensionProps<ZoneDatum>>({
+        id: "zone-outlines",
+        data: zones,
+        getPath: (z) => z.ring,
+        getColor: (z) =>
+          z.kind === "speed" ? colours.zones.speedOutline : colours.zones.noGoOutline,
+        getWidth: 2,
+        widthUnits: "pixels",
+        getDashArray: [4, 3],
+        dashJustified: true,
+        extensions: [DASH],
+        updateTriggers: { getColor: [colours] },
+      }),
+      new TextLayer<ZoneDatum>({
+        id: "zone-labels",
+        data: zones.filter((z) => z.label !== null),
+        getPosition: (z) => z.centre,
+        getText: (z) => z.label ?? "",
+        getSize: 12,
+        sizeUnits: "pixels",
+        getColor: colours.neutral,
+        fontFamily: "Roboto Mono, monospace",
+        updateTriggers: { getColor: [colours] },
+      }),
       new LineLayer<Edge>({
         id: "graph",
         data: edges,
@@ -584,6 +662,28 @@ export function MapView(props: MapViewProps) {
         getPolygon: (p) => p.polygon,
         getFillColor: (p) => p.colour,
       }),
+      // F-15a: docks, neutral rounded squares (the dock glyph is in the table twin).
+      overlay !== null && overlay.docks.length > 0
+        ? new SolidPolygonLayer<{ id: number; x: number; y: number }>({
+            id: "docks",
+            data: overlay.docks,
+            getPolygon: (n) => squareRing(n.x, n.y, 7 * px, 0)[0] ?? [],
+            getFillColor: secondaryColour,
+            updateTriggers: { getPolygon: [px] },
+          })
+        : null,
+      // F-15a: notes, small neutral squares, labelled on hover.
+      overlay !== null && overlay.notes.length > 0
+        ? new ScatterplotLayer<{ noteId: string; x: number; y: number }>({
+            id: "notes",
+            data: overlay.notes.map((n) => ({ noteId: n.id, x: n.x, y: n.y })),
+            getPosition: (n) => [n.x, n.y],
+            getRadius: 4,
+            radiusUnits: "pixels",
+            getFillColor: secondaryColour,
+            pickable: true,
+          })
+        : null,
       // F-14b: stop markers, neutral squares with a hole, 12 px wide.
       stops !== undefined && stops.length > 0
         ? new SolidPolygonLayer<{ id: string; x: number; y: number }>({
@@ -626,6 +726,8 @@ export function MapView(props: MapViewProps) {
     pulse,
     stops,
     namedNodes,
+    zones,
+    overlay,
   ]);
 
   if (!probe.webgl2) {
@@ -667,6 +769,19 @@ export function MapView(props: MapViewProps) {
     const [nx, ny] = viewport.project([labelNode.x, labelNode.y]);
     if (nx !== undefined && ny !== undefined) nodeScreen = [nx, ny];
   }
+  // F-15a: the hovered note's text, placed over it.
+  const note = hoveredNote === null ? undefined : overlay?.notes.find((n) => n.id === hoveredNote);
+  let noteScreen: [number, number] | null = null;
+  if (note !== undefined && view !== null && size !== null) {
+    const viewport = new OrthographicViewport({
+      ...view,
+      width: size.width,
+      height: size.height,
+      flipY: false,
+    });
+    const [nx, ny] = viewport.project([note.x, note.y]);
+    if (nx !== undefined && ny !== undefined) noteScreen = [nx, ny];
+  }
   const fit = () => {
     if (bounds !== null && size !== null) setView(fitView(bounds, size.width, size.height));
   };
@@ -693,6 +808,14 @@ export function MapView(props: MapViewProps) {
           style={{ left: nodeScreen[0] + 8, top: nodeScreen[1] - 24 }}
         >
           {labelNode.name}
+        </span>
+      ) : null}
+      {noteScreen !== null && note !== undefined ? (
+        <span
+          className="pointer-events-none absolute max-w-64 rounded-sm bg-hf-overlay px-2 text-small text-hf-primary shadow-hf-overlay"
+          style={{ left: noteScreen[0] + 8, top: noteScreen[1] - 24 }}
+        >
+          {note.text}
         </span>
       ) : null}
       <div className="absolute top-3 right-3 flex flex-col gap-2">

@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **Amends:** [ADR-0023](0023-map-editor-signed-map-bundles.md) (its validation list and bundle contents)
+- **Amended by:** [ADR-0055](0055-validation-ratchet.md) (F-15a, 2026-12-26)
 
 ## Context
 
@@ -47,3 +48,7 @@ ADR-0023 treats the occupancy grid as the robot's: validation errors block publi
 ## References
 
 - F-13 design, Technical Plan §8; CLAUDE.md §9, §10
+
+## Amended by ADR-0055 (2026-12-26)
+
+F-15a adds a third severity, "blocks unless inherited", for structural findings (islands, a missing node 0, repeated node names): publishable only when the draft's base version has the same finding and the person acknowledges it. Grid checks stay warnings while grids are `display`; zone findings always block.

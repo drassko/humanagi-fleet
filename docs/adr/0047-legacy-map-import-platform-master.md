@@ -6,6 +6,7 @@
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
 - **References:** [ADR-0023](0023-map-editor-signed-map-bundles.md)
+- **Amended by:** [ADR-0053](0053-generated-graph-files-and-handovers.md) and [ADR-0056](0056-remap-gate.md) (F-15a, 2026-12-26)
 
 ## Context
 
@@ -71,3 +72,7 @@ The platform is the master of each site's map and route graph, starting with tod
 
 - F-13 design, Technical Plan §2–§5, §9, §11, §12
 - `NAV_CONTRACT_ANSWERS.md` K1, K2, D3; `EDGE_CHANGES_GRAPH.md`; `graph_identity.hpp`, `edge_settings.hpp` (`Human-AGI/go2w_edge_navigation` at `75c45ca`)
+
+## Amended by ADR-0053 and ADR-0056 (2026-12-26)
+
+F-15a makes the platform write graph files as well as store them. ADR-0053: a published version's file is generated with the platform's stamp, given to one robot at a time with its own node-id window, and a robot's changed graph on the current Map's point cloud is brought back as a robot review onto the draft; the import refuses it (`use_robot_review`) instead of adding a version. ADR-0056: a new point cloud that leaves zones, docks or notes behind needs a confirmation, and the new Map is handed to robots only after a publish acknowledges the old Map's zones.

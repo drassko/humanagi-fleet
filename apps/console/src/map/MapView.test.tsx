@@ -52,6 +52,7 @@ vi.mock("@deck.gl/layers", () => {
     PathLayer: layer("path"),
     ScatterplotLayer: layer("scatter"),
     SolidPolygonLayer: layer("polygon"),
+    TextLayer: layer("text"),
   };
 });
 
@@ -259,6 +260,63 @@ describe("MapView (F-14a)", () => {
     await expect.element(page.getByText("Pump hall")).toBeVisible();
     act(() => onHover({}));
     await vi.waitFor(() => expect(page.getByText("Pump hall").elements()).toHaveLength(0));
+  });
+
+  it("draws the version's zones, docks and notes, and labels a hovered note (F-15a)", async () => {
+    mount({
+      overlay: {
+        zones: [
+          {
+            id: "z1",
+            kind: "speed",
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [0, 0],
+                  [2, 0],
+                  [2, 2],
+                  [0, 0],
+                ],
+              ],
+            },
+            speedLimitMps: 0.3,
+            zMin: null,
+            zMax: null,
+            name: null,
+          },
+          {
+            id: "w1",
+            kind: "wall",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [3, 0],
+                [3, 2],
+              ],
+            },
+            speedLimitMps: null,
+            zMin: null,
+            zMax: null,
+            name: null,
+          },
+        ],
+        docks: [{ id: 4, x: 1, y: 1 }],
+        notes: [{ id: "n1", x: 5, y: 5, text: "Door sticks" }],
+      },
+    });
+    await vi.waitFor(() => expect(layer("zones")).toBeDefined());
+    expect(layer("zones")?.props.data).toHaveLength(1);
+    expect(layer("zone-outlines")?.props.data).toHaveLength(2);
+    expect(layer("zone-labels")?.props.data).toHaveLength(1);
+    expect(layer("docks")?.props.data).toHaveLength(1);
+    expect(layer("notes")?.props.data).toHaveLength(1);
+    type Info = { layer?: { id: string }; object?: { noteId?: string } };
+    const onHover = decks[0]?.props["onHover"] as (info: Info) => void;
+    act(() => onHover({ layer: { id: "notes" }, object: { noteId: "n1" } }));
+    await expect.element(page.getByText("Door sticks")).toBeVisible();
+    act(() => onHover({}));
+    await vi.waitFor(() => expect(page.getByText("Door sticks").elements()).toHaveLength(0));
   });
 
   it("ends deck.gl when it unmounts", async () => {

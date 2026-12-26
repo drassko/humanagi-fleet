@@ -37,7 +37,7 @@ const persona = (id: string) => {
   return p.me;
 };
 
-function routes(opts: { remappedHoursAgo?: number; noMap?: boolean } = {}) {
+function routes(opts: { remappedHoursAgo?: number; noMap?: boolean; layers?: boolean } = {}) {
   const north = `/v1/sites/${SITE_NORTH}`;
   return stubApi({
     "GET /v1/sites": () => ({ body: SITES }),
@@ -59,6 +59,58 @@ function routes(opts: { remappedHoursAgo?: number; noMap?: boolean } = {}) {
     [`GET ${north}/map-versions/2`]: () => ({ body: VERSION }),
     [`GET ${north}/map-versions/2/graph`]: () => ({ body: GRAPH }),
     [`GET ${north}/live-map/positions`]: () => ({ body: positions() }),
+    // F-15a: the version's zones and notes, and the version given to each robot.
+    ...(opts.layers === true
+      ? {
+          [`GET ${north}/map-versions/2/zones`]: () => ({
+            body: {
+              items: [
+                {
+                  id: "7a000000-0000-4000-8000-000000000001",
+                  kind: "no_go",
+                  geometry: {
+                    type: "Polygon",
+                    coordinates: [
+                      [
+                        [0, 0],
+                        [1, 0],
+                        [1, 1],
+                        [0, 0],
+                      ],
+                    ],
+                  },
+                  speedLimitMps: null,
+                  zMin: null,
+                  zMax: null,
+                  name: "Pump pit",
+                },
+              ],
+            },
+          }),
+          [`GET ${north}/map-versions/2/notes`]: () => ({
+            body: {
+              items: [
+                { id: "7c000000-0000-4000-8000-000000000001", x: 1, y: 1, text: "Door sticks" },
+              ],
+            },
+          }),
+          [`GET ${north}/handovers/latest`]: () => ({
+            body: {
+              items: [
+                {
+                  id: "4d000000-0000-4000-8000-000000000001",
+                  robotId: Q05,
+                  versionNumber: 2,
+                  kind: "export",
+                  windowStart: 2000,
+                  createdAt: "2026-12-23T10:00:00.000000Z",
+                  createdBy: "5e000000-0000-4000-8000-000000000001",
+                },
+              ],
+            },
+          }),
+        }
+      : {}),
   });
 }
 
@@ -96,6 +148,19 @@ for (const theme of ["dark", "light"] as const) {
         .toBeVisible();
       await expect.element(popover.getByRole("link", { name: "Open robot" })).toBeVisible();
       await expect.element(page.getByRole("status").getByText("Live")).toBeVisible();
+      await expectNoAxeViolations();
+    });
+
+    it("draws the version's zones and notes with their table twin, and shows the version given (F-15a)", async () => {
+      routes({ layers: true });
+      await open(`/live-map?site=${SITE_NORTH}&robot=${Q05}`);
+      const popover = page.getByRole("dialog", { name: "Q-05 on the map" });
+      await expect.element(popover.getByText("v2", { exact: true })).toBeVisible();
+      await vi.waitFor(() => expect(deckLayer("zones")?.props.data).toHaveLength(1));
+      const layers = page.getByRole("region", { name: "Map layers" });
+      await expect.element(layers.getByText("Pump pit")).toBeVisible();
+      await layers.getByRole("tab", { name: /Notes/ }).click();
+      await expect.element(layers.getByText("Door sticks")).toBeVisible();
       await expectNoAxeViolations();
     });
 

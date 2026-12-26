@@ -50,6 +50,7 @@ export const layers = {
   PathLayer: layer("path"),
   ScatterplotLayer: layer("scatter"),
   SolidPolygonLayer: layer("polygon"),
+  TextLayer: layer("text"),
 };
 
 /** The layer with `id` the last Deck holds. */

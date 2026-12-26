@@ -1,7 +1,8 @@
 /**
  * The robot page's map panel (F-14a Technical Plan §8, plan item 43): the
  * site's current Map with this robot only, its last-hour path, a caption with
- * its position and last seen, and "Open in live map". When the robot is not on
+ * its position and last seen, the version it was given last (F-15a), and
+ * "Open in live map". The map shows the version's zones, docks and notes. When the robot is not on
  * the Map, the panel says why, in the live map list's words. Commands stay in
  * the page's command bar.
  */
@@ -55,6 +56,7 @@ export function RobotMapPanel({ siteId, robot, lastSeenAt, now }: RobotMapPanelP
             selected={null}
             onSelect={() => undefined}
             focus={robot.id}
+            overlay={live.overlay}
           />
         </Suspense>
       </div>
@@ -73,6 +75,12 @@ export function RobotMapPanel({ siteId, robot, lastSeenAt, now }: RobotMapPanelP
           {seenText(lastSeenAt, now, timeZone)}
         </p>
       ) : null}
+      <p className="text-small text-hf-secondary">
+        Version given:{" "}
+        <span className="font-data text-data text-hf-primary">
+          {live.versionGiven.has(robot.id) ? `v${live.versionGiven.get(robot.id)}` : "none yet"}
+        </span>
+      </p>
       <div className="flex flex-wrap gap-4">
         <Link
           to="/live-map"

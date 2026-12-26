@@ -5,6 +5,7 @@
 - **Decision log:** D-23
 - **Phase:** 1
 - **Deciders:** Dragan Stankovski
+- **Amended by:** [ADR-0049](0049-display-grids-and-validation-severity.md); [ADR-0054](0054-zones-compiled-into-the-graph.md) (F-15a, 2026-12-26)
 
 ## Context
 
@@ -89,3 +90,7 @@ Geometry is stored in PostGIS.
 ## Note from F-13 (2026-12-22)
 
 Today's robots don't upload a grid. [ADR-0047](0047-legacy-map-import-platform-master.md) records how maps are imported from the robot's own files and that the platform is the master of maps and route graphs. [ADR-0049](0049-display-grids-and-validation-severity.md) amends this ADR's validation list and bundle contents: grids derived on the platform have trust `display`, go in no bundle, and grid-based checks are warnings while grids are `display`. Option C above ("edit maps in vendor tools and import them") stays rejected as the way to edit maps; ADR-0047's import is a bridge for today's robots, not a second editor.
+
+## Amended by ADR-0054 (2026-12-26)
+
+Until signed bundles reach robots (F-15c), zones reach today's robots compiled into the graph file: speed zones lower the `edge_settings` speed of graph edges whose corridor touches them, and walls and no-go zones block publishing any edge or node they cross. Off the graph and on a path's first hop the robot is not limited; the editor says so per zone kind. Docks are a role on a route node.

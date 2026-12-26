@@ -2,7 +2,7 @@
  * The selected robot's popover on the live map (F-14a Technical Plan §8): its
  * name and status; x, y (m) and heading (°); localization confidence; the Map,
  * version and basis; last seen in the site's time zone (F-14b: in History mode,
- * the moment read's age instead); "Open robot". Nothing else: commands stay on
+ * the moment read's age instead); the version given to it (F-15a); "Open robot". Nothing else: commands stay on
  * the robot page.
  */
 import { StatusChip, type RobotStatus } from "@humanagi/design-system";
@@ -22,6 +22,8 @@ export interface RobotPopoverProps {
   timeZone: string;
   /** In place of the "Last seen" row (F-14b History mode: "At the moment", "position 4 s before"). */
   seen?: { term: string; value: string };
+  /** F-15a: the version the robot was given last; null when never given one. */
+  versionGiven?: number | null;
 }
 
 /** Radians, counter-clockwise from the map's x axis, as whole degrees 0–359. */
@@ -31,6 +33,7 @@ export function headingDegrees(radians: number): number {
 
 export function RobotPopover(props: RobotPopoverProps) {
   const { robotId, name, status, latest, place, lastSeenAt, now, timeZone, seen } = props;
+  const given = props.versionGiven;
   const rows: [string, string][] = [
     ["Position", `x ${latest.x?.toFixed(2) ?? "—"} m · y ${latest.y?.toFixed(2) ?? "—"} m`],
     ["Heading", latest.heading === null ? "—" : `${headingDegrees(latest.heading)}°`],
@@ -39,6 +42,9 @@ export function RobotPopover(props: RobotPopoverProps) {
     seen !== undefined
       ? [seen.term, seen.value]
       : ["Last seen", seenText(lastSeenAt, now, timeZone)],
+    ...(given === undefined
+      ? []
+      : [["Version given", given === null ? "None yet" : `v${given}`] as [string, string]]),
   ];
   return (
     <div

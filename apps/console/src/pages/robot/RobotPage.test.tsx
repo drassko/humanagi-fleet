@@ -233,6 +233,8 @@ describe("the robot page's map panel (F-14a)", () => {
     await vi.waitFor(() => expect(deckLayer("bodies")?.props.data).toHaveLength(1));
     expect(deckLayer("paths")?.props.data).toHaveLength(1);
     await expect.element(page.getByText(/^x 3\.25 m · y -1\.50 m · /)).toBeVisible();
+    // F-15a: no handover read here, so no version given yet.
+    await expect.element(page.getByText("none yet")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Open in live map" }))
       .toHaveAttribute("href", `/live-map?site=${r.siteId}&robot=${r.id}`);

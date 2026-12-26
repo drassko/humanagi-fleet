@@ -14,6 +14,7 @@ import { Map as MapIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import type { MapRobot } from "../../map/MapView";
 import { LazyMapView } from "../../map/MapView.lazy";
+import { OverlayTables } from "../../map/OverlayTables";
 import { useLiveMap } from "../../map/use-live-map";
 import { useMe } from "../../shell/registry";
 import { ShellPage } from "../../shell/states/states";
@@ -117,6 +118,7 @@ export function LiveMapPage() {
         lastSeenAt={selectedRow.lastSeen}
         now={now}
         timeZone={site.timezone}
+        versionGiven={live.versionGiven.get(selectedRow.robot.id) ?? null}
       />
     ) : undefined;
 
@@ -229,10 +231,12 @@ export function LiveMapPage() {
                 selected={selected}
                 onSelect={setSelected}
                 focus={uuid(search["robot"]) ?? null}
+                overlay={live.overlay}
                 {...(popover !== undefined ? { popover } : {})}
               />
             </Suspense>
           </div>
+          {live.overlay === null ? null : <OverlayTables overlay={live.overlay} />}
           <RobotList
             robots={listRobots}
             hidden={hidden}

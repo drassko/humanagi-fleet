@@ -120,7 +120,7 @@ export interface Positions {
 /** F-14a: F-13's route graph of a version, as the live map draws it. */
 export interface RouteGraph {
   /** `name`: the robot's node name, null when the graph gives none (F-14b labels them). */
-  nodes: { id: number; x: number; y: number; name?: string | null }[];
+  nodes: { id: number; x: number; y: number; name?: string | null; dock?: boolean }[];
   edges: { a: number; b: number; blind: boolean }[];
 }
 

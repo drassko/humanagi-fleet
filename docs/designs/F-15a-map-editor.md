@@ -1,9 +1,9 @@
 # F-15a Map editor (editor and versions)
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved by the author on 2026-12-26. Stages 7, 8 and 9 of the review resolved on 2026-12-26 (F15a-R1 to R12), and the Stage 9 re-audit's findings applied the same day
+*   **Status:** Done (2026-12-26). Approved by the author on 2026-12-26. Stages 7, 8 and 9 of the review resolved on 2026-12-26 (F15a-R1 to R12), and the Stage 9 re-audit's findings applied the same day. Built in phases P1–P6; the build notes list what is still to verify
 *   **Date:** 2026-12-26
-*   **Backlog item:** F-15 Map editor (Full), [`docs/backlog.md`](../backlog.md).
+*   **Backlog item:** F-15a Map editor and versions (Full; split from F-15 Map editor), [`docs/backlog.md`](../backlog.md).
     This design splits it: F-15a (this design), F-15b (POIs and inspection
     steps), F-15c (signed map bundles, robot sync, dispatch blocking, temporary
     closures).
@@ -2382,6 +2382,34 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
     *   **Not covered by item 42's tests:** two robots from one export, and
         an island a robot adds blocking the next publish. The second runs
         through the same validator as any draft edit.
+*   **P6 (2026-12-26).**
+    *   **Live map and robot dashboard.** `useLiveMap` reads the drawn
+        version's zones and notes and `GET /handovers/latest`; MapView draws
+        no-go and speed fills, dashed outlines (walls as dashed lines), speed
+        labels, docks (dock roles and node 0) and notes, with a note's text on
+        hover. A "Map layers" table twin (zones, docks, notes) sits under the
+        live map. The popover and the robot page's map panel show "Version
+        given". The robot page shows the layers on its map without a table
+        twin; its link opens the live map, which has one.
+    *   **Docks** are drawn as neutral squares without the `battery-charging`
+        glyph, on the live map and in the editor; the table twin carries the
+        glyph. Drawing the glyph in deck.gl is left for a later pass.
+    *   **Documents.** ADR-0053 to ADR-0056 written; ADR-0023, ADR-0047 and
+        ADR-0049 amended; CLAUDE.md and the architecture document updated
+        (maps, map editor, validation, the F-15a entities, the D-23 line), and
+        the claude.ai originals of the architecture document and the design
+        system (MapMarkers, CONTRIBUTING, the P4 lines) updated to match. The
+        backlog splits F-15 into F-15a, F-15b and F-15c and moves its
+        dependents. Robot source excerpts copied from `75c45ca` into
+        `docs/inputs/edge-navigation/src/` with `SOURCE.md` rows; the note on
+        unknown keys is there.
+    *   **Measurements.** Publishes of site C (38 nodes) on the dev stack, from
+        request to commit: three runs, median 1.36 s, longest 1.69 s, within
+        Goal 11's 10 s. Validation on Node 24: site A (126 nodes, 1 synthetic
+        zone) 0.1 ms at p95, site C (38 nodes, 3 zones) 0.2 ms, against
+        item 18's 100 ms. **Not measured:** a site A publish, the ground index's
+        size and the editor's load time on site A; these and the bench-robot
+        load of a generated file (Manual) are still to verify.
 
 ### Verification Plan
 

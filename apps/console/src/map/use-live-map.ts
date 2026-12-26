@@ -5,6 +5,9 @@
  * held in a PoseStore. Used by the live map page (all robots) and the robot
  * page's panel (one robot).
  *
+ * F-15a: the drawn version's zones, docks and notes, and the version each
+ * robot was given last (`GET /handovers/latest`).
+ *
  * Without the "positions" feature (an api older than F-14a) the map is drawn
  * without robots and nothing about positions is asked (CUJ 6).
  */
@@ -27,8 +30,9 @@ import {
   useLiveStatus,
   useWatchSites,
 } from "../shell/LiveProvider";
+import { editorApi } from "../pages/maps/editor/editor-api";
 import { fetchGrid, type GridCodes } from "./grid-image";
-import type { MapGridImage } from "./MapView";
+import type { MapGridImage, MapOverlay } from "./MapView";
 import { periodsOf, PoseStore, type TrackLatest, type TrackSnapshot } from "./pose-store";
 
 /** "Live", "Connecting…", "Reconnecting…" or the older-api sentence (Technical Plan §8). */
@@ -56,6 +60,10 @@ export interface LiveMap {
   placeText: (latest: TrackLatest) => string;
   /** F-14b: the previous version is still drawn while the asked version's detail, graph or grid loads. */
   versionLoading: boolean;
+  /** F-15a: the drawn version's zones, docks and notes; null until read. */
+  overlay: MapOverlay | null;
+  /** F-15a: the version number each robot was given last, by robot id. */
+  versionGiven: ReadonlyMap<string, number>;
 }
 
 const NO_TRACKS: TrackSnapshot = new Map();
@@ -111,6 +119,44 @@ export function useLiveMap(
     staleTime: Infinity,
     placeholderData: (previous) => previous,
   });
+  // F-15a: the version's zones and notes, read once per version.
+  const zones = useQuery({
+    queryKey: ["map-zones", siteId ?? "", number ?? 0],
+    queryFn: () => editorApi.zones(siteId ?? "", number ?? 0),
+    enabled: siteId !== undefined && number !== null,
+    staleTime: Infinity,
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+  const notes = useQuery({
+    queryKey: ["map-notes", siteId ?? "", number ?? 0],
+    queryFn: () => editorApi.notes(siteId ?? "", number ?? 0),
+    enabled: siteId !== undefined && number !== null,
+    staleTime: Infinity,
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+  const handovers = useQuery({
+    queryKey: ["handovers", siteId ?? "", "latest"],
+    queryFn: () => editorApi.latestHandovers(siteId ?? ""),
+    enabled: siteId !== undefined,
+    retry: false,
+  });
+  const overlay: MapOverlay | null = useMemo(
+    () =>
+      zones.data === undefined && notes.data === undefined && graph.data === undefined
+        ? null
+        : {
+            zones: zones.data?.items ?? [],
+            notes: notes.data?.items ?? [],
+            docks: (graph.data?.nodes ?? []).filter((n) => n.dock === true || n.id === 0),
+          },
+    [zones.data, notes.data, graph.data],
+  );
+  const versionGiven = useMemo(
+    () => new Map((handovers.data?.items ?? []).map((h) => [h.robotId, h.versionNumber])),
+    [handovers.data],
+  );
   const g = version.data?.grid ?? null;
   // Fetched once per version: the signed link may expire while the page stays open.
   const codes = useQuery<GridCodes>({
@@ -205,6 +251,8 @@ export function useLiveMap(
     remappedAt,
     placeText,
     versionLoading: version.isPlaceholderData || graph.isPlaceholderData || codes.isPlaceholderData,
+    overlay,
+    versionGiven,
   };
 }
 
