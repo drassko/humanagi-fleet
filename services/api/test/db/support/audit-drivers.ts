@@ -25,6 +25,8 @@ export interface DriverHarness {
   seedKit(): Promise<string>;
   /** F-13 P5: a new site of tenant A with versions 1 and 2 of one Map; returns the site. */
   seedMapSite(): Promise<string>;
+  /** F-15a: a new site whose current version (3) is published, and a robot at the site. */
+  seedPublishedMapSite(): Promise<{ siteId: string; number: number; robotId: string }>;
 }
 
 /** Sends one request and fails unless it answered `status`; returns its request ID. */
@@ -454,6 +456,67 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-15a (plan item 28): the map editor's audited routes.
+  "POST /v1/sites/:siteId/maps/:mapId/draft": async (h) => {
+    const site = await h.seedMapSite();
+    const mapId = await currentMapOf(h, site);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${site}/maps/${mapId}/draft`,
+        headers: await h.headers(h.seed.persons.p1),
+      },
+      201,
+    );
+  },
+  "POST /v1/sites/:siteId/maps/:mapId/draft/takeover": async (h) => {
+    const { site, mapId, headers } = await openedDraft(h);
+    return expectStatus(
+      h,
+      { method: "POST", url: `/v1/sites/${site}/maps/${mapId}/draft/takeover`, headers },
+      200,
+    );
+  },
+  "DELETE /v1/sites/:siteId/maps/:mapId/draft": async (h) => {
+    const { site, mapId, headers, fencing } = await openedDraft(h);
+    return expectStatus(
+      h,
+      {
+        method: "DELETE",
+        url: `/v1/sites/${site}/maps/${mapId}/draft`,
+        headers,
+        payload: { fencing },
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/maps/:mapId/draft/publish": async (h) => {
+    const { site, mapId, headers, fencing, revision } = await openedDraft(h);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${site}/maps/${mapId}/draft/publish`,
+        headers,
+        payload: { fencing, revision, acknowledged: [] },
+      },
+      202,
+    );
+  },
+  "POST /v1/sites/:siteId/map-versions/:number/handovers": async (h) => {
+    const { siteId, number, robotId } = await h.seedPublishedMapSite();
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${siteId}/map-versions/${number}/handovers`,
+        headers: await h.headers(h.seed.persons.p1),
+        payload: { robotId },
+      },
+      200,
+    );
+  },
   "POST /v1/sites/:siteId/map-versions/:number/make-current": async (h) => {
     const site = await h.seedMapSite();
     return expectStatus(
@@ -467,6 +530,36 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
     );
   },
 };
+
+/** F-15a: the site's current Map, read through the maps list. */
+async function currentMapOf(h: DriverHarness, site: string): Promise<string> {
+  const res = await h.app.inject({
+    method: "GET",
+    url: `/v1/sites/${site}/maps`,
+    headers: { ...(await h.headers(h.seed.persons.p1)), "sec-fetch-site": "same-origin" },
+  });
+  return res.json<{ currentMapId: string }>().currentMapId;
+}
+
+/** F-15a: a fresh map site with its draft open and held by p1. */
+async function openedDraft(h: DriverHarness): Promise<{
+  site: string;
+  mapId: string;
+  headers: Record<string, string>;
+  fencing: number;
+  revision: number;
+}> {
+  const site = await h.seedMapSite();
+  const mapId = await currentMapOf(h, site);
+  const headers = await h.headers(h.seed.persons.p1);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${site}/maps/${mapId}/draft`,
+    headers: { ...headers, "sec-fetch-site": "same-origin" },
+  });
+  const draft = res.json<{ fencing: number; revision: number }>();
+  return { site, mapId, headers, fencing: draft.fencing, revision: draft.revision };
+}
 
 /** A register body with a fresh name and serial. */
 /** F-11: registers an A2-W robot at tenant A's first site (sensor kits fit the A2-W); returns its ID. */

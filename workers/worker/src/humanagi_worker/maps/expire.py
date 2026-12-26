@@ -7,6 +7,11 @@ every incoming key still to delete. The loop deletes those objects
 after the sweep's commit and hands back the ones deleted, so their
 `cleanup_pending` is cleared; a key whose delete failed is handed out again on
 the next tick. Only this loop deletes incoming objects.
+
+F-15a (plan item 26): the sweep also fails publishes still queued after 15
+minutes and returns every failed publish's graph object in
+`publish_cleanup`; the loop deletes those the same way and hands them back to
+`app.map_publishes_cleaned`. Only this loop deletes a failed publish's object.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ TIMEOUT_S = 50
 
 SWEEP = "SELECT app.map_imports_sweep(%s::interval, %s::interval) AS summary"
 CLEANED = "SELECT app.map_imports_cleaned(%s::jsonb) AS cleared"
+PUBLISHES_CLEANED = "SELECT app.map_publishes_cleaned(%s::jsonb) AS cleared"
 
 
 def sweep(conn: psycopg.Connection[Any], store: ObjectStore, log: logging.Logger) -> dict[str, Any]:
@@ -74,12 +80,52 @@ def sweep(conn: psycopg.Connection[Any], store: ObjectStore, log: logging.Logger
             cur.execute(CLEANED, (json.dumps(done),))
             result = cur.fetchone()
             cleared = int(result[0]) if result else 0
+    published, publish_failed = _clean(
+        conn, store, log, summary.get("publish_cleanup") or [], PUBLISHES_CLEANED
+    )
+    if published:
+        event(log, "maps.publish.cleaned", deleted=published)
     return {
         "expired": summary.get("expired", 0),
         "failed": summary.get("failed", 0),
         "deleted": cleared,
-        "delete_failed": failed,
+        "delete_failed": failed + publish_failed,
+        "publishes_failed": summary.get("publishes_failed", 0),
+        "publishes_deleted": published,
     }
+
+
+def _clean(
+    conn: psycopg.Connection[Any],
+    store: ObjectStore,
+    log: logging.Logger,
+    items: list[dict[str, Any]],
+    cleaned_sql: str,
+) -> tuple[int, int]:
+    """Deletes each entry's object, then clears the entries deleted; returns (cleared, failed)."""
+    done: list[dict[str, Any]] = []
+    failed = 0
+    for item in items:
+        try:
+            store.delete(item["key"])
+        except (S3Error, KeyRefused, OSError) as err:
+            failed += 1
+            event(
+                log,
+                "maps.publish.cleanup_failed",
+                logging.WARNING,
+                tenant_id=item.get("tenant_id"),
+                publish_id=item.get("publish_id"),
+                error=f"{type(err).__name__}",
+            )
+            continue
+        done.append(item)
+    if not done:
+        return 0, failed
+    with conn.cursor() as cur:
+        cur.execute(cleaned_sql, (json.dumps(done),))
+        result = cur.fetchone()
+    return (int(result[0]) if result else 0), failed
 
 
 def loop(store: ObjectStore, log: logging.Logger) -> Loop:

@@ -5,10 +5,13 @@
  * @humanagi/shared gen:queues`; `queues.test.ts` fails when it is stale).
  * Test queues are registered by the worker only when WORKER_TEST_HOOKS=1.
  */
-// map.import and map.grid: F-13 (design §7).
+// map.import and map.grid: F-13 (design §7). map.publish and map.backfill_keys:
+// F-15a (plan item 25b).
 export const QUEUE_NAMES = [
+  "map.backfill_keys",
   "map.grid",
   "map.import",
+  "map.publish",
   "test.echo",
   "test.fail",
   "test.slow",

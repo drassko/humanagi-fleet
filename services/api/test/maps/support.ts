@@ -75,6 +75,9 @@ export interface Tenant {
   sites: [string, string];
   /** A site manager of both sites, signed in. */
   cookie: string;
+  /** F-15a: that site manager's person, and the tenant's Keycloak organization. */
+  personId: string;
+  orgId: string;
 }
 
 /** A fresh tenant with two sites and a signed-in site manager of both. */
@@ -102,7 +105,27 @@ export async function tenant(s: Stack): Promise<Tenant> {
     user,
     "auto",
   );
-  return { tenantId, sites, cookie };
+  return { tenantId, sites, cookie, personId, orgId: org.orgId };
+}
+
+/** F-15a: a signed-in viewer of the tenant's first site, as another console session of the tenant. */
+export async function viewerOf(s: Stack, t: Tenant): Promise<Tenant> {
+  const user = await createUser(s.admin, t.orgId);
+  const personId = await personFor(s.db, user, s.oidc);
+  await s.db.tx(
+    { tenantId: t.tenantId, requestId: `test-${randomUUID()}`, actor: { kind: "system" as const } },
+    async (q) => {
+      await seedMembership(q, t.tenantId, personId);
+      await seedGrant(q, t.tenantId, personId, "viewer", t.sites[0]);
+    },
+    SEED,
+  );
+  const cookie = await sessionCookie(
+    { db: s.db, oidc: s.oidc, superuser: s.superuser },
+    user,
+    "auto",
+  );
+  return { ...t, cookie, personId };
 }
 
 export interface Answer<T = unknown> {

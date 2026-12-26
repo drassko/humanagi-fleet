@@ -754,6 +754,95 @@ describe("the permission matrix (§14)", () => {
       siteManager: 404,
       viewer: 404,
     },
+    // F-15a: the map editor. The matrix site has no Map, so maps.manage holders
+    // find nothing (404); fleet.view holders read empty handover lists (200) and
+    // no version or publish (404).
+    "GET /v1/sites/:siteId/maps/:mapId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/maps/:mapId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "PUT /v1/sites/:siteId/maps/:mapId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "DELETE /v1/sites/:siteId/maps/:mapId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/lease": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/takeover": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/ids": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/maps/:mapId/draft/findings": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/publish": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/map-versions/:number/handovers": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/map-publishes/:publishId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/map-versions/:number/compare/:other": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/map-versions/:number/zones": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/map-versions/:number/notes": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/robots/:robotId/handovers": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "GET /v1/sites/:siteId/handovers/latest": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
     "GET /v1/robot-enrollment/ca": all(503),
     "POST /v1/robot-enrollment": all(503),
     // Run after the routes above: the tenant admin retires the robot; it then
@@ -832,6 +921,31 @@ describe("the permission matrix (§14)", () => {
     },
     "PUT /v1/sites/:siteId/robots/:robotId/sensor-kit": {
       assignmentId: "6f0b9a0c-0000-4000-8000-0000000000d1",
+    },
+    // F-15a: well-formed bodies, so each route reaches its own checks.
+    "PUT /v1/sites/:siteId/maps/:mapId/draft": {
+      revision: 1,
+      fencing: 0,
+      document: {
+        nodes: [],
+        edges: [],
+        zones: [],
+        notes: [],
+        settings: { assumedRobotSpeedMps: 0.5 },
+        extraKeys: [],
+        header: { mapId: null, mapName: null, graphId: null, graphName: null },
+      },
+    },
+    "DELETE /v1/sites/:siteId/maps/:mapId/draft": { fencing: 0 },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/lease": { fencing: 0 },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/ids": { fencing: 0, count: 1 },
+    "POST /v1/sites/:siteId/maps/:mapId/draft/publish": {
+      fencing: 0,
+      revision: 1,
+      acknowledged: [],
+    },
+    get "POST /v1/sites/:siteId/map-versions/:number/handovers"() {
+      return { robotId: MATRIX_IMPORT };
     },
     // F-13: the real site C graph (CLAUDE.md §5.2) and a synthetic point cloud's metadata.
     "POST /v1/sites/:siteId/map-imports": {
@@ -923,6 +1037,9 @@ describe("the permission matrix (§14)", () => {
         .replace(":robotId", matrixRobot.robotId)
         .replace(":commandId", MATRIX_COMMAND)
         .replace(":importId", MATRIX_IMPORT)
+        .replace(":mapId", MATRIX_IMPORT)
+        .replace(":publishId", MATRIX_IMPORT)
+        .replace(":other", "1")
         .replace(":number", "1")
         .replace(
           ":grantId",

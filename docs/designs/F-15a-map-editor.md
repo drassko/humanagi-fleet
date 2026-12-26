@@ -2266,6 +2266,39 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
     *   **Test support.** `editor/test-support.ts` loads the real graphs and
         the synthetic layers for the tests; it reads files and is never
         imported by the module.
+*   **P3 (2026-12-26).**
+    *   **Writes without an audit row.** A draft save, a lease renewal and an
+        id reservation are in `NO_AUDIT_ROUTES` with their reasons, and run
+        with a named exemption (`DRAFT_EXEMPT`); so does opening a draft,
+        whose first open is audited (`maps.draft.opened`) but whose later
+        opens may only take a free lease.
+    *   **A live lease held by someone else** is refused for anyone but a
+        tenant admin with the existing `forbidden` problem type (403), naming
+        the holder; design §14 listed no type for it.
+    *   **A handover's checks, in order:** `not_current`, the robot
+        (`robot_not_at_site`), `old-zones-unacknowledged`, then
+        `not_published`. A re-map's first version is always imported, so with
+        `not_published` first the old-zones refusal could never reach a
+        handover, which §12 and item 28 require.
+    *   **Opaque response objects.** The draft document and the handover file
+        are described as `{ type: object, additionalProperties: true }`:
+        without the second keyword, Fastify's serializer writes an object with
+        no declared properties as `{}`.
+    *   **`GET …/handovers/latest`** returns the list items of
+        `GET …/robots/{robotId}/handovers` (with `id`, `windowStart`,
+        `createdBy`), a superset of the contract table's row.
+    *   **The rollback data function** (`rollback` in `db/map-editor.ts`)
+        landed with the draft functions; its route is item 31's, in P4.
+    *   **The stack images.** The dev `api` image installs `@humanagi/shared`
+        from its manifest, so the new `./maps/editor` export and the turf
+        modules need `docker compose build api`; `pnpm dev` does it.
+    *   **Geometry against PostGIS** (item 28): crossing, containment and
+        self-intersection agree on the synthetic zones of sites A and C and a
+        bow-tie, after setting SRID 0 (`ST_GeomFromGeoJSON` gives 4326);
+        containment includes the boundary on both sides (`ST_Covers`).
+    *   **Test support.** `publishSeedVersion` (`test/db/support/maps.ts`)
+        publishes a version without the worker, for the audit drivers and,
+        from P5, for `seedMapSite`.
 
 ### Verification Plan
 

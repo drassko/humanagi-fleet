@@ -501,7 +501,8 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
       {
         config: { auth: { authority: "tenant", capability: view }, audit: "none" },
         schema: {
-          summary: "A signed link to a map version's graph file, exactly as uploaded (F-13)",
+          summary:
+            "Download for viewing, not a handover: a signed link to a map version's graph file as stored (F-13; F-15a §9)",
           security: [{ consoleSession: [] }],
           params: VersionParams,
           response: { 200: DownloadLinkSchema },

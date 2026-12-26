@@ -18,11 +18,17 @@ import { listRoutes, type RegisteredRoute } from "../../src/plugins/route-regist
 import { buildServer } from "../../src/server.js";
 import { FakeBroker } from "../../src/testing/fakes.js";
 import { loadAuth } from "../../src/config.js";
-import { resetTenantTables, seedTwoTenants, type Seeded } from "./fixtures/synthetic/tenants.js";
+import {
+  resetTenantTables,
+  SEED,
+  seedRobot,
+  seedTwoTenants,
+  type Seeded,
+} from "./fixtures/synthetic/tenants.js";
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
 import { connect, dbConfig } from "./support/connections.js";
 import { assignKit, ensureLaunchCatalogue, seedKit } from "./support/sensors.js";
-import { seedMapSite } from "./support/maps.js";
+import { publishSeedVersion, seedMapSite } from "./support/maps.js";
 import { makeTestCa } from "@humanagi/robot-identity/testing";
 import { robotSigner } from "../../src/robots/signer.js";
 
@@ -84,6 +90,24 @@ function harness(app: FastifyInstance): DriverHarness {
     seedKit: async () => assignKit(platform, await seedKit(superuser), seed.A.tenantId),
     seedMapSite: async () =>
       (await seedMapSite(superuser, db, seed.A.tenantId, seed.persons.p1)).siteId,
+    // F-15a: a site whose current version is published, and a robot there.
+    seedPublishedMapSite: async () => {
+      const { siteId } = await seedMapSite(superuser, db, seed.A.tenantId, seed.persons.p1);
+      const number = await publishSeedVersion(
+        superuser,
+        db,
+        seed.A.tenantId,
+        seed.persons.p1,
+        siteId,
+      );
+      const { robotId } = await db.tx(
+        { tenantId: seed.A.tenantId, requestId: `seed-${randomUUID()}`, actor: { kind: "system" } },
+        (q) =>
+          seedRobot(q, seed.A.tenantId, siteId, seed.persons.p1, `Q-${randomUUID().slice(0, 6)}`),
+        SEED,
+      );
+      return { siteId, number, robotId };
+    },
     // Drivers act as the console: same-origin requests (the CSRF guard, F-04 §4).
     inject: (options: InjectOptions, requestId: string) =>
       app.inject({

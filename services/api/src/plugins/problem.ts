@@ -258,6 +258,62 @@ export const PROBLEM_TYPES = {
     title: "Already the current version",
     status: 409,
   },
+  // F-15a (Technical Plan §14): the map editor's drafts, publishes and handovers.
+  "draft-taken-over": {
+    type: "urn:humanagi:problem:draft-taken-over",
+    title: "The draft was taken over",
+    status: 409,
+  },
+  "draft-revision-stale": {
+    type: "urn:humanagi:problem:draft-revision-stale",
+    title: "The draft changed",
+    status: 409,
+  },
+  "draft-publishing": {
+    type: "urn:humanagi:problem:draft-publishing",
+    title: "The draft is being published",
+    status: 409,
+  },
+  "draft-not-ready": {
+    type: "urn:humanagi:problem:draft-not-ready",
+    title: "The version isn't ready to edit",
+    status: 409,
+  },
+  "lease-required": {
+    type: "urn:humanagi:problem:lease-required",
+    title: "Hold the draft first",
+    status: 409,
+  },
+  "map-changed": {
+    type: "urn:humanagi:problem:map-changed",
+    title: "The map changed",
+    status: 409,
+  },
+  "map-not-current": {
+    type: "urn:humanagi:problem:map-not-current",
+    title: "Not the site's current map",
+    status: 409,
+  },
+  "findings-block": {
+    type: "urn:humanagi:problem:findings-block",
+    title: "Findings block publishing",
+    status: 422,
+  },
+  "old-zones-unacknowledged": {
+    type: "urn:humanagi:problem:old-zones-unacknowledged",
+    title: "The old map's zones aren't acknowledged",
+    status: 409,
+  },
+  "handover-refused": {
+    type: "urn:humanagi:problem:handover-refused",
+    title: "Map not given to the robot",
+    status: 422,
+  },
+  "ground-index-missing": {
+    type: "urn:humanagi:problem:ground-index-missing",
+    title: "The ground index isn't ready",
+    status: 409,
+  },
   // F-14a (Technical Plan §5): the positions read.
   "too-many-robots": {
     type: "urn:humanagi:problem:too-many-robots",

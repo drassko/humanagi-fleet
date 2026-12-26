@@ -1,6 +1,8 @@
 [
+  "map.backfill_keys",
   "map.grid",
   "map.import",
+  "map.publish",
   "test.echo",
   "test.fail",
   "test.slow",

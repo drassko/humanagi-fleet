@@ -16,10 +16,16 @@ from humanagi_worker.handlers.registry import (
 
 
 def product_handlers(map_sensor_height_m: float | None = None) -> tuple[Handler, ...]:
-    """Every product queue's handler (F-13: map.import and map.grid)."""
-    from humanagi_worker.maps import grid_job, import_job
+    """Every product queue's handler (F-13: map.import and map.grid; F-15a: map.publish and
+    map.backfill_keys)."""
+    from humanagi_worker.maps import backfill_keys_job, grid_job, import_job, publish_job
 
-    return (import_job.HANDLER, grid_job.handler(sensor_height_m=map_sensor_height_m))
+    return (
+        import_job.HANDLER,
+        grid_job.handler(sensor_height_m=map_sensor_height_m),
+        publish_job.HANDLER,
+        backfill_keys_job.HANDLER,
+    )
 
 
 def build_registry(test_hooks: bool, map_sensor_height_m: float | None = None) -> Registry:

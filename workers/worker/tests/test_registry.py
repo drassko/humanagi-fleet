@@ -41,10 +41,17 @@ def test_audit_none_needs_a_reason() -> None:
 
 def test_the_test_queues_register_only_with_the_flag() -> None:
     assert build_registry(test_hooks=False).queues == sorted(h.queue for h in product_handlers())
-    assert build_registry(test_hooks=False).queues == ["map.grid", "map.import"]
-    assert build_registry(test_hooks=True).queues == [
+    assert build_registry(test_hooks=False).queues == [
+        "map.backfill_keys",
         "map.grid",
         "map.import",
+        "map.publish",
+    ]
+    assert build_registry(test_hooks=True).queues == [
+        "map.backfill_keys",
+        "map.grid",
+        "map.import",
+        "map.publish",
         "test.echo",
         "test.fail",
         "test.slow",
@@ -64,6 +71,12 @@ def test_the_map_queues_declare_their_audit() -> None:
     assert imp is not None and grid is not None
     assert imp.audit == Audited("maps.import.requested", "map_import", ("succeeded", "failed"))
     assert grid.audit == AuditNone("derived display data")
+    publish, backfill = registry.get("map.publish"), registry.get("map.backfill_keys")
+    assert publish is not None and backfill is not None
+    assert publish.audit == Audited(
+        "maps.publish.requested", "map_publish", ("succeeded", "failed")
+    )
+    assert isinstance(backfill.audit, AuditNone)
 
 
 def test_every_declared_audit_action_matches_actions_json() -> None:

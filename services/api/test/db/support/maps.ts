@@ -10,8 +10,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkPoseGraph } from "@humanagi/shared/maps";
+import {
+  canonicalHash,
+  compileEdgeSettings,
+  generateGraphFile,
+  toRows,
+  type MapDocument,
+} from "@humanagi/shared/maps/editor";
 import type pg from "pg";
 import type { Db } from "../../../src/db/index.js";
+import { currentMap, versionDocument } from "../../../src/db/map-editor.js";
 import { currentVersionId, recordImport } from "../../../src/db/maps.js";
 import { SEED, seedSite } from "../fixtures/synthetic/tenants.js";
 
@@ -102,4 +110,92 @@ export async function seedMapSite(
     }
   }
   return { siteId, mapId };
+}
+
+/**
+ * F-15a: publishes the site's current version again as the next version,
+ * without the worker: the file is generated with the editor core (so its
+ * canonical hash matches what a handover regenerates), the publish is parked
+ * with its request audit row, and `app.map_publish_commit` runs as the worker
+ * does (humanagi_owner under the tenant, the system as the actor). Returns the
+ * new version's number.
+ */
+export async function publishSeedVersion(
+  superuser: pg.Client,
+  db: Db,
+  tenantId: string,
+  personId: string,
+  siteId: string,
+  edit: (doc: MapDocument) => MapDocument = (d) => d,
+): Promise<number> {
+  const ctx = () => ({
+    tenantId,
+    requestId: `test-${randomUUID()}`,
+    actor: { kind: "system" as const },
+  });
+  const current = await db.tx(ctx(), async (q) => {
+    const map = await currentMap(q, siteId);
+    return { map, doc: edit(await versionDocument(q, siteId, map.number)) };
+  });
+  const publishId = randomUUID();
+  const versionId = randomUUID();
+  const windowStart = 900_000 + Math.floor(Math.random() * 1000) * 1000;
+  const { edgeSettings } = compileEdgeSettings(current.doc);
+  const bytes = generateGraphFile(current.doc, {
+    versionId,
+    mapId: current.map.mapId,
+    nextNodeId: windowStart,
+    edgeSettings,
+  });
+  const canonical = Buffer.from(await canonicalHash(bytes), "hex");
+  await superuser.query("BEGIN");
+  try {
+    await superuser.query("SET LOCAL ROLE humanagi_owner");
+    await superuser.query(
+      `SELECT set_config('app.tenant_id', $1, true), set_config('app.actor_kind', 'system', true),
+              set_config('app.request_id', $2, true)`,
+      [tenantId, `seed-${publishId}`],
+    );
+    const audit = await superuser.query<{ out_seq: string }>(
+      `SELECT out_seq FROM app.audit_append('maps.publish.requested', 'requested', NULL, 'map_publish', $1, -- audit-reviewed: F-15a test seed, a publish's request row
+         NULL, $2)`,
+      [publishId, { site_id: siteId, map_id: current.map.mapId }],
+    );
+    await superuser.query(
+      `INSERT INTO app.map_publishes (id, tenant_id, site_id, map_id, draft_fencing, base_version_id,
+         site_version_id, version_id, window_start, rows, document, graph_bytes, graph_sha256,
+         graph_canonical_sha256, requested_seq, created_by, correlation_id)
+       VALUES ($1, $2, $3, $4, 0, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'seed')`,
+      [
+        publishId,
+        tenantId,
+        siteId,
+        current.map.mapId,
+        current.map.versionId,
+        versionId,
+        windowStart,
+        JSON.stringify(toRows(current.doc, edgeSettings)),
+        JSON.stringify(current.doc),
+        Buffer.from(bytes),
+        createHash("sha256").update(bytes).digest(),
+        canonical,
+        audit.rows[0]?.out_seq,
+        personId,
+      ],
+    );
+    const result = await superuser.query<{ n: number | null }>(
+      "SELECT app.map_publish_commit($1, $2, '[]') AS n",
+      [
+        publishId,
+        `t/${tenantId}/sites/${siteId}/maps/${current.map.mapId}/graphs/${versionId}.json`,
+      ],
+    );
+    await superuser.query("COMMIT");
+    const n = result.rows[0]?.n;
+    if (n === null || n === undefined) throw new Error("the seed publish didn't commit");
+    return n;
+  } catch (err) {
+    await superuser.query("ROLLBACK");
+    throw err;
+  }
 }

@@ -1,8 +1,9 @@
 /**
  * State-changing routes allowed to declare `audit: "none"` (F-05, Technical
  * Plan §5). Each entry needs a reason a reviewer accepts. `"none"` is for routes
- * that write nothing to tenant tables: a route that writes must audit, and the
- * commit check in db.tx refuses it otherwise.
+ * that write nothing to tenant tables, or (F-15a) only a working copy whose
+ * transaction names its exemption: a route that writes otherwise must audit,
+ * and the commit check in db.tx refuses it.
  */
 export interface NoAuditRoute {
   method: string;
@@ -38,5 +39,23 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
     url: "/v1/platform/tenants/:tenantId/admins",
     reason:
       "The provisioning broker writes the platform and tenant rows in its own transactions (F-39).",
+  },
+  // F-15a (design §14): the map draft's working copy. The publish records what changed.
+  {
+    method: "PUT",
+    url: "/v1/sites/:siteId/maps/:mapId/draft",
+    reason:
+      "an autosave of a map draft's working copy, every 2 s; the published version records what changed (F-15a §3, §14)",
+  },
+  {
+    method: "POST",
+    url: "/v1/sites/:siteId/maps/:mapId/draft/lease",
+    reason: "renews the editor's hold on a map draft every 30 s (F-15a §3)",
+  },
+  {
+    method: "POST",
+    url: "/v1/sites/:siteId/maps/:mapId/draft/ids",
+    reason:
+      "moves the map's node-id counter for ids the draft may use; the published version records the ids (F-15a §3, F15a-D6)",
   },
 ];
