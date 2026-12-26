@@ -3,6 +3,7 @@ import { expect, within } from "storybook/test";
 import type { RobotStatus } from "../reserved/tones";
 import { readMapColours } from "./map-markers";
 import { MapMarkerSwatch } from "./MapMarkerSwatch";
+import { MapZoneSwatch } from "./MapZoneSwatch";
 
 const ALL: RobotStatus[] = [
   "idle",
@@ -86,4 +87,31 @@ export const OfflineAfterError: Story = {
 
 export const Maintenance: Story = {
   args: { status: "maintenance" },
+};
+
+/** F-15a: the zone styles on the map backgrounds, with the colours the map view reads. */
+export const Zones: Story = {
+  render: () => (
+    <div className="flex flex-col gap-4">
+      {BACKGROUNDS.slice(0, 2).map((bg) => (
+        <div
+          key={bg.name}
+          className={`flex flex-wrap items-center gap-3 rounded-md p-3 ${bg.className}`}
+        >
+          <MapZoneSwatch kind="wall" />
+          <MapZoneSwatch kind="no_go" />
+          <MapZoneSwatch kind="speed" limitMps={0.3} />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole("img", { name: "Speed zone, 0.3 m/s" })).toHaveLength(2);
+    const colours = readMapColours(canvasElement);
+    await expect(colours.zones.wall).toEqual(colours.status.error);
+    await expect(colours.zones.speedOutline).toEqual(colours.status.guiding);
+    await expect(colours.zones.speedFill[3]).toBe(31);
+    await expect(colours.zones.noGoFill[3]).toBeLessThan(255);
+  },
 };

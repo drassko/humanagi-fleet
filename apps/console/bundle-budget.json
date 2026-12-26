@@ -16,6 +16,11 @@
       "gzipKiB": 280,
       "rawKiB": 1000,
       "reason": "deck.gl, decided in F-14a (F14a-D1)"
+    },
+    "src/pages/maps/editor/EditorPage.tsx": {
+      "gzipKiB": 480,
+      "rawKiB": 1800,
+      "reason": "deck.gl (F14a-D1) with the community editable layers and their turf, h3 and geo-layer peers, which declare no sideEffects and export only their index; lazy, the map editor only (F-15a plan item 29, build note P4)"
     }
   }
 }

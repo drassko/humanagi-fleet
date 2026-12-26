@@ -2299,6 +2299,58 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
     *   **Test support.** `publishSeedVersion` (`test/db/support/maps.ts`)
         publishes a version without the worker, for the audit drivers and,
         from P5, for `seedMapSite`.
+*   **P4 (2026-12-26).**
+    *   **The editable-layers spike (item 29) passed:** a polygon drawn at
+        known map coordinates in MapView's `OrthographicView` reads back
+        within 1 cm (zoom 8, 0.4 cm a pixel), and a drawn vertex snaps onto a
+        node 0.2 m away. The library's default snapper projects through Web
+        Mercator, which is wrong in map metres; the editor gives the draw
+        modes its own planar snapper (`modeConfig.snapper`, `tools/snap.ts`:
+        nodes within 0.3 m, else a 0.05 m grid). `TranslateMode` moves by a
+        geodesic transform, a micrometre off in metres; the editor moves nodes
+        itself. Library 9.4.10 and its peers are in the catalog.
+    *   **The canvas.** The editor's canvas is its own component
+        (`EditorCanvas.tsx`) using the live map's view, fit and grid painting
+        (`fitView` and `probeWebGL2` moved to `src/map/fit.ts`), rather than
+        edit modes added to the live map's `MapView`. One draw-mode instance
+        per tool lives for the component's life: rebuilt on each render, a
+        mode loses the polygon being drawn.
+    *   **A stale canvas under StrictMode.** `deck.finalize()` leaves its
+        canvas in the DOM; under StrictMode's second mount (development builds
+        only) the stale canvas sat over the new one and took every click. Both
+        `EditorCanvas` and `MapView` now remove their parent's canvases on
+        cleanup. The canvas test runs under StrictMode.
+    *   **The draft open race.** Two opens at once (StrictMode's double effect,
+        or two tabs) both found no draft and both inserted; the second failed
+        on the primary key (500). The insert is now `ON CONFLICT (map_id) DO
+        NOTHING`, audited only when it inserted (stack test added).
+    *   **An "Add note" tool** joins design §13's tools: notes had no other way
+        to be created.
+    *   **Rollback** takes `{ fencing }` (the contract table) and loads into
+        the site's current Map's draft. From the Maps page, "Roll back to
+        version N" opens the editor with `?rollback=N`, which confirms first.
+    *   **Make-current** runs the capability check (through `tenantTx`), then
+        answers 409; its 200 schema stays documented. Problem responses aren't
+        documented per route, so the 409 isn't in its schema.
+    *   **Handovers in the console:** the Maps page gives the current
+        published version to a robot ("Download version N for the robot") and
+        lists each robot's version given; item 43 adds the live map's and the
+        dashboard's lines in P6.
+    *   **"A map change is in progress"** (item 36) isn't a separate hint: an
+        import already refuses with `import-in-progress`, and the editor shows
+        "Publishing…" while a publish runs.
+    *   **The re-map gate** counts what stays behind when the Maps page shows
+        the current version; with another version shown, the import commit's
+        own check refuses with `remap_unconfirmed`, and the dialog says so.
+    *   **Bundle.** The editor's lazy chunk is 455 KiB gzip (deck.gl, shared
+        with the live map, and the editable layers with their turf, h3 and
+        geo-layer peers, which declare no `sideEffects` and export only their
+        index); `bundle-budget.json` names it as an override, as F-14a did for
+        MapView. First load is unchanged.
+    *   **The stack images.** The dev `console-dev` image installs from its
+        manifest: the editable layers need `docker compose build console-dev`
+        (`pnpm dev` does it). The stack spec registers its robot at a site of
+        its own (`registerRobots(…, { site })`).
 
 ### Verification Plan
 

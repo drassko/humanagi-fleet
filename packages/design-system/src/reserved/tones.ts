@@ -173,3 +173,17 @@ export const mapMarkerTone: Record<
 
 /** MapMarkers.md: "Error = extra ring in `status-error`" (also for an offline robot whose last state was an error). */
 export const mapMarkerErrorRing = "stroke-hf-status-error";
+
+/**
+ * MapZones (MapMarkers.md, F-15a): "No-go zone: `map-zone-nogo` fill, dashed
+ * `status-error` outline"; "Wall: a dashed `status-error` line, no fill";
+ * "Speed zone: `status-guiding` at 12 %, a dashed `status-guiding` outline and
+ * its limit" (CLAUDE.md §20.7). The fills are translucent and the dashed
+ * outline carries the meaning, with the zone's name and kind in words beside
+ * it. The map draws in WebGL and reads the colours through `readMapColours`.
+ */
+export const mapZoneTone = {
+  noGo: { fillClass: "fill-hf-map-zone-nogo", strokeClass: "stroke-hf-status-error" },
+  wall: { strokeClass: "stroke-hf-status-error" },
+  speed: { fillClass: "fill-hf-status-guiding-zone", strokeClass: "stroke-hf-status-guiding" },
+} as const;

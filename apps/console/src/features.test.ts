@@ -30,7 +30,9 @@ describe("productionFeatures", () => {
 
   it("gives Maps each site's maps as its child route (F-13)", () => {
     const maps = productionFeatures.find((f) => f.id === "maps");
-    expect(maps?.children?.map((c) => c.path)).toEqual(["/maps/$siteId"]);
+    expect(maps?.children?.map((c) => c.path)).toEqual(["/maps/$siteId", "/maps/$siteId/edit"]);
+    // F-15a: the editor is maps.manage at the route's site.
+    expect(maps?.children?.[1]).toMatchObject({ capability: "maps.manage", atSite: true });
   });
 
   it("puts the live map second in the main group, with the radar icon (F-14a)", () => {

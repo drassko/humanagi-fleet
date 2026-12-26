@@ -1,0 +1,116 @@
+// Synthetic test data (CLAUDE.md §5.2): the site, the robot and the zone of the
+// stack run; the point cloud and graph are the real reduced fixture C.
+/**
+ * The map editor against the dev stack (F-15a plan item 37; CUJ 1): the tenant
+ * admin imports fixture C at a site of its own, opens the editor, draws a
+ * speed zone over the canvas, publishes (the worker's map.publish job), and
+ * gives the published version to a robot at the site: the downloaded file
+ * carries the platform's stamp and the robot's own next_node_id. Axe in both
+ * themes on the editor.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { REPO_ROOT, statePath } from "../auth/stack";
+import { expect, expectAccessible, test } from "../support/me";
+import { registerRobots } from "./support";
+
+test.use({ storageState: statePath("tenantAdmin") });
+
+const FIXTURES = join(REPO_ROOT, "packages/shared/fixtures/maps");
+const CLOUD = join(FIXTURES, "site-c/cloud.pcd");
+const GRAPH = join(FIXTURES, "site-c/graph.json");
+const SITE = `Editor e2e ${Date.now().toString(36)}`;
+
+async function useTheme(page: Page, label: "Dark" | "Light") {
+  await page.getByRole("button", { name: /account menu for/ }).click();
+  await page.getByRole("menuitemradio", { name: label }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", label.toLowerCase());
+}
+
+test("a tenant admin draws a speed zone, publishes, and gives the version to a robot", async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  const [robot] = registerRobots(1, "EDT", { site: SITE });
+  if (robot === undefined) throw new Error("no robot registered");
+
+  await page.goto("/maps");
+  await page.getByRole("combobox", { name: "Site" }).click();
+  await page.getByRole("option", { name: SITE, exact: true }).click();
+  await page.getByRole("button", { name: "Import map" }).click();
+  const dialog = page.getByRole("dialog", { name: `Import a map at ${SITE}` });
+  await dialog.getByLabel("Point cloud").setInputFiles(CLOUD);
+  await dialog.getByLabel("Pose graph").setInputFiles(GRAPH);
+  await dialog.getByRole("button", { name: "Import map" }).click();
+  await expect(dialog.getByText("Map imported as version 1")).toBeVisible({ timeout: 120_000 });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("img", { name: /Display grid of version 1/ })).toBeVisible({
+    timeout: 120_000,
+  });
+
+  await page.getByRole("button", { name: "Edit map" }).click();
+  await expect(page.getByText("You hold the draft", { exact: false })).toBeVisible();
+  await expectAccessible(page);
+
+  // A speed zone drawn as four clicks near the canvas's centre, closed on the first.
+  await page.getByRole("button", { name: "Draw speed zone" }).click();
+  await expect(page.getByRole("button", { name: "Draw speed zone" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // The draw layer arrives with the next render; a click before it would be lost.
+  await page.waitForTimeout(500);
+  const canvas = page.getByRole("img", { name: /Map editor canvas/ });
+  // The page is long: mouse clicks outside the viewport reach nothing.
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error("no canvas");
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  for (const [dx, dy] of [
+    [-40, -40],
+    [40, -40],
+    [40, 40],
+    [-40, 40],
+    [-40, -40],
+  ] as const) {
+    await page.mouse.click(cx + dx, cy + dy);
+    await page.waitForTimeout(200);
+  }
+  await page.getByRole("tab", { name: /Zones/ }).click();
+  await expect(page.getByRole("cell", { name: "Speed zone", exact: true })).toBeVisible();
+  await expect(page.getByText("· saved", { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  await page.getByRole("button", { name: "Publish to hand over" }).click();
+  const publish = page.getByRole("dialog", { name: "Publish to hand over" });
+  await expect(publish.getByText("What the robots get")).toBeVisible();
+  await expectAccessible(page);
+  await publish.getByRole("button", { name: "Publish to hand over" }).click();
+  await expect(page.getByText("Published as version 2.", { exact: false })).toBeVisible({
+    timeout: 120_000,
+  });
+
+  await useTheme(page, "Light");
+  await expectAccessible(page);
+  await useTheme(page, "Dark");
+
+  await page.getByRole("button", { name: "Back to maps" }).click();
+  await expect(page.getByRole("heading", { name: "Current map · version 2" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Robot" }).click();
+  await page.getByRole("option", { name: robot.name }).click();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download version 2 for the robot" }).click(),
+  ]);
+  expect(file.suggestedFilename()).toMatch(/^map-v2-.+\.json$/);
+  const graph = JSON.parse(readFileSync(await file.path(), "utf8")) as {
+    humanagi: { map_id: string; version_id: string };
+    next_node_id: number;
+  };
+  expect(graph.humanagi.map_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(graph.next_node_id).toBeGreaterThanOrEqual(1000);
+  await expect(page.getByRole("heading", { name: "Version given to each robot" })).toBeVisible();
+  await expectAccessible(page);
+});

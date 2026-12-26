@@ -394,5 +394,9 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { group: "MapMarkers halo", fg: "hf-map-free", bg: "hf-map-obstacle", min: 3 },
 ];
 
-/** Decorative only (CLAUDE.md §20.3): no minimum, so no pair. The coverage guard skips it. */
-export const DECORATIVE = ["hf-subtle"] as const;
+/**
+ * Decorative only (CLAUDE.md §20.3): no minimum, so no pair. The coverage guard
+ * skips them. F-15a: a zone's translucent fill; its dashed outline (status-error
+ * or status-guiding, registered under MapMarkers) and its name carry the meaning.
+ */
+export const DECORATIVE = ["hf-subtle", "hf-map-zone-nogo", "hf-status-guiding-zone"] as const;

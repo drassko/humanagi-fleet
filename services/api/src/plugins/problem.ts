@@ -309,6 +309,11 @@ export const PROBLEM_TYPES = {
     title: "Map not given to the robot",
     status: 422,
   },
+  "map-make-current-replaced": {
+    type: "urn:humanagi:problem:map-make-current-replaced",
+    title: "Make-current was replaced by rollback",
+    status: 409,
+  },
   "ground-index-missing": {
     type: "urn:humanagi:problem:ground-index-missing",
     title: "The ground index isn't ready",

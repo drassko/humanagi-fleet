@@ -8,6 +8,7 @@ import type { NavItem } from "@humanagi/design-system";
 import {
   accessState,
   canAnywhere,
+  canAtSite,
   isCapability,
   isPlatformCapability,
   platformCan,
@@ -15,7 +16,7 @@ import {
   type MeResponse,
   type PlatformCapability,
 } from "@humanagi/shared/access";
-import { createRoute, useNavigate, type AnyRoute } from "@tanstack/react-router";
+import { createRoute, useNavigate, useParams, type AnyRoute } from "@tanstack/react-router";
 import { createContext, lazy, Suspense, useContext, type ComponentType } from "react";
 import type { FeatureChild, FeatureDescriptor } from "./feature";
 import { InShellError, NotFoundPage } from "./states/states";
@@ -109,6 +110,21 @@ export function NotFound() {
   return <NotFoundPage onGoToLanding={() => void navigate({ to: "/" })} />;
 }
 
+/**
+ * F-15a (plan item 30): a child page's own capability, anywhere in the tenant
+ * or, with `atSite`, at the route's `$siteId`.
+ */
+export function childAllowed(
+  me: MeResponse,
+  child: FeatureChild | undefined,
+  siteId: string | undefined,
+): boolean {
+  if (child?.capability === undefined) return true;
+  if (child.atSite !== true) return consoleCan(me, child.capability);
+  if (siteId === undefined || accessState(me) === "platform" || me.tenant === null) return false;
+  return canAtSite(me.tenant.grants, child.capability, siteId);
+}
+
 /** A feature's page (or one of its children), or Not found when the person lacks its capability. */
 export function FeaturePage({
   feature,
@@ -118,7 +134,9 @@ export function FeaturePage({
   child?: FeatureChild;
 }) {
   const me = useMe();
+  const params: Record<string, string | undefined> = useParams({ strict: false });
   if (!consoleCan(me, feature.capability)) return <NotFound />;
+  if (!childAllowed(me, child, params["siteId"])) return <NotFound />;
   const Page = lazyPage(child ?? feature);
   return (
     <Suspense fallback={null}>

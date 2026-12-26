@@ -693,7 +693,14 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    // F-15a: make-current answers 409 to maps.manage holders (replaced by rollback),
+    // and rollback finds no Map at the matrix site (404).
     "POST /v1/sites/:siteId/map-versions/:number/make-current": {
+      ...signedIn(403),
+      tenantAdmin: 409,
+      siteManager: 409,
+    },
+    "POST /v1/sites/:siteId/map-versions/:number/rollback": {
       ...signedIn(403),
       tenantAdmin: 404,
       siteManager: 404,
@@ -938,6 +945,7 @@ describe("the permission matrix (§14)", () => {
     },
     "DELETE /v1/sites/:siteId/maps/:mapId/draft": { fencing: 0 },
     "POST /v1/sites/:siteId/maps/:mapId/draft/lease": { fencing: 0 },
+    "POST /v1/sites/:siteId/map-versions/:number/rollback": { fencing: 0 },
     "POST /v1/sites/:siteId/maps/:mapId/draft/ids": { fencing: 0, count: 1 },
     "POST /v1/sites/:siteId/maps/:mapId/draft/publish": {
       fencing: 0,

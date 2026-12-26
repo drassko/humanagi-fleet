@@ -35,6 +35,11 @@ export {
   type RobotMarkerStyle,
 } from "./components/map-markers";
 export { MapMarkerSwatch, type MapMarkerSwatchProps } from "./components/MapMarkerSwatch";
+export {
+  MapZoneSwatch,
+  type MapZoneKind,
+  type MapZoneSwatchProps,
+} from "./components/MapZoneSwatch";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
 export { Notice, type NoticeProps } from "./components/Notice";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
@@ -62,4 +67,4 @@ export { batteryBand, signalBars, Telemetry, type TelemetryProps } from "./compo
 export { TextInput, type TextInputProps } from "./components/TextInput";
 export { Tooltip, type TooltipProps } from "./components/Tooltip";
 export { TopBar, type TopBarProps } from "./components/TopBar";
-export { mapMarkerErrorRing, mapMarkerTone } from "./reserved/tones";
+export { mapMarkerErrorRing, mapMarkerTone, mapZoneTone } from "./reserved/tones";

@@ -19,13 +19,13 @@ import {
   currentVersionId,
   importState,
   listMaps,
-  makeCurrent,
   recordImport,
   siteChecks,
   versionDetail,
   versionGraph,
   type NewImport,
 } from "../../src/db/maps.js";
+import { openDraft, rollback } from "../../src/db/map-editor.js";
 import {
   newRequestId,
   resetTenantTables,
@@ -800,99 +800,46 @@ describe("the imports sweep (§2; the F-20a note, app.map_imports_sweep)", () =>
   });
 });
 
-// P5: make-current (§5) -------------------------------------------------------
+// F-15a P4: rollback replaces make-current (design §11) ------------------------
 
-describe("make-current (§5)", () => {
-  const make = (n: number) =>
-    tx<{ number: number; mapId: string }>((q) =>
-      makeCurrent(q, A().siteIds[0], n, seed.persons.p1),
-    );
+describe("rollback through the draft (F-15a §11)", () => {
+  const site = () => A().siteIds[0];
+  const asP1 = <T>(fn: Parameters<Db["tx"]>[1]) =>
+    db.tx(
+      { tenantId: A().tenantId, requestId: newRequestId(), actor: { kind: "system" } },
+      fn,
+      SEED,
+    ) as Promise<T>;
 
-  async function version(n: number) {
-    return (
-      await rows<{
-        map_id: string;
-        origin: string;
-        made_current_from: number | null;
-        note: string | null;
-        nodes: number;
-        edges: number;
-      }>(
-        `SELECT v.map_id, v.origin, v.made_current_from, v.note,
-           (SELECT count(*)::int FROM app.route_nodes n WHERE n.version_id = v.id) AS nodes,
-           (SELECT count(*)::int FROM app.route_edges e WHERE e.version_id = v.id) AS edges
-         FROM app.map_versions v WHERE v.site_id = $1 AND v.number = $2`,
-        [A().siteIds[0], n],
-      )
-    )[0];
-  }
-
-  async function current() {
-    return (
-      await rows<{ map_id: string; number: number }>(
-        `SELECT s.current_map_id AS map_id, v.number FROM app.site_maps s
-         JOIN app.maps m ON m.id = s.current_map_id JOIN app.map_versions v ON v.id = m.current_version_id
-         WHERE s.site_id = $1`,
-        [A().siteIds[0]],
-      )
-    )[0];
-  }
-
-  it("copies a version of the current Map under the next number and makes it current, audited", async () => {
+  it("loads an older version into the draft as its base, and needs the lease", async () => {
     const first = await importAndCommit();
     await importAndCommit({ graph: "graph-2", mapId: first.mapId });
-    expect(await make(1)).toEqual({ number: 3, mapId: first.mapId });
-    const v1 = await version(1);
-    expect(await version(3)).toEqual({
-      ...v1,
-      origin: "made_current",
-      made_current_from: 1,
-      note: "Made current again from version 1",
-    });
-    expect(await current()).toEqual({ map_id: first.mapId, number: 3 });
+    const opened = await asP1<{ draft: { fencing: number; baseVersion: number } }>((q) =>
+      openDraft(q, site(), first.mapId, seed.persons.p1),
+    );
+    expect(opened.draft.baseVersion).toBe(2);
+    const rolled = await asP1<{ baseVersion: number; isRollback: boolean }>((q) =>
+      rollback(q, site(), first.mapId, seed.persons.p1, opened.draft.fencing, 1),
+    );
+    expect(rolled).toMatchObject({ baseVersion: 1, isRollback: true });
     expect(
-      await rows<{ action: string; details: unknown }>(
-        "SELECT action, details FROM app.audit_events WHERE action = 'maps.version.made_current'",
-      ),
-    ).toEqual([
-      {
-        action: "maps.version.made_current",
-        details: { site_id: A().siteIds[0], map_id: first.mapId, from_number: 1, new_number: 3 },
-      },
-    ]);
-    await expectInvariant(A().siteIds[0]);
+      await rows("SELECT action FROM app.audit_events WHERE action = 'maps.version.rolled_back'"),
+    ).toEqual([{ action: "maps.version.rolled_back" }]);
+    await expect(
+      asP1((q) => rollback(q, site(), first.mapId, seed.persons.p2, opened.draft.fencing, 1)),
+    ).rejects.toMatchObject({ slug: "lease-required" });
   });
 
-  it("makes a replaced Map current again and marks the one that was current as replaced by it", async () => {
+  it("refuses a version of a Map a re-map replaced (map-not-current)", async () => {
     const old = await importAndCommit();
     const remap = await importAndCommit({ cloud: "cloud-2", graph: "graph-2" });
-    expect(await make(1)).toEqual({ number: 3, mapId: old.mapId });
-    expect(await current()).toEqual({ map_id: old.mapId, number: 3 });
-    expect(
-      await rows("SELECT id, replaced_by_map_id FROM app.maps ORDER BY created_at", []),
-    ).toEqual([
-      { id: old.mapId, replaced_by_map_id: null },
-      { id: remap.mapId, replaced_by_map_id: old.mapId },
-    ]);
-    await expectInvariant(A().siteIds[0]);
-    // And back again: version 2 of the re-mapped Map becomes number 4.
-    expect(await make(2)).toEqual({ number: 4, mapId: remap.mapId });
-    await expectInvariant(A().siteIds[0]);
-  });
-
-  it("refuses the site's current version (already-current) and any version while an import is in flight", async () => {
-    const first = await importAndCommit();
-    await importAndCommit({ graph: "graph-2", mapId: first.mapId });
-    await expect(make(2)).rejects.toMatchObject({ slug: "already-current" });
-    await record();
-    await expect(make(1)).rejects.toMatchObject({ slug: "import-in-progress" });
-    expect(await rows("SELECT count(*)::int AS n FROM app.map_versions")).toEqual([{ n: 2 }]);
-  });
-
-  it("answers not-found for a version or a site with none", async () => {
-    await expect(make(1)).rejects.toMatchObject({ slug: "not-found" });
-    await importAndCommit();
-    await expect(make(7)).rejects.toMatchObject({ slug: "not-found" });
+    const opened = await asP1<{ draft: { fencing: number } }>((q) =>
+      openDraft(q, site(), remap.mapId, seed.persons.p1),
+    );
+    await expect(
+      asP1((q) => rollback(q, site(), remap.mapId, seed.persons.p1, opened.draft.fencing, 1)),
+    ).rejects.toMatchObject({ slug: "map-not-current" });
+    void old;
   });
 });
 

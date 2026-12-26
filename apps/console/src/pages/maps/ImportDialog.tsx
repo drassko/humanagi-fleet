@@ -1,4 +1,12 @@
-import { Button, Dialog, Field, FileInput, Notice, ProgressBar } from "@humanagi/design-system";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Field,
+  FileInput,
+  Notice,
+  ProgressBar,
+} from "@humanagi/design-system";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../people-api";
 import {
@@ -11,18 +19,37 @@ import {
   reasonText,
   uploadCloud,
   type Finding,
+  type ImportBody,
   type ImportState,
 } from "./maps-api";
+import { call } from "../people-api";
+import { editorApi } from "./editor/editor-api";
 
 type Stage =
   | { kind: "choosing" }
   | { kind: "hashing"; share: number }
+  | { kind: "gate"; body: ImportBody; counts: RemapCounts }
   | { kind: "uploading"; share: number }
   | { kind: "verifying" }
   | { kind: "committed"; version: number | null; warnings: Finding[] }
   | { kind: "failed"; reason: string; detail: unknown }
   | { kind: "refused"; reasons: Finding[]; requestId?: string }
   | { kind: "error"; error: unknown };
+
+/** F-15a (design §12): what stays behind on the replaced Map. */
+export interface RemapCounts {
+  mapId: string;
+  zones: number;
+  docks: number;
+  notes: number;
+}
+
+/** The site's current Map, its current version and its base's SHA-256 (the re-map gate's comparison). */
+export interface CurrentMapRef {
+  mapId: string;
+  versionNumber: number;
+  baseSha256: string;
+}
 
 export interface ImportDialogProps {
   open: boolean;
@@ -31,6 +58,8 @@ export interface ImportDialogProps {
   siteName: string;
   /** Called when an import ends committed, so the page reloads its maps. */
   onCommitted: () => void;
+  /** F-15a: the site's current Map, for the re-map gate; null when the site has none. */
+  current?: CurrentMapRef | null;
 }
 
 const ACTIVE: Stage["kind"][] = ["hashing", "uploading", "verifying"];
@@ -46,7 +75,9 @@ export function ImportDialog({
   siteId,
   siteName,
   onCommitted,
+  current = null,
 }: ImportDialogProps) {
+  const [understood, setUnderstood] = useState(false);
   const [pcd, setPcd] = useState<File | null>(null);
   const [graph, setGraph] = useState<File | null>(null);
   const [fileError, setFileError] = useState<FileRefused | null>(null);
@@ -87,13 +118,62 @@ export function ImportDialog({
     }
   };
 
+  /** F-15a: the zones, extra docks and notes of the current version that a new cloud leaves behind. */
+  const remapCounts = async (ref: CurrentMapRef): Promise<RemapCounts> => {
+    const [zones, notes, graphRead] = await Promise.all([
+      editorApi.zones(siteId, ref.versionNumber),
+      editorApi.notes(siteId, ref.versionNumber),
+      call<{ nodes: { id: number; dock?: boolean }[] }>(
+        `/v1/sites/${siteId}/map-versions/${ref.versionNumber}/graph`,
+      ),
+    ]);
+    return {
+      mapId: ref.mapId,
+      zones: zones.items.length,
+      notes: notes.items.length,
+      docks: graphRead.nodes.filter((n) => n.dock === true).length,
+    };
+  };
+
   const start = async () => {
     if (pcd === null || graph === null) return;
     setFileError(null);
     try {
       setStage({ kind: "hashing", share: 0 });
       const body = await prepareImport(pcd, graph, (share) => setStage({ kind: "hashing", share }));
-      const created = await mapsApi.startImport(siteId, body);
+      if (current !== null && body.pcd.sha256 !== current.baseSha256) {
+        const counts = await remapCounts(current);
+        if (counts.zones + counts.docks + counts.notes > 0) {
+          setUnderstood(false);
+          setStage({ kind: "gate", body, counts });
+          return;
+        }
+      }
+      await proceed(body, null);
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const fail = (err: unknown) => {
+    if (err instanceof FileRefused) {
+      setFileError(err);
+      setStage({ kind: "choosing" });
+    } else if (err instanceof ImportRefused) {
+      setStage({
+        kind: "refused",
+        reasons: err.reasons,
+        ...(err.requestId === undefined ? {} : { requestId: err.requestId }),
+      });
+    } else {
+      setStage({ kind: "error", error: err });
+    }
+  };
+
+  const proceed = async (body: ImportBody, remap: RemapCounts | null) => {
+    if (pcd === null) return;
+    try {
+      const created = await mapsApi.startImport(siteId, body, remap);
       if (created.upload !== null) {
         awaitingUpload.current = created.importId;
         setStage({ kind: "uploading", share: 0 });
@@ -114,45 +194,47 @@ export function ImportDialog({
         });
       }
     } catch (err) {
-      if (err instanceof FileRefused) {
-        setFileError(err);
-        setStage({ kind: "choosing" });
-      } else if (err instanceof ImportRefused) {
-        setStage({
-          kind: "refused",
-          reasons: err.reasons,
-          ...(err.requestId === undefined ? {} : { requestId: err.requestId }),
-        });
-      } else {
-        setStage({ kind: "error", error: err });
-      }
+      fail(err);
     }
   };
 
   const busy = ACTIVE.includes(stage.kind);
   const finished = stage.kind === "committed";
-  const footer = finished ? (
-    <Button variant="primary" onClick={() => close(false)}>
-      Done
-    </Button>
-  ) : (
-    <>
-      <Button
-        onClick={() => close(false)}
-        {...(busy ? { disabledReason: "The import is running" } : {})}
-      >
-        Cancel
+  const gate = stage.kind === "gate" ? stage : null;
+  const footer =
+    gate !== null ? (
+      <>
+        <Button onClick={() => close(false)}>Cancel</Button>
+        <Button
+          variant="primary"
+          onClick={() => void proceed(gate.body, gate.counts)}
+          {...(understood ? {} : { disabledReason: "Confirm what stays behind first" })}
+        >
+          Replace the map
+        </Button>
+      </>
+    ) : finished ? (
+      <Button variant="primary" onClick={() => close(false)}>
+        Done
       </Button>
-      <Button
-        variant="primary"
-        onClick={() => void start()}
-        loading={busy}
-        {...(pcd === null || graph === null ? { disabledReason: "Choose both files first" } : {})}
-      >
-        Import map
-      </Button>
-    </>
-  );
+    ) : (
+      <>
+        <Button
+          onClick={() => close(false)}
+          {...(busy ? { disabledReason: "The import is running" } : {})}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          onClick={() => void start()}
+          loading={busy}
+          {...(pcd === null || graph === null ? { disabledReason: "Choose both files first" } : {})}
+        >
+          Import map
+        </Button>
+      </>
+    );
 
   return (
     <Dialog
@@ -188,6 +270,22 @@ export function ImportDialog({
             chooseLabel="Choose pose graph"
           />
         </Field>
+        {gate === null ? null : (
+          <Notice tone="info" title="This point cloud replaces the current map">
+            <p>
+              {`The current map's ${gate.counts.zones} zone${gate.counts.zones === 1 ? "" : "s"}, ${gate.counts.docks} dock${gate.counts.docks === 1 ? "" : "s"} and ${gate.counts.notes} note${gate.counts.notes === 1 ? "" : "s"} stay on the old map, and its draft's unpublished edits are lost.`}{" "}
+              Robots on the new map drive without those limits until you redraw them and publish.
+            </p>
+            <label className="mt-2 flex items-center gap-2">
+              <Checkbox
+                aria-label="I understand what stays behind"
+                checked={understood}
+                onCheckedChange={setUnderstood}
+              />
+              I understand what stays behind
+            </label>
+          </Notice>
+        )}
         <StageView stage={stage} />
       </div>
     </Dialog>
@@ -197,6 +295,7 @@ export function ImportDialog({
 function StageView({ stage }: { stage: Stage }) {
   switch (stage.kind) {
     case "choosing":
+    case "gate":
       return null;
     case "hashing":
       return (

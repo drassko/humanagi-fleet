@@ -100,7 +100,7 @@ function tenantName(): string {
 export function registerRobots(
   count: number,
   prefix: string,
-  options: { kits?: boolean } = {},
+  options: { kits?: boolean; site?: string } = {},
 ): Registered[] {
   if (!built) {
     compose("build", "dev-fleet");
@@ -126,7 +126,7 @@ export function registerRobots(
     "--prefix",
     prefix,
     "--site",
-    SITE_NAME,
+    options.site ?? SITE_NAME,
     ...(options.kits === true ? ["--kits"] : []),
   );
   return JSON.parse(readFileSync(join(OUT, "robots.json"), "utf8")) as Registered[];

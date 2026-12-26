@@ -21,4 +21,11 @@ export interface FeatureDescriptor {
 export interface FeatureChild {
   path: string;
   load: () => Promise<{ default: ComponentType }>;
+  /**
+   * F-15a (plan item 30): a capability of its own, beyond the feature's; the
+   * page renders Not found without it (hidden, not disabled).
+   */
+  capability?: Capability;
+  /** F-15a: check `capability` at the route's `$siteId` (canAtSite), not anywhere in the tenant. */
+  atSite?: boolean;
 }

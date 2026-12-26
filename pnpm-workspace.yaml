@@ -15,6 +15,15 @@ catalog:
   # F-14a (F14a-D1): the live map's drawing library.
   "@deck.gl/core": 9.4.3
   "@deck.gl/layers": 9.4.3
+  # F-15a (plan item 29): the editor's editable layers and their peers.
+  "@deck.gl-community/editable-layers": 9.4.10
+  "@deck.gl/extensions": 9.4.3
+  "@deck.gl/geo-layers": 9.4.3
+  "@deck.gl/mesh-layers": 9.4.3
+  "@luma.gl/constants": 9.4.3
+  "@luma.gl/core": 9.4.3
+  "@luma.gl/engine": 9.4.3
+  h3-js: 4.4.0
   "@bufbuild/buf": 1.76.0
   "@bufbuild/protobuf": 2.17.0
   "@eslint/js": 10.0.1

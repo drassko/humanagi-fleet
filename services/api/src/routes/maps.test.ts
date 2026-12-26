@@ -598,47 +598,18 @@ describe("the map reads", () => {
 });
 
 describe("make-current and the cloud export (P5)", () => {
-  it("makes version 1 current again under the next number, copying its rows, audited", async () => {
-    const { db, state, send, viewer, events, tenantId } = await start();
+  it("make-current answers 409 map-make-current-replaced, writes nothing and audits nothing (F-15a §11)", async () => {
+    const { db, state, send, viewer, events } = await start();
     const res = await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`);
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ number: 3 });
-    // F-14a: the new version's current period, and site.maps.changed on commit.
-    expect(state.copies.length).toBeGreaterThan(0);
-    expect(events).toEqual([
-      expect.objectContaining({ type: "site.maps.changed", tenantId, siteId: SITE }),
-    ]);
-    expect(state.copies.map((c) => c.trim())).toEqual([
-      "INSERT INTO app.map_versions",
-      "INSERT INTO app.route_nodes",
-      "INSERT INTO app.route_edges",
-    ]);
-    expect(db.audits).toEqual([
-      expect.objectContaining({
-        action: "maps.version.made_current",
-        target: { kind: "map_version", id: expect.any(String) as unknown },
-        details: { site_id: SITE, map_id: CURRENT_MAP, from_number: 1, new_number: 3 },
-      }),
-    ]);
+    expect(res.statusCode).toBe(409);
+    expect(res.json<ProblemBody>().type).toMatch(/map-make-current-replaced$/);
+    expect(state.copies).toEqual([]);
+    expect(events).toEqual([]);
+    expect(db.audits).toEqual([]);
     expect(
       (await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`, undefined, viewer))
         .statusCode,
     ).toBe(403);
-  });
-
-  it("refuses the current version (already-current), an import in flight, and an unknown version", async () => {
-    const { state, send } = await start();
-    const current = await send("POST", `/v1/sites/${SITE}/map-versions/2/make-current`);
-    expect(current.statusCode).toBe(409);
-    expect(current.json<ProblemBody>().type).toMatch(/already-current$/);
-    expect((await send("POST", `/v1/sites/${SITE}/map-versions/9/make-current`)).statusCode).toBe(
-      404,
-    );
-    state.reasons = ["import_in_progress"];
-    const busy = await send("POST", `/v1/sites/${SITE}/map-versions/1/make-current`);
-    expect(busy.statusCode).toBe(409);
-    expect(busy.json<ProblemBody>().type).toMatch(/import-in-progress$/);
-    expect(state.copies).toEqual([]);
   });
 
   it("signs the cloud export as a download under its original file name, audited first", async () => {

@@ -203,6 +203,14 @@ export class History {
     return this.present;
   }
 
+  get canUndo(): boolean {
+    return this.past.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+
   apply(next: MapDocument): MapDocument {
     this.past.push(this.present);
     if (this.past.length > this.limit) this.past.shift();

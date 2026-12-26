@@ -47,7 +47,8 @@ export interface ImportState {
 
 export interface MapVersionSummary {
   number: number;
-  origin: "import" | "made_current";
+  /** F-15a adds `published`. */
+  origin: "import" | "made_current" | "published";
   /** "Made current again from version N" on a version made current again. */
   note: string | null;
   createdAt: string;
@@ -127,6 +128,8 @@ export interface MapGrid {
   state: "pending" | "ready" | "failed";
   warnings: Finding[];
   url: string | null;
+  /** F-15a: the ground index's signed link, or null while the grid has none (absent before F-15a). */
+  groundUrl?: string | null;
   width: number | null;
   height: number | null;
   resolutionM: number | null;
@@ -137,7 +140,7 @@ export interface MapGrid {
 export interface MapVersion {
   number: number;
   mapId: string;
-  origin: "import" | "made_current";
+  origin: "import" | "made_current" | "published";
   madeCurrentFrom: number | null;
   graphHeader: {
     graphId: string | null;
@@ -192,11 +195,15 @@ const base = (siteId: string) => `/v1/sites/${siteId}`;
 const POLL_MS = 2000;
 export { POLL_MS as IMPORT_POLL_MS };
 
-async function startImport(siteId: string, body: ImportBody): Promise<CreatedImport> {
+async function startImport(
+  siteId: string,
+  body: ImportBody,
+  remapConfirmed: { mapId: string; zones: number; docks: number; notes: number } | null = null,
+): Promise<CreatedImport> {
   const response = await apiFetch(`${base(siteId)}/map-imports`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(remapConfirmed === null ? body : { ...body, remapConfirmed }),
   });
   if (response.ok) return (await response.json()) as CreatedImport;
   let problem: { type?: string; request_id?: string; detail?: string; reasons?: Finding[] } = {};
@@ -472,10 +479,6 @@ export const mapsApi = {
     call<{ url: string }>(`${base(siteId)}/map-versions/${number}/export/cloud`, {
       method: "POST",
     }),
-  makeCurrent: (siteId: string, number: number) =>
-    call<{ number: number }>(`${base(siteId)}/map-versions/${number}/make-current`, {
-      method: "POST",
-    }),
 };
 
 /** One sentence per refusal or failure reason (§3), in plain words. */
@@ -486,7 +489,21 @@ const REASON_TEXT: Record<string, string> = {
   graph_too_large: "The graph has more than 10,000 nodes, 50,000 edges or 4 MiB.",
   pcd_too_large: "The point cloud is larger than this installation accepts.",
   map_on_other_site: "The graph's map belongs to another site.",
-  replaced_map: "This map was replaced by a newer one. Make that map current first.",
+  replaced_map:
+    "This point cloud belongs to a map that was replaced. Making an older map current again isn't supported yet.",
+  // F-15a: the editor's import checks (design §12) and the publish's reasons (§8).
+  map_changed: "The site's map changed while this was running. Start again.",
+  edits_present:
+    "This point cloud is the current map's, and the map has published edits. A robot's changed graph is reviewed, not imported.",
+  remap_unconfirmed:
+    "This point cloud replaces the current map, whose zones, notes or docks stay behind. Confirm what stays behind.",
+  remap_counts_changed:
+    "The current map's zones, notes or docks changed since you confirmed them. Check again.",
+  map_not_current: "The map was replaced while this was running.",
+  no_ground:
+    "A node placed on the platform has no ground in the scan. Move it onto scanned ground.",
+  ground_index_missing: "The map's ground index isn't ready yet. Try again in a few minutes.",
+  read_back_mismatch: "The stored graph file didn't read back as written. Try again.",
   map_id_conflict: "The point cloud is the current map's, but the graph names a different map.",
   second_graph: "The current map already has a different graph. A map has one graph.",
   upload_mismatch: "The stored point cloud doesn't match the file you chose. Upload it again.",

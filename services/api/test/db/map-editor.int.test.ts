@@ -12,12 +12,7 @@ import { checkPoseGraph, type GraphCheck } from "@humanagi/shared/maps";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "../../src/db/index.js";
-import {
-  currentVersionId,
-  makeCurrent,
-  recordImport,
-  type RemapConfirmed,
-} from "../../src/db/maps.js";
+import { currentVersionId, recordImport, type RemapConfirmed } from "../../src/db/maps.js";
 import {
   newRequestId,
   resetTenantTables,
@@ -601,23 +596,6 @@ describe("the import commit's F-15a checks (Technical Plan §8, §12)", () => {
 });
 
 describe("every platform column is carried forward (Technical Plan §2)", () => {
-  /** Columns a copy sets itself: identity, numbering and provenance. */
-  const OWN: Record<string, string[]> = {
-    map_versions: [
-      "id",
-      "number",
-      "origin",
-      "made_current_from",
-      "note",
-      "created_by",
-      "created_at",
-      "draft_base_version_id",
-      "findings",
-    ],
-    route_nodes: ["version_id"],
-    route_edges: ["version_id"],
-  };
-
   async function columns(table: string): Promise<string[]> {
     return (
       await rows<{ column_name: string }>(
@@ -627,45 +605,6 @@ describe("every platform column is carried forward (Technical Plan §2)", () => 
       )
     ).map((r) => r.column_name);
   }
-
-  it("make-current copies every column of a published version (until P4)", async () => {
-    const r = await rowsOf((await current()).id);
-    (r.nodes[0] as Record<string, unknown>).dock = true;
-    (r.nodes[0] as Record<string, unknown>).z_source = "ground_index";
-    (r.edges[0] as Record<string, unknown>).direction = "b_to_a";
-    (r.edges[0] as Record<string, unknown>).cost_factor = 3;
-    r.settings = { assumed_robot_speed_mps: 0.4 };
-    const { id, versionId } = await park({ rows: r });
-    const published = await commitPublish(id);
-    // Back to version 1, then make the published version current again.
-    await asPerson((q) => makeCurrent(q, site.siteId, 1, person()));
-    const made = await asPerson<{ number: number }>((q) =>
-      makeCurrent(q, site.siteId, published ?? 0, person()),
-    );
-    const [copy] = await rows<{ id: string }>(
-      "SELECT id FROM app.map_versions WHERE site_id = $1 AND number = $2",
-      [site.siteId, made.number],
-    );
-    for (const table of ["map_versions", "route_nodes", "route_edges"]) {
-      const compare = (await columns(table)).filter((c) => !(OWN[table] ?? []).includes(c));
-      const key = table === "map_versions" ? "id" : "version_id";
-      const order =
-        table === "route_nodes"
-          ? "ORDER BY node_id"
-          : table === "route_edges"
-            ? "ORDER BY node_a, node_b"
-            : "";
-      const read = (v: string) =>
-        rows(
-          `SELECT ${compare.map((c) => `"${c}"`).join(", ")} FROM app.${table} WHERE ${key} = $1 ${order}`,
-          [v],
-        );
-      expect(await read(copy?.id ?? ""), table).toEqual(await read(versionId));
-    }
-    expect(
-      await rows("SELECT extra_keys FROM app.map_version_extras WHERE version_id = $1", [copy?.id]),
-    ).toEqual([{ extra_keys: [["vendor_note", { kept: true }]] }]);
-  });
 
   it("the publish commit reads a key for every route column (a new column fails here)", async () => {
     // Derived or set by the commit itself: identity, tenancy, the generated heading and the PostGIS point.

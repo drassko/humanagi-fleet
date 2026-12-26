@@ -75,7 +75,11 @@ const UPLOAD = {
 };
 
 function routes(
-  answers: { create?: () => { status?: number; body: unknown }; state?: unknown } = {},
+  answers: {
+    create?: () => { status?: number; body: unknown };
+    state?: unknown;
+    zones?: unknown[];
+  } = {},
 ) {
   return stubApi({
     "GET /v1/sites": () => ({ body: SITES }),
@@ -100,6 +104,12 @@ function routes(
       },
     }),
     [`DELETE /v1/sites/${SITE_A}/map-imports/${IMPORT_ID}`]: () => ({ status: 204 }),
+    // F-15a: the re-map gate's counts of the current version (none here: nothing stays behind).
+    [`GET /v1/sites/${SITE_A}/map-versions/2/zones`]: () => ({
+      body: { items: answers.zones ?? [] },
+    }),
+    [`GET /v1/sites/${SITE_A}/map-versions/2/notes`]: () => ({ body: { items: [] } }),
+    [`GET /v1/sites/${SITE_A}/map-versions/2/graph`]: () => ({ body: { nodes: [], edges: [] } }),
   });
 }
 
@@ -241,6 +251,51 @@ describe("the import dialog's outcomes", () => {
     await expect.element(page.getByText("could not be uploaded", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Cancel" }).click();
     await vi.waitFor(() => expect(api.calls.some((c) => c.method === "DELETE")).toBe(true));
+  });
+});
+
+describe("the re-map gate (F-15a §12)", () => {
+  it("lists what stays behind, waits for the confirmation, and sends the confirmed counts", async () => {
+    const zone = {
+      id: "7a000000-0000-4000-8000-000000000001",
+      kind: "no_go",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 0],
+          ],
+        ],
+      },
+      speedLimitMps: null,
+      zMin: null,
+      zMax: null,
+      name: "Pump pit",
+    };
+    const api = routes({ zones: [zone] });
+    await openAndChoose();
+    await page.getByRole("button", { name: "Import map" }).last().click();
+    await expect.element(page.getByText("This point cloud replaces the current map")).toBeVisible();
+    await expect
+      .element(page.getByText("1 zone, 0 docks and 0 notes", { exact: false }))
+      .toBeVisible();
+    expect(api.calls.some((c) => c.method === "POST" && c.path.endsWith("/map-imports"))).toBe(
+      false,
+    );
+    await expectNoAxeViolations();
+    await page.getByRole("checkbox", { name: "I understand what stays behind" }).click();
+    await page.getByRole("button", { name: "Replace the map" }).click();
+    await expect.element(page.getByText("Map imported as version 3")).toBeVisible();
+    const sent = api.calls.find((c) => c.method === "POST" && c.path.endsWith("/map-imports"));
+    expect((sent?.body as { remapConfirmed?: unknown }).remapConfirmed).toEqual({
+      mapId: MAP_LIST.currentMapId,
+      zones: 1,
+      docks: 0,
+      notes: 0,
+    });
   });
 });
 

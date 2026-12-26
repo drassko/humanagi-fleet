@@ -517,14 +517,16 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
-  "POST /v1/sites/:siteId/map-versions/:number/make-current": async (h) => {
-    const site = await h.seedMapSite();
+  // F-15a P4: rollback loads version 1 into the draft p1 holds (make-current answers 409, unaudited).
+  "POST /v1/sites/:siteId/map-versions/:number/rollback": async (h) => {
+    const { site, headers, fencing } = await openedDraft(h);
     return expectStatus(
       h,
       {
         method: "POST",
-        url: `/v1/sites/${site}/map-versions/1/make-current`,
-        headers: await h.headers(h.seed.persons.p1),
+        url: `/v1/sites/${site}/map-versions/1/rollback`,
+        headers,
+        payload: { fencing },
       },
       200,
     );

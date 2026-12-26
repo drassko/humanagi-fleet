@@ -208,6 +208,10 @@
   --stroke-hf-status-offline: var(--status-offline);
   --fill-hf-status-maintenance: var(--status-maintenance);
   --stroke-hf-status-maintenance: var(--status-maintenance);
+  /* Map zones (F-15a, MapMarkers.md): the no-go fill and the speed tint, only in
+     src/reserved/tones.ts (mapZoneTone); the dashed outline carries the meaning. */
+  --fill-hf-map-zone-nogo: var(--map-zone-nogo);
+  --fill-hf-status-guiding-zone: color-mix(in srgb, var(--status-guiding) 12%, transparent);
   /* Shadow (overlays only, §20.3) and sizes */
   --shadow-hf-overlay: var(--shadow-overlay);
   --spacing-control-sm: var(--control-sm);

@@ -23,7 +23,6 @@ import {
   importInProgress,
   importState,
   listMaps,
-  makeCurrent,
   sitePeriods,
   markUploaded,
   recordImport,
@@ -60,7 +59,7 @@ export interface MapRouteOptions {
   signer?: FileSigner | undefined;
   /** The largest point cloud a signed upload accepts, in bytes (MAP_MAX_PCD_BYTES). */
   maxPcdBytes: number;
-  /** F-14a: make-current publishes site.maps.changed (ADR-0011 F-14a amendment). */
+  /** F-14a: publishes site.maps.changed (ADR-0011 F-14a amendment); unused since make-current's 409 (F-15a). */
   bus: LiveBus;
   now?: () => Date;
 }
@@ -135,7 +134,7 @@ function headerOut(h: GraphHeader): Static<typeof GraphHeaderSchema> {
 
 const iso = (value: string | Date): string => new Date(value).toISOString();
 
-export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: MapRouteOptions) {
+export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
   return (app: FastifyInstance) => {
     const r = app.withTypeProvider<TypeBoxTypeProvider>();
 
@@ -543,50 +542,31 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
       },
     );
 
+    // F-15a (plan item 31; design §11, F15a-R7, R12): make-current is replaced by
+    // rollback through the draft. The route stays in /v1 and answers 409 with a
+    // pointer; its 200 response stays documented, so the OpenAPI change is an addition.
     r.post(
       "/v1/sites/:siteId/map-versions/:number/make-current",
       {
-        config: {
-          auth: { authority: "tenant", capability: manage },
-          audit: { action: "maps.version.made_current" },
-        },
+        config: { auth: { authority: "tenant", capability: manage }, audit: "none" },
         schema: {
-          summary: "Make an earlier map version current again, under the site's next number (F-13)",
+          summary:
+            "Replaced by rollback (F-15a): answers 409 map-make-current-replaced. Load the version into the draft with POST …/rollback, then publish",
           security: [{ consoleSession: [] }],
           params: VersionParams,
           response: { 200: MadeCurrentSchema },
         },
       },
-      async (request) => {
-        const { siteId, number } = request.params;
-        const personId = personOf(request);
-        const made = await request.tenantTx(async (q) => {
-          const result = await makeCurrent(q, siteId, number, personId);
-          // F-14a: open pages re-read the site's maps; delivered on commit.
-          await bus.publish(
-            {
-              v: 1,
-              type: "site.maps.changed",
-              tenantId: tenantOf(request),
-              siteId,
-              at: now().toISOString(),
-            },
-            q,
-          );
-          return result;
-        });
-        request.log.info(
-          {
-            event: "maps.version.made_current",
-            tenant_id: tenantOf(request),
-            site_id: siteId,
-            from_number: number,
-            new_number: made.number,
-          },
-          "map version made current",
-        );
-        return { number: made.number };
-      },
+      (request) =>
+        // Through tenantTx, so the route's capability check runs first.
+        request.tenantTx(() =>
+          Promise.reject(
+            new ProblemError(
+              "map-make-current-replaced",
+              "Making a version current again is replaced by rollback: load the version into the map's draft (POST /v1/sites/{siteId}/map-versions/{n}/rollback) and publish it.",
+            ),
+          ),
+        ),
     );
   };
 }

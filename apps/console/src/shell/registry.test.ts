@@ -5,7 +5,14 @@ import { previewFeatures } from "../dev/preview-features";
 import { productionFeatures } from "../features";
 import { PERSONAS, personaById } from "@humanagi/shared/access/fixtures";
 import type { FeatureDescriptor } from "./feature";
-import { consoleCan, isChunkLoadError, landingPath, navFor, validateFeatures } from "./registry";
+import {
+  childAllowed,
+  consoleCan,
+  isChunkLoadError,
+  landingPath,
+  navFor,
+  validateFeatures,
+} from "./registry";
 
 /** The M1 pages: Sites and Users (production since F-31) and Tenants (since F-39). */
 const m1Features = [...productionFeatures, ...previewFeatures];
@@ -193,5 +200,23 @@ describe("isChunkLoadError", () => {
   it("is false for other errors", () => {
     expect(isChunkLoadError(new Error("boom"))).toBe(false);
     expect(isChunkLoadError("Failed to fetch dynamically imported module")).toBe(false);
+  });
+});
+
+describe("childAllowed (F-15a plan item 30)", () => {
+  const editor = { path: "/maps/$siteId/edit", load: page, capability: "maps.manage" as const, atSite: true };
+
+  it("checks a child's own capability at the route's site", () => {
+    const manager = me("site-manager");
+    const site = manager.tenant?.grants.find((g) => g.siteId !== null)?.siteId ?? "";
+    expect(childAllowed(manager, editor, site)).toBe(true);
+    expect(childAllowed(manager, editor, "00000000-0000-4000-8000-0000000000ff")).toBe(false);
+    expect(childAllowed(manager, editor, undefined)).toBe(false);
+    expect(childAllowed(me("viewer"), editor, site)).toBe(false);
+  });
+
+  it("lets a child without a capability through, and checks one without atSite anywhere", () => {
+    expect(childAllowed(me("viewer"), { path: "/x/$siteId", load: page }, undefined)).toBe(true);
+    expect(childAllowed(me("tenant-admin"), { ...editor, atSite: false }, undefined)).toBe(true);
   });
 });

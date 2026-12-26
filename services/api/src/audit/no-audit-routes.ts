@@ -58,4 +58,10 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
     reason:
       "moves the map's node-id counter for ids the draft may use; the published version records the ids (F-15a §3, F15a-D6)",
   },
+  {
+    method: "POST",
+    url: "/v1/sites/:siteId/map-versions/:number/make-current",
+    reason:
+      "replaced by rollback (F-15a §11, F15a-R7): answers 409 map-make-current-replaced and writes nothing",
+  },
 ];

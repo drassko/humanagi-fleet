@@ -219,25 +219,23 @@ describe("importing a map through the stack", () => {
     }
   });
 
-  it("makes an earlier version current again under the next number (P5)", async () => {
+  it("make-current answers 409 and points to rollback (F-15a §11)", async () => {
     const t = await tenant(s);
     const site = t.sites[0];
     await importMap(t, site, cloudC, graphC);
     await importMap(t, site, cloudC, graphCHeader);
-    const made = await call<{ number: number }>(
+    const made = await call<{ type: string }>(
       t,
       "POST",
       `/v1/sites/${site}/map-versions/1/make-current`,
     );
-    expect(made).toMatchObject({ status: 200, body: { number: 3 } });
-    // Version 3 is version 1's graph: its export is graph C exactly.
-    const graph = await call<{ url: string }>(
+    expect(made.status).toBe(409);
+    expect(made.body.type).toBe("urn:humanagi:problem:map-make-current-replaced");
+    const maps = await call<{ maps: { versions: unknown[] }[] }>(
       t,
       "GET",
-      `/v1/sites/${site}/map-versions/3/export/graph`,
+      `/v1/sites/${site}/maps`,
     );
-    expect((await download(graph.body.url)).bytes.equals(graphC)).toBe(true);
-    const again = await call(t, "POST", `/v1/sites/${site}/map-versions/3/make-current`);
-    expect(again.status).toBe(409);
+    expect(maps.body.maps[0]?.versions).toHaveLength(2);
   });
 });

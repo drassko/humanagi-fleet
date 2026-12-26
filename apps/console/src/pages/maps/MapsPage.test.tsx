@@ -2,14 +2,15 @@
 /**
  * The Maps page by role and theme (F-13 plan P6, design §10): the site picker,
  * the current version with its grid, warnings and edge lists, every Map with
- * its versions, make-current and the exports; what each role sees; axe.
+ * its versions, the exports, the editor link, rollback through the editor and
+ * giving a published version to a robot (F-15a); what each role sees; axe.
  */
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { productionFeatures } from "../../features";
 import { expectNoAxeViolations } from "../../test/axe";
-import { problem, stubApi } from "../../test/fake-api";
+import { stubApi } from "../../test/fake-api";
 import { renderApp, unmountApp } from "../../test/render-app";
 import {
   MAP_LIST,
@@ -22,6 +23,29 @@ import {
 } from "./fixtures/synthetic/maps";
 
 const VERSION_1 = { ...VERSION_2, number: 1, mapId: MAP_OLD };
+const ROBOT = "5b000000-0000-4000-8000-000000000001";
+/** F-15a: the current Map with a published version 3 over imported version 2. */
+const PUBLISHED_LIST = {
+  ...MAP_LIST,
+  maps: [
+    {
+      ...MAP_LIST.maps[0]!,
+      currentVersion: 3,
+      versions: [
+        {
+          number: 3,
+          origin: "published",
+          note: "Slowed the loading bay",
+          createdAt: "2026-12-23T10:00:00.000Z",
+          createdBy: PERSON,
+        },
+        ...MAP_LIST.maps[0]!.versions,
+      ],
+    },
+    MAP_LIST.maps[1]!,
+  ],
+};
+const VERSION_3 = { ...VERSION_2, number: 3, origin: "published" };
 
 const persona = (id: string) => {
   const p = personaById(id);
@@ -94,10 +118,19 @@ for (const theme of ["dark", "light"] as const) {
       await expect.element(page.getByText("0–1")).toBeVisible();
       await expect.element(page.getByText("1–2 at 0.5 m/s")).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Import map" })).toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Export pose graph" })).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Export pose graph (for viewing)" }))
+        .toBeVisible();
       await expect.element(page.getByRole("button", { name: "Export point cloud" })).toBeVisible();
-      // Version 1 may be made current again; version 2 is current.
-      await expect.element(page.getByRole("button", { name: "Make current" })).toBeVisible();
+      // F-15a: the editor; an imported version is published once before a handover.
+      await expect.element(page.getByRole("button", { name: "Edit map" })).toBeVisible();
+      await expect
+        .element(page.getByText("This version was imported.", { exact: false }))
+        .toBeVisible();
+      // Version 1 belongs to the replaced Map: no rollback to it.
+      await expect
+        .element(page.getByRole("button", { name: /Roll back to version/ }))
+        .not.toBeInTheDocument();
       await expect.element(page.getByRole("heading", { name: /Map 2 · current/ })).toBeVisible();
       await expect
         .element(page.getByRole("heading", { name: /Map 1 · replaced by Map 2/ }))
@@ -113,15 +146,18 @@ for (const theme of ["dark", "light"] as const) {
       await expect
         .element(page.getByRole("heading", { name: "Current map · version 2" }))
         .toBeVisible();
-      await expect.element(page.getByRole("button", { name: "Export pose graph" })).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Export pose graph (for viewing)" }))
+        .toBeVisible();
       await expect
         .element(page.getByRole("button", { name: "Import map" }))
         .not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: "Edit map" })).not.toBeInTheDocument();
       await expect
         .element(page.getByRole("button", { name: "Export point cloud" }))
         .not.toBeInTheDocument();
       await expect
-        .element(page.getByRole("button", { name: "Make current" }))
+        .element(page.getByRole("button", { name: /Give to a robot|Download version/ }))
         .not.toBeInTheDocument();
       await expectNoAxeViolations();
     });
@@ -154,7 +190,7 @@ describe("the Maps page's actions", () => {
     await expect
       .element(page.getByText("This version isn't current.", { exact: false }))
       .toBeVisible();
-    await page.getByRole("button", { name: "Export pose graph" }).click();
+    await page.getByRole("button", { name: "Export pose graph (for viewing)" }).click();
     await vi.waitFor(() => expect(clicked).toEqual(["/files/g1.json?sig"]));
     await expectNoAxeViolations();
     await page.getByRole("button", { name: "Show the current version" }).click();
@@ -163,54 +199,68 @@ describe("the Maps page's actions", () => {
       .toBeVisible();
   });
 
-  it("reminds that robots keep their files after a make-current", async () => {
-    let made = false;
-    const after = {
-      currentMapId: MAP_OLD,
-      maps: [
-        {
-          ...MAP_LIST.maps[1]!,
-          replacedBy: null,
-          currentVersion: 3,
-          versions: [
-            {
-              number: 3,
-              origin: "made_current",
-              note: "Made current again from version 1",
-              createdAt: "2026-12-23T10:00:00.000Z",
-              createdBy: PERSON,
-            },
-            ...MAP_LIST.maps[1]!.versions,
-          ],
-        },
-        { ...MAP_LIST.maps[0]!, replacedBy: MAP_OLD },
-      ],
-    };
+  it("rolls back to an earlier version of the current map through the editor (F-15a §11)", async () => {
     routes({
-      [`GET /v1/sites/${SITE_A}/maps`]: () => ({ body: made ? after : MAP_LIST }),
-      [`GET /v1/sites/${SITE_A}/map-versions/3`]: () => ({
-        body: { ...VERSION_1, number: 3, origin: "made_current", madeCurrentFrom: 1 },
-      }),
-      [`POST /v1/sites/${SITE_A}/map-versions/1/make-current`]: () => {
-        made = true;
-        return { body: { number: 3 } };
-      },
+      [`GET /v1/sites/${SITE_A}/maps`]: () => ({ body: PUBLISHED_LIST }),
+      [`GET /v1/sites/${SITE_A}/map-versions/3`]: () => ({ body: VERSION_3 }),
     });
     renderApp({
       path: `/maps/${SITE_A}`,
       me: persona("tenant-admin"),
       features: productionFeatures,
     });
-    await page.getByRole("button", { name: "Make current" }).click();
-    await page.getByRole("button", { name: "Make version 1 current" }).click();
-    await expect.element(page.getByText("Version 3 is current")).toBeVisible();
+    await page.getByRole("button", { name: "Roll back to version 2" }).click();
     await expect
-      .element(page.getByText("The robots still drive on the files they hold.", { exact: false }))
+      .element(page.getByRole("heading", { name: "Edit map · Plant North" }))
       .toBeVisible();
-    await expect.element(page.getByText("Made current again from version 1")).toBeVisible();
+  });
+
+  it("gives the current published version to a robot as a download, and lists versions given (F-15a §9)", async () => {
+    const api = routes({
+      [`GET /v1/sites/${SITE_A}/maps`]: () => ({ body: PUBLISHED_LIST }),
+      [`GET /v1/sites/${SITE_A}/map-versions/3`]: () => ({ body: VERSION_3 }),
+      [`GET /v1/sites/${SITE_A}/robots`]: () => ({
+        body: { items: [{ id: ROBOT, name: "Q-03" }], nextCursor: null },
+      }),
+      [`POST /v1/sites/${SITE_A}/map-versions/3/handovers`]: () => ({
+        body: { graph: [], next_node_id: 2000 },
+      }),
+      [`GET /v1/sites/${SITE_A}/handovers/latest`]: () => ({
+        body: {
+          items: [
+            {
+              id: "4d000000-0000-4000-8000-000000000001",
+              robotId: ROBOT,
+              versionNumber: 3,
+              kind: "export",
+              windowStart: 2000,
+              createdAt: "2026-12-23T10:00:00.000000Z",
+              createdBy: PERSON,
+            },
+          ],
+        },
+      }),
+    });
+    renderApp({
+      path: `/maps/${SITE_A}`,
+      me: persona("tenant-admin"),
+      features: productionFeatures,
+    });
     await expect
-      .element(page.getByRole("heading", { name: /Map 2 · replaced by Map 1/ }))
+      .element(page.getByRole("heading", { name: "Version given to each robot" }))
       .toBeVisible();
+    await page.getByRole("combobox", { name: "Robot" }).click();
+    await page.getByRole("option", { name: "Q-03" }).click();
+    await page.getByRole("button", { name: "Download version 3 for the robot" }).click();
+    await expect
+      .element(page.getByText("map-v3.json is downloaded", { exact: false }))
+      .toBeVisible();
+    expect(
+      api.calls.find((c) => c.path.endsWith("/handovers") && c.method === "POST")?.body,
+    ).toEqual({
+      robotId: ROBOT,
+    });
+    await expectNoAxeViolations();
   });
 
   it("exports both files through their signed links", async () => {
@@ -227,55 +277,9 @@ describe("the Maps page's actions", () => {
       me: persona("tenant-admin"),
       features: productionFeatures,
     });
-    await page.getByRole("button", { name: "Export pose graph" }).click();
+    await page.getByRole("button", { name: "Export pose graph (for viewing)" }).click();
     await vi.waitFor(() => expect(clicked).toEqual(["/files/g.json?sig"]));
     await page.getByRole("button", { name: "Export point cloud" }).click();
     await vi.waitFor(() => expect(clicked).toEqual(["/files/g.json?sig", "/files/b.pcd?sig"]));
-  });
-
-  it("makes version 1 current after a confirmation, then reloads", async () => {
-    const api = routes({
-      [`POST /v1/sites/${SITE_A}/map-versions/1/make-current`]: () => ({ body: { number: 3 } }),
-    });
-    renderApp({
-      path: `/maps/${SITE_A}`,
-      me: persona("tenant-admin"),
-      features: productionFeatures,
-    });
-    await page.getByRole("button", { name: "Make current" }).click();
-    await expect
-      .element(page.getByRole("alertdialog", { name: "Make version 1 current?" }))
-      .toBeVisible();
-    await expectNoAxeViolations();
-    await page.getByRole("button", { name: "Make version 1 current" }).click();
-    await vi.waitFor(() =>
-      expect(
-        api.calls.some(
-          (c) => c.method === "POST" && c.path.endsWith("/map-versions/1/make-current"),
-        ),
-      ).toBe(true),
-    );
-    await vi.waitFor(() =>
-      expect(api.calls.filter((c) => c.path === `/v1/sites/${SITE_A}/maps`).length).toBeGreaterThan(
-        1,
-      ),
-    );
-  });
-
-  it("keeps the confirmation open with the reason when an import is in flight", async () => {
-    routes({
-      [`POST /v1/sites/${SITE_A}/map-versions/1/make-current`]: () =>
-        problem("import-in-progress", 409),
-    });
-    renderApp({
-      path: `/maps/${SITE_A}`,
-      me: persona("tenant-admin"),
-      features: productionFeatures,
-    });
-    await page.getByRole("button", { name: "Make current" }).click();
-    await page.getByRole("button", { name: "Make version 1 current" }).click();
-    await expect
-      .element(page.getByText("Another import of this site is in progress.", { exact: false }))
-      .toBeVisible();
   });
 });

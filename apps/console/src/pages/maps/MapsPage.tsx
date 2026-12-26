@@ -1,6 +1,5 @@
 import {
   Button,
-  ConfirmDialog,
   DataTable,
   Field,
   fileSizeText,
@@ -11,12 +10,14 @@ import {
 import { canAtSite } from "@humanagi/shared/access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Download, FileUp, Map as MapIcon } from "lucide-react";
+import { Download, FileUp, Map as MapIcon, PencilRuler, Send } from "lucide-react";
 import { useState } from "react";
 import { mapsKey, mapVersionKey } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
 import { ShellPage } from "../../shell/states/states";
 import { ApiError, peopleApi, refreshOnForbidden, type Site } from "../people-api";
+import { robotsApi } from "../robots/robots-api";
+import { editorApi, editorRefusalText } from "./editor/editor-api";
 import { GridCanvas } from "./GridCanvas";
 import { ImportDialog } from "./ImportDialog";
 import {
@@ -52,8 +53,10 @@ function openDownload(url: string): void {
 /**
  * The Maps page (F-13 design §10): `/maps` picks a site, `/maps/$siteId` shows
  * its maps. Every fleet.view holder reads them and exports the pose graph;
- * maps.manage holders also import, export the point cloud and make a version
- * current again. What a person may not do is hidden, not disabled.
+ * maps.manage holders also import, export the point cloud, open the editor,
+ * roll back to an earlier version through the editor, and give the current
+ * published version to a robot (F-15a §9, §11). What a person may not do is
+ * hidden, not disabled.
  */
 export function MapsPage() {
   const me = useMe();
@@ -96,13 +99,11 @@ export function MapsPage() {
 
 function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [importing, setImporting] = useState(false);
-  const [confirm, setConfirm] = useState<MapVersionSummary | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   /** The version shown in detail; the current one unless a person chose another. */
   const [chosen, setChosen] = useState<number | null>(null);
-  /** The version just made current, for the reminder that robots keep their files. */
-  const [madeCurrent, setMadeCurrent] = useState<number | null>(null);
   const maps = useQuery({ queryKey: mapsKey(site.id), queryFn: () => mapsApi.listMaps(site.id) });
   const current = maps.data?.maps.find((m) => m.id === maps.data?.currentMapId) ?? null;
   const currentNumber = current?.currentVersion ?? null;
@@ -130,10 +131,18 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       {canManage ? (
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon={FileUp} onClick={() => setImporting(true)}>
             Import map
           </Button>
+          {current === null ? null : (
+            <Button
+              icon={PencilRuler}
+              onClick={() => void navigate({ to: `/maps/${site.id}/edit` })}
+            >
+              Edit map
+            </Button>
+          )}
         </div>
       ) : null}
       {failure === null ? null : (
@@ -164,7 +173,6 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
           version={version.data}
           isCurrent={version.data.number === currentNumber}
           mapLabel={labels.get(version.data.mapId) ?? "Map"}
-          justMadeCurrent={madeCurrent === version.data.number}
           canManage={canManage}
           run={run}
           onShowCurrent={() => setChosen(null)}
@@ -181,37 +189,27 @@ function SiteMaps({ site, canManage }: { site: Site; canManage: boolean }) {
           site={site}
           canManage={canManage}
           onShow={(n) => setChosen(n === currentNumber ? null : n)}
-          onMakeCurrent={setConfirm}
+          onRollback={(v) =>
+            void navigate({ to: `/maps/${site.id}/edit`, search: { rollback: v.number } })
+          }
         />
       ))}
+      {canManage ? <VersionGiven site={site} /> : null}
       <ImportDialog
         open={importing}
         onOpenChange={setImporting}
         siteId={site.id}
         siteName={site.name}
         onCommitted={() => void refresh()}
-      />
-      <ConfirmDialog
-        open={confirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null);
-        }}
-        title={`Make version ${confirm?.number ?? ""} current?`}
-        consequence={`Version ${confirm?.number ?? ""} is copied as the site's next version and becomes current. Copy its files onto the robots yourself; nothing is sent to them.`}
-        confirmLabel={`Make version ${confirm?.number ?? ""} current`}
-        onConfirm={async () => {
-          if (confirm === null) return;
-          let made: number;
-          try {
-            made = (await mapsApi.makeCurrent(site.id, confirm.number)).number;
-          } catch (err) {
-            throw new Error(mapsRefusalText(err), { cause: err });
-          }
-          setConfirm(null);
-          setChosen(null);
-          setMadeCurrent(made);
-          await refresh();
-        }}
+        current={
+          current === null || currentNumber === null || version.data?.number !== currentNumber
+            ? null
+            : {
+                mapId: current.id,
+                versionNumber: currentNumber,
+                baseSha256: version.data.base.sha256,
+              }
+        }
       />
     </div>
   );
@@ -264,7 +262,6 @@ function VersionDetail({
   version: v,
   isCurrent,
   mapLabel,
-  justMadeCurrent,
   canManage,
   run,
   onShowCurrent,
@@ -273,7 +270,6 @@ function VersionDetail({
   version: MapVersion;
   isCurrent: boolean;
   mapLabel: string;
-  justMadeCurrent: boolean;
   canManage: boolean;
   run: (fn: () => Promise<unknown>) => Promise<void>;
   onShowCurrent: () => void;
@@ -297,12 +293,7 @@ function VersionDetail({
           </Button>
         </div>
       )}
-      {justMadeCurrent ? (
-        <Notice tone="info" title={`Version ${v.number} is current`}>
-          The robots still drive on the files they hold. Export the point cloud and the pose graph
-          below and copy them onto each robot.
-        </Notice>
-      ) : null}
+      {canManage && isCurrent ? <GiveToRobot site={site} version={v} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button
           icon={Download}
@@ -310,7 +301,7 @@ function VersionDetail({
             void run(async () => openDownload((await mapsApi.exportGraph(site.id, v.number)).url))
           }
         >
-          Export pose graph
+          Export pose graph (for viewing)
         </Button>
         {canManage ? (
           <Button
@@ -341,7 +332,9 @@ function VersionDetail({
             "Origin",
             v.origin === "import"
               ? "Imported"
-              : `Made current from version ${v.madeCurrentFrom ?? "?"}`,
+              : v.origin === "published"
+                ? "Published in the editor"
+                : `Made current from version ${v.madeCurrentFrom ?? "?"}`,
           ],
         ]}
       />
@@ -406,7 +399,7 @@ function MapVersions({
   site,
   canManage,
   onShow,
-  onMakeCurrent,
+  onRollback,
 }: {
   map: SiteMap;
   label: string;
@@ -416,7 +409,7 @@ function MapVersions({
   site: Site;
   canManage: boolean;
   onShow: (number: number) => void;
-  onMakeCurrent: (v: MapVersionSummary) => void;
+  onRollback: (v: MapVersionSummary) => void;
 }) {
   const columns: Column<MapVersionSummary>[] = [
     {
@@ -430,7 +423,13 @@ function MapVersions({
     {
       key: "origin",
       header: "Origin",
-      cell: (v) => v.note ?? (v.origin === "import" ? "Imported" : "Made current again"),
+      cell: (v) =>
+        v.note ??
+        (v.origin === "import"
+          ? "Imported"
+          : v.origin === "published"
+            ? "Published"
+            : "Made current again"),
     },
     {
       key: "created",
@@ -456,9 +455,9 @@ function MapVersions({
             {`Show version ${v.number}`}
           </Button>
         )}
-        {!canManage || (isCurrent && v.number === map.currentVersion) ? null : (
-          <Button size="sm" onClick={() => onMakeCurrent(v)}>
-            Make current
+        {!canManage || !isCurrent || v.number === map.currentVersion ? null : (
+          <Button size="sm" onClick={() => onRollback(v)}>
+            {`Roll back to version ${v.number}`}
           </Button>
         )}
       </div>
@@ -480,6 +479,138 @@ function MapVersions({
         rows={map.versions}
         getRowId={(v) => String(v.number)}
         empty={{ icon: MapIcon, title: "No versions" }}
+      />
+    </section>
+  );
+}
+
+/**
+ * F-15a (design §9): gives the current published version to a robot at the
+ * site: the file carries the robot's own node-id window and the platform's
+ * stamp. Copy it onto the robot; nothing is sent to it.
+ */
+function GiveToRobot({ site, version }: { site: Site; version: MapVersion }) {
+  const queryClient = useQueryClient();
+  const robots = useQuery({
+    queryKey: ["robots", site.id],
+    queryFn: () => robotsApi.list(site.id),
+  });
+  const [robotId, setRobotId] = useState<string | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [given, setGiven] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (version.origin === "import" || version.origin === "made_current") {
+    return (
+      <p className="text-body text-hf-secondary">
+        This version was imported. Publish it once in the editor before giving it to a robot.
+      </p>
+    );
+  }
+  const give = async () => {
+    if (robotId === null) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const file = await editorApi.handover(site.id, version.number, robotId);
+      const url = URL.createObjectURL(file.blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.fileName;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setGiven(file.fileName);
+      await queryClient.invalidateQueries({ queryKey: ["handovers", site.id] });
+    } catch (err) {
+      setFailure(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-label="Give to a robot" className="flex flex-col gap-2">
+      <h3 className="text-h3 text-hf-primary">Give to a robot</h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-64">
+          <Field label="Robot">
+            <Select
+              options={(robots.data?.items ?? []).map((r) => ({ value: r.id, label: r.name }))}
+              value={robotId}
+              onValueChange={setRobotId}
+              placeholder="Choose a robot"
+            />
+          </Field>
+        </div>
+        <Button
+          icon={Send}
+          loading={busy}
+          onClick={() => void give()}
+          {...(robotId === null ? { disabledReason: "Choose a robot first" } : {})}
+        >
+          {`Download version ${version.number} for the robot`}
+        </Button>
+      </div>
+      {given === null ? null : (
+        <Notice tone="info" title="File ready">
+          {`${given} is downloaded. Copy it onto the robot; nothing is sent to it.`}
+        </Notice>
+      )}
+      {failure === null ? null : (
+        <Notice
+          tone="error"
+          title="Not given to the robot"
+          {...(failure instanceof ApiError && failure.requestId !== undefined
+            ? { requestId: failure.requestId }
+            : {})}
+        >
+          {editorRefusalText(failure)}
+        </Notice>
+      )}
+    </section>
+  );
+}
+
+/** F-15a (design §9): each robot's latest version given at the site. */
+function VersionGiven({ site }: { site: Site }) {
+  const siteId = site.id;
+  const handovers = useQuery({
+    queryKey: ["handovers", siteId],
+    queryFn: () => editorApi.latestHandovers(siteId),
+  });
+  const robots = useQuery({ queryKey: ["robots", siteId], queryFn: () => robotsApi.list(siteId) });
+  const names = new Map((robots.data?.items ?? []).map((r) => [r.id, r.name]));
+  const rows = handovers.data?.items ?? [];
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Version given" className="flex flex-col gap-2">
+      <h2 className="text-h2 text-hf-primary">Version given to each robot</h2>
+      <DataTable
+        columns={[
+          { key: "robot", header: "Robot", cell: (h) => names.get(h.robotId) ?? h.robotId },
+          {
+            key: "version",
+            header: "Version",
+            cell: (h) => h.versionNumber,
+            mono: true,
+            align: "end",
+            width: "6rem",
+          },
+          {
+            key: "how",
+            header: "How",
+            cell: (h) => (h.kind === "export" ? "Given" : "Robot's changes accepted"),
+          },
+          {
+            key: "at",
+            header: "When",
+            cell: (h) => siteTime(h.createdAt, site.timezone),
+            mono: true,
+          },
+        ]}
+        rows={rows}
+        getRowId={(h) => h.id}
+        empty={{ icon: MapIcon, title: "No versions given" }}
       />
     </section>
   );

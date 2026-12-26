@@ -236,12 +236,17 @@ export async function openDraft(
   let created = false;
   if (row === null || row.state === "closed") {
     const document = await versionDocument(q, siteId, current.number);
+    let wrote: boolean;
     if (row === null) {
-      await q.query(
+      // Two opens can race (a page opened twice at once): the first insert wins,
+      // the other finds the row and only takes a free lease.
+      const inserted = await q.query(
         `INSERT INTO app.map_drafts (tenant_id, map_id, site_id, base_version_id, document, created_by)
-         VALUES (app.current_tenant(), $1, $2, $3, $4, $5)`,
+         VALUES (app.current_tenant(), $1, $2, $3, $4, $5)
+         ON CONFLICT (map_id) DO NOTHING RETURNING map_id`,
         [mapId, siteId, current.versionId, JSON.stringify(document), personId],
       );
+      wrote = inserted.length > 0;
     } else {
       await q.query(
         `UPDATE app.map_drafts SET state = 'editing', base_version_id = $2, document = $3,
@@ -249,13 +254,16 @@ export async function openDraft(
          WHERE map_id = $1`,
         [mapId, current.versionId, JSON.stringify(document)],
       );
+      wrote = true;
     }
-    q.audit({
-      action: "maps.draft.opened",
-      target: { kind: "map", id: mapId },
-      details: { site_id: siteId, base_version_id: current.versionId },
-    });
-    created = true;
+    if (wrote) {
+      q.audit({
+        action: "maps.draft.opened",
+        target: { kind: "map", id: mapId },
+        details: { site_id: siteId, base_version_id: current.versionId },
+      });
+      created = true;
+    }
     row = await draftRow(q, mapId, true);
   }
   if (row === null) throw new Error("the draft vanished");

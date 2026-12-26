@@ -4,8 +4,8 @@
  * The Maps page against the dev stack (F-13 plan P6): the site manager of the
  * global setup imports fixture C at "Maps e2e", sees it become current with
  * its warnings and display grid, exports both files byte for byte, imports C's
- * graph with its header as version 2, and makes version 1 current again; axe
- * in both themes.
+ * graph with its header as version 2, and (F-15a) rolls back to version 1
+ * through the editor and publishes it as version 3; axe in both themes.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,7 +50,7 @@ async function download(page: Page, button: string): Promise<{ bytes: Buffer; na
   return { bytes: readFileSync(await file.path()), name: file.suggestedFilename() };
 }
 
-test("a site manager imports a map, sees its grid, exports both files and makes an earlier version current", async ({
+test("a site manager imports a map, sees its grid, exports both files and rolls back to an earlier version", async ({
   page,
 }) => {
   test.setTimeout(300_000);
@@ -69,7 +69,7 @@ test("a site manager imports a map, sees its grid, exports both files and makes 
   await expectAccessible(page);
 
   // Both exports are the files as uploaded, under their names.
-  const graph = await download(page, "Export pose graph");
+  const graph = await download(page, "Export pose graph (for viewing)");
   expect(graph.name).toBe("graph.json");
   expect(graph.bytes.equals(readFileSync(GRAPH))).toBe(true);
   const cloud = await download(page, "Export point cloud");
@@ -79,12 +79,20 @@ test("a site manager imports a map, sees its grid, exports both files and makes 
   // C's graph with its header, on the same cloud: version 2 of the same Map.
   await importMap(page, mapsSite, GRAPH_HEADER, 2);
 
-  // Version 1 made current again, as version 3.
-  await page.getByRole("button", { name: "Make current" }).click();
-  await page.getByRole("button", { name: "Make version 1 current" }).click();
+  // F-15a: version 1 rolled back through the editor and published as version 3.
+  await page.getByRole("button", { name: "Roll back to version 1" }).click();
+  await page.getByRole("button", { name: "Load version 1" }).click();
+  await expect(
+    page.getByText("You hold the draft · version 1 (rolled back)", { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Publish to hand over" }).click();
+  const publish = page.getByRole("dialog", { name: "Publish to hand over" });
+  await publish.getByRole("button", { name: "Publish to hand over" }).click();
+  await expect(page.getByText("Published as version 3.", { exact: false })).toBeVisible({
+    timeout: 120_000,
+  });
+  await page.getByRole("button", { name: "Back to maps" }).click();
   await expect(page.getByRole("heading", { name: "Current map · version 3" })).toBeVisible();
-  await expect(page.getByText("Version 3 is current")).toBeVisible();
-  await expect(page.getByText("Made current again from version 1")).toBeVisible();
 
   await expectAccessible(page);
   await useTheme(page, "Light");

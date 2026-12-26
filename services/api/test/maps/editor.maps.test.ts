@@ -394,6 +394,22 @@ describe("the draft's lease and revision (design §3)", () => {
     });
   });
 
+  it("opens once when two opens race (a page opened twice at once)", async () => {
+    const t = await tenant(s);
+    const site = t.sites[0];
+    const mapId = await mapSite(t, site, cloudC, graphC);
+    const both = await Promise.all([
+      call<Draft>(t, "POST", draftUrl(site, mapId)),
+      call<Draft>(t, "POST", draftUrl(site, mapId)),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    const opened = await s.superuser.query(
+      "SELECT count(*)::int AS n FROM app.audit_events WHERE action = 'maps.draft.opened' AND target_id = $1",
+      [mapId],
+    );
+    expect(opened.rows).toEqual([{ n: 1 }]);
+  });
+
   it("hides the draft from a viewer and from another tenant", async () => {
     const t = await tenant(s);
     const site = t.sites[0];

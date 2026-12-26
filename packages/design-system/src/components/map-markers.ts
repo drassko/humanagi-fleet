@@ -6,7 +6,12 @@
  * MapMarkerSwatch draws the same shape as SVG. Reserved colours come only from
  * `mapMarkerTone` (rule 22); the variable is derived from the class.
  */
-import { mapMarkerErrorRing, mapMarkerTone, type RobotStatus } from "../reserved/tones";
+import {
+  mapMarkerErrorRing,
+  mapMarkerTone,
+  mapZoneTone,
+  type RobotStatus,
+} from "../reserved/tones";
 
 /** A colour as deck.gl takes it: red, green, blue, alpha, each 0–255. */
 export type Rgba = [number, number, number, number];
@@ -146,6 +151,16 @@ export interface MapColours {
   obstacle: Rgba;
   path: Rgba;
   pathSelected: Rgba;
+  /** F-15a: the editor's and the live map's zones (mapZoneTone), docks and notes. */
+  zones: {
+    noGoFill: Rgba;
+    noGoOutline: Rgba;
+    wall: Rgba;
+    speedFill: Rgba;
+    speedOutline: Rgba;
+  };
+  /** F-15a: docks and notes, in the neutral secondary text colour (never a status colour). */
+  neutral: Rgba;
 }
 
 /** Parses a computed colour: #rgb, #rrggbb, #rrggbbaa, rgb() or rgba(). Null if it can't. */
@@ -208,5 +223,16 @@ export function readMapColours(element: Element): MapColours {
     obstacle: read("--map-obstacle"),
     path: read(mapPathStyle.colourVar),
     pathSelected: read(mapPathStyle.selectedColourVar),
+    zones: {
+      noGoFill: read(classVar(mapZoneTone.noGo.fillClass)),
+      noGoOutline: read(classVar(mapZoneTone.noGo.strokeClass)),
+      wall: read(classVar(mapZoneTone.wall.strokeClass)),
+      // The 12 % tint of the guideline, as RGBA alpha.
+      speedFill: withAlpha(read(classVar(mapZoneTone.speed.strokeClass)), 31),
+      speedOutline: read(classVar(mapZoneTone.speed.strokeClass)),
+    },
+    neutral: read("--text-secondary"),
   };
 }
+
+const withAlpha = (c: Rgba, a: number): Rgba => [c[0], c[1], c[2], a];

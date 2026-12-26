@@ -75,6 +75,7 @@ export const SavedSchema = Type.Object(
 );
 
 export const FencingBody = Type.Object({ fencing: Fencing }, { additionalProperties: false });
+
 export const LeaseSchema = Type.Object(
   { leaseExpiresAt: Timestamp },
   { additionalProperties: false },

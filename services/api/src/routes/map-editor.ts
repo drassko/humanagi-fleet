@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   compareVersions,
   createHandover,
+  currentMap,
   discardDraft,
   DRAFT_EXEMPT,
   draftFindings,
@@ -22,6 +23,7 @@ import {
   renewLease,
   requestPublish,
   reserveIds,
+  rollback,
   saveDraft,
   takeOver,
   versionLayers,
@@ -267,6 +269,51 @@ export function mapEditorRoutes() {
           (q) => reserveIds(q, mapId, personId, request.body.fencing, request.body.count),
           DRAFT_EXEMPT,
         );
+      },
+    );
+
+    // P4 (plan item 31; design §11): load a version into the draft, with it as the base.
+    r.post(
+      "/v1/sites/:siteId/map-versions/:number/rollback",
+      {
+        config: {
+          auth: { authority: "tenant", capability: manage },
+          audit: { action: "maps.version.rolled_back" },
+        },
+        schema: {
+          summary:
+            "Load a version of the current map into its draft, to publish it again (F-15a; replaces make-current)",
+          security: [{ consoleSession: [] }],
+          params: VersionParams,
+          body: FencingBody,
+          response: { 200: DraftSchema },
+        },
+      },
+      async (request) => {
+        const { siteId, number } = request.params;
+        const personId = personOf(request);
+        // The draft is the site's current Map's (design §11).
+        const draft = await request.tenantTx(async (q) =>
+          rollback(
+            q,
+            siteId,
+            (await currentMap(q, siteId)).mapId,
+            personId,
+            request.body.fencing,
+            number,
+          ),
+        );
+        request.log.info(
+          {
+            event: "maps.version.rolled_back",
+            tenant_id: tenantOf(request),
+            site_id: siteId,
+            map_id: draft.mapId,
+            version_number: number,
+          },
+          "map draft rolled back",
+        );
+        return draft;
       },
     );
 

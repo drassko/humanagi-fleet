@@ -36,8 +36,11 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { RouteGraph } from "../pages/maps/maps-api";
 import { useTheme } from "../shell/ThemeProvider";
+import { fitView, probeWebGL2, type Bounds, type WebGLProbe } from "./fit";
 import { downsample, paintGrid, type GridCodes } from "./grid-image";
 import type { Track, TrackSnapshot } from "./pose-store";
+
+export { fitView, probeWebGL2, type WebGLProbe } from "./fit";
 
 /** A robot as the map draws it; its position comes from the tracks. */
 export interface MapRobot {
@@ -83,45 +86,6 @@ export interface MapViewProps {
   onNodeSelect?: (nodeId: number | null) => void;
   /** F-14b: called once the tracks given last have been drawn (for measurements). */
   onPathsReady?: () => void;
-}
-
-export interface WebGLProbe {
-  webgl2: boolean;
-  maxTextureSize: number;
-}
-
-/** Whether the device can draw the map, and its largest texture side. */
-export function probeWebGL2(): WebGLProbe {
-  const gl = document.createElement("canvas").getContext("webgl2");
-  if (gl === null) return { webgl2: false, maxTextureSize: 0 };
-  const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
-  return { webgl2: true, maxTextureSize: max };
-}
-
-/** The map is drawn with a margin of this many pixels around what it fits. */
-const FIT_MARGIN_PX = 32;
-/** Pick radius on touch screens (Technical Plan §7); a mouse picks within 4 px. */
-const TOUCH_PICK_PX = 44;
-const MOUSE_PICK_PX = 4;
-/** One step of the zoom buttons: twice or half the scale. */
-const ZOOM_STEP = 1;
-/** The error ring's pulse, where motion is allowed (CLAUDE.md §20.4). */
-const PULSE_MS = 600;
-const DASH_PX = 0.4;
-
-type Bounds = [number, number, number, number];
-
-/** The view state that fits `bounds` (minX, minY, maxX, maxY) into a box of `width` × `height` px. */
-export function fitView(bounds: Bounds, width: number, height: number): OrthographicViewState {
-  const [minX, minY, maxX, maxY] = bounds;
-  const w = Math.max(maxX - minX, 1);
-  const h = Math.max(maxY - minY, 1);
-  const scale = Math.min(
-    Math.max(width - 2 * FIT_MARGIN_PX, 1) / w,
-    Math.max(height - 2 * FIT_MARGIN_PX, 1) / h,
-  );
-  return { target: [(minX + maxX) / 2, (minY + maxY) / 2, 0], zoom: Math.log2(scale) };
 }
 
 function boundsOf(
@@ -250,6 +214,15 @@ function wedge(
     [x + c * tipR, y + s * tipR],
   ];
 }
+
+/** Pick radius on touch screens (Technical Plan §7); a mouse picks within 4 px. */
+const TOUCH_PICK_PX = 44;
+const MOUSE_PICK_PX = 4;
+/** One step of the zoom buttons: twice or half the scale. */
+const ZOOM_STEP = 1;
+/** The error ring's pulse, where motion is allowed (CLAUDE.md §20.4). */
+const PULSE_MS = 600;
+const DASH_PX = 0.4;
 
 export function MapView(props: MapViewProps) {
   const { label, grid, graph, tracks, robots, selected, onSelect, popover, focus } = props;
@@ -407,6 +380,10 @@ export function MapView(props: MapViewProps) {
     return () => {
       deck.current = null;
       d.finalize();
+      // finalize() leaves the canvas in place: under StrictMode's second mount
+      // (development builds) the stale canvas would sit over the new one and
+      // take its clicks.
+      for (const c of parent.querySelectorAll("canvas")) c.remove();
     };
   }, [probe.webgl2]);
 

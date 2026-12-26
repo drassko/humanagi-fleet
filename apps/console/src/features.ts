@@ -44,6 +44,14 @@ export const productionFeatures: readonly FeatureDescriptor[] = [
         path: "/maps/$siteId",
         load: () => import("./pages/maps/MapsPage").then((m) => ({ default: m.MapsPage })),
       },
+      // F-15a: the map editor, for maps.manage at the site only (hidden, not disabled).
+      {
+        path: "/maps/$siteId/edit",
+        capability: "maps.manage",
+        atSite: true,
+        load: () =>
+          import("./pages/maps/editor/EditorPage").then((m) => ({ default: m.EditorPage })),
+      },
     ],
   },
   {
