@@ -17,6 +17,16 @@ known from the route graph; elsewhere they are unknown:
 5. an 8-bit PNG (0 free, 100 occupied, 255 unknown; row 0 at the top,
    maximum y), with the resolution doubled until the image fits 8,192 cells.
 
+Beside step 3, a second walk keeps every level it reaches per coarse cell: as
+in step 3, a neighbour's cluster nearest the height carried is reached, here
+only within 0.15 m (a 17° ramp per 0.5 m cell, so a wall is not climbed), and a
+cell already reached at another height gains it as a new level when no level
+of that cell is within 0.1 m. Seeds along the robot's own edges cover the
+stairs it drove. The result, the walkable
+surfaces connected to where the robot drove, is the ground index (F-15a design
+§4, F15a-D23, R11; `ground_index()`); the display grid still uses step 3's
+first level only.
+
 Every number is a named parameter, stored with the grid. Every grid has trust
 `display`: no bundle, no planning, warnings only (ADR-0049).
 """
@@ -25,6 +35,7 @@ from __future__ import annotations
 
 import io
 import math
+import struct
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
@@ -39,7 +50,13 @@ from humanagi_worker.maps.probe import GroundProbe, Node, ProbeParams
 
 # 2: a cell is occupied only when its 3 × 3 neighbourhood holds enough obstacle
 # points (F-13 manual check, 2026-12-23): single stray points no longer count.
-ALGO_VERSION = 2
+# 3: the ground index beside the grid (F-15a); the display grid is unchanged.
+ALGO_VERSION = 3
+
+GROUND_MAGIC = b"HFGI"
+GROUND_FORMAT = 1
+GROUND_HEADER = struct.Struct("<4sHHddffII")
+"""magic, format, algo, origin_x, origin_y, cell_m, sensor_height_m, width, height (40 bytes)."""
 
 FREE = 0
 OCCUPIED = 100
@@ -62,6 +79,12 @@ class GridParams:
     line of points, is."""
     max_cells: int = 8192
     sensor_height_tolerance_m: float = 0.15
+    level_merge_m: float = 0.1
+    """A level reached within this of a level the cell already has is the same level."""
+    level_step_m: float = 0.15
+    """The ground index's walk steps up or down at most this per 0.5 m cell (a 17°
+    ramp): a wall in the fixtures' 0.25 m voxels can't be climbed, and stairs the
+    robot drove are covered by its own seeds along the edges."""
     probe: ProbeParams = field(default_factory=ProbeParams)
 
     def as_dict(self) -> dict[str, Any]:
@@ -86,6 +109,39 @@ class Grid:
     sensor_height_spread_m: float
     warnings: list[dict[str, Any]]
     params: dict[str, Any]
+    levels: dict[tuple[int, int], list[float]] = field(default_factory=dict, repr=False)
+    """Ground heights per coarse cell (column from min x, row from min y), sorted."""
+    cell_m: float = 0.5
+    level_width: int = 0
+    level_height: int = 0
+
+    def ground_index(self) -> bytes:
+        """The ground index file (F-15a plan item 2): little-endian header, then
+        width × height u32 offsets (row-major from the minimum x, y corner; 0 =
+        no levels; a byte position from the start of the file), then records
+        `u8 count, f32 heights[count]`."""
+        w, h = self.level_width, self.level_height
+        header = GROUND_HEADER.pack(
+            GROUND_MAGIC,
+            GROUND_FORMAT,
+            ALGO_VERSION,
+            self.origin_x,
+            self.origin_y,
+            self.cell_m,
+            self.sensor_height_m,
+            w,
+            h,
+        )
+        offsets = np.zeros(w * h, dtype="<u4")
+        records = bytearray()
+        base = GROUND_HEADER.size + 4 * w * h
+        for (col, row), heights in sorted(self.levels.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+            if not (0 <= col < w and 0 <= row < h) or not heights:
+                continue
+            kept = heights[:255]
+            offsets[row * w + col] = base + len(records)
+            records += struct.pack(f"<B{len(kept)}f", len(kept), *kept)
+        return header + offsets.tobytes() + bytes(records)
 
     @property
     def width(self) -> int:
@@ -186,13 +242,13 @@ def build_grid(
         gaps = np.nonzero(np.diff(z) > p.cluster_gap_m)[0]
         bases[(int(ci_s[s]), int(cj_s[s]))] = z[np.r_[0, gaps + 1]]
 
-    def nearest_base(cell: tuple[int, int], height: float) -> float | None:
+    def nearest_base(cell: tuple[int, int], height: float, step: float = p.step_m) -> float | None:
         candidates = bases.get(cell)
         if candidates is None:
             return None
         d = np.abs(candidates - height)
         i = int(np.argmin(d))
-        return float(candidates[i]) if d[i] <= p.step_m else None
+        return float(candidates[i]) if d[i] <= step else None
 
     # 3. Grow the ground from the seeded cells.
     ground: dict[tuple[int, int], float] = {}
@@ -215,6 +271,26 @@ def build_grid(
             if found is not None:
                 ground[nb] = found
                 queue.append(nb)
+
+    # 3b. Every level reachable in steps of at most step_m (the ground index).
+    levels: dict[tuple[int, int], list[float]] = {}
+    walk: deque[tuple[tuple[int, int], float]] = deque()
+
+    def add_level(cell: tuple[int, int], z: float) -> None:
+        have = levels.setdefault(cell, [])
+        if all(abs(z - h) > p.level_merge_m for h in have):
+            have.append(z)
+            walk.append((cell, z))
+
+    for x, y, _ in seeds:
+        cell = (math.floor((x - min_x) / c), math.floor((y - min_y) / c))
+        add_level(cell, ground[cell])
+    while walk:
+        cell, carried = walk.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            found = nearest_base((cell[0] + dx, cell[1] + dy), carried, p.level_step_m)
+            if found is not None:
+                add_level((cell[0] + dx, cell[1] + dy), found)
 
     # 4. Classification at the fine resolution (doubled until it fits).
     res = p.resolution_m
@@ -272,4 +348,19 @@ def build_grid(
             "nodes_without_ground": sorted(i for i, g in measured.items() if g is None),
         }
     )
-    return Grid(image, res, min_x, min_y, sensor, spread, warnings, stored)
+    for heights in levels.values():
+        heights.sort()
+    return Grid(
+        image,
+        res,
+        min_x,
+        min_y,
+        sensor,
+        spread,
+        warnings,
+        stored,
+        levels=levels,
+        cell_m=c,
+        level_width=n_ci,
+        level_height=n_cj,
+    )

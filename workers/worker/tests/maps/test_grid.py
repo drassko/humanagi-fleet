@@ -1,8 +1,13 @@
-"""The display grid on the real fixtures (F-13 plan P4, design §8)."""
+"""The display grid and the ground index on the real fixtures (F-13 plan P4, design §8;
+F-15a plan items 2 and 3)."""
 
 from __future__ import annotations
 
+import hashlib
 import io
+import math
+import struct
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -143,3 +148,102 @@ def test_a_lone_obstacle_point_marks_no_cell(cloud_c: np.ndarray) -> None:
     assert not (kept & ~before).any()
     # The cells it drops become free, not unknown.
     assert (two[before & ~kept] == FREE).all()
+
+
+# The ground index (F-15a plan items 2 and 3; design §4). ---------------------
+
+
+def read_index(data: bytes) -> tuple[dict[str, float | int], Callable[[float, float], list[float]]]:
+    """A reader written from the layout in the design (plan item 2), not from grid.py."""
+    magic, fmt, algo, ox, oy, cell, sensor, width, height = struct.unpack_from("<4sHHddffII", data)
+    assert magic == b"HFGI" and fmt == 1
+    header: dict[str, float | int] = {
+        "algo": algo,
+        "origin_x": ox,
+        "origin_y": oy,
+        "cell_m": cell,
+        "sensor_height_m": sensor,
+        "width": width,
+        "height": height,
+    }
+
+    def levels_at(x: float, y: float) -> list[float]:
+        col, row = math.floor((x - ox) / cell), math.floor((y - oy) / cell)
+        if not (0 <= col < width and 0 <= row < height):
+            return []
+        (offset,) = struct.unpack_from("<I", data, 40 + 4 * (row * width + col))
+        if offset == 0:
+            return []
+        (count,) = struct.unpack_from("<B", data, offset)
+        return list(struct.unpack_from(f"<{count}f", data, offset + 1))
+
+    return header, levels_at
+
+
+@pytest.fixture(scope="module")
+def grid_a(map_fixtures: Path) -> Grid:
+    points = read_pcd((map_fixtures / "site-a" / "cloud.pcd").open("rb")).points
+    nodes, edges = graph_of("site-a")
+    return build_grid(points, nodes, edges)
+
+
+def test_the_index_header_names_the_grid_frame(grid_c: Grid) -> None:
+    header, _ = read_index(grid_c.ground_index())
+    assert header["algo"] == 3
+    assert header["origin_x"] == grid_c.origin_x and header["origin_y"] == grid_c.origin_y
+    assert header["cell_m"] == 0.5
+    assert header["sensor_height_m"] == pytest.approx(grid_c.sensor_height_m, abs=1e-6)
+
+
+def test_the_index_round_trips_every_cell(grid_c: Grid) -> None:
+    _, levels_at = read_index(grid_c.ground_index())
+    for (col, row), heights in grid_c.levels.items():
+        x = grid_c.origin_x + (col + 0.5) * grid_c.cell_m
+        y = grid_c.origin_y + (row + 0.5) * grid_c.cell_m
+        assert levels_at(x, y) == pytest.approx(heights[:255], abs=1e-5)
+
+
+@pytest.mark.parametrize("site", ["site-a", "site-c"])
+def test_every_robot_node_is_on_ground(map_fixtures: Path, site: str) -> None:
+    """Each node's cell has a level within 0.3 m of its z minus the LiDAR height
+    (design §4's on-ground rule, on the cell alone). Measured: 111 of 126 site A
+    nodes and 33 of 38 site C nodes are within 0.1 m; all within 0.18 m."""
+    points = read_pcd((map_fixtures / site / "cloud.pcd").open("rb")).points
+    nodes, edges = graph_of(site)
+    grid = build_grid(points, nodes, edges)
+    _, levels_at = read_index(grid.ground_index())
+    for n in nodes:
+        ground = n.z - grid.sensor_height_m
+        assert any(abs(ground - h) <= 0.3 for h in levels_at(n.x, n.y)), n.node_id
+
+
+def test_a_cell_on_site_a_holds_two_levels(grid_a: Grid) -> None:
+    """Node 119's cell (x 1.49, y 23.39): the robot's floor near -5.7 m, and a
+    surface about 3.4 m above it reached by the walk (found while writing this
+    test, F-15a plan item 3)."""
+    _, levels_at = read_index(grid_a.ground_index())
+    here = levels_at(1.49, 23.39)
+    assert any(abs(h + 5.68) <= 0.1 for h in here), here
+    assert any(h > -2.5 for h in here), here
+
+
+def test_a_point_outside_the_scan_has_no_level(grid_a: Grid) -> None:
+    _, levels_at = read_index(grid_a.ground_index())
+    assert levels_at(grid_a.origin_x - 10, grid_a.origin_y - 10) == []
+    assert any(not grid_a.levels.get((c, r)) for c in range(5) for r in range(5))
+
+
+# The display grid of algorithm version 2, hashed before F-15a added the index
+# walk (image bytes, default parameters): the index changes no display cell.
+V2_IMAGE_SHA256 = {
+    "site-a": "fcea5ba58299ace12ac31472214479f318cbeb7303b838ee43aabf4436e2fa5f",
+    "site-c": "ffbb2349e941477776524c841af6b9d2a968c5d5245dff9f05d00245e38f942c",
+}
+
+
+@pytest.mark.parametrize("site", ["site-a", "site-c"])
+def test_the_display_grid_is_unchanged_from_version_2(map_fixtures: Path, site: str) -> None:
+    points = read_pcd((map_fixtures / site / "cloud.pcd").open("rb")).points
+    nodes, edges = graph_of(site)
+    grid = build_grid(points, nodes, edges)
+    assert hashlib.sha256(grid.image.tobytes()).hexdigest() == V2_IMAGE_SHA256[site]

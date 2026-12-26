@@ -17,6 +17,30 @@
       "done"
     ]
   },
+  "maps.draft.discarded": {
+    "targetKind": "map",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.draft.opened": {
+    "targetKind": "map",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.draft.taken_over": {
+    "targetKind": "map",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.handover.exported": {
+    "targetKind": "map_handover",
+    "stages": [
+      "done"
+    ]
+  },
   "maps.import.cancelled": {
     "targetKind": "map_import",
     "stages": [
@@ -37,8 +61,46 @@
       "done"
     ]
   },
+  "maps.publish.requested": {
+    "targetKind": "map_publish",
+    "stages": [
+      "requested",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "maps.remap.confirmed": {
+    "targetKind": "map_import",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.review.accepted": {
+    "targetKind": "robot_review",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.review.created": {
+    "targetKind": "robot_review",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.review.dismissed": {
+    "targetKind": "robot_review",
+    "stages": [
+      "done"
+    ]
+  },
   "maps.version.made_current": {
     "targetKind": "map_version",
+    "stages": [
+      "done"
+    ]
+  },
+  "maps.version.rolled_back": {
+    "targetKind": "map",
     "stages": [
       "done"
     ]

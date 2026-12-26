@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { enqueue } from "@humanagi/db";
-import type { GraphHeader, MapWarning, RouteRows } from "@humanagi/shared/maps";
+import type { ExtraKeys, GraphHeader, MapWarning, RouteRows } from "@humanagi/shared/maps";
 import { ProblemError } from "../plugins/problem.js";
 import type { Query } from "./audited-tx.js";
 
@@ -19,6 +19,46 @@ export type SiteCheckReason =
   | "map_id_conflict"
   | "second_graph"
   | "already_current";
+
+/**
+ * F-15a: the editor's import checks (`app.map_editor_checks`, plan item 1) and
+ * the commit's compare-and-swap (`map_changed`).
+ */
+export type EditorCheckReason =
+  "map_changed" | "edits_present" | "remap_unconfirmed" | "remap_counts_changed";
+
+/** The re-map confirmation the import dialog sends (F-15a Technical Plan §12). */
+export interface RemapConfirmed {
+  mapId: string;
+  zones: number;
+  docks: number;
+  notes: number;
+}
+
+/** F-15a: the editor's checks on an import request (Technical Plan §12). */
+export async function editorChecks(
+  q: Query,
+  siteId: string,
+  pcdSha256: Buffer,
+  remap: RemapConfirmed | null,
+): Promise<EditorCheckReason[]> {
+  const rows = await q.query<{ reasons: EditorCheckReason[] }>(
+    "SELECT app.map_editor_checks($1, $2, $3) AS reasons",
+    [siteId, pcdSha256, remap === null ? null : JSON.stringify(remap)],
+  );
+  return rows[0]?.reasons ?? [];
+}
+
+/** F-15a: the site's current version id, the base an import or publish compares against (null when none). */
+export async function currentVersionId(q: Query, siteId: string): Promise<string | null> {
+  const rows = await q.query<{ id: string }>(
+    `SELECT m.current_version_id AS id
+     FROM app.site_maps s JOIN app.maps m ON m.id = s.current_map_id
+     WHERE s.site_id = $1`,
+    [siteId],
+  );
+  return rows[0]?.id ?? null;
+}
 
 export interface SiteCheckInput {
   siteId: string;
@@ -103,6 +143,12 @@ export interface NewImport {
     rows: RouteRows;
     warnings: MapWarning[];
   };
+  /** F-15a: the site's current version when requested (null when it has none). */
+  baseVersionId: string | null;
+  /** F-15a: the re-map confirmation, when the import replaces a Map. */
+  remapConfirmed: RemapConfirmed | null;
+  /** F-15a: the file's unknown top-level keys, in order. */
+  extraKeys: ExtraKeys;
   /** Null when no upload is needed (the cloud is the current Map's base). */
   incomingKey: string | null;
   linkSignedAt: Date | null;
@@ -128,13 +174,27 @@ export function recordImport(q: Query, i: NewImport): void {
       graph_sha256: hex(i.graph.sha256),
     },
   });
+  if (i.remapConfirmed !== null) {
+    q.audit({
+      action: "maps.remap.confirmed",
+      target: { kind: "map_import", id: i.importId },
+      details: {
+        site_id: i.siteId,
+        old_map_id: i.remapConfirmed.mapId,
+        zones: i.remapConfirmed.zones,
+        docks: i.remapConfirmed.docks,
+        notes: i.remapConfirmed.notes,
+      },
+    });
+  }
   q.afterAudit(async (tail) => {
     await tail.query(
       `INSERT INTO app.map_imports (id, tenant_id, site_id, map_id, pcd_file_name, pcd_size, pcd_sha256,
          pcd_points, incoming_key, graph_file_name, graph_bytes, graph_sha256, graph_header, edge_settings,
-         route_rows, warnings, requested_seq, created_by, correlation_id, link_signed_at)
+         route_rows, warnings, requested_seq, created_by, correlation_id, link_signed_at,
+         base_version_id, remap_confirmed, extra_keys)
        VALUES ($1, app.current_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-         $17, $18, $19)`,
+         $17, $18, $19, $20, $21, $22)`,
       [
         i.importId,
         i.siteId,
@@ -155,6 +215,9 @@ export function recordImport(q: Query, i: NewImport): void {
         i.createdBy,
         i.correlationId,
         i.linkSignedAt,
+        i.baseVersionId,
+        i.remapConfirmed === null ? null : JSON.stringify(i.remapConfirmed),
+        JSON.stringify(i.extraKeys),
       ],
     );
   });
@@ -316,6 +379,8 @@ export interface VersionDetailRow {
   graph_header: GraphHeader;
   edge_settings: unknown;
   warnings: MapWarning[];
+  settings: { assumed_robot_speed_mps: number };
+  findings: unknown[] | null;
   graph_file_name: string;
   graph_file_key: string;
   base_file_name: string;
@@ -336,6 +401,7 @@ export interface VersionDetailRow {
     resolution_m: number | null;
     origin_x: number | null;
     origin_y: number | null;
+    ground_key: string | null;
   } | null;
 }
 
@@ -347,7 +413,7 @@ export async function versionDetail(
 ): Promise<VersionDetailRow> {
   const rows = await q.query<VersionDetailRow>(
     `SELECT v.id, v.number, v.map_id, v.origin, v.made_current_from, v.graph_header, v.edge_settings,
-       v.warnings, v.graph_file_name, v.graph_file_key,
+       v.warnings, v.settings, v.findings, v.graph_file_name, v.graph_file_key,
        b.file_name AS base_file_name, b.size AS base_size, b.sha256 AS base_sha256,
        b.point_count AS base_points, b.object_key AS base_key,
        (SELECT count(*)::int FROM app.route_nodes n WHERE n.version_id = v.id) AS node_count,
@@ -360,8 +426,10 @@ export async function versionDetail(
          AS speed_edges,
        (SELECT jsonb_build_object('state', g.state, 'warnings', g.warnings, 'object_key', g.object_key,
                  'width', g.width, 'height', g.height, 'resolution_m', g.resolution_m,
-                 'origin_x', g.origin_x, 'origin_y', g.origin_y)
-        FROM app.map_grids g WHERE g.base_id = b.id ORDER BY g.algo_version DESC LIMIT 1) AS grid
+                 'origin_x', g.origin_x, 'origin_y', g.origin_y, 'ground_key', g.ground_key)
+        FROM app.map_grids g WHERE g.base_id = b.id
+        -- F-15a: the newest ready grid; while a rebuild is pending, the one before it.
+        ORDER BY (g.state = 'ready') DESC, g.algo_version DESC LIMIT 1) AS grid
      FROM app.map_versions v JOIN app.map_bases b ON b.id = v.base_id
      WHERE v.site_id = $1 AND v.number = $2`,
     [siteId, number],
@@ -383,6 +451,10 @@ export interface GraphNodeRow {
   qy: number;
   qz: number;
   neighbors: number[];
+  /** F-15a: an extra dock (node 0's home role is derived, not stored). */
+  dock: boolean;
+  /** F-15a: `robot` (recorded by the robot) or `ground_index` (placed on the platform). */
+  zSource: "robot" | "ground_index";
 }
 export interface GraphEdgeRow {
   a: number;
@@ -390,6 +462,25 @@ export interface GraphEdgeRow {
   lengthM: number;
   blind: boolean;
   speed: number | null;
+  /** F-15a: planning-only (F15a-D4). */
+  direction: "both" | "a_to_b" | "b_to_a";
+  costFactor: number | null;
+}
+
+/** F-15a: everything a draft opens from (plan items 6 and 11), besides zones and notes. */
+export interface VersionGraph {
+  versionId: string;
+  nodes: GraphNodeRow[];
+  edges: GraphEdgeRow[];
+  settings: { assumedRobotSpeedMps: number };
+  header: {
+    mapId: string | null;
+    mapName: string | null;
+    graphId: string | null;
+    graphName: string | null;
+  };
+  /** The file's unknown top-level keys in order; null until the backfill job has stored them. */
+  extraKeys: ExtraKeys | null;
 }
 
 /** A version's route graph (for F-14 and F-15); not-found for an unknown version. */
@@ -397,25 +488,42 @@ export async function versionGraph(
   q: Query,
   siteId: string,
   number: number,
-): Promise<{ nodes: GraphNodeRow[]; edges: GraphEdgeRow[] }> {
-  const versions = await q.query<{ id: string }>(
-    "SELECT id FROM app.map_versions WHERE site_id = $1 AND number = $2",
+): Promise<VersionGraph> {
+  const versions = await q.query<{
+    id: string;
+    graph_header: GraphHeader;
+    settings: { assumed_robot_speed_mps?: number };
+    extra_keys: ExtraKeys | null;
+  }>(
+    `SELECT v.id, v.graph_header, v.settings, x.extra_keys
+     FROM app.map_versions v LEFT JOIN app.map_version_extras x ON x.version_id = v.id
+     WHERE v.site_id = $1 AND v.number = $2`,
     [siteId, number],
   );
   const version = versions[0];
   if (version === undefined) throw new ProblemError("not-found");
   const nodes = await q.query<GraphNodeRow>(
     `SELECT node_id AS id, name, public.ST_X(position) AS x, public.ST_Y(position) AS y,
-       public.ST_Z(position) AS z, heading, q_w AS qw, q_x AS qx, q_y AS qy, q_z AS qz, neighbors
+       public.ST_Z(position) AS z, heading, q_w AS qw, q_x AS qx, q_y AS qy, q_z AS qz, neighbors,
+       dock, z_source AS "zSource"
      FROM app.route_nodes WHERE version_id = $1 ORDER BY node_id`,
     [version.id],
   );
   const edges = await q.query<GraphEdgeRow>(
-    `SELECT node_a AS a, node_b AS b, length_m AS "lengthM", blind, speed
+    `SELECT node_a AS a, node_b AS b, length_m AS "lengthM", blind, speed, direction,
+       cost_factor AS "costFactor"
      FROM app.route_edges WHERE version_id = $1 ORDER BY node_a, node_b`,
     [version.id],
   );
-  return { nodes, edges };
+  const h = version.graph_header;
+  return {
+    versionId: version.id,
+    nodes,
+    edges,
+    settings: { assumedRobotSpeedMps: version.settings.assumed_robot_speed_mps ?? 0.5 },
+    header: { mapId: h.map_id, mapName: h.map_name, graphId: h.graph_id, graphName: h.graph_name },
+    extraKeys: version.extra_keys,
+  };
 }
 
 /** A version's graph file as uploaded, for its export (§9); not-found for an unknown version. */
@@ -492,23 +600,33 @@ export async function makeCurrent(
   ]);
   await q.query(
     `INSERT INTO app.map_versions (id, tenant_id, site_id, map_id, base_id, number, origin, made_current_from,
-       graph_file_name, graph_file_key, graph_file_sha256, graph_header, edge_settings, warnings, note, created_by)
+       graph_file_name, graph_file_key, graph_file_sha256, graph_header, edge_settings, warnings, note, created_by,
+       settings, graph_canonical_sha256)
      SELECT $2, v.tenant_id, v.site_id, v.map_id, v.base_id, $3, 'made_current', v.number,
        v.graph_file_name, v.graph_file_key, v.graph_file_sha256, v.graph_header, v.edge_settings, v.warnings,
-       'Made current again from version ' || v.number, $4
+       'Made current again from version ' || v.number, $4, v.settings, v.graph_canonical_sha256
      FROM app.map_versions v WHERE v.id = $1`,
     [source.id, versionId, newNumber, personId],
   );
+  // F-15a (plan item 6): every platform column is copied until P4 replaces make-current.
   await q.query(
-    `INSERT INTO app.route_nodes (tenant_id, version_id, node_id, name, position, q_w, q_x, q_y, q_z, neighbors)
-     SELECT n.tenant_id, $2, n.node_id, n.name, n.position, n.q_w, n.q_x, n.q_y, n.q_z, n.neighbors
+    `INSERT INTO app.route_nodes (tenant_id, version_id, node_id, name, position, q_w, q_x, q_y, q_z, neighbors,
+       dock, z_source)
+     SELECT n.tenant_id, $2, n.node_id, n.name, n.position, n.q_w, n.q_x, n.q_y, n.q_z, n.neighbors,
+       n.dock, n.z_source
      FROM app.route_nodes n WHERE n.version_id = $1`,
     [source.id, versionId],
   );
   await q.query(
-    `INSERT INTO app.route_edges (tenant_id, version_id, node_a, node_b, length_m, blind, speed)
-     SELECT e.tenant_id, $2, e.node_a, e.node_b, e.length_m, e.blind, e.speed
+    `INSERT INTO app.route_edges (tenant_id, version_id, node_a, node_b, length_m, blind, speed, direction,
+       cost_factor)
+     SELECT e.tenant_id, $2, e.node_a, e.node_b, e.length_m, e.blind, e.speed, e.direction, e.cost_factor
      FROM app.route_edges e WHERE e.version_id = $1`,
+    [source.id, versionId],
+  );
+  await q.query(
+    `INSERT INTO app.map_version_extras (tenant_id, version_id, extra_keys)
+     SELECT x.tenant_id, $2, x.extra_keys FROM app.map_version_extras x WHERE x.version_id = $1`,
     [source.id, versionId],
   );
   await q.query(

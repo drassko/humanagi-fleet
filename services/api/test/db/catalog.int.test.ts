@@ -24,10 +24,11 @@ const INGEST_TABLES =
 
 /**
  * Tenant tables the worker's tenant role reaches (F-20a; the map tables from
- * F-13 P4): their policy also names humanagi_worker_rw.
+ * F-13 P4; the editor's tables the publish and import commits write, F-15a
+ * plan item 1): their policy also names humanagi_worker_rw.
  */
 const WORKER_TABLES =
-  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods')";
+  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes')";
 
 /**
  * Tables with a tenant_id that are not tenant tables: app.job_slots, ADR-0051's
@@ -911,6 +912,7 @@ describe("catalog and roles", () => {
       [
         "map_grids.counts",
         "map_grids.failure_reason",
+        "map_grids.ground_key",
         "map_grids.height",
         "map_grids.object_key",
         "map_grids.origin_x",
@@ -929,6 +931,8 @@ describe("catalog and roles", () => {
         "map_imports.state",
         "map_imports.version_id",
         "maps.current_version_id",
+        "maps.next_node_id",
+        "maps.old_zones_acknowledged_at",
         "maps.replaced_at",
         "maps.replaced_by_map_id",
         "maps.robot_graph_id",
@@ -937,8 +941,118 @@ describe("catalog and roles", () => {
         "maps.robot_map_name",
         "site_maps.current_map_id",
         "site_maps.next_version",
+        // F-15a (plan item 1): the publish's commit and fail, and the draft reset.
+        "map_drafts.base_version_id",
+        "map_drafts.document",
+        "map_drafts.holder_id",
+        "map_drafts.is_rollback",
+        "map_drafts.lease_expires_at",
+        "map_drafts.revision",
+        "map_drafts.state",
+        "map_drafts.updated_at",
+        "map_publishes.cleanup_pending",
+        "map_publishes.document",
+        "map_publishes.ended_at",
+        "map_publishes.failure_detail",
+        "map_publishes.failure_reason",
+        "map_publishes.graph_bytes",
+        "map_publishes.rows",
+        "map_publishes.state",
       ].sort(),
     );
+  });
+
+  it("grants on the F-15a tables are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes',
+                           'map_handovers', 'robot_reviews')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    // Table-level grants (column UPDATE grants are checked below); nothing deletes.
+    const tenant: Record<string, string[]> = {
+      map_drafts: ["INSERT", "SELECT"],
+      map_handovers: ["INSERT", "SELECT"],
+      map_notes: ["SELECT"],
+      map_publishes: ["INSERT", "SELECT"],
+      // make-current's copy until P4 (plan item 6).
+      map_version_extras: ["INSERT", "SELECT"],
+      map_zones: ["SELECT"],
+      robot_reviews: ["INSERT", "SELECT"],
+    };
+    const worker: Record<string, string[]> = {
+      map_drafts: ["SELECT"],
+      map_notes: ["INSERT", "SELECT"],
+      map_publishes: ["SELECT"],
+      map_version_extras: ["INSERT", "SELECT"],
+      map_zones: ["INSERT", "SELECT"],
+    };
+    const expected = [
+      ...Object.entries(tenant).flatMap(([t, ps]) => ps.map((p) => `${t}:humanagi_tenant_rw:${p}`)),
+      ...Object.entries(worker).flatMap(([t, ps]) => ps.map((p) => `${t}:humanagi_worker_rw:${p}`)),
+    ].sort();
+    expect(result.rows.map((r) => r.grant).sort()).toEqual(expected);
+    const columns = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || '.' || att.attname AS grant
+       FROM pg_class c JOIN pg_attribute att ON att.attrelid = c.oid AND att.attnum > 0
+       CROSS JOIN LATERAL aclexplode(att.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND r.rolname = 'humanagi_tenant_rw'
+         AND a.privilege_type = 'UPDATE' AND c.relname IN ('map_drafts', 'robot_reviews')
+       ORDER BY 1`,
+    );
+    expect(columns.rows.map((r) => r.grant)).toEqual(
+      [
+        "map_drafts.base_version_id",
+        "map_drafts.document",
+        "map_drafts.fencing",
+        "map_drafts.holder_id",
+        "map_drafts.is_rollback",
+        "map_drafts.lease_expires_at",
+        "map_drafts.revision",
+        "map_drafts.state",
+        "map_drafts.updated_at",
+        "robot_reviews.graph_bytes",
+        "robot_reviews.resolved_at",
+        "robot_reviews.resolved_by",
+        "robot_reviews.state",
+        "robot_reviews.summary",
+      ].sort(),
+    );
+  });
+
+  it("the F-15a functions have a fixed search_path and their designed grants", async () => {
+    const result = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('map_editor_checks', 'map_publish_commit', 'map_publish_fail',
+                           'map_handover_create', 'map_ids_reserve', 'map_draft_take',
+                           'map_publishes_cleaned')`,
+    );
+    const actual = Object.fromEntries(result.rows.map(({ proname, ...rest }) => [proname, rest]));
+    const invoker = (grantees: string[]) => ({ prosecdef: false, search_path: true, grantees });
+    expect(actual).toEqual({
+      map_draft_take: invoker(["humanagi_tenant_rw"]),
+      map_editor_checks: invoker(["humanagi_tenant_rw", "humanagi_worker_rw"]),
+      map_handover_create: invoker(["humanagi_tenant_rw"]),
+      map_ids_reserve: invoker(["humanagi_tenant_rw"]),
+      map_publish_commit: invoker(["humanagi_worker_rw"]),
+      map_publish_fail: invoker(["humanagi_worker_rw"]),
+      // The sweep's clean-up, as the worker's login, across tenants (definer).
+      map_publishes_cleaned: { prosecdef: true, search_path: true, grantees: ["humanagi_worker"] },
+    });
   });
 
   it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {

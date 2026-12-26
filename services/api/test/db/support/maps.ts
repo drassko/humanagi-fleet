@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { checkPoseGraph } from "@humanagi/shared/maps";
 import type pg from "pg";
 import type { Db } from "../../../src/db/index.js";
-import { recordImport } from "../../../src/db/maps.js";
+import { currentVersionId, recordImport } from "../../../src/db/maps.js";
 import { SEED, seedSite } from "../fixtures/synthetic/tenants.js";
 
 const GRAPH = readFileSync(
@@ -46,11 +46,16 @@ export async function seedMapSite(
   const mapId = randomUUID();
   for (const graph of ["graph-1", "graph-2"]) {
     const importId = randomUUID();
-    await db.tx(ctx(), (q) => {
+    await db.tx(ctx(), async (q) => {
+      // F-15a: the site's current version when requested (null for the first import).
+      const baseVersionId = await currentVersionId(q, siteId);
       recordImport(q, {
         importId,
         siteId,
         mapId,
+        baseVersionId,
+        remapConfirmed: null,
+        extraKeys: [],
         pcd: { fileName: "site.pcd", size: 1200, sha256: sha("cloud-1"), points: 100 },
         graph: {
           fileName: "site.json",
@@ -66,7 +71,6 @@ export async function seedMapSite(
         createdBy: personId,
         correlationId: "test-seed",
       });
-      return Promise.resolve();
     });
     await superuser.query(
       "UPDATE app.map_imports SET state = 'verifying', uploaded_at = now() WHERE id = $1",

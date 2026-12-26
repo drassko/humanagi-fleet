@@ -8101,6 +8101,34 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "remapConfirmed": {
+                    "type": "object",
+                    "required": [
+                      "mapId",
+                      "zones",
+                      "docks",
+                      "notes"
+                    ],
+                    "properties": {
+                      "mapId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "zones": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "docks": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "notes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -8648,6 +8676,12 @@
                                       "enum": [
                                         "made_current"
                                       ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "published"
+                                      ]
                                     }
                                   ]
                                 },
@@ -8729,6 +8763,8 @@
                     "madeCurrentFrom",
                     "graphHeader",
                     "warnings",
+                    "settings",
+                    "findings",
                     "base",
                     "grid",
                     "nodeCount",
@@ -8756,6 +8792,12 @@
                           "type": "string",
                           "enum": [
                             "made_current"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "published"
                           ]
                         }
                       ]
@@ -8860,6 +8902,71 @@
                         "additionalProperties": false
                       }
                     },
+                    "settings": {
+                      "type": "object",
+                      "required": [
+                        "assumedRobotSpeedMps"
+                      ],
+                      "properties": {
+                        "assumedRobotSpeedMps": {
+                          "type": "number"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "findings": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "rule",
+                              "id",
+                              "severity",
+                              "detail"
+                            ],
+                            "properties": {
+                              "rule": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "severity": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "blocks"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "inheritable"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "warning"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "detail": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        }
+                      ]
+                    },
                     "base": {
                       "type": "object",
                       "required": [
@@ -8900,7 +9007,8 @@
                             "height",
                             "resolutionM",
                             "originX",
-                            "originY"
+                            "originY",
+                            "groundUrl"
                           ],
                           "properties": {
                             "state": {
@@ -9009,6 +9117,16 @@
                                   "type": "number"
                                 }
                               ]
+                            },
+                            "groundUrl": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -9110,7 +9228,10 @@
                   "type": "object",
                   "required": [
                     "nodes",
-                    "edges"
+                    "edges",
+                    "settings",
+                    "header",
+                    "extraKeys"
                   ],
                   "properties": {
                     "nodes": {
@@ -9128,7 +9249,9 @@
                           "qx",
                           "qy",
                           "qz",
-                          "neighbors"
+                          "neighbors",
+                          "dock",
+                          "zSource"
                         ],
                         "properties": {
                           "id": {
@@ -9173,6 +9296,25 @@
                             "items": {
                               "type": "integer"
                             }
+                          },
+                          "dock": {
+                            "type": "boolean"
+                          },
+                          "zSource": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "robot"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "ground_index"
+                                ]
+                              }
+                            ]
                           }
                         },
                         "additionalProperties": false
@@ -9187,7 +9329,9 @@
                           "b",
                           "lengthM",
                           "blind",
-                          "speed"
+                          "speed",
+                          "direction",
+                          "costFactor"
                         ],
                         "properties": {
                           "a": {
@@ -9211,10 +9355,122 @@
                                 "type": "number"
                               }
                             ]
+                          },
+                          "direction": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "both"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "a_to_b"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "b_to_a"
+                                ]
+                              }
+                            ]
+                          },
+                          "costFactor": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ]
                           }
                         },
                         "additionalProperties": false
                       }
+                    },
+                    "settings": {
+                      "type": "object",
+                      "required": [
+                        "assumedRobotSpeedMps"
+                      ],
+                      "properties": {
+                        "assumedRobotSpeedMps": {
+                          "type": "number"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "header": {
+                      "type": "object",
+                      "required": [
+                        "mapId",
+                        "mapName",
+                        "graphId",
+                        "graphName"
+                      ],
+                      "properties": {
+                        "mapId": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "mapName": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "graphId": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "graphName": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "extraKeys": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {},
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        }
+                      ]
                     }
                   },
                   "additionalProperties": false

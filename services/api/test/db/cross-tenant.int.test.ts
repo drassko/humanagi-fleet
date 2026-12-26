@@ -79,6 +79,11 @@ const KEY: Record<string, string> = {
   route_edges: "version_id",
   // F-14a: a current period, keyed by its version.
   site_map_periods: "version_id",
+  // F-15a: keyed by their version, Map, zone or note.
+  map_version_extras: "version_id",
+  map_drafts: "map_id",
+  map_zones: "zone_id",
+  map_notes: "note_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -117,6 +122,14 @@ const MAP_TABLES = [
   "map_grids",
   // F-14a: the current periods (append-only).
   "site_map_periods",
+  // F-15a (plan item 9): no role deletes from the editor's tables.
+  "map_version_extras",
+  "map_drafts",
+  "map_zones",
+  "map_notes",
+  "map_publishes",
+  "map_handovers",
+  "robot_reviews",
 ];
 
 /**
@@ -170,6 +183,15 @@ const NO_UPDATE = new Set([
   "map_grids",
   // F-14a: append-only.
   "site_map_periods",
+  // F-15a: append-only (extras, zones, notes, handovers), written by the worker
+  // (publishes), or updated only in named columns (drafts, reviews).
+  "map_version_extras",
+  "map_zones",
+  "map_notes",
+  "map_handovers",
+  "map_publishes",
+  "map_drafts",
+  "robot_reviews",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

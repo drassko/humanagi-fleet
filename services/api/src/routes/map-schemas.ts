@@ -57,6 +57,21 @@ export const CreateMapImportBody = Type.Object(
       },
       { additionalProperties: false },
     ),
+    /**
+     * F-15a (Technical Plan §12): the counts the person confirmed will stay
+     * behind on the replaced Map; needed when it has zones, notes or extra docks.
+     */
+    remapConfirmed: Type.Optional(
+      Type.Object(
+        {
+          mapId: Uuid,
+          zones: Type.Integer({ minimum: 0 }),
+          docks: Type.Integer({ minimum: 0 }),
+          notes: Type.Integer({ minimum: 0 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );
@@ -107,6 +122,28 @@ export const UploadedSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** How a version came to be; F-15a adds `published`. */
+export const VersionOrigin = Type.Union([
+  Type.Literal("import"),
+  Type.Literal("made_current"),
+  Type.Literal("published"),
+]);
+
+/** F-15a: a validation finding stored on a published version (design §5). */
+export const VersionFindingSchema = Type.Object(
+  {
+    rule: Type.String(),
+    id: Type.String(),
+    severity: Type.Union([
+      Type.Literal("blocks"),
+      Type.Literal("inheritable"),
+      Type.Literal("warning"),
+    ]),
+    detail: Type.String(),
+  },
+  { additionalProperties: false },
+);
+
 export const MapListSchema = Type.Object(
   {
     currentMapId: NullableUuid,
@@ -129,7 +166,7 @@ export const MapListSchema = Type.Object(
             Type.Object(
               {
                 number: Type.Integer(),
-                origin: Type.Union([Type.Literal("import"), Type.Literal("made_current")]),
+                origin: VersionOrigin,
                 note: Type.Union([Type.String(), Type.Null()]),
                 createdAt: Timestamp,
                 createdBy: Uuid,
@@ -165,10 +202,14 @@ export const VersionSchema = Type.Object(
   {
     number: Type.Integer(),
     mapId: Uuid,
-    origin: Type.Union([Type.Literal("import"), Type.Literal("made_current")]),
+    origin: VersionOrigin,
     madeCurrentFrom: NullableInteger,
     graphHeader: GraphHeaderSchema,
     warnings: Type.Array(FindingSchema),
+    /** F-15a: the planning assumptions the version was published with. */
+    settings: Type.Object({ assumedRobotSpeedMps: Type.Number() }, { additionalProperties: false }),
+    /** F-15a: the findings recorded at publish; null for imported versions. */
+    findings: Type.Union([Type.Null(), Type.Array(VersionFindingSchema)]),
     base: Type.Object(
       {
         fileName: Type.String(),
@@ -196,6 +237,8 @@ export const VersionSchema = Type.Object(
           resolutionM: NullableNumber,
           originX: NullableNumber,
           originY: NullableNumber,
+          /** F-15a: a signed link to the ground index (design §4), or null while the grid has none. */
+          groundUrl: NullableString,
         },
         { additionalProperties: false },
       ),
@@ -229,6 +272,10 @@ export const GraphSchema = Type.Object(
           qy: Type.Number(),
           qz: Type.Number(),
           neighbors: Type.Array(Type.Integer()),
+          /** F-15a: an extra dock; node 0 is always the recovery home. */
+          dock: Type.Boolean(),
+          /** F-15a: who set the height: the robot, or the ground index on the platform. */
+          zSource: Type.Union([Type.Literal("robot"), Type.Literal("ground_index")]),
         },
         { additionalProperties: false },
       ),
@@ -241,10 +288,35 @@ export const GraphSchema = Type.Object(
           lengthM: Type.Number(),
           blind: Type.Boolean(),
           speed: NullableNumber,
+          /** F-15a: planning-only (F15a-D4). */
+          direction: Type.Union([
+            Type.Literal("both"),
+            Type.Literal("a_to_b"),
+            Type.Literal("b_to_a"),
+          ]),
+          costFactor: NullableNumber,
         },
         { additionalProperties: false },
       ),
     ),
+    /** F-15a: the version's planning assumptions. */
+    settings: Type.Object({ assumedRobotSpeedMps: Type.Number() }, { additionalProperties: false }),
+    /** F-15a: the graph file's identity fields. */
+    header: Type.Object(
+      {
+        mapId: NullableString,
+        mapName: NullableString,
+        graphId: NullableString,
+        graphName: NullableString,
+      },
+      { additionalProperties: false },
+    ),
+    /** F-15a: the file's unknown top-level keys as [key, value] pairs in order; null until stored. */
+    extraKeys: Type.Union([
+      Type.Null(),
+      // Pairs as two-item arrays: a tuple's `items` list isn't valid OpenAPI 3.1 for every tool.
+      Type.Array(Type.Array(Type.Unknown(), { minItems: 2, maxItems: 2 })),
+    ]),
   },
   { additionalProperties: false },
 );

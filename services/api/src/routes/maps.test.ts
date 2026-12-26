@@ -196,6 +196,8 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
               },
               edge_settings: null,
               warnings: [{ code: "identity_missing", detail: "x" }],
+              settings: { assumed_robot_speed_mps: 0.5 },
+              findings: null,
               graph_file_name: "graph.json",
               graph_file_key: "t/x/graphs/g.json",
               base_file_name: "cloud.pcd",
@@ -216,6 +218,7 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
                 resolution_m: 0.05,
                 origin_x: -2.5,
                 origin_y: -1.0,
+                ground_key: "t/x/grids/g-ground.bin",
               },
             },
           ]
@@ -567,6 +570,13 @@ describe("the map reads", () => {
       graphHeader: { graphId: null, mapId: null, nextNodeId: null },
     });
     expect(v.grid.url.startsWith("/files/humanagi/t/x/grids/g.png?")).toBe(true);
+    // F-15a: the ground index behind its own signed link, and the version's settings.
+    expect(
+      (v.grid as unknown as { groundUrl: string }).groundUrl.startsWith(
+        "/files/humanagi/t/x/grids/g-ground.bin?",
+      ),
+    ).toBe(true);
+    expect(v).toMatchObject({ settings: { assumedRobotSpeedMps: 0.5 }, findings: null });
     expect((await send("GET", `/v1/sites/${SITE}/map-versions/3`)).statusCode).toBe(404);
   });
 

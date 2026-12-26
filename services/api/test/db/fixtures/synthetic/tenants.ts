@@ -446,7 +446,62 @@ export const rowBuilders: Record<
           VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), 99, now())`,
     params: [tenantId, tenantOf(seed, tenantId).siteIds[1]],
   }),
+  // F-15a (plan item 9): the editor's tables.
+  map_version_extras: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.map_version_extras (tenant_id, version_id, extra_keys)
+          VALUES ($1, gen_random_uuid(), '[]')`,
+    params: [tenantId],
+  }),
+  map_drafts: (seed, tenantId) => ({
+    sql: `INSERT INTO app.map_drafts (tenant_id, map_id, site_id, base_version_id, document, created_by)
+          VALUES ($1, gen_random_uuid(), $2, gen_random_uuid(), '{}', $3)`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  map_zones: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.map_zones (tenant_id, version_id, zone_id, kind, geometry)
+          VALUES ($1, gen_random_uuid(), gen_random_uuid(), 'no_go', ${SQUARE})`,
+    params: [tenantId],
+  }),
+  map_notes: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.map_notes (tenant_id, version_id, note_id, position, text)
+          VALUES ($1, gen_random_uuid(), gen_random_uuid(), public.ST_SetSRID(public.ST_MakePoint(0, 0), 0), 'n')`,
+    params: [tenantId],
+  }),
+  map_publishes: (seed, tenantId) => ({
+    sql: `INSERT INTO app.map_publishes (id, tenant_id, site_id, map_id, draft_fencing, base_version_id,
+            site_version_id, version_id, window_start, graph_sha256, graph_canonical_sha256, requested_seq,
+            created_by, correlation_id)
+          VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 1, gen_random_uuid(), gen_random_uuid(),
+            gen_random_uuid(), 1000, ${RANDOM_32}, ${RANDOM_32}, 1, $3, 'c') RETURNING id`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  map_handovers: (seed, tenantId) => ({
+    sql: `INSERT INTO app.map_handovers (tenant_id, site_id, map_id, version_id, robot_id, kind, window_start,
+            window_end, created_by)
+          VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), $3, 'export', 1000, 2000, $4) RETURNING id`,
+    params: [
+      tenantId,
+      tenantOf(seed, tenantId).siteIds[1],
+      tenantOf(seed, tenantId).robotId,
+      seed.persons.p1,
+    ],
+  }),
+  robot_reviews: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_reviews (id, tenant_id, site_id, map_id, robot_id, base_version_id, base_source,
+            graph_file_name, graph_sha256, created_by)
+          VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), $3, gen_random_uuid(), 'stamp', 'r.json',
+            ${RANDOM_32}, $4) RETURNING id`,
+    params: [
+      tenantId,
+      tenantOf(seed, tenantId).siteIds[1],
+      tenantOf(seed, tenantId).robotId,
+      seed.persons.p1,
+    ],
+  }),
 };
+
+/** A synthetic 1 m square in the map frame (F-15a zones). */
+const SQUARE = `public.ST_SetSRID(public.ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), 0)`;
 
 /** A synthetic import awaiting its upload: $1 tenant, $2 site, $3 created by. */
 const MAP_IMPORT_INSERT = `INSERT INTO app.map_imports (id, tenant_id, site_id, map_id, pcd_file_name, pcd_size,
@@ -529,6 +584,46 @@ export async function seedMaps(superuser: pg.Client, seed: Seeded): Promise<void
          VALUES ($1, $2, $3, $4, 'committed', 'seed.pcd', 1200, ${RANDOM_32}, 100, 'seed.json', ${RANDOM_32},
            '{}', 1, $5, $6, 'seed', now())`,
         [importId, t.tenantId, site, mapId, versionId, seed.persons.p1],
+      );
+      // F-15a (plan item 9): one row in each editor table.
+      await superuser.query(
+        `INSERT INTO app.map_version_extras (tenant_id, version_id, extra_keys) VALUES ($1, $2, '[]')`,
+        [t.tenantId, versionId],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_drafts (tenant_id, map_id, site_id, base_version_id, document, created_by)
+         VALUES ($1, $2, $3, $4, '{}', $5)`,
+        [t.tenantId, mapId, site, versionId, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_zones (tenant_id, version_id, zone_id, kind, geometry)
+         VALUES ($1, $2, gen_random_uuid(), 'no_go', ${SQUARE})`,
+        [t.tenantId, versionId],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_notes (tenant_id, version_id, note_id, position, text)
+         VALUES ($1, $2, gen_random_uuid(), public.ST_SetSRID(public.ST_MakePoint(0, 0), 0), 'seed')`,
+        [t.tenantId, versionId],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_publishes (id, tenant_id, site_id, map_id, draft_fencing, base_version_id,
+           site_version_id, version_id, window_start, state, graph_sha256, graph_canonical_sha256,
+           requested_seq, created_by, correlation_id, ended_at, failure_reason)
+         VALUES (gen_random_uuid(), $1, $2, $3, 1, $4, $4, gen_random_uuid(), 1000, 'failed', ${RANDOM_32},
+           ${RANDOM_32}, 1, $5, 'seed', now(), 'expired')`,
+        [t.tenantId, site, mapId, versionId, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.map_handovers (tenant_id, site_id, map_id, version_id, robot_id, kind, window_start,
+           window_end, created_by)
+         VALUES ($1, $2, $3, $4, $5, 'export', 1000, 2000, $6)`,
+        [t.tenantId, site, mapId, versionId, t.robotId, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.robot_reviews (id, tenant_id, site_id, map_id, robot_id, base_version_id, base_source,
+           graph_file_name, graph_sha256, created_by)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'stamp', 'r.json', ${RANDOM_32}, $6)`,
+        [t.tenantId, site, mapId, t.robotId, versionId, seed.persons.p1],
       );
       await superuser.query("COMMIT");
     } catch (err) {

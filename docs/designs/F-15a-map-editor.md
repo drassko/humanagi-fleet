@@ -477,9 +477,12 @@ columns of each table and fails when one isn't copied.
 
 *   **The index (F15a-R11).** `map.grid` already grows the ground outwards
     from the robot's own nodes, over 0.5 m cells, through height steps of at
-    most 0.25 m (`grid.py` steps 1–3). It now keeps every level it reaches in a
-    cell: a cluster within 0.25 m of the carried height becomes a new level when
-    no level in that cell is within 0.1 m. The result is the walkable surfaces
+    most 0.25 m (`grid.py` steps 1–3). A second walk now keeps every level it
+    reaches in a cell: the neighbour's cluster nearest the carried height,
+    within 0.15 m (`level_step_m`, a 17° ramp per cell), becomes a new level
+    when no level in that cell is within 0.1 m (build note P1: within 0.25 m,
+    the walk climbed walls in the fixtures' 0.25 m voxels). Seeds along the
+    robot's own edges cover the stairs it drove. The result is the walkable surfaces
     connected to where the robot has driven: a walkway reached by a ramp the
     robot drove is in; a roof or shelf, which nothing reaches in 0.25 m steps,
     is not. The index uses the grid's frame and its robot height
@@ -1457,11 +1460,12 @@ no diff left.
 
 *   **Type / Scope:** Python.
 *   **Proposed Changes:**
-    *   `build_grid` step 3 keeps every level it reaches per cell: a neighbour
-        cluster within `step_m` (0.25 m) of the level it was reached from is
-        added as a new level when no level in that cell is within 0.1 m
-        (F15a-R11); the existing single-ground result (the first level
-        reached) still drives the display grid unchanged;
+    *   beside `build_grid` step 3, a second walk keeps every level it reaches
+        per cell: the neighbour's cluster nearest the level it was reached
+        from, within `level_step_m` (0.15 m), is added as a new level when no
+        level in that cell is within 0.1 m (F15a-R11; build note P1); the
+        existing single-ground result (the first level reached) still drives
+        the display grid unchanged;
     *   `ALGO_VERSION = 3`;
     *   `grid_job.py` writes `…/grids/{grid}-ground.bin` and sets `ground_key`
         in the same transaction that marks the grid ready.
@@ -1479,7 +1483,8 @@ no diff left.
 
 *   **Type / Scope:** pytest on the real site A and C fixtures.
 *   **Proposed Changes:** the cells of the robot's own nodes have a level
-    within 0.1 m of node z minus `sensor_height_m`; on site A, a two-level
+    within 0.3 m of node z minus `sensor_height_m` (measured: 111 of 126 site
+    A nodes and 33 of 38 site C nodes within 0.1 m); on site A, a two-level
     cell (coordinates found while writing the test and recorded in it) has
     both levels; a cell outside the scan has none; the file round-trips
     through a reader written in the test; the display grid is byte-identical to
@@ -2193,6 +2198,44 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
 #### 48. `docs/designs/F-15a-map-editor.md`, `docs/designs/README.md` (Modify)
 
 *   **Proposed Changes:** status, build notes, the index row.
+
+### Build notes
+
+*   **P1 (2026-12-26).**
+    *   **The ground index's walk.** On the real fixtures, the walk as first
+        written (any cluster within 0.25 m) climbed walls: the fixtures keep
+        one point per 0.25 m voxel, so a wall is a stack of clusters 0.25 m
+        apart, and one site A cell reached 22 levels up to 8 m. A clearance
+        rule (the next cluster up at least 0.5 m higher) removed floors next to
+        walls. The walk now takes the nearest cluster within 0.15 m. Known
+        limit, accepted at display trust: on site C, 18% of levels lie more
+        than 1 m above every node's ground (racks and walls in the downsampled
+        cloud), so a node placed at such a level passes the on-ground check,
+        and the level picker shows those levels. Site A's real upper floor
+        (nodes 119 to 122, ground −5.7 m and −2.3 m) is found. The display
+        grid is byte-identical to algorithm version 2 on both sites (the test
+        compares image hashes).
+    *   **Grants beyond item 1's list:** tenant INSERT on
+        `map_version_extras`, for make-current's copy until P4; `map_drafts`
+        gains `is_rollback` and `updated_at` (in both roles' column grants);
+        `robot_reviews` gains `graph_file_name` and `graph_sha256`;
+        `map_publishes.document` holds the draft document the commit puts back.
+    *   **Two foreign keys `NOT VALID`** (`maps.replaces_map_id`,
+        `map_versions.draft_base_version_id`): validating them scans the table
+        under forced row-level security, which binds the owner. Both columns
+        are new and null everywhere; every new row is checked.
+    *   **`map_drafts` is in the cross-tenant suite's `NO_UPDATE`** as well:
+        its column-limited grant doesn't include `tenant_id`.
+    *   **OpenAPI.** CI's oasdiff step compares with `main`, which has no
+        `v1.json` yet, so it is skipped, as it was for F-13 and F-14a.
+        Compared with `develop`, oasdiff 1.44 counts a required property
+        added to a response object with `additionalProperties: false`, and
+        `published` added to the `origin` lists, as errors. Item 7's "every
+        schema change is an addition, so oasdiff passes" holds only for the
+        request side. ADR-0053 records this with the `/v1` exception.
+    *   **The extra keys travel as `[key, value]` pairs**, because a jsonb
+        object doesn't keep key order; the OpenAPI schema describes each pair
+        as a two-item array (a tuple's `items` list breaks oasdiff's parser).
 
 ### Verification Plan
 

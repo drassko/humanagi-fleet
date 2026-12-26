@@ -309,3 +309,38 @@ describe("readPcdHeader", () => {
     expect(readPcdHeader(header({ POINTS: "11" })).ok).toBe(false);
   });
 });
+
+describe("F-15a: the stamp and the unknown keys (plan item 8)", () => {
+  const stamp = {
+    map_id: "3E91B7D2-5A44-4C08-B6F1-9D2E7A05C3FB",
+    version_id: "5c0a9e21-7d13-4f6b-8a92-1b3c4d5e6f70",
+  };
+
+  it("returns a valid stamp, lower-cased, and never lists it as unknown", () => {
+    const r = ok(checkPoseGraph(bytes({ ...line(3), humanagi: stamp })));
+    expect(r.stamp).toEqual({
+      map_id: "3e91b7d2-5a44-4c08-b6f1-9d2e7a05c3fb",
+      version_id: "5c0a9e21-7d13-4f6b-8a92-1b3c4d5e6f70",
+    });
+    expect(r.extraKeys).toEqual([]);
+    expect(codes(r)).not.toContain("unknown_keys");
+  });
+
+  it("ignores a stamp that isn't one, with a warning", () => {
+    const r = ok(checkPoseGraph(bytes({ ...line(3), humanagi: { map_id: "x" } })));
+    expect(r.stamp).toBeNull();
+    expect(codes(r)).toContain("identity_invalid");
+  });
+
+  it("returns the unknown keys with their values, in file order", () => {
+    const r = ok(
+      checkPoseGraph(bytes({ zeta: 1, ...line(2), alpha: { nested: [1, 2] }, mid: "m" })),
+    );
+    expect(r.extraKeys).toEqual([
+      ["zeta", 1],
+      ["alpha", { nested: [1, 2] }],
+      ["mid", "m"],
+    ]);
+    expect(r.stamp).toBeNull();
+  });
+});

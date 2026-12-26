@@ -16,6 +16,9 @@ import {
   assertSite,
   cancelImport,
   currentBase,
+  currentVersionId,
+  editorChecks,
+  type EditorCheckReason,
   exportCloud,
   importInProgress,
   importState,
@@ -45,6 +48,7 @@ import {
   MAP_IMPORT_BODY_LIMIT,
   MapListSchema,
   UploadedSchema,
+  VersionOrigin,
   VersionParams,
   VersionSchema,
   type GraphHeaderSchema,
@@ -73,6 +77,17 @@ const SITE_REASON_DETAIL: Record<
   replaced_map: "This map was replaced by a newer one. Make that map current first.",
   map_id_conflict: "The point cloud is the current map's, but the graph names a different map_id.",
   second_graph: "The current map already has a different graph (graph_id). A map has one graph.",
+};
+
+/** F-15a (Technical Plan §12): the editor's import refusals. */
+const EDITOR_REASON_DETAIL: Record<EditorCheckReason, string> = {
+  map_changed: "The site's map changed while this import was running. Start the import again.",
+  edits_present:
+    "This point cloud is the current map's, and the map has published edits. A robot's changed graph is reviewed, not imported.",
+  remap_unconfirmed:
+    "This point cloud replaces the current map, whose zones, notes or docks stay behind. Confirm what stays behind.",
+  remap_counts_changed:
+    "The current map's zones, notes or docks changed since you confirmed them. Check the list again.",
 };
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -142,7 +157,7 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
       },
       async (request, reply) => {
         const { siteId } = request.params;
-        const { pcd, graph } = request.body;
+        const { pcd, graph, remapConfirmed } = request.body;
         const tenantId = tenantOf(request);
         const personId = personOf(request);
 
@@ -184,6 +199,10 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
                 refusals.push({ code: reason, detail: SITE_REASON_DETAIL[reason] });
               }
             }
+            // F-15a: the editor's checks, run again by the commit (Technical Plan §12).
+            for (const reason of await editorChecks(q, siteId, pcdSha256, remapConfirmed ?? null)) {
+              refusals.push({ code: reason, detail: EDITOR_REASON_DETAIL[reason] });
+            }
             if (refusals.length > 0 || parsed === null || bytes === null || graphSha256 === null) {
               throw refused(refusals);
             }
@@ -205,10 +224,14 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
               incomingKey === null
                 ? null
                 : await needSigner(signer).signUpload(incomingKey, pcd.size);
+            const baseVersionId = await currentVersionId(q, siteId);
             recordImport(q, {
               importId,
               siteId,
               mapId,
+              baseVersionId,
+              remapConfirmed: remapConfirmed ?? null,
+              extraKeys: parsed.extraKeys,
               pcd: {
                 fileName: pcd.fileName,
                 size: pcd.size,
@@ -377,7 +400,7 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
             currentVersion: m.current_version,
             versions: m.versions.map((v) => ({
               number: v.number,
-              origin: v.origin as "import" | "made_current",
+              origin: v.origin as Static<typeof VersionOrigin>,
               note: v.note ?? null,
               createdAt: iso(v.createdAt),
               createdBy: v.createdBy,
@@ -407,13 +430,19 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
           g !== null && g.state === "ready" && g.object_key !== null && signer !== undefined
             ? await signer.sign(g.object_key, "image/png")
             : null;
+        const groundUrl =
+          g !== null && g.state === "ready" && g.ground_key !== null && signer !== undefined
+            ? await signer.sign(g.ground_key, "application/octet-stream")
+            : null;
         return {
           number: v.number,
           mapId: v.map_id,
-          origin: v.origin as "import" | "made_current",
+          origin: v.origin as Static<typeof VersionOrigin>,
           madeCurrentFrom: v.made_current_from,
           graphHeader: headerOut(v.graph_header),
           warnings: v.warnings,
+          settings: { assumedRobotSpeedMps: v.settings.assumed_robot_speed_mps },
+          findings: (v.findings ?? null) as Static<typeof VersionSchema>["findings"],
           base: {
             fileName: v.base_file_name,
             size: Number(v.base_size),
@@ -432,6 +461,7 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
                   resolutionM: g.resolution_m,
                   originX: g.origin_x,
                   originY: g.origin_y,
+                  groundUrl,
                 },
           nodeCount: v.node_count,
           edgeCount: v.edge_count,
@@ -452,8 +482,18 @@ export function mapRoutes({ signer, maxPcdBytes, bus, now = () => new Date() }: 
           response: { 200: GraphSchema },
         },
       },
-      (request) =>
-        request.tenantTx((q) => versionGraph(q, request.params.siteId, request.params.number)),
+      async (request) => {
+        const g = await request.tenantTx((q) =>
+          versionGraph(q, request.params.siteId, request.params.number),
+        );
+        return {
+          nodes: g.nodes,
+          edges: g.edges,
+          settings: g.settings,
+          header: g.header,
+          extraKeys: g.extraKeys,
+        };
+      },
     );
 
     r.get(

@@ -16,6 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createDb, type Db } from "../../src/db/index.js";
 import {
   cancelImport,
+  currentVersionId,
   importState,
   listMaps,
   makeCurrent,
@@ -91,6 +92,10 @@ interface ImportOptions {
   mapId?: string;
   robotMapId?: string | null;
   robotGraphId?: string | null;
+  /** F-15a: the base version recorded; the site's current version when omitted. */
+  baseVersionId?: string | null;
+  remapConfirmed?: NewImport["remapConfirmed"];
+  extraKeys?: NewImport["extraKeys"];
 }
 
 /** Records an import (through api) and returns its id and the map it targets. */
@@ -99,10 +104,12 @@ async function record(o: ImportOptions = {}): Promise<{ importId: string; mapId:
   const mapId = o.mapId ?? randomUUID();
   const site = o.site ?? A().siteIds[0];
   const graph = o.graph ?? "graph-1";
-  const input: NewImport = {
+  const input: Omit<NewImport, "baseVersionId"> = {
     importId,
     siteId: site,
     mapId,
+    remapConfirmed: o.remapConfirmed ?? null,
+    extraKeys: o.extraKeys ?? [],
     pcd: { fileName: "site.pcd", size: 1200, sha256: sha(o.cloud ?? "cloud-1"), points: 100 },
     graph: {
       fileName: "site.json",
@@ -122,9 +129,10 @@ async function record(o: ImportOptions = {}): Promise<{ importId: string; mapId:
     createdBy: seed.persons.p1,
     correlationId: "test-correlation",
   };
-  await tx((q) => {
-    recordImport(q, input);
-    return Promise.resolve();
+  await tx(async (q) => {
+    const baseVersionId =
+      o.baseVersionId !== undefined ? o.baseVersionId : await currentVersionId(q, site);
+    recordImport(q, { ...input, baseVersionId });
   });
   return { importId, mapId };
 }
@@ -885,5 +893,49 @@ describe("make-current (§5)", () => {
     await expect(make(1)).rejects.toMatchObject({ slug: "not-found" });
     await importAndCommit();
     await expect(make(7)).rejects.toMatchObject({ slug: "not-found" });
+  });
+});
+
+describe("F-15a: what an import records and commits (plan item 9)", () => {
+  it("records the site's current version as the base, and commits the file's unknown keys in order", async () => {
+    const first = await importAndCommit({ extraKeys: [["vendor", { a: 1 }]] });
+    expect(first.number).toBe(1);
+    const [v1] = await rows<{ id: string }>(
+      "SELECT id FROM app.map_versions WHERE map_id = $1 AND number = 1",
+      [first.mapId],
+    );
+    expect(
+      await rows("SELECT extra_keys FROM app.map_version_extras WHERE version_id = $1", [v1?.id]),
+    ).toEqual([{ extra_keys: [["vendor", { a: 1 }]] }]);
+    expect(
+      await rows("SELECT base_version_id FROM app.map_imports WHERE id = $1", [first.importId]),
+    ).toEqual([{ base_version_id: null }]);
+
+    const second = await importAndCommit({
+      mapId: first.mapId,
+      graph: "graph-2",
+      extraKeys: [
+        ["z", 1],
+        ["a", 2],
+      ],
+    });
+    expect(second.number).toBe(2);
+    expect(
+      await rows("SELECT base_version_id FROM app.map_imports WHERE id = $1", [second.importId]),
+    ).toEqual([{ base_version_id: v1?.id }]);
+    expect(
+      await rows(
+        `SELECT x.extra_keys FROM app.map_version_extras x JOIN app.map_versions v ON v.id = x.version_id
+         WHERE v.map_id = $1 AND v.number = 2`,
+        [first.mapId],
+      ),
+    ).toEqual([
+      {
+        extra_keys: [
+          ["z", 1],
+          ["a", 2],
+        ],
+      },
+    ]);
   });
 });

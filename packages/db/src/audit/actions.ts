@@ -164,7 +164,20 @@ const MapFailureReason = Type.Union([
   Type.Literal("map_id_conflict"),
   Type.Literal("second_graph"),
   Type.Literal("already_current"),
+  // F-15a (plan item 5): the import's editor checks and the publish's reasons.
+  Type.Literal("map_changed"),
+  Type.Literal("map_not_current"),
+  Type.Literal("remap_unconfirmed"),
+  Type.Literal("remap_counts_changed"),
+  Type.Literal("edits_present"),
+  Type.Literal("use_robot_review"),
+  Type.Literal("no_ground"),
+  Type.Literal("ground_index_missing"),
+  Type.Literal("read_back_mismatch"),
 ]);
+/** F-15a: a finding's identity, the rule plus one element (design §5). */
+const FindingIdentity = Type.String({ pattern: "^[a-z_]{1,40}:[A-Za-z0-9:-]{1,80}$" });
+const ZoneCount = Type.Integer({ minimum: 0, maximum: 100_000 });
 const Origin = Type.Union([Type.Literal("release"), Type.Literal("operator")]);
 const IdentifierKind = Type.Union([Type.Literal("vendor_serial"), Type.Literal("asset_tag")]);
 const KitLabel = Type.String({ minLength: 1, maxLength: 64 });
@@ -617,6 +630,120 @@ export const AUDIT_ACTIONS = {
     stages: ["done"],
     details: Type.Object(
       { site_id: Uuid, number: Type.Integer({ minimum: 1 }), sha256: Sha256 },
+      { additionalProperties: false },
+    ),
+  },
+  // F-15a (plan item 5): the editor's drafts, publishes, rollbacks, handovers,
+  // robot reviews and re-map confirmations. `maps.publish.requested` is written
+  // by `api`; its outcome by the worker's commit or fail function, or the sweep,
+  // as the system, with `correlates_seq` naming the request.
+  "maps.draft.opened": {
+    targetKind: "map",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid, base_version_id: Uuid }, { additionalProperties: false }),
+  },
+  "maps.draft.taken_over": {
+    targetKind: "map",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        previous_holder_id: Type.Union([Uuid, Type.Null()]),
+        fencing: Type.Integer({ minimum: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.draft.discarded": {
+    targetKind: "map",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, reason: Type.Union([Type.Literal("person"), Type.Literal("remap")]) },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.publish.requested": {
+    targetKind: "map_publish",
+    stages: ["requested", "succeeded", "failed"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        map_id: Uuid,
+        base_version_id: Type.Optional(Uuid),
+        acknowledged: Type.Optional(Type.Array(FindingIdentity, { maxItems: 10_000 })),
+        old_zone_ids: Type.Optional(Type.Array(Uuid, { maxItems: 10_000 })),
+        requested_by: Type.Optional(Uuid),
+        version_number: Type.Optional(Type.Integer({ minimum: 1 })),
+        failure_reason: Type.Optional(MapFailureReason),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.version.rolled_back": {
+    targetKind: "map",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, version_number: Type.Integer({ minimum: 1 }) },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.handover.exported": {
+    targetKind: "map_handover",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        robot_id: Uuid,
+        version_number: Type.Integer({ minimum: 1 }),
+        window_start: Type.Integer({ minimum: 0 }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.review.created": {
+    targetKind: "robot_review",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        robot_id: Uuid,
+        base_version_id: Uuid,
+        base_source: Type.Union([
+          Type.Literal("stamp"),
+          Type.Literal("handover"),
+          Type.Literal("chosen"),
+        ]),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.review.accepted": {
+    targetKind: "robot_review",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        accepted: Type.Array(Type.String({ pattern: "^[a-z]+:[A-Za-z0-9:_-]{1,80}$" }), {
+          maxItems: 10_000,
+        }),
+        renumbered: Type.Record(Type.String({ pattern: "^[0-9]+$" }), Type.Integer({ minimum: 0 })),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.review.dismissed": {
+    targetKind: "robot_review",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, no_change: Type.Boolean() },
+      { additionalProperties: false },
+    ),
+  },
+  "maps.remap.confirmed": {
+    targetKind: "map_import",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, old_map_id: Uuid, zones: ZoneCount, docks: ZoneCount, notes: ZoneCount },
       { additionalProperties: false },
     ),
   },

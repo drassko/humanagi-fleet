@@ -2,7 +2,8 @@
 
 Derives the display grid of a base from its cloud and the route graph of the
 newest version on that base, stores the PNG under `…/grids/{grid}.png` and
-fills the grid's row. A grid that can't be derived (no node finds ground) is
+the ground index under `…/grids/{grid}-ground.bin` (F-15a plan item 2), and
+fills the grid's row, `ground_key` included. A grid that can't be derived (no node finds ground) is
 marked failed with its reason; the Map and version stay current. The row is
 derived display data: the result transaction is exempt from the audit check
 (AuditNone, F-20a note 5).
@@ -46,7 +47,7 @@ READ_EDGES = "SELECT node_a, node_b FROM app.route_edges WHERE version_id = %s"
 READY = """
 UPDATE app.map_grids SET state = 'ready', object_key = %s, width = %s, height = %s,
   resolution_m = %s, origin_x = %s, origin_y = %s, counts = %s::jsonb, warnings = %s::jsonb,
-  params = %s::jsonb
+  params = %s::jsonb, ground_key = %s
 WHERE id = %s AND state = 'pending'
 """
 FAILED = """
@@ -109,9 +110,13 @@ def run(
         _failed(job, row, grid_id, "no_ground", p, str(err))
         return
 
-    key = f"t/{row['tenant_id']}/sites/{row['site_id']}/maps/{row['map_id']}/grids/{grid_id}.png"
+    prefix = f"t/{row['tenant_id']}/sites/{row['site_id']}/maps/{row['map_id']}/grids/{grid_id}"
+    key = f"{prefix}.png"
     png = grid.png()
     store.put(key, io.BytesIO(png), len(png), "image/png")
+    ground_key = f"{prefix}-ground.bin"
+    index = grid.ground_index()
+    store.put(ground_key, io.BytesIO(index), len(index), "application/octet-stream")
 
     def write(q: TenantQuery) -> None:
         q.query(
@@ -126,6 +131,7 @@ def run(
                 json.dumps(grid.counts()),
                 json.dumps(grid.warnings),
                 json.dumps(grid.params),
+                ground_key,
                 grid_id,
             ),
         )
@@ -141,6 +147,7 @@ def run(
         height=grid.height,
         resolution_m=grid.resolution_m,
         sensor_height_m=round(grid.sensor_height_m, 3),
+        ground_index_bytes=len(index),
         warnings=[w["code"] for w in grid.warnings],
         duration_ms=int((time.monotonic() - started) * 1000),
     )
