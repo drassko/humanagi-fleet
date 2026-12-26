@@ -299,7 +299,7 @@ Depends on: F-14a, F-45, F-46. Inputs: 5.
 - A chosen past period with thinned paths and a time slider that places every selected robot at a moment; periods crossing a re-map; sharable links.
 - Uses F-14a's positions read, site column and `app.site_map_periods`.
 
-### F-15 Map editor — Full — todo
+### F-15 Map editor — Full — building
 Implements: Map editor; UC-15, UC-31, UC-32; NFR-21; D-23.
 Depends on: F-05, F-08, F-13. Inputs: 5, 9.
 - All layers in the layers table; tools, snapping, undo/redo; POI placement with field-of-view preview.
