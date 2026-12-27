@@ -146,13 +146,28 @@ export function EditorPage() {
           page first.
         </Notice>
       ) : (
-        <Editor siteId={siteId} mapId={mapId} personId={me.person.id} />
+        <Editor
+          siteId={siteId}
+          mapId={mapId}
+          personId={me.person.id}
+          tenantAdmin={(me.tenant?.grants ?? []).some((g) => g.role === "tenant_admin")}
+        />
       )}
     </ShellPage>
   );
 }
 
-function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; personId: string }) {
+function Editor({
+  siteId,
+  mapId,
+  personId,
+  tenantAdmin,
+}: {
+  siteId: string;
+  mapId: string;
+  personId: string;
+  tenantAdmin: boolean;
+}) {
   const navigate = useNavigate();
   const search: Record<string, unknown> = useSearch({ strict: false });
   const [state, act] = useDraft(siteId, mapId, personId);
@@ -609,6 +624,14 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
     },
   ];
 
+  // Design §3: only a tenant admin takes over a live lease someone else holds; a free or
+  // lapsed lease anyone allowed to edit may take. Hidden, not disabled (CLAUDE.md §6).
+  const leaseLive =
+    draft.holder !== null &&
+    draft.leaseExpiresAt !== null &&
+    Date.parse(draft.leaseExpiresAt) > Date.now();
+  const canTakeOver = status === "readonly" && (tenantAdmin || !leaseLive);
+
   const leaseLine =
     status === "editing"
       ? `You hold the draft · version ${draft.baseVersion}${draft.isRollback ? " (rolled back)" : ""}${state.saving ? " · saving…" : state.dirty ? " · unsaved changes" : " · saved"}`
@@ -639,9 +662,7 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             onClick={() => act.redo()}
             {...(state.canRedo ? {} : { disabledReason: "Nothing to redo" })}
           />
-          {status === "readonly" ? (
-            <Button onClick={() => void act.takeOver()}>Take over</Button>
-          ) : null}
+          {canTakeOver ? <Button onClick={() => void act.takeOver()}>Take over</Button> : null}
           {editing ? (
             <Button
               onClick={() =>

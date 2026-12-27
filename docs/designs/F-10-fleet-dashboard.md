@@ -1317,3 +1317,9 @@ Built as planned (targets 21–22), with these choices and deviations:
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. 
+
+- **Corrected: the points of interest panel.** The §9 table names F-15 as the item that fills the robot dashboard's "Points of interest" panel. F-15b built POIs but moved the panel to F-18 (F-15b review decision F15b-R5), so it still shows "No points of interest yet."

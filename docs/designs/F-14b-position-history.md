@@ -1082,3 +1082,9 @@ Corrected in this design: the shared-module files (plan item 1), the database fi
 
 *   The author's review of History mode on desktop and tablet, in both themes.
 *   The measurements on reference hardware.
+
+### Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`.
+
+- **Corrected: two reads, not one.** F14b-R4's fallback was applied (Build notes), so Technical Plan §1–§2 describe a single read that no longer exists. `GET /v1/sites/{siteId}/history` returns positions, state spans and stops, with `events`, `eventGaps` and `commands` empty; `GET /v1/sites/{siteId}/history/events` returns those three for the same period, and the console asks for it once the first read has answered.

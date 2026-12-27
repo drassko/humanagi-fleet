@@ -26,3 +26,13 @@
     *   the folders the `.pcd` and the graph file are loaded from on the A2-W (PC2's `/home/unitree/maps/<site>.pcd`, and the graph's folder on the NX?), and how a replaced file should be put in place safely (atomically, never during a mission, and the map registry `maps.json` if a file name changes);
     *   the stitcher's PCD output format: always `DATA binary`, fields `x y z` float32? The platform refuses ASCII and `binary_compressed`;
     *   the A2-W LiDAR's height above the ground, for a cross-check in the platform's grid.
+
+## Update from F-15a (2026-12-27)
+
+Since the map editor (F-15a, ADR-0053 and ADR-0054), three things in this note have changed. Please read this section over the text above.
+
+1.  **The platform now writes graph files.** A published version, or a version given to a robot, is a file the platform generates: its keys are sorted, it carries a `humanagi` stamp, and unknown keys from your file are written back. It is no longer your file byte for byte under its original name. The `.pcd` is still kept and exported byte for byte.
+2.  **The platform now assigns node ids.** Each robot that gets a version also gets its own window of 1,000 node ids, through the file's `next_node_id`. New nodes you add on the robot should take ids from that counter; ids that already exist are kept.
+3.  **A changed graph on the same `.pcd` is not imported any more.** It is sent as a robot review, which a site manager merges onto the platform's draft and publishes. Importing it is refused (`use_robot_review`). Step 2 above still holds for a re-map: a new `.pcd` with its graph is imported, and becomes a new Map.
+4.  **`edge_settings` is written by the platform too.** Speed zones drawn in the editor are compiled into the file's `edge_settings`, and walls and no-go zones block the graph edges and nodes they cross. Your loader should expect entries the platform wrote, in the same format `parseEdgeSettings` reads.
+5.  **One more refusal.** A node that lists itself as a neighbour is refused, like a duplicate id or a one-sided neighbour.

@@ -1570,3 +1570,10 @@ Review reports are kept, git-ignored, at the repository root.
   - routes nested under `/v1/sites/{siteId}`.
 
   The remaining wiring findings (lint exceptions, the core API, the pose channel override, grants and test rules, package manifests, the build phase of each change) were applied.
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The text above is kept as approved.
+
+- **Corrected: the certificate cache and the peer check.** As §5 expected, F-12 moved them into `@humanagi/robot-identity` (`cache.ts`, and `peer.ts` in place of `identity.ts`), with their tests; `services/robot-link/src/certs/` no longer exists (F-12 §9).
+- **Corrected: the health check path.** The Compose health check runs `node /app/healthcheck.mjs`: `pnpm deploy` puts the service package at `/app`, so `/app/services/robot-link/` does not exist in the image. What it checks is as designed.

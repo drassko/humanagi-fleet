@@ -1237,3 +1237,7 @@ Review reports are kept, git-ignored, at the repository root.
   - and reuse of `BlackholeProxy`, the worker's logging and the negative certificates.
 
   The review then concluded, because Stage 9 allows only one re-run.
+
+### Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The Drift fixes note above gives the real names; the body was not changed. For a reader of the body: the `Core` queues are `take_outbox()` and `take_for_agent()`; the conformance adapter is the function `startShimRobot(options)`, not a `ShimRobot` class; the goal measures' tests are in `test_modules.py`, `test_core.py` and `tests/integration/test_agent_through_shim.py`, not `test_gate.py`, `test_inventory.py` and `test_events.py`.

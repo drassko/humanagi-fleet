@@ -830,3 +830,9 @@ Each phase ends with a check that must pass before the next starts. Each file en
   - `theme.css` imports `base-ui.css`, and Storybook wraps stories in `CSPProvider` (F-02).
   - There is a `components` Vitest project and a `test:components` script, and the root `test:e2e` is wider (F-02).
   - `TopBar`'s `user.email` is `string | null` (F-04).
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`.
+
+- **Fixed in code: reserved treatments the lint did not read.** Later items added five treatments to `src/reserved/tones.ts` whose names match neither the `…Class|…Classes|…ClassName|…Tone` pattern nor the fixed list: `batteryLevel`, `stopAction`, `kpiBadDelta`, `robotAlert` (F-10) and `mapMarkerErrorRing` (F-14a). Their class strings were not checked by `no-unknown-classes` or `no-restricted-classes`. They are now in the fixed `variables` list in `eslint.config.js`, beside F-01's seven. A new treatment still follows contract point 6 (a `…Tone` or `…Class` name), or is added to that list.

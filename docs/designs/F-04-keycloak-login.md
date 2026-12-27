@@ -1440,3 +1440,10 @@ The Keycloak behaviours the design rests on are listed once, with their fallback
 - **Accepted:**
   - **WebSocket authentication was built by F-09, not F-10.** It covers `GET /v1/live` with an Origin check. The session check is `checkSession()`, shared by the socket upgrade and its periodic re-check. Sign-in replacement, sign-out and every session end in `authenticate` also close that session's live sockets.
   - **Site-level admin-only capabilities.** The build note saying the site-level `ADMIN_ONLY_CAPABILITIES` set is empty dates from F-04. Since F-07 it holds `robots.enroll`, so the token routes declare `mfa: true`.
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. F-31 changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected: the callback's outcomes (§2).** The closed list has one more row since F-31 (decision 2): `invitation_expired`, for an `invited` membership past its `invited_until`. An `invited` membership that has not expired passes like an `active` one, and when the callback creates the session it activates that membership in its own audited tenant transaction (`users.membership.activated`). So the callback now writes that one tenant row.
+- **Corrected: `tenant:create` (§8).** It requires `--email-domains`, and `tenant:set-email-domains` changes a tenant's domains (F-31 decision 19; F-39 changed the first admin to an invitation).

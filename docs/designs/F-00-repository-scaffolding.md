@@ -254,3 +254,9 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
     - a `proto-python` job runs on Python 3.8 and 3.10;
     - `repo-checks` runs `tools/check_live_events.py`, and the root `package.json` has `check:live` (F-06, F-09).
   - `packages/proto/python` targets Python 3.8 and 3.10, the robots' runtime, not 3.12. This is the exception ADR-0041 records to ADR-0025.
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The text above is kept as approved.
+
+- **Corrected: optional Compose variables.** The rule that every `${VAR}` is written `${VAR:?VAR is required}` now holds for required variables only. Later items added optional tuning and bind settings with safe defaults, written `${VAR:-default}` (for example `ROBOT_LINK_BIND`, `INGEST_BIND`, `MAP_MAX_PCD_BYTES`, `AUTH_SESSION_IDLE_S`; F-04, F-07, F-08, F-12, F-13). `config -q` against `.env.example` still fails on a missing required variable; a missing optional one takes its default.

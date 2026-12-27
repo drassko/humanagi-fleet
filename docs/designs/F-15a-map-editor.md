@@ -2451,3 +2451,10 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+### Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`.
+
+- **Fixed in code: "Take over".** The editor showed "Take over" to everyone on a read-only draft, though the api refuses a site manager facing a live lease held by someone else. It now shows it only to a tenant admin, or when the lease is free or has lapsed (CLAUDE.md §6: hidden, not disabled). `EditorPage.test.tsx` covers both cases.
+- **Corrected: "who and since when".** The read-only line names the holder only. The draft read has no start time, and the lease end moves every 30 s with renewals, so neither is shown.

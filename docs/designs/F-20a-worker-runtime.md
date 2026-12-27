@@ -1,7 +1,7 @@
 # F-20a Worker runtime and job queue
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved (2026-12-22) by the author, after the brainstorm, the draft and `/egm:egm-review` Stages 5–9. Every section was approved by the author while drafting. `/egm:egm-review` Stages 5–9 then ran, and the findings were resolved in an interactive breakdown with the author (review decisions RV1–RV8 below). Records: `zoom_out_report.md`, `comprehension_report.md`, `critic_report.md`, `intermediate_zoom_out_report.md`, `implementation_readiness_report.md`, `goldfish_review_report.md`.
+*   **Status:** Done (2026-12-22; built in P1–P5, deviations in Build notes). Approved (2026-12-22) by the author, after the brainstorm, the draft and `/egm:egm-review` Stages 5–9. Every section was approved by the author while drafting. `/egm:egm-review` Stages 5–9 then ran, and the findings were resolved in an interactive breakdown with the author (review decisions RV1–RV8 below). Records: `zoom_out_report.md`, `comprehension_report.md`, `critic_report.md`, `intermediate_zoom_out_report.md`, `implementation_readiness_report.md`, `goldfish_review_report.md`.
 *   **Date:** 2026-12-22
 *   **Backlog item:** F-20a (Full), [`docs/backlog.md`](../backlog.md)
 *   **Implements:**
@@ -1790,3 +1790,7 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+### Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The status line said "Approved" for a built item; it now says Done.

@@ -413,3 +413,9 @@ Built against baseline `c0593cd`. Where the build differs from the text above:
 - **Accepted:**
   - The first robot event type, `robot.certificate.changed`, and its publishers (revoke, retire and enrollment, each inside its tenant transaction) came with F-07, not F-08 (F-07 change target 13). They stay within this design's contract: IDs only, the robot channel, published through `LiveBus` and delivered on commit.
   - The cap of 8 sockets per session is checked first, before the session, authority and context checks (diff review round 2). So a ninth socket of an ended session closes with 4429 instead of 4401, and the console's 30 s retry recovers.
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The text above is kept as approved.
+
+- **Corrected: amended by F-14a.** F-14a added the `site` family on `hf_live_site`; `api` listens on `hf_live_pose` again; the client ops `positions` and `positions-off` and the server messages `positions` and `positions-refused` are new, and `ready` carries `features`. `site.maps.changed` is also sent with `pg_notify` from SQL functions (F-13's import commit, and since F-15a the publish and rollback functions), outside the TypeScript `LiveBus`. ADR-0011's "Amendment from F-14a" records this; F-14a's Technical Plan has the protocol.

@@ -1147,3 +1147,12 @@ The three assumptions are risks in Risks & Mitigations, with their fallbacks: Ch
     - the template has the robot hostname server block, `location = /v1/live`, and a 404 for `/v1/robot-enrollment` on the console hostname (F-07 change targets 29 and 30, F-09).
   - **The `$connection_upgrade` map** is used in the production image by `/v1/live` (F-09).
   - **The `console-image` CI job** runs `dev-robot-ca.sh init` and `dev-robot-ca.sh nginx robots.localhost` after `dev-certs.sh`, and passes `-e ROBOT_HOSTNAME_NAME=robots.localhost` to `docker run` (F-07 change target 32).
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. Later items changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected: the Nginx image and template.**
+  - F-12 added the signed-file `/files/` locations and a third production include, `files-headers.conf`, copied into the image and mounted into the dev Nginx (F-12 §9).
+  - F-13 added the `map-imports` location and the PUT on incoming `.pcd` keys; `NGINX_ENVSUBST_FILTER` is now `^(HTTPS_PORT|KEYCLOAK_LOGIN_RATE_PER_MIN|ROBOT_HOSTNAME_NAME|MAP_MAX_PCD_BYTES)$`, and the image sets `ENV MAP_MAX_PCD_BYTES=67108864` (F-13).
+- **Corrected: `sessionStorage`.** Since F-04 phase 5 the console keeps the tab's loaded authority in `sessionStorage` under `humanagi.loaded`: the authority, the tenant ID and the organization alias, which choose the sign-in a signed-out tab offers (F-04 build notes). No name, email or token is kept there. "Nothing is kept in `sessionStorage`" in the privacy requirement no longer holds.

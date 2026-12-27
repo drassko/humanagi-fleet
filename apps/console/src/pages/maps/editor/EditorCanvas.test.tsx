@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { fitView } from "../../../map/fit";
 import { ThemeProvider } from "../../../shell/ThemeProvider";
-import { EditorCanvas, type EditorCanvasProps } from "./EditorCanvas";
+import { aimRays, EditorCanvas, FOV_UNKNOWN, type EditorCanvasProps } from "./EditorCanvas";
 
 let root: Root | undefined;
 afterEach(() => {
@@ -120,5 +120,48 @@ describe("the editor canvas", () => {
       expect(Math.abs((x ?? 0) * 20 - Math.round((x ?? 0) * 20))).toBeLessThan(1e-6);
       expect(Math.abs((y ?? 0) * 20 - Math.round((y ?? 0) * 20))).toBeLessThan(1e-6);
     }
+  });
+});
+
+describe("aim rays (F-15b TP §3)", () => {
+  const withPoi: MapDocument = {
+    ...DOC,
+    pois: [
+      {
+        id: "p1",
+        nodeId: 0,
+        name: "Pump P-101",
+        sensorPlatformType: { id: "kit", major: 1 },
+        aim: [
+          { capture: ["thermal"] },
+          { gimbal: { panDeg: 90, tiltDeg: 0 }, capture: ["thermal"] },
+          { gimbal: { panDeg: 45, tiltDeg: 0 }, capture: [] },
+        ],
+      },
+      {
+        id: "p2",
+        nodeId: 99,
+        name: "No node",
+        sensorPlatformType: null,
+        aim: [{ capture: ["x"] }],
+      },
+    ],
+  };
+
+  it("draws one 3 m ray per capturing step at the pan in force, none for a POI off the graph", () => {
+    const rays = aimRays(withPoi, null);
+    expect(rays).toHaveLength(2);
+    expect(rays[0]?.from).toEqual([0, 0]);
+    expect(rays[0]?.to[0]).toBeCloseTo(3);
+    expect(rays[0]?.to[1]).toBeCloseTo(0);
+    // Pan 90° turns clockwise seen from above: from yaw 0 (+x) to -y.
+    expect(rays[1]?.to[0]).toBeCloseTo(0);
+    expect(rays[1]?.to[1]).toBeCloseTo(-3);
+    expect(rays.every((r) => !r.selected)).toBe(true);
+  });
+
+  it("marks the selected POI's rays, which the canvas draws and labels in accent", () => {
+    expect(aimRays(withPoi, { kind: "poi", id: "p1" }).every((r) => r.selected)).toBe(true);
+    expect(FOV_UNKNOWN).toBe("Field of view unknown");
   });
 });

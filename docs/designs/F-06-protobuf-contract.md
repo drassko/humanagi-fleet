@@ -1560,3 +1560,10 @@ The review also:
     - `nginx <name>` and `api` are new.
   - **The simulated robot's certificates come from F-07's signer core** (`packages/robot-sim/src/issue.ts`). `certs.setup.ts` runs `init`, `server` and `negatives`, then issues `…b1` and `…b2`. The CLI (`--certs --robots n`) and `runScenario` issue missing robot certificates on demand. Every path trusts `root.pem`.
   - **The identity parser moved to `packages/robot-identity`.** `robot-sim/src/identity.ts` re-exports it. Its tests use the in-memory `makeTestCa()` negatives, and `robot-sim/src/identity.test.ts` was removed.
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. Later items changed some of what is described above on purpose. The text above is kept as approved.
+
+- **Corrected: GUIDING in `robot-sim`.** Since F-10 phase 2, a guide robot's dispatch starts a real guided run in `GUIDING`, which is a running state like `NAVIGATING` and `INSPECTING`: pause, skip POI, end mission and stop request are allowed there (`packages/robot-sim/src/nav.ts`). Only CHARGING and MAINTENANCE are still reached through scenario `setup` alone.
+- **Corrected: `packages/proto/python`.** Since F-41 phase 2 it is a hatchling-built package (the `humanagi-robot-proto` wheel, editable through `dev-mode-dirs`), not a `package = false` uv project.

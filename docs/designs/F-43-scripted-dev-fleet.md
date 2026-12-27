@@ -171,3 +171,12 @@ No P0 or P1 findings. Four small fixes, all applied: [1] the manual check split 
 
 ## Closed (2026-12-18)
 F-43 marked done on the user's instruction. The manual check against the stack (the Fleet screen, typing in a real terminal, Ctrl-C) is not recorded here; its item and the two ACKs stay open until someone runs it.
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The checklist above is kept as approved.
+
+- **Accepted: SIM-13's scene.** F-12 extended it: the run captures at the mission's three POIs and finishes, then the battery step follows, within the same 180 s cycle; scripts also take scene-only upload actions (`capture`, `skip`, `lose`, `finish`, fault injections), and `applyAction` takes an `uploads` argument (F-12 §11).
+- **Corrected: `offline`.** The action is `offline {forS}`; the `how` option was dropped with the `clean` mode in round 2.
+- **Corrected: the runner.** It is `runScript(script, ctx)`, where `ctx` is `{ apply(action), log, onStep?(index, action, applied) }`: `apply` stands for the robot and the mission name.
+- **Corrected: the `report` getter.** Its link is `{ type, signalPercent }`.

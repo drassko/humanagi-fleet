@@ -9,7 +9,9 @@
  * (no-go and speed fills, dashed outlines, walls as dashed lines, speed
  * labels), docks and notes (labelled on hover); F-15b its POIs (diamonds, labelled on hover and
  * selection). Labels, the popover and the zoom buttons are
- * HTML over the canvas. Loaded only through MapView.lazy.ts.
+ * HTML over the canvas, except the speed zones' limit labels, which are a TextLayer
+ * (F-15a P6; recorded in F-14a's drift report of 2026-12-27; the Map layers table
+ * carries the same limits). Loaded only through MapView.lazy.ts.
  */
 import {
   Deck,

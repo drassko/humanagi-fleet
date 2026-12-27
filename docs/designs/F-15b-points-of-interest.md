@@ -984,3 +984,11 @@ Exit checks: `pnpm check:docs`, `pnpm check:workspaces`.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+### Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`.
+
+- **Fixed in code: the rays' label.** The P2 build note said each ray was labelled, but the label was only a sentence in the POI panel. Each capture step's ray in the editor now carries "Field of view unknown" at its far end (a `TextLayer`, in `accent` for the selected POI). The rays come from `aimRays`, tested in `EditorCanvas.test.tsx`.
+- **Fixed in code: the editor's diamonds.** They were filled grey; they are now a grey outline (`text-secondary`, no result yet), as on the live map, and filled in `accent` when selected. The full diamond stays the click target.
+- **Corrected: the moved-node warning.** `poi_node_pose_changed` says "… since the base version; check Kiln 1's aim" without the version's number: the findings are computed from the base document, which has none.

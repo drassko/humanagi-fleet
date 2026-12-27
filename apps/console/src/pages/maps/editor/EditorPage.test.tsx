@@ -27,11 +27,12 @@ vi.mock("./EditorCanvas", () => ({
   },
 }));
 
-const admin = () => {
-  const p = personaById("tenant-admin");
+const persona = (id: string) => {
+  const p = personaById(id);
   if (p === undefined) throw new Error("persona");
   return p.me;
 };
+const admin = () => persona("tenant-admin");
 
 const node = (id: number, x: number, name: string | null = null) => ({
   id,
@@ -302,6 +303,44 @@ describe("the map editor's safeguards and findings", () => {
     await expect
       .element(page.getByText("Someone took over this draft.", { exact: false }), { timeout: 6000 })
       .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Take over" })).toBeVisible();
+  });
+
+  it("offers a site manager no take-over of someone else's live lease, but a lapsed one", async () => {
+    const heldBy = (leaseExpiresAt: string) => ({
+      [`POST /v1/sites/${SITE_A}/maps/${MAP_CURRENT}/draft`]: () => ({
+        status: 201,
+        body: {
+          mapId: MAP_CURRENT,
+          baseVersion: 2,
+          isRollback: false,
+          revision: 1,
+          state: "editing",
+          holder: { personId: admin().person.id, name: "Ada" },
+          leaseExpiresAt,
+          fencing: 1,
+          document: documentOf(),
+        },
+      }),
+    });
+    routes(documentOf(), documentOf(), heldBy(new Date(Date.now() + 60_000).toISOString()));
+    renderApp({
+      path: `/maps/${SITE_A}/edit`,
+      me: persona("site-manager"),
+      features: productionFeatures,
+    });
+    await expect
+      .element(page.getByText("Ada holds the draft. It's read-only for you."))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Take over" })).not.toBeInTheDocument();
+    unmountApp();
+
+    routes(documentOf(), documentOf(), heldBy(new Date(Date.now() - 60_000).toISOString()));
+    renderApp({
+      path: `/maps/${SITE_A}/edit`,
+      me: persona("site-manager"),
+      features: productionFeatures,
+    });
     await expect.element(page.getByRole("button", { name: "Take over" })).toBeVisible();
   });
 

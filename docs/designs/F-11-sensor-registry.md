@@ -1671,3 +1671,10 @@ A drift report on this design (three reviewers, one per phase) found no High fin
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. 
+
+- **Corrected: `luxonis.oak-camera`.** The launch descriptor is version 1.1 since F-12 P1 (F-12 RD6): a second output, `image` (`dataKind: image`, `format: jpeg`, `viewer: image`, cardinality 0..null), `/outputs/1` in `unconfirmed`, and the visual samples' `SOURCE.md` as a second source. §3's "all are 1.0" and its one-output listing describe version 1.0.
+- **Corrected: column defaults.** The line under `sensor_descriptors` that gives an `added_at` defaulting to `clock_timestamp()` belongs to `sensor_platform_unit_members`. The tables are: `sensor_descriptors.loaded_at` defaults to `now()`; `sensor_platform_unit_members.added_at` defaults to `clock_timestamp()`, not the `now()` §4.1 gives.

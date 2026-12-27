@@ -1338,3 +1338,12 @@ Files to modify:
 
   Site managers also hold `robots.manage` (F-07) and `fleet.view` (F-09). Operators, analysts and viewers hold `fleet.view`; before F-09 they held no capability. The role-to-capability source is `packages/shared/src/access/capabilities.ts`.
 - **Corrected:** "only empty sites can be deleted" now also means no active robot. `robots` has a RESTRICT key to `sites`, so a site with an active robot answers `site-in-use`. A retired robot no longer points at its site (F-07 §1).
+
+## Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. F-39 changed some of what is described above on purpose; this section records those changes. The text above is kept as approved.
+
+- **Corrected: the provisioning broker.** It now holds a database login, `humanagi_provisioner` (`PROVISIONER_DB_PASSWORD`), limited to the provisioning functions, and `postgres` is on the `provision` network (F-39, ADR-0040). "No database login" and "reaches nothing but Keycloak" no longer hold.
+- **Corrected: `tenant:create`'s first admin.** The first admin is invited (an `invited` membership for 7 days, through `prov_invite_tenant_admin`), not made `active`, and an existing account is accepted, inside or outside the tenant's domains, with no code for a used one (F-39 D4 and item 13).
+- **Corrected: the "unused" rule.** An account that carries the platform's tag, has no password credential and no identity-provider link also counts as unused (F-39 item 25a; ADR-0033, "The 'unused' rule, widened").
+- **Accepted: where the invitee's person row is written.** The invitation route writes it with `upsertPerson` inside the outcome transaction's `complete` hook, on a second pool connection, not before the transaction. The call is idempotent, so a retried outcome transaction writes the same row; the cost is one extra connection while an invitation completes.

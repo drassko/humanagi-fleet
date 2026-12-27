@@ -219,7 +219,7 @@ export default tseslint.config(
             [{ match: "strings" }, { match: "objectValues" }],
           ],
           [
-            "^(?:statusTone|severityTone|dangerAction|fieldError|alarmBadge|noticeError|dangerMenuItem)$",
+            "^(?:statusTone|severityTone|dangerAction|fieldError|alarmBadge|noticeError|dangerMenuItem|batteryLevel|stopAction|kpiBadDelta|robotAlert|mapMarkerErrorRing)$",
             [{ match: "strings" }, { match: "objectValues" }],
           ],
         ],

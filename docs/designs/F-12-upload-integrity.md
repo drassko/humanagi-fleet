@@ -1110,3 +1110,7 @@ Guards and log events in `ingest` that the sections above do not list:
 ### Note from F-20a (2026-12-22)
 
 pg-boss was replaced by job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)), which also amends ADR-0046. F-20's relay is a loop on that runtime. It enqueues one job per analyser for each `analysis_ready` row, and the results table makes sure each analysis is done once. `withJobTenant` is deleted in F-20a's P2, not moved. The text above is kept as built.
+
+### Note from F-15b (2026-12-27)
+
+The F-15 forward note (a nullable resolved POI key on `captures` and a reconciliation step) was built differently: F-15b links verified captures through a separate insert-only table, `app.poi_links`, written once by a worker sweep (F15b-D6), because verified captures do not change. `captures` is unchanged.

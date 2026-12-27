@@ -1625,3 +1625,10 @@ measured.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+### Drift report (2026-12-27)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The text above is kept as approved.
+
+- **Accepted: zone limit labels on the canvas.** F-15a P6 draws the speed zones' limit labels ("0.5 m/s") with deck.gl's `TextLayer`, against §7's rule that labels are HTML. The Map layers table lists every zone with its limit, so the information has a table twin that assistive technology reads; other labels (robots, docks, notes, POIs on hover or selection) stay HTML. MapView's header comment now says so. The map editor also uses `TextLayer`, for zone labels and F-15b's aim-ray labels.
+- **Corrected: make-current.** Since F-15a, make-current answers `409` and changes nothing. The current version changes through F-13's import commit, publishing a draft and rollback; each inserts the `site_map_periods` row and sends `site.maps.changed` from its SQL function. The mechanism this design relies on is unchanged.

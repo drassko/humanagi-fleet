@@ -1136,3 +1136,10 @@ The author ran the Verification Plan's manual check on the reference machine. Fo
 *   **Grid against screenshot:** the author compared each site's grid with its `map_images` screenshot. All five match (A–E: yes). The grid shows only the ground reached from the route, so building interiors and roofs are unknown, and the route graph isn't drawn on it.
 *   **Done (2026-12-23):** CI passed, the drift report is resolved and the manual results are recorded, so F-13 is `done`.
 *   **The Maps page showed the stored grid image as it is,** codes 0, 100 and 255 as greys. The grid's free area was black and obstacles barely visible, in both themes. The page now paints each cell with the theme's map tokens (`--map-free`, `--map-obstacle`, `--map-unknown`) on a canvas, and repaints it when the theme changes (`GridCanvas.tsx`).
+
+### Note from F-15a (2026-12-27)
+
+The drift report of 2026-12-27 found that F-15a (ADR-0053, ADR-0056) changed two parts of this design. The text above is kept as approved; these replace it.
+
+- **A graph on the current Map's point cloud no longer adds a version** (Goal 5, CUJ 3, §5). An import whose cloud's SHA-256 equals the current Map's base is refused with `use_robot_review` (or `edits_present` while the draft has changes), unless it is the current version itself (`already_current`). A robot's changed graph on the same cloud is reviewed onto the draft instead (`POST …/robot-reviews`, F-15a §10, ADR-0053), and versions come from publishing the draft. An import with a different cloud still creates a new Map, now behind F-15a's re-map gate (ADR-0056).
+- **Make current is replaced by rollback** (CUJ 4, §5, the endpoint table, the console). `POST …/make-current` stays in `/v1` but answers `409 map-make-current-replaced`, and the console no longer offers "Make current". Going back to an earlier version is a rollback: the draft is reset to that version and published as a new one (F-15a §11).

@@ -83,6 +83,45 @@ export interface EditorCanvasProps {
 
 const DASH = new PathStyleExtension({ dash: true });
 const withAlpha = (c: Rgba, a: number): Rgba => [c[0], c[1], c[2], a];
+/** F-15b (F15b-D7): no descriptor gives a field of view, so every aim ray says so. */
+export const FOV_UNKNOWN = "Field of view unknown";
+
+interface PoiMark {
+  id: string;
+  x: number;
+  y: number;
+}
+
+const diamond = (x: number, y: number, h: number): [number, number][] => [
+  [x, y + h],
+  [x + h, y],
+  [x, y - h],
+  [x - h, y],
+];
+
+export interface Ray {
+  from: [number, number];
+  to: [number, number];
+  selected: boolean;
+}
+
+/** One 3 m ray per capturing aim step, from the POI's node at the step's pan (F-15b TP §3). */
+export function aimRays(doc: MapDocument, selection: Selection): Ray[] {
+  const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+  return doc.pois.flatMap((p) => {
+    const n = nodes.get(p.nodeId);
+    if (n === undefined) return [];
+    const selected = selection?.kind === "poi" && selection.id === p.id;
+    return capturePans(p.aim).map(({ panDeg }) => {
+      const bearing = rayBearing(nodeYaw(n), panDeg);
+      return {
+        from: [n.x, n.y] as [number, number],
+        to: [n.x + 3 * Math.cos(bearing), n.y + 3 * Math.sin(bearing)] as [number, number],
+        selected,
+      };
+    });
+  });
+}
 
 interface ZoneDatum {
   id: string;
@@ -286,6 +325,11 @@ export function EditorCanvas(props: EditorCanvasProps) {
       });
     const isSelectedZone = (id: string) => selection?.kind === "zone" && selection.id === id;
     const outlined = props.outlined ?? new Set<string>();
+    const rays = aimRays(doc, selection);
+    const poiMarks: PoiMark[] = doc.pois.flatMap((p) => {
+      const n = nodes.get(p.nodeId);
+      return n === undefined ? [] : [{ id: p.id, x: n.x + 10 * px, y: n.y + 10 * px }];
+    });
     const edges = doc.edges
       .map((e) => ({ ...e, from: nodes.get(e.a), to: nodes.get(e.b) }))
       .filter((e) => e.from !== undefined && e.to !== undefined);
@@ -413,28 +457,13 @@ export function EditorCanvas(props: EditorCanvasProps) {
             pickable: !locked.has("notes"),
             updateTriggers: { getPolygon: [px], getFillColor: [selection, colours] },
           }),
-      // F-15b (TP §3, §5): each capture step's ray from the node, 3 m, labelled in the panel
-      // "Field of view unknown"; the selected POI's in accent.
+      // F-15b (TP §3, §5): each capture step's ray from the node, 3 m, labelled
+      // "Field of view unknown" at its far end; the selected POI's in accent.
       hidden.has("pois")
         ? null
-        : new LineLayer<{ from: [number, number]; to: [number, number]; selected: boolean }>({
+        : new LineLayer<Ray>({
             id: "poi-rays",
-            data: doc.pois.flatMap((p) => {
-              const n = nodes.get(p.nodeId);
-              if (n === undefined) return [];
-              const selected = selection?.kind === "poi" && selection.id === p.id;
-              return capturePans(p.aim).map(({ panDeg }) => {
-                const bearing = rayBearing(nodeYaw(n), panDeg);
-                return {
-                  from: [n.x, n.y] as [number, number],
-                  to: [n.x + 3 * Math.cos(bearing), n.y + 3 * Math.sin(bearing)] as [
-                    number,
-                    number,
-                  ],
-                  selected,
-                };
-              });
-            }),
+            data: rays,
             getSourcePosition: (r) => r.from,
             getTargetPosition: (r) => r.to,
             getColor: (r) => (r.selected ? colours.accent : withAlpha(colours.neutral, 220)),
@@ -442,28 +471,46 @@ export function EditorCanvas(props: EditorCanvasProps) {
             widthUnits: "pixels",
             updateTriggers: { getColor: [selection, colours], getWidth: [selection] },
           }),
-      // F-15b: POIs as 12 px diamonds beside their node (CLAUDE.md §20.7: grey outline, no result yet).
       hidden.has("pois")
         ? null
-        : new SolidPolygonLayer<{ id: string; x: number; y: number }>({
+        : new TextLayer<Ray>({
+            id: "poi-ray-labels",
+            data: rays,
+            getPosition: (r) => r.to,
+            getText: () => FOV_UNKNOWN,
+            getSize: 11,
+            sizeUnits: "pixels",
+            getColor: (r) => (r.selected ? colours.accent : colours.neutral),
+            getTextAnchor: (r) => (r.to[0] >= r.from[0] ? "start" : "end"),
+            getAlignmentBaseline: "center",
+            getPixelOffset: (r) => [r.to[0] >= r.from[0] ? 4 : -4, 0],
+            fontFamily: "Roboto, sans-serif",
+            updateTriggers: { getColor: [selection, colours] },
+          }),
+      // F-15b: POIs as 12 px diamonds beside their node, drawn as a grey outline (CLAUDE.md
+      // §20.7: no result yet); the selected one filled in accent. The full diamond below stays
+      // pickable with an all-but-transparent fill, and the outline is drawn over it.
+      hidden.has("pois")
+        ? null
+        : new SolidPolygonLayer<PoiMark>({
             id: "pois",
-            data: doc.pois.flatMap((p) => {
-              const n = nodes.get(p.nodeId);
-              return n === undefined ? [] : [{ id: p.id, x: n.x + 10 * px, y: n.y + 10 * px }];
-            }),
-            getPolygon: (p) => [
-              [p.x, p.y + 6 * px],
-              [p.x + 6 * px, p.y],
-              [p.x, p.y - 6 * px],
-              [p.x - 6 * px, p.y],
-            ],
+            data: poiMarks,
+            getPolygon: (p) => diamond(p.x, p.y, 6 * px),
             getFillColor: (p) =>
               selection?.kind === "poi" && selection.id === p.id
                 ? colours.accent
-                : withAlpha(colours.neutral, 200),
-            getLineColor: colours.neutral,
+                : withAlpha(colours.neutral, 1),
             pickable: !locked.has("pois"),
             updateTriggers: { getPolygon: [px], getFillColor: [selection, colours] },
+          }),
+      hidden.has("pois")
+        ? null
+        : new SolidPolygonLayer<PoiMark>({
+            id: "poi-outlines",
+            data: poiMarks,
+            getPolygon: (p) => [diamond(p.x, p.y, 6 * px), diamond(p.x, p.y, 4.5 * px)],
+            getFillColor: colours.neutral,
+            updateTriggers: { getPolygon: [px], getFillColor: [colours] },
           }),
       measure.from !== null
         ? new LineLayer<{ from: [number, number]; to: [number, number] }>({
