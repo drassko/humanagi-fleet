@@ -319,6 +319,36 @@ export const PROBLEM_TYPES = {
     title: "Unknown robot model",
     status: 422,
   },
+  "poi-not-in-version": {
+    type: "urn:humanagi:problem:poi-not-in-version",
+    title: "Point of interest not in this map version",
+    status: 422,
+  },
+  "duplicate-stop": {
+    type: "urn:humanagi:problem:duplicate-stop",
+    title: "A stop is listed twice",
+    status: 422,
+  },
+  "pair-not-in-stops": {
+    type: "urn:humanagi:problem:pair-not-in-stops",
+    title: "An order pair names a point of interest that is not a stop",
+    status: 422,
+  },
+  "order-has-cycle": {
+    type: "urn:humanagi:problem:order-has-cycle",
+    title: "The order pairs form a cycle",
+    status: 422,
+  },
+  "too-many-pending-plans": {
+    type: "urn:humanagi:problem:too-many-pending-plans",
+    title: "Too many route plans waiting",
+    status: 429,
+  },
+  "planning-busy": {
+    type: "urn:humanagi:problem:planning-busy",
+    title: "Planning is busy; try again",
+    status: 429,
+  },
   "findings-block": {
     type: "urn:humanagi:problem:findings-block",
     title: "Findings block publishing",

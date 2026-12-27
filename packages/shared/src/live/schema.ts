@@ -55,6 +55,7 @@ export const LiveEventSchema = Type.Object(
       Type.Literal("robot.captures.changed"),
       Type.Literal("robot.moved"),
       Type.Literal("site.maps.changed"),
+      Type.Literal("site.route_plan.finished"),
     ]),
     tenantId: Uuid,
     siteId: Uuid,
@@ -62,6 +63,7 @@ export const LiveEventSchema = Type.Object(
     missionRunId: Type.Optional(Uuid),
     alarmId: Type.Optional(Uuid),
     commandId: Type.Optional(Uuid),
+    planId: Type.Optional(Uuid),
     pose: Type.Optional(PoseSchema),
     ageMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 4_294_967_295 })),
     at: Type.String({ format: "date-time" }),
@@ -87,6 +89,8 @@ export function encodeLiveEvent(event: LiveEvent): string {
     throw new LiveEventInvalid("event does not match the live-event schema");
   if (event.commandId !== undefined && !event.type.startsWith("robot.command."))
     throw new LiveEventInvalid("commandId is for robot.command.* events only");
+  if (event.planId !== undefined && event.type !== "site.route_plan.finished")
+    throw new LiveEventInvalid("planId is for site.route_plan.finished events only");
   const isPose = event.type === "robot.pose";
   if (!isPose && (event.pose !== undefined || event.ageMs !== undefined))
     throw new LiveEventInvalid("pose and ageMs are for robot.pose events only");

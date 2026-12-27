@@ -137,8 +137,11 @@ export async function echoed(s: Stack, jobId: string): Promise<unknown> {
   return r.rows[0]?.echoed;
 }
 
-/** docker stop or start of the worker; stop returns once the container has exited. */
-export function worker(action: "stop" | "start"): void {
+/**
+ * docker stop, start or kill of the worker; stop returns once the container has exited, and
+ * kill (F-16) ends it at once, with no grace period, as a host crash would.
+ */
+export function worker(action: "stop" | "start" | "kill"): void {
   execFileSync("docker", [action, containerOf("worker", action === "start")], {
     stdio: "pipe",
     timeout: 90_000,

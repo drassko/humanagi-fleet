@@ -60,6 +60,7 @@ export async function main(): Promise<void> {
     live: { bus: liveBus },
     objectStore: config.objectStore,
     maps: { maxPcdBytes: config.maps.maxPcdBytes },
+    routePlans: config.routePlans,
     robots: {
       signer,
       hostname: config.robots.hostname,

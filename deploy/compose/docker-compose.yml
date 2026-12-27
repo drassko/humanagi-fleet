@@ -204,6 +204,9 @@ services:
       ENROLLMENT_RATE_PER_MIN: ${ENROLLMENT_RATE_PER_MIN:-}
       # Map imports (F-13 §6): the largest point cloud a signed upload accepts, as Nginx enforces it.
       MAP_MAX_PCD_BYTES: ${MAP_MAX_PCD_BYTES:-67108864}
+      # Route plans (F-16 §8): pending plan.route jobs allowed, install-wide and per tenant.
+      ROUTE_PLAN_MAX_PENDING: ${ROUTE_PLAN_MAX_PENDING:-10}
+      ROUTE_PLAN_MAX_PENDING_TENANT: ${ROUTE_PLAN_MAX_PENDING_TENANT:-6}
       # Signed capture links (F-12 §9): api signs with the object store's key
       # and opens no connection to it; Nginx forwards /files/ to the endpoint.
       S3_ENDPOINT: https://objectstore:9000
@@ -336,6 +339,8 @@ services:
       S3_ACCESS_KEY: ${RUSTFS_WORKER_ACCESS_KEY:?RUSTFS_WORKER_ACCESS_KEY is required}
       S3_SECRET_KEY: ${RUSTFS_WORKER_SECRET_KEY:?RUSTFS_WORKER_SECRET_KEY is required}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      # Slots that claim only route plans, on their own connection (F-16 §9).
+      WORKER_PLAN_SLOTS: ${WORKER_PLAN_SLOTS:-1}
       WORKER_STOP_GRACE_S: "30"
       WORKER_TEST_HOOKS: "0"
       # The A2-W LiDAR's height in metres, to cross-check each map's grid

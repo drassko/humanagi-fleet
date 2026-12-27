@@ -34,9 +34,11 @@ class FakeClient:
         self.failed: list[tuple[str, bool]] = []
         self.released: list[str] = []
         self.claims = 0
+        self.claimed_queues: list[tuple[str, ...]] = []
 
     def claim(self, queues: Sequence[str]) -> ClaimedJob | None:
         self.claims += 1
+        self.claimed_queues.append(tuple(queues))
         return self.jobs.pop(0) if self.jobs else None
 
     def extend(self, job: ClaimedJob) -> Any:

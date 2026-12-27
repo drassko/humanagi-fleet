@@ -7,7 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { MapDocument } from "@humanagi/shared/maps/editor";
-import type { RouteLeg } from "@humanagi/shared/routes";
+import { validateRoutePlanResult, type RouteLeg } from "@humanagi/shared/routes";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   call,
@@ -38,6 +38,11 @@ const GOLDEN = JSON.parse(
     "utf8",
   ),
 ) as { legs: Record<string, RouteLeg> };
+
+/** The parts of a plan result the test reads (the contract schema checks the rest). */
+interface RoutePlanResult {
+  stops: { kind: string; nodeId: number }[];
+}
 
 interface Draft {
   mapId: string;
@@ -114,12 +119,13 @@ describe("travel tables through the stack", () => {
       .currentMapId;
     const draftUrl = `/v1/sites/${site}/maps/${mapId}/draft`;
     const draft = (await call<Draft>(t, "POST", draftUrl)).body;
+    const valve = crypto.randomUUID();
     const document = {
       ...draft.document,
       pois: [
         ...draft.document.pois,
         {
-          id: crypto.randomUUID(),
+          id: valve,
           nodeId: 9,
           name: "Valve V-7",
           sensorPlatformType: null,
@@ -163,6 +169,44 @@ describe("travel tables through the stack", () => {
     const second = await legOnceBuilt(t, site, 2, from, to);
     expectLeg(second, want, false);
     expect(Math.abs(second.timeS - want.timeS)).toBeLessThanOrEqual(1.0001e-3);
+
+    // P2: a plan through Nginx; the worker's plan slot answers it and publishes the live event.
+    const notices: Record<string, unknown>[] = [];
+    await s.superuser.query("LISTEN hf_live_site");
+    s.superuser.on("notification", (n) => {
+      if (n.payload !== undefined) notices.push(JSON.parse(n.payload) as Record<string, unknown>);
+    });
+    const asked = await call<{ planId: string }>(t, "POST", `/v1/sites/${site}/route-plans`, {
+      mapVersion: 2,
+      robotModel: "GO2-W",
+      stops: [{ poiId: valve }],
+      order: { kind: "free" },
+    });
+    expect(asked.status).toBe(202);
+    const planId = asked.body.planId;
+    let planned: { state: string; result: RoutePlanResult | null } | undefined;
+    const t0 = Date.now();
+    while (planned === undefined || planned.state === "pending") {
+      if (Date.now() - t0 > 30_000) throw new Error("plan still pending");
+      await new Promise((r) => setTimeout(r, 300));
+      planned = (
+        await call<typeof planned & object>(t, "GET", `/v1/sites/${site}/route-plans/${planId}`)
+      ).body;
+    }
+    expect(["ok", "ok_with_warnings"]).toContain(planned.state);
+    expect(validateRoutePlanResult(planned.result)).toBe(true);
+    const visits = (planned.result?.stops ?? []).map((x) => [x.kind, x.nodeId]);
+    expect(visits).toEqual([
+      ["start", 0],
+      ["poi", 9],
+      ["end", 0],
+    ]);
+    const t1 = Date.now();
+    while (!notices.some((n) => n["planId"] === planId)) {
+      if (Date.now() - t1 > 5_000) throw new Error("no site.route_plan.finished event");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await s.superuser.query("UNLISTEN hf_live_site");
 
     const rows = await s.superuser.query<{ status: string; engine_version: number }>(
       "SELECT status, engine_version FROM app.route_travel_tables WHERE tenant_id = $1",

@@ -47,6 +47,8 @@ import { mapEditorRoutes } from "./routes/map-editor.js";
 import { robotReviewRoutes } from "./routes/robot-reviews.js";
 import { poiRoutes } from "./routes/pois.js";
 import { routeLegRoutes, type RouteLegOptions } from "./routes/route-legs.js";
+import { routePlanRoutes } from "./routes/route-plans.js";
+import type { PlanCaps } from "./db/route-plans.js";
 import { mapRoutes } from "./routes/maps.js";
 import { historyRoutes } from "./routes/history.js";
 import { liveMapRoutes } from "./routes/live-map.js";
@@ -128,6 +130,8 @@ export interface ServerOptions {
   maps?: { maxPcdBytes?: number };
   /** Leg lookups (F-16 §7): the decoded-tables cache (tests pass their own). */
   routeLegs?: RouteLegOptions;
+  /** Route plans (F-16 §8): the pending-job caps (defaults 10 and 6). */
+  routePlans?: PlanCaps;
 }
 
 export interface Lifecycle {
@@ -156,6 +160,7 @@ export async function buildServer({
   objectStore,
   maps = {},
   routeLegs = {},
+  routePlans,
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -273,6 +278,7 @@ export async function buildServer({
   await app.register(poiRoutes());
   // F-16: leg lookups from a version's travel tables.
   await app.register(routeLegRoutes(routeLegs));
+  await app.register(routePlanRoutes(routePlans === undefined ? {} : { caps: routePlans }));
   // F-14a: the live map's positions read.
   await app.register(liveMapRoutes());
   await app.register(historyRoutes());

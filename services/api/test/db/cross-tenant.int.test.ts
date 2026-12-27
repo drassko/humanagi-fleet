@@ -138,8 +138,10 @@ const MAP_TABLES = [
   // F-15b: append-only placements, insert-only links.
   "map_pois",
   "poi_links",
-  // F-16: travel tables, written only through app.route_tables_put.
+  // F-16: travel tables, written only through app.route_tables_put; plans, deleted only by
+  // the sweep (a definer).
   "route_travel_tables",
+  "route_plans",
 ];
 
 /**
@@ -205,8 +207,10 @@ const NO_UPDATE = new Set([
   // F-15b: append-only placements (written by the worker), insert-only links (the sweep).
   "map_pois",
   "poi_links",
-  // F-16: written only through app.route_tables_put (the worker).
+  // F-16: written only through app.route_tables_put (the worker); plans have only a
+  // column-level UPDATE grant (superseding).
   "route_travel_tables",
+  "route_plans",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

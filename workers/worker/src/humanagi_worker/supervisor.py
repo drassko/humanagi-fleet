@@ -13,6 +13,11 @@ On a stop request the slots stop claiming, wait for running children up to
 the grace period, then kill what is left and release its job, which refunds
 the attempt. A killed child cannot commit afterwards: release clears the
 token, so its `app.job_complete` raises a stale lease.
+
+Each slot has its own spec (F-16 plan item 26): its queues, poll interval,
+job client, an optional run limit (a child past it is killed and the job
+failed permanently as `run_limit`), and whether every failure is permanent
+(plan slots, whose jobs are never retried).
 """
 
 from __future__ import annotations
@@ -117,9 +122,35 @@ def describe_exit(code: int | None) -> str:
     return f"child exited with code {code}"
 
 
+RUN_LIMIT_ERROR = "run_limit"
+"""The error a run-limit kill records; `app.job_facts` classifies exactly this text (F-16 §8)."""
+
+
+@dataclass(frozen=True)
+class SlotSpec:
+    """One slot's work: what it claims, how often, through which client, and its limits."""
+
+    queues: tuple[str, ...]
+    client: JobQueue
+    poll_s: float = POLL_S
+    jitter_s: float = POLL_JITTER_S
+    run_limit_s: float | None = None
+    permanent_failures: bool = False
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "queues": list(self.queues),
+            "poll_s": self.poll_s,
+            "jitter_s": self.jitter_s,
+            "run_limit_s": self.run_limit_s,
+            "permanent_failures": self.permanent_failures,
+        }
+
+
 @dataclass
 class _Slot:
     index: int
+    spec: SlotSpec
     last_progress: float = field(default_factory=time.monotonic)
     thread: threading.Thread | None = None
 
@@ -127,27 +158,21 @@ class _Slot:
 class Supervisor:
     def __init__(
         self,
-        client: JobQueue,
-        queues: Sequence[str],
+        slots: Sequence[SlotSpec],
         spawn: Callable[[ClaimedJob], ChildProcess],
         log: logging.Logger,
         *,
-        concurrency: int,
         stop_grace_s: float,
         extend_every_s: float = EXTEND_EVERY_S,
-        poll_s: float = POLL_S,
-        poll_jitter_s: float = POLL_JITTER_S,
         heartbeat_path: Path = HEARTBEAT_PATH,
     ) -> None:
-        self._client = client
-        self._queues = list(queues)
+        if not slots:
+            raise ValueError("the supervisor needs at least one slot")
         self._spawn = spawn
         self._log = log
-        self._slots = [_Slot(i) for i in range(concurrency)]
+        self._slots = [_Slot(i, spec) for i, spec in enumerate(slots)]
         self._stop_grace_s = stop_grace_s
         self._extend_every_s = extend_every_s
-        self._poll_s = poll_s
-        self._poll_jitter_s = poll_jitter_s
         self._heartbeat_path = heartbeat_path
         self._stopping = threading.Event()
         self._stop_deadline = float("inf")
@@ -209,9 +234,10 @@ class Supervisor:
     # Slots ---------------------------------------------------------------------------
 
     def _run_slot(self, slot: _Slot) -> None:
+        spec = slot.spec
         while not self._stopping.is_set():
             try:
-                job = self._client.claim(self._queues)
+                job = spec.client.claim(spec.queues)
             except Exception as err:
                 event(
                     self._log, "claim_failed", logging.ERROR, error=f"{type(err).__name__}: {err}"
@@ -220,13 +246,15 @@ class Supervisor:
             else:
                 slot.last_progress = time.monotonic()
             if job is None:
-                pause = self._poll_s + random.uniform(-self._poll_jitter_s, self._poll_jitter_s)  # noqa: S311
+                pause = spec.poll_s + random.uniform(-spec.jitter_s, spec.jitter_s)  # noqa: S311
                 self._stopping.wait(max(0.0, pause))
                 continue
             self.run_job(slot, job)
 
     def run_job(self, slot: _Slot, job: ClaimedJob) -> None:
         """Supervises one job from its claim to its outcome."""
+        spec = slot.spec
+        client = spec.client
         log = bind_job(self._log, job)
         started = time.monotonic()
         event(log, "claimed")
@@ -234,7 +262,7 @@ class Supervisor:
             proc = self._spawn(job)
         except Exception as err:
             self._fail(
-                log, job, f"child did not start: {type(err).__name__}: {err}", False, started
+                slot, log, job, f"child did not start: {type(err).__name__}: {err}", False, started
             )
             return
         entering = False
@@ -258,16 +286,25 @@ class Supervisor:
                 drain()
                 break
             now = time.monotonic()
+            if spec.run_limit_s is not None and now - started >= spec.run_limit_s:
+                self._stop_child(proc)
+                drain()
+                if report is not None and report[0] == child.COMPLETED and proc.exitcode == 0:
+                    break
+                event(log, "run_limit", logging.WARNING, run_limit_s=spec.run_limit_s)
+                if not stale:
+                    self._fail(slot, log, job, RUN_LIMIT_ERROR, True, started)
+                return
             if self._stopping.is_set() and now >= self._stop_deadline:
                 self._stop_child(proc)
                 drain()
                 if report is not None and report[0] == child.COMPLETED:
                     break
-                self._release(log, job, started, stale)
+                self._release(client, log, job, started, stale)
                 return
             if not entering and not stale and now >= next_extend:
                 try:
-                    self._client.extend(job)
+                    client.extend(job)
                     next_extend = now + self._extend_every_s
                 except StaleLease:
                     drain()
@@ -290,9 +327,9 @@ class Supervisor:
             return
         if code == 0 and report is not None and report[0] == child.FAILED:
             error_type, error, permanent = report[1], report[2], bool(report[3])
-            self._fail(log, job, f"{error_type}: {error}", permanent, started)
+            self._fail(slot, log, job, f"{error_type}: {error}", permanent, started)
             return
-        self._fail(log, job, describe_exit(code), False, started)
+        self._fail(slot, log, job, describe_exit(code), False, started)
 
     def _stop_child(self, proc: ChildProcess) -> None:
         proc.terminate()
@@ -301,19 +338,31 @@ class Supervisor:
             proc.kill()
             proc.join(KILL_WAIT_S)
 
-    def _release(self, log: Any, job: ClaimedJob, started: float, stale: bool) -> None:
+    def _release(
+        self, client: JobQueue, log: Any, job: ClaimedJob, started: float, stale: bool
+    ) -> None:
         if stale:
             return
         try:
-            self._client.release(job)
+            client.release(job)
         except Exception as err:
             event(log, "release_failed", logging.ERROR, error=f"{type(err).__name__}: {err}")
             return
         event(log, "released", duration_ms=_ms(started))
 
-    def _fail(self, log: Any, job: ClaimedJob, error: str, permanent: bool, started: float) -> None:
+    def _fail(
+        self,
+        slot: _Slot,
+        log: Any,
+        job: ClaimedJob,
+        error: str,
+        permanent: bool,
+        started: float,
+    ) -> None:
+        # A slot with permanent failures (plan slots) never retries a job.
+        permanent = permanent or slot.spec.permanent_failures
         try:
-            self._client.fail(job, error, permanent)
+            slot.spec.client.fail(job, error, permanent)
         except Exception as err:
             # The lease lapses; the job is claimed again or made dead by cleanup.
             event(log, "fail_failed", logging.ERROR, error=f"{type(err).__name__}: {err}")

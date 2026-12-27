@@ -864,6 +864,17 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    // F-16 P2: plans (no version at the matrix site: 409 map-not-current; no such plan: 404).
+    "POST /v1/sites/:siteId/route-plans": {
+      ...signedIn(403),
+      tenantAdmin: 409,
+      siteManager: 409,
+    },
+    "GET /v1/sites/:siteId/route-plans/:planId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
     "GET /v1/sites/:siteId/sensor-platform-types": {
       ...signedIn(403),
       tenantAdmin: 200,
@@ -909,6 +920,8 @@ describe("the permission matrix (§14)", () => {
 
   const MATRIX_COMMAND = "6f0b9a0c-0000-4000-8000-0000000000c1";
   const MATRIX_IMPORT = "6f0b9a0c-0000-4000-8000-0000000000e1";
+  /** F-16: a plan id no plan has. */
+  const MATRIX_PLAN = "6f0b9a0c-0000-4000-8000-0000000000f1";
   /** Request bodies of the routes that need one, keyed "METHOD url". */
   let targetEmail = "";
   const PAYLOADS: Record<string, unknown> = {
@@ -1006,6 +1019,12 @@ describe("the permission matrix (§14)", () => {
           ).toString("base64"),
         },
       };
+    },
+    "POST /v1/sites/:siteId/route-plans": {
+      mapVersion: 1,
+      robotModel: "GO2-W",
+      stops: [{ poiId: MATRIX_IMPORT }],
+      order: { kind: "free" },
     },
     "POST /v1/sites/:siteId/robot-reviews/:reviewId/accept": {
       draftRevision: null,
@@ -1105,6 +1124,7 @@ describe("the permission matrix (§14)", () => {
         .replace(":mapId", MATRIX_IMPORT)
         .replace(":publishId", MATRIX_IMPORT)
         .replace(":reviewId", MATRIX_IMPORT)
+        .replace(":planId", MATRIX_PLAN)
         .replace(":other", "1")
         .replace(":number", "1")
         .replace(

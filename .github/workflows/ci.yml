@@ -175,6 +175,10 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run mypy src
       - run: uv run pytest
+      # F-16 (plan item 30): the plan core's solve time on site A, against the
+      # committed baseline (exits 1 above 2 x; prints the median while no baseline exists).
+      - if: matrix.path == 'workers/worker'
+        run: uv run python tests/routes/bench_plan.py --baseline tests/routes/bench-baseline.json
 
   proto:
     runs-on: ubuntu-latest

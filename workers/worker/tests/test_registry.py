@@ -46,6 +46,7 @@ def test_the_test_queues_register_only_with_the_flag() -> None:
         "map.grid",
         "map.import",
         "map.publish",
+        "plan.route",
         "routes.tables",
     ]
     assert build_registry(test_hooks=True).queues == [
@@ -53,6 +54,7 @@ def test_the_test_queues_register_only_with_the_flag() -> None:
         "map.grid",
         "map.import",
         "map.publish",
+        "plan.route",
         "routes.tables",
         "test.echo",
         "test.fail",
@@ -65,6 +67,14 @@ def test_the_test_queues_are_exempt_as_test_queues() -> None:
     for handler in build_registry(test_hooks=True).handlers():
         if handler.queue.startswith("test."):
             assert handler.audit == AuditNone("test queue")
+
+
+def test_the_route_queues_declare_no_audit() -> None:
+    registry = build_registry(test_hooks=False)
+    tables, plans = registry.get("routes.tables"), registry.get("plan.route")
+    assert tables is not None and plans is not None
+    assert plans.audit == AuditNone("a plan is a proposal (F-16 TP §11)")
+    assert tables.audit == AuditNone("derived data, rebuilt from a published version")
 
 
 def test_the_map_queues_declare_their_audit() -> None:

@@ -33,6 +33,7 @@ def test_the_registry_has_cleanup_and_stats_with_their_intervals(
         ("jobs.cleanup", 30, 20),
         ("jobs.stats", 60, 20),
         ("maps.poi_links", 60, 50),
+        ("routes.plans_sweep", 10, 8),
     }
     # The imports sweep (F-13) deletes objects, so it runs only with a store.
     with_store = loops.build_loops(create_logger("worker", io.StringIO()), object())  # type: ignore[arg-type]
@@ -40,6 +41,7 @@ def test_the_registry_has_cleanup_and_stats_with_their_intervals(
         "jobs.cleanup",
         "jobs.stats",
         "maps.poi_links",
+        "routes.plans_sweep",
         "maps.imports_sweep",
     ]
 
@@ -98,3 +100,38 @@ def test_tick_lines(outcome: str, level: str) -> None:
         level,
     )
     assert line["duration_ms"] == 12 and line["summary"] == {"deleted": 1}
+
+
+class _Cursor:
+    def __init__(self, row: Any) -> None:
+        self.row = row
+        self.sql: list[str] = []
+
+    def __enter__(self) -> _Cursor:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, sql: str, params: Any = None) -> None:
+        self.sql.append(sql)
+
+    def fetchone(self) -> Any:
+        return self.row
+
+
+class _Conn:
+    def __init__(self, row: Any) -> None:
+        self.cur = _Cursor(row)
+
+    def cursor(self) -> _Cursor:
+        return self.cur
+
+
+def test_the_plans_sweep_returns_its_counts() -> None:
+    from humanagi_worker.routes import plans_sweep
+
+    conn = _Conn(({"closed": {"timeout": 2, "busy": 1}, "deleted": 4},))
+    assert plans_sweep.sweep(conn) == {"closed": {"timeout": 2, "busy": 1}, "deleted": 4}  # type: ignore[arg-type]
+    assert conn.cur.sql == [plans_sweep.SWEEP]
+    assert plans_sweep.sweep(_Conn(({"skipped": True},))) == {"skipped": True}  # type: ignore[arg-type]

@@ -72,3 +72,15 @@ def test_the_map_sensor_height_is_optional_and_checked() -> None:
     for bad in ("high", "0", "5"):
         with pytest.raises(ConfigError, match="MAP_SENSOR_HEIGHT_M"):
             load({**SECRETS, "MAP_SENSOR_HEIGHT_M": bad})
+
+
+# F-16 (plan item 26): plan slots.
+def test_plan_slots_default_to_1_and_accept_2() -> None:
+    assert load(SECRETS).plan_slots == 1
+    assert load({**SECRETS, "WORKER_PLAN_SLOTS": "2"}).plan_slots == 2
+
+
+@pytest.mark.parametrize("value", ["0", "3", "x", "-1"])
+def test_plan_slots_must_be_1_or_2(value: str) -> None:
+    with pytest.raises(ConfigError, match="WORKER_PLAN_SLOTS"):
+        load({**SECRETS, "WORKER_PLAN_SLOTS": value})

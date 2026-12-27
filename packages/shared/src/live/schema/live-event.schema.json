@@ -16,7 +16,13 @@
     "robot.pose": "hf_live_pose"
   },
   "type": "object",
-  "required": ["v", "type", "tenantId", "siteId", "at"],
+  "required": [
+    "v",
+    "type",
+    "tenantId",
+    "siteId",
+    "at"
+  ],
   "properties": {
     "v": {
       "type": "number",
@@ -63,6 +69,10 @@
         {
           "type": "string",
           "const": "site.maps.changed"
+        },
+        {
+          "type": "string",
+          "const": "site.route_plan.finished"
         }
       ]
     },
@@ -90,11 +100,22 @@
       "type": "string",
       "format": "uuid"
     },
+    "planId": {
+      "type": "string",
+      "format": "uuid"
+    },
     "pose": {
       "anyOf": [
         {
           "type": "object",
-          "required": ["frame", "x", "y", "heading", "mapVersion", "confidence"],
+          "required": [
+            "frame",
+            "x",
+            "y",
+            "heading",
+            "mapVersion",
+            "confidence"
+          ],
           "properties": {
             "frame": {
               "type": "string",
@@ -123,7 +144,13 @@
         },
         {
           "type": "object",
-          "required": ["frame", "lat", "lon", "heading", "accuracy"],
+          "required": [
+            "frame",
+            "lat",
+            "lon",
+            "heading",
+            "accuracy"
+          ],
           "properties": {
             "frame": {
               "type": "string",
@@ -151,7 +178,9 @@
         },
         {
           "type": "object",
-          "required": ["frame"],
+          "required": [
+            "frame"
+          ],
           "properties": {
             "frame": {
               "type": "string",

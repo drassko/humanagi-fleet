@@ -28,7 +28,7 @@ const INGEST_TABLES =
  * plan item 1): their policy also names humanagi_worker_rw.
  */
 const WORKER_TABLES =
-  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes', 'map_pois', 'route_travel_tables')";
+  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes', 'map_pois', 'route_travel_tables', 'route_plans')";
 
 /**
  * Tables with a tenant_id that are not tenant tables: app.job_slots, ADR-0051's
@@ -1059,7 +1059,7 @@ describe("catalog and roles", () => {
     });
   });
 
-  it("the F-16 travel tables: read-only grants and a definer that only the worker writes through", async () => {
+  it("the F-16 tables and functions: their designed grants and definers", async () => {
     const grants = await superuser.query<{ grant: string }>(
       `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
        FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
@@ -1070,6 +1070,31 @@ describe("catalog and roles", () => {
     expect(grants.rows.map((r) => r.grant)).toEqual([
       "route_travel_tables:humanagi_tenant_rw:SELECT",
       "route_travel_tables:humanagi_worker_rw:SELECT",
+    ]);
+    // P2: plans are read and inserted by api, superseded through three columns, read by the worker.
+    const plans = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND c.relname = 'route_plans'
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(plans.rows.map((r) => r.grant)).toEqual([
+      "route_plans:humanagi_tenant_rw:INSERT",
+      "route_plans:humanagi_tenant_rw:SELECT",
+      "route_plans:humanagi_worker_rw:SELECT",
+    ]);
+    const columns = await superuser.query<{ grant: string }>(
+      `SELECT r.rolname || ':' || att.attname AS grant
+       FROM pg_attribute att CROSS JOIN LATERAL aclexplode(att.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE att.attrelid = 'app.route_plans'::regclass AND att.attnum > 0
+         AND a.privilege_type = 'UPDATE'
+       ORDER BY 1`,
+    );
+    expect(columns.rows.map((r) => r.grant)).toEqual([
+      "humanagi_tenant_rw:finished_at",
+      "humanagi_tenant_rw:reason",
+      "humanagi_tenant_rw:state",
     ]);
     const fns = await superuser.query<{
       proname: string;
@@ -1083,9 +1108,25 @@ describe("catalog and roles", () => {
                    FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
                    WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
        FROM pg_proc p
-       WHERE p.pronamespace = 'app'::regnamespace AND p.proname = 'route_tables_put'`,
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('route_tables_put', 'route_plan_finish', 'route_plan_sweep')
+       ORDER BY p.proname`,
     );
     expect(fns.rows).toEqual([
+      // P2: the plan job's result, in the job's tenant.
+      {
+        proname: "route_plan_finish",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_worker_rw"],
+      },
+      // P2: the sweep loop, as the worker's login, across tenants.
+      {
+        proname: "route_plan_sweep",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_worker"],
+      },
       {
         proname: "route_tables_put",
         prosecdef: true,
@@ -1184,7 +1225,11 @@ describe("catalog and roles", () => {
       job_enqueue: definer(["humanagi_tenant_rw", "humanagi_worker_rw"]),
       job_extend: definer(["humanagi_worker_rw"]),
       job_fail: definer(["humanagi_worker_rw"]),
+      // F-16: the plan sweep's facts (only app.route_plan_sweep calls it), and api's cap counts.
+      job_facts: definer([]),
       job_payload: definer(["humanagi_worker_rw"]),
+      job_queue_depth: definer(["humanagi_tenant_rw"]),
+      job_queue_depth_tenant: definer(["humanagi_tenant_rw"]),
       job_release: definer(["humanagi_worker_rw"]),
       // An immutable helper inside job_fail; no role calls it directly.
       job_retry_delay: { prosecdef: false, search_path: true, grantees: [] },
@@ -1216,8 +1261,11 @@ describe("catalog and roles", () => {
       "job_complete",
       "job_enqueue",
       "job_extend",
+      "job_facts",
       "job_fail",
       "job_payload",
+      "job_queue_depth",
+      "job_queue_depth_tenant",
       "job_release",
       "job_state",
       "job_stats",
@@ -1225,7 +1273,7 @@ describe("catalog and roles", () => {
     // 3. The cross-tenant functions return no payload (jsonb data) and no error text.
     const outs = await superuser.query<{ proname: string; args: string }>(
       `SELECT p.proname, pg_get_function_result(p.oid) AS args FROM pg_proc p
-       WHERE p.pronamespace = 'app'::regnamespace AND p.proname IN ('job_claim', 'job_stats')
+       WHERE p.pronamespace = 'app'::regnamespace AND p.proname IN ('job_claim', 'job_stats', 'job_queue_depth')
        ORDER BY p.proname`,
     );
     for (const o of outs.rows) {
@@ -1235,8 +1283,10 @@ describe("catalog and roles", () => {
     const scoped = await superuser.query<{ proname: string; checks: boolean }>(
       `SELECT p.proname, p.prosrc LIKE '%app.current_tenant()%' AS checks FROM pg_proc p
        WHERE p.pronamespace = 'app'::regnamespace
-         AND p.proname IN ('job_enqueue', 'job_payload', 'job_extend', 'job_complete', 'job_fail', 'job_release', 'job_state')`,
+         AND p.proname IN ('job_enqueue', 'job_payload', 'job_extend', 'job_complete', 'job_fail', 'job_release', 'job_state',
+                           'job_facts', 'job_queue_depth_tenant')`,
     );
+    expect(scoped.rows).toHaveLength(9);
     for (const r of scoped.rows) expect(r.checks, r.proname).toBe(true);
   });
 

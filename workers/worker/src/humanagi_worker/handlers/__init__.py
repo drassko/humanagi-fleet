@@ -15,11 +15,14 @@ from humanagi_worker.handlers.registry import (
 )
 
 
-def product_handlers(map_sensor_height_m: float | None = None) -> tuple[Handler, ...]:
+def product_handlers(
+    map_sensor_height_m: float | None = None, test_hooks: bool = False
+) -> tuple[Handler, ...]:
     """Every product queue's handler (F-13: map.import and map.grid; F-15a: map.publish and
-    map.backfill_keys; F-16: routes.tables)."""
+    map.backfill_keys; F-16: routes.tables and plan.route). `test_hooks` lets the plan job
+    honour a payload's `testDelayS` (dev and stack tests only)."""
     from humanagi_worker.maps import backfill_keys_job, grid_job, import_job, publish_job
-    from humanagi_worker.routes import tables_job
+    from humanagi_worker.routes import plan_job, tables_job
 
     return (
         import_job.HANDLER,
@@ -27,11 +30,12 @@ def product_handlers(map_sensor_height_m: float | None = None) -> tuple[Handler,
         publish_job.HANDLER,
         backfill_keys_job.HANDLER,
         tables_job.HANDLER,
+        plan_job.handler(test_hooks=test_hooks),
     )
 
 
 def build_registry(test_hooks: bool, map_sensor_height_m: float | None = None) -> Registry:
-    registry = Registry(product_handlers(map_sensor_height_m))
+    registry = Registry(product_handlers(map_sensor_height_m, test_hooks))
     if test_hooks:
         from humanagi_worker.handlers.testing import HANDLERS
 

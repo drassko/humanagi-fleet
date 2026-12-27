@@ -64,4 +64,11 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
     reason:
       "replaced by rollback (F-15a §11, F15a-R7): answers 409 map-make-current-replaced and writes nothing",
   },
+  // F-16 (TP §11): a route plan request. F-17's route-version publish is audited.
+  {
+    method: "POST",
+    url: "/v1/sites/:siteId/route-plans",
+    reason:
+      "a plan is a short-lived proposal, neither a command nor a configuration change; publishing it as a route version (F-17) is audited (F-16 §11)",
+  },
 ];

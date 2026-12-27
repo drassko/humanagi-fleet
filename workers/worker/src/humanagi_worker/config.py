@@ -37,6 +37,8 @@ class Config:
     test_hooks: bool
     map_sensor_height_m: float | None = None
     """The A2-W LiDAR's height, to cross-check each map's measured one (F-13 §8); optional."""
+    plan_slots: int = 1
+    """Slots that claim only plan.route, on their own connection (F-16 §9); 1 or 2."""
 
     @property
     def ca_file(self) -> Path:
@@ -96,6 +98,7 @@ def load(env: Mapping[str, str] | None = None) -> Config:
         log_level=log_level,
         test_hooks=hooks == "1",
         map_sensor_height_m=_height(env),
+        plan_slots=_int(env, "WORKER_PLAN_SLOTS", 1, 1, 2),
     )
 
 

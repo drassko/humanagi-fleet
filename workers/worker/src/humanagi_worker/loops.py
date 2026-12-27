@@ -1,7 +1,7 @@
 """The worker's timed loops (F-20a Technical Plan §7 and §11).
 
 Features add their loops here (F-13's `maps.imports_sweep`, F-15b's
-`maps.poi_links`, F-20's relay).
+`maps.poi_links`, F-16's `routes.plans_sweep`, F-20's relay).
 Each loop's database function takes its own advisory lock.
 """
 
@@ -16,6 +16,7 @@ from humanagi_db import Loop, LoopTick, job_cleanup, job_stats
 from humanagi_worker.logging import JobLogger, bind_loop, event
 from humanagi_worker.maps.expire import loop as imports_sweep
 from humanagi_worker.maps.poi_links import loop as poi_links
+from humanagi_worker.routes.plans_sweep import loop as plans_sweep
 from humanagi_worker.storage import ObjectStore
 
 
@@ -63,6 +64,8 @@ def build_loops(log: logging.Logger, store: ObjectStore | None = None) -> list[L
         Loop("jobs.stats", 60, stats, 20),
         # F-15b: links verified captures to POIs; needs no object store.
         poi_links(),
+        # F-16: closes plans whose job ended without a result.
+        plans_sweep(),
     ]
     if store is not None:
         # F-13: the imports sweep deletes incoming objects, so it needs storage.

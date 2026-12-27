@@ -213,6 +213,23 @@ describe("F-31 settings", () => {
     );
   });
 
+  // F-16 (§8): the plan caps.
+  it("reads the route plan caps, with their defaults of 10 and 6", () => {
+    expect(loadConfig(ENV, readFile).routePlans).toEqual({ maxPending: 10, maxPendingTenant: 6 });
+    expect(
+      loadConfig(
+        { ...ENV, ROUTE_PLAN_MAX_PENDING: "20", ROUTE_PLAN_MAX_PENDING_TENANT: "12" },
+        readFile,
+      ).routePlans,
+    ).toEqual({ maxPending: 20, maxPendingTenant: 12 });
+    expect(() => loadConfig({ ...ENV, ROUTE_PLAN_MAX_PENDING: "0" }, readFile)).toThrow(
+      "ROUTE_PLAN_MAX_PENDING",
+    );
+    expect(() => loadConfig({ ...ENV, ROUTE_PLAN_MAX_PENDING_TENANT: "x" }, readFile)).toThrow(
+      "ROUTE_PLAN_MAX_PENDING_TENANT",
+    );
+  });
+
   it("refuses a missing robot hostname, or one without a port", () => {
     expect(() => loadConfig({ ...ENV, ROBOT_HOSTNAME: undefined }, readFile)).toThrow(
       "ROBOT_HOSTNAME",

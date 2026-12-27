@@ -112,6 +112,19 @@ describe("live event schema", () => {
     ).toThrow();
   });
 
+  it("carries site.route_plan.finished with its plan, and planId on nothing else (F-16)", () => {
+    const planId = "d0000000-0000-4000-8000-000000000001";
+    const event: LiveEvent = { ...EVENT, type: "site.route_plan.finished", planId };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("site.route_plan.finished")).toBe("hf_live_site");
+    // Not required, exactly as commandId is not.
+    expect(() => encodeLiveEvent({ ...EVENT, type: "site.route_plan.finished" })).not.toThrow();
+    expect(() => encodeLiveEvent({ ...EVENT, planId })).toThrow();
+    expect(() =>
+      encodeLiveEvent({ ...EVENT, type: "robot.command.queued", commandId: planId, planId }),
+    ).toThrow();
+  });
+
   it("carries robot.pose with its pose and age, on its own channel (F-08)", () => {
     const robotId = "0b000000-0000-4000-8000-000000000001";
     const map: LiveEvent = {
