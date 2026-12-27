@@ -323,7 +323,7 @@ Depends on: F-11, F-12, F-15a, F-20a. Inputs: 5, 9.
 
 ## M6 — Routes and missions
 
-### F-16 Route planning engine — Full — designing
+### F-16 Route planning engine — Full — approved
 Implements: Route planner (auto route creation); NFR-22; D-24.
 Depends on: F-07 (RobotModel), F-13, F-15a (route graph, zones), F-15b (POIs). Inputs: 4, 5.
 - Planning space from the route graph (a cost grid only from a grid of trust `planning`; F-13's grids are `display`, ADR-0049); OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
