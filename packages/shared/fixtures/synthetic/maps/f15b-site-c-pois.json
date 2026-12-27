@@ -1,0 +1,52 @@
+{
+  "//": "Synthetic test data (CLAUDE.md \u00a75.2): POIs and aims layered on the real reduced site C graph; names and angles are made up (F-15b plan item 7).",
+  "pois": [
+    {
+      "id": "6834bbcf-63e2-51d7-a860-8ed7df8870d3",
+      "nodeId": 6,
+      "name": "Pump P-101",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": 0
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 0
+          },
+          "capture": ["thermal", "visual"]
+        }
+      ]
+    },
+    {
+      "id": "929018a9-2f93-537d-b695-e030d871df54",
+      "nodeId": 9,
+      "name": "Valve V-7",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "bodyPitchDeg": 15,
+          "capture": ["acoustic"]
+        }
+      ]
+    },
+    {
+      "id": "396b9668-d1ed-5a98-954d-29721b3b7a88",
+      "nodeId": 24,
+      "name": "Kiln 1",
+      "sensorPlatformType": null,
+      "aim": []
+    }
+  ]
+}

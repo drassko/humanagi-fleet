@@ -6,6 +6,7 @@
  * moved when x or y changes by more than 1 cm.
  */
 import type { DocEdge, DocNode, MapDocument } from "./document.js";
+import { nodeYaw, POI_NODE_MOVE_M, POI_NODE_TURN_DEG } from "./poi.js";
 
 export const MOVE_TOLERANCE_M = 0.01;
 
@@ -116,6 +117,19 @@ export function compare(base: MapDocument, other: MapDocument, o: CompareOptions
           out.push({ key: `${kind}:${id}`, kind: "changed", before, after });
       }
     }
+    // F-15b (TP §6): POI changes; robot files carry no POIs, so robotFields mode skips them.
+    const b = new Map(base.pois.map((x) => [x.id, x]));
+    const a = new Map(other.pois.map((x) => [x.id, x]));
+    for (const id of [...new Set([...b.keys(), ...a.keys()])].sort()) {
+      const before = b.get(id);
+      const after = a.get(id);
+      if (before === undefined) out.push({ key: `poi:${id}`, kind: "added", before: null, after });
+      else if (after === undefined)
+        out.push({ key: `poi:${id}`, kind: "removed", before, after: null });
+      else if (before.nodeId !== after.nodeId)
+        out.push({ key: `poi:${id}`, kind: "moved", before, after });
+      else if (!same(before, after)) out.push({ key: `poi:${id}`, kind: "changed", before, after });
+    }
   }
 
   const baseKeys = new Map(base.extraKeys);
@@ -137,8 +151,8 @@ export interface Conflict {
   base: unknown;
   robot: unknown;
   draft: unknown;
-  /** Why the two sides disagree. */
-  reason: "both_changed" | "deleted_but_connected";
+  /** Why the two sides disagree; F-15b adds a robot deleting or moving a node that carries a POI. */
+  reason: "both_changed" | "deleted_but_connected" | "poi_node_deleted" | "poi_node_moved";
 }
 
 export interface ThreeWay {
@@ -181,8 +195,40 @@ export function threeWay(
     outsideWindow: [],
   };
   const collided = new Set<number>();
+  const poiNodes = new Map(draft.pois.map((p) => [p.nodeId, p]));
 
   for (const change of robotChanges) {
+    // F-15b (TP §6): a POI's node deleted or re-posed by the robot is listed in place of any other conflict.
+    if (change.key.startsWith("node:") && poiNodes.has(Number(change.key.slice(5)))) {
+      const id = Number(change.key.slice(5));
+      const poi = poiNodes.get(id);
+      if (change.kind === "removed") {
+        result.conflicts.push({
+          key: change.key,
+          base: change.before,
+          robot: null,
+          draft: poi ?? null,
+          reason: "poi_node_deleted",
+        });
+        continue;
+      }
+      if (change.kind === "moved" || change.kind === "changed") {
+        const was = change.before as DocNode;
+        const now = change.after as DocNode;
+        const moved = Math.hypot(now.x - was.x, now.y - was.y);
+        const d = Math.abs(((nodeYaw(now) - nodeYaw(was)) * 180) / Math.PI) % 360;
+        if (moved > POI_NODE_MOVE_M || (d > 180 ? 360 - d : d) > POI_NODE_TURN_DEG) {
+          result.conflicts.push({
+            key: change.key,
+            base: change.before,
+            robot: change.after,
+            draft: poi ?? null,
+            reason: "poi_node_moved",
+          });
+          continue;
+        }
+      }
+    }
     if (change.key.startsWith("node:") && change.kind === "added") {
       const id = Number(change.key.slice(5));
       if (o.window !== null && (id < o.window.start || id >= o.window.end))

@@ -593,6 +593,21 @@ the Where column refer to this design's Technical Plan (TP).
     measures a larger call).
 *   **Rollout:** TP §10.
 
+## Build notes
+
+*   **P1 (2026-12-27).**
+    *   **Linking runs in one SQL function.** `app.poi_link_sweep` classifies each `poi_ref` by
+        regular expression and resolves it in SQL, so no robot text can raise inside the sweep; the
+        `poi:` match uses its 36-character UUID form only.
+    *   **The api image carries `packages/db` as a copied dependency:** a change to the audit
+        schemas needs `docker compose build api` (and `api-test`, which `pnpm test:db` builds)
+        before the stack sees it.
+    *   **Measurements:** the validation bench (site A, 25 POIs of 8 steps, POI rules included)
+        passes under its 50 ms median; `app.poi_link_sweep(10000)` over 10,000 captures of one
+        tenant passes under 10 s on the dev stack.
+    *   **Tests** sit where the plan put them, with `poi-links.int.test.ts` written in P1 as
+        planned; the cross-tenant case uses a node name that only tenant B's map has.
+
 ## Future Improvements
 
 *   **A field-of-view wedge** once descriptors carry sourced fields of view and confirmed mounts.

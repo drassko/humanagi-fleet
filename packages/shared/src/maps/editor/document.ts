@@ -68,6 +68,26 @@ export interface DocNote {
   text: string;
 }
 
+/** One step of a POI's aim (F-15b TP §3), in the stored frame of ADR-0057. */
+export interface AimStep {
+  /** Whole-robot pitch, degrees, positive nose-down. */
+  bodyPitchDeg?: number;
+  /** Gimbal angles, degrees: pan positive turns clockwise seen from above, tilt positive looks up. */
+  gimbal?: { panDeg: number; tiltDeg: number };
+  /** The slots that capture in this position (slot names of the sensor platform type). */
+  capture: string[];
+}
+
+/** A point of interest (F-15b TP §2): one asset at one route node, with its aim. */
+export interface DocPoi {
+  /** `poi_id`: stable across versions, one site's. */
+  id: string;
+  nodeId: number;
+  name: string;
+  sensorPlatformType: { id: string; major: number } | null;
+  aim: AimStep[];
+}
+
 export interface DocHeader {
   mapId: string | null;
   mapName: string | null;
@@ -80,6 +100,8 @@ export interface MapDocument {
   edges: DocEdge[];
   zones: DocZone[];
   notes: DocNote[];
+  /** F-15b: points of interest, at most one per node. */
+  pois: DocPoi[];
   settings: { assumedRobotSpeedMps: number };
   /** The robot file's unknown top-level keys, in order (F15a-D18). */
   extraKeys: ExtraKeys;
@@ -118,6 +140,30 @@ export interface VersionGraphInput {
 export interface VersionLayersInput {
   zones: DocZone[];
   notes: DocNote[];
+  /** F-15b: the version's placements, as `GET …/map-versions/{n}/pois` returns them. */
+  pois?: VersionPoi[];
+}
+
+/** A placement as the pois read returns it (F-15b TP §8). */
+export interface VersionPoi {
+  poiId: string;
+  nodeId: number;
+  name: string;
+  sensorPlatformType: { id: string; major: number } | null;
+  aim: AimStep[];
+}
+
+const poiFromVersion = (p: VersionPoi): DocPoi => ({
+  id: p.poiId,
+  nodeId: p.nodeId,
+  name: p.name,
+  sensorPlatformType: p.sensorPlatformType === null ? null : { ...p.sensorPlatformType },
+  aim: p.aim.map((step) => structuredClone(step)),
+});
+
+/** A document stored before F-15b (no `pois`) upgraded to the current shape (F-15b plan item 3). */
+export function upgradeDocument(doc: MapDocument | Omit<MapDocument, "pois">): MapDocument {
+  return "pois" in doc && Array.isArray(doc.pois) ? doc : { ...doc, pois: [] };
 }
 
 export const DEFAULT_SETTINGS = { assumedRobotSpeedMps: 0.5 } as const;
@@ -158,6 +204,7 @@ export function fromVersion(graph: VersionGraphInput, layers: VersionLayersInput
       .sort(byEdge),
     zones: layers.zones.map((z) => ({ ...z })),
     notes: layers.notes.map((n) => ({ ...n })),
+    pois: (layers.pois ?? []).map(poiFromVersion),
     settings: { ...graph.settings },
     extraKeys: graph.extraKeys.map(([k, v]) => [k, v]),
     header: { ...graph.header },
@@ -203,6 +250,7 @@ export function fromRouteRows(
       .sort(byEdge),
     zones: [],
     notes: [],
+    pois: [],
     settings: { ...settings },
     extraKeys: extraKeys.map(([k, v]) => [k, v]),
     header: { ...header },
@@ -244,6 +292,15 @@ export interface PublishRows {
     name: string | null;
   }[];
   notes: { note_id: string; x: number; y: number; text: string }[];
+  /** F-15b: the placements (TP §2), read by `map_publish_commit`. */
+  pois: {
+    poi_id: string;
+    node_id: number;
+    name: string;
+    sensor_platform_type_id: string | null;
+    sensor_platform_type_major: number | null;
+    aim: AimStep[];
+  }[];
   header: {
     map_id: string | null;
     map_name: string | null;
@@ -325,6 +382,14 @@ export function toRows(
       name: z.name,
     })),
     notes: doc.notes.map((n) => ({ note_id: n.id, x: n.x, y: n.y, text: n.text })),
+    pois: doc.pois.map((p) => ({
+      poi_id: p.id,
+      node_id: p.nodeId,
+      name: p.name,
+      sensor_platform_type_id: p.sensorPlatformType?.id ?? null,
+      sensor_platform_type_major: p.sensorPlatformType?.major ?? null,
+      aim: p.aim,
+    })),
     header: {
       map_id: doc.header.mapId,
       map_name: doc.header.mapName,
@@ -342,7 +407,7 @@ export const documentSchema = {
   $id: "https://humanagi.dev/schemas/map-document.json",
   type: "object",
   additionalProperties: false,
-  required: ["nodes", "edges", "zones", "notes", "settings", "extraKeys", "header"],
+  required: ["nodes", "edges", "zones", "notes", "pois", "settings", "extraKeys", "header"],
   properties: {
     nodes: {
       type: "array",
@@ -456,6 +521,66 @@ export const documentSchema = {
           y: { type: "number" },
           text: { type: "string", minLength: 1, maxLength: 2_000 },
         },
+      },
+    },
+    // F-15b (plan item 3): points of interest; a non-empty aim needs a sensor platform type.
+    pois: {
+      type: "array",
+      maxItems: 10_000,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "nodeId", "name", "sensorPlatformType", "aim"],
+        properties: {
+          id: {
+            type: "string",
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          },
+          nodeId: { type: "integer", minimum: 0, maximum: 2_147_483_647 },
+          name: { type: "string", minLength: 1, maxLength: 200 },
+          sensorPlatformType: {
+            oneOf: [
+              { type: "null" },
+              {
+                type: "object",
+                additionalProperties: false,
+                required: ["id", "major"],
+                properties: {
+                  id: { type: "string", minLength: 1, maxLength: 128 },
+                  major: { type: "integer", minimum: 0 },
+                },
+              },
+            ],
+          },
+          aim: {
+            type: "array",
+            maxItems: 8,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["capture"],
+              properties: {
+                bodyPitchDeg: { type: "number", minimum: -180, maximum: 180 },
+                gimbal: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["panDeg", "tiltDeg"],
+                  properties: {
+                    panDeg: { type: "number", minimum: -180, maximum: 180 },
+                    tiltDeg: { type: "number", minimum: -180, maximum: 180 },
+                  },
+                },
+                capture: {
+                  type: "array",
+                  maxItems: 16,
+                  items: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+                },
+              },
+            },
+          },
+        },
+        if: { type: "object", properties: { sensorPlatformType: { type: "null" } } },
+        then: { properties: { aim: { type: "array", maxItems: 0 } } },
       },
     },
     settings: {

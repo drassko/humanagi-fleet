@@ -19,11 +19,13 @@ import {
   identityOf,
   ratchet,
   toRows,
+  upgradeDocument,
   validate,
   validateDocument,
   type Change,
   type DocNote,
   type DocZone,
+  type VersionPoi,
   type EdgeSettingsEntry,
   type Finding,
   type MapDocument,
@@ -31,6 +33,7 @@ import {
 import { ProblemError, type ProblemReason } from "../plugins/problem.js";
 import type { Query } from "./audited-tx.js";
 import { versionGraph } from "./maps.js";
+import { sensorPlatformTypes } from "./sensor-catalogue.js";
 
 /** The lease (design §3): renewed every 30 s by the editor, lapsing after 2 minutes. */
 export const LEASE_S = 120;
@@ -101,7 +104,9 @@ export async function draftRow(q: Query, mapId: string, lock = false): Promise<D
     `${DRAFT_SELECT} WHERE d.map_id = $1${lock ? " FOR UPDATE OF d" : ""}`,
     [mapId],
   );
-  return rows[0] ?? null;
+  const row = rows[0];
+  // F-15b (plan item 9): a draft stored before POIs reads with none.
+  return row === undefined ? null : { ...row, document: upgradeDocument(row.document) };
 }
 
 export interface CurrentMap {
@@ -175,6 +180,31 @@ export async function readNotes(q: Query, versionId: string): Promise<DocNote[]>
   );
 }
 
+/** A version's POI placements (F-15b TP §8, `GET …/map-versions/{n}/pois`). */
+export async function readPois(q: Query, versionId: string): Promise<VersionPoi[]> {
+  const rows = await q.query<{
+    poi_id: string;
+    node_id: number;
+    name: string;
+    type_id: string | null;
+    type_major: number | null;
+    aim: VersionPoi["aim"];
+  }>(
+    `SELECT poi_id, node_id, name, sensor_platform_type_id AS type_id,
+       sensor_platform_type_major AS type_major, aim
+     FROM app.map_pois WHERE version_id = $1 ORDER BY node_id`,
+    [versionId],
+  );
+  return rows.map((r) => ({
+    poiId: r.poi_id,
+    nodeId: r.node_id,
+    name: r.name,
+    sensorPlatformType:
+      r.type_id === null || r.type_major === null ? null : { id: r.type_id, major: r.type_major },
+    aim: r.aim,
+  }));
+}
+
 async function versionId(q: Query, siteId: string, number: number): Promise<string> {
   const rows = await q.query<{ id: string }>(
     "SELECT id FROM app.map_versions WHERE site_id = $1 AND number = $2",
@@ -198,8 +228,12 @@ export async function versionDocument(
       "This version's file is still being read in. Try again in a minute.",
     );
   }
-  const [zones, notes] = [await readZones(q, graph.versionId), await readNotes(q, graph.versionId)];
-  return fromVersion(graph, { zones, notes });
+  const [zones, notes, pois] = [
+    await readZones(q, graph.versionId),
+    await readNotes(q, graph.versionId),
+    await readPois(q, graph.versionId),
+  ];
+  return fromVersion(graph, { zones, notes, pois });
 }
 
 /** Returns the draft for reading, `null` when the Map has none. */
@@ -424,6 +458,17 @@ export async function saveDraft(
   personId: string,
   input: { revision: number; fencing: number; document: unknown },
 ): Promise<{ revision: number }> {
+  // F-15b (plan item 9): an editor older than POIs would erase them on save.
+  if (
+    typeof input.document === "object" &&
+    input.document !== null &&
+    !("pois" in input.document)
+  ) {
+    throw new ProblemError(
+      "draft-outdated-editor",
+      "This editor is older than the draft. Reload the page.",
+    );
+  }
   if (validateDocument(input.document) !== true) {
     const e = (validateDocument as { errors?: { instancePath: string; message?: string }[] })
       .errors?.[0];
@@ -453,6 +498,22 @@ export async function saveDraft(
     if (!ids.has(e.a) || !ids.has(e.b) || e.a === e.b) {
       throw new ProblemError("validation", `Edge ${e.a}–${e.b} doesn't join two of the nodes.`);
     }
+  }
+  const poiIds = new Set<string>();
+  const poiNodes = new Set<number>();
+  for (const p of document.pois) {
+    if (!ids.has(p.nodeId)) {
+      throw new ProblemError(
+        "validation",
+        `POI ${p.name} is on node ${p.nodeId}, which isn't in the map.`,
+      );
+    }
+    if (poiNodes.has(p.nodeId)) {
+      throw new ProblemError("validation", `Node ${p.nodeId} carries two POIs.`);
+    }
+    if (poiIds.has(p.id)) throw new ProblemError("validation", "Two POIs share an id.");
+    poiNodes.add(p.nodeId);
+    poiIds.add(p.id);
   }
   const added = [...ids].filter((id) => !before.has(id));
   if (added.length > 0) {
@@ -508,7 +569,15 @@ async function findingsOf(
   row: DraftRow,
 ): Promise<{ findings: FindingsView; base: MapDocument }> {
   const base = await versionDocument(q, siteId, row.base_number);
-  return { findings: ratchet(validate(row.document), validate(base)), base };
+  // F-15b (TP §4): the kits the tenant holds plus every kit the draft's or the base's POIs name.
+  const refs = [...row.document.pois, ...base.pois].flatMap((p) =>
+    p.sensorPlatformType === null ? [] : [p.sensorPlatformType],
+  );
+  const types = await sensorPlatformTypes(q, refs);
+  return {
+    findings: ratchet(validate(row.document, { base, types }), validate(base)),
+    base,
+  };
 }
 
 /** The draft's validation report against its base (design §5). */
@@ -532,6 +601,16 @@ export interface PublishRequest {
 }
 
 const sha256 = (b: Uint8Array): Buffer => createHash("sha256").update(b).digest();
+
+/** POIs added, changed and removed against the draft's base (F-15b plan item 9, the audit details). */
+function poiCounts(base: MapDocument, doc: MapDocument) {
+  const changes = compare(base, doc).filter((c) => c.key.startsWith("poi:"));
+  return {
+    pois_added: changes.filter((c) => c.kind === "added").length,
+    pois_changed: changes.filter((c) => c.kind === "changed" || c.kind === "moved").length,
+    pois_removed: changes.filter((c) => c.kind === "removed").length,
+  };
+}
 
 /**
  * Requests a publish (design §8 step 1): validates and ratchets against the
@@ -638,6 +717,7 @@ export async function requestPublish(
       base_version_id: row.base_version_id,
       acknowledged: acknowledgedIds,
       ...(oldZoneIds !== undefined ? { old_zone_ids: oldZoneIds } : {}),
+      ...poiCounts(base, doc),
     },
   });
   const jobId = await enqueue(
@@ -879,7 +959,11 @@ export async function versionLayers(
   q: Query,
   siteId: string,
   number: number,
-): Promise<{ zones: DocZone[]; notes: DocNote[] }> {
+): Promise<{ zones: DocZone[]; notes: DocNote[]; pois: VersionPoi[] }> {
   const id = await versionId(q, siteId, number);
-  return { zones: await readZones(q, id), notes: await readNotes(q, id) };
+  return {
+    zones: await readZones(q, id),
+    notes: await readNotes(q, id),
+    pois: await readPois(q, id),
+  };
 }

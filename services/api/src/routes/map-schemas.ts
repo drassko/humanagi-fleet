@@ -68,6 +68,8 @@ export const CreateMapImportBody = Type.Object(
           zones: Type.Integer({ minimum: 0 }),
           docks: Type.Integer({ minimum: 0 }),
           notes: Type.Integer({ minimum: 0 }),
+          // F-15b: the POIs that stay behind.
+          pois: Type.Optional(Type.Integer({ minimum: 0 })),
         },
         { additionalProperties: false },
       ),
@@ -245,6 +247,8 @@ export const VersionSchema = Type.Object(
     ]),
     nodeCount: Type.Integer(),
     edgeCount: Type.Integer(),
+    /** F-15b: the version's POIs. */
+    poiCount: Type.Integer(),
     blindEdges: Type.Array(EdgeRef),
     speedEdges: Type.Array(
       Type.Object(

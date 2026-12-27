@@ -312,7 +312,7 @@ Depends on: F-05, F-08, F-13, F-14a. Inputs: 5, 9.
 - Live map and robot dashboard (F-14a) gain the zone, dock and note layers with their table twin.
 - The sample data's defects are validation test cases: graph islands and duplicate names.
 
-### F-15b Points of interest — Full — approved
+### F-15b Points of interest — Full — building
 Implements: Map editor (POIs and their aims); UC-15 (part). Design: [`docs/designs/F-15b-points-of-interest.md`](designs/F-15b-points-of-interest.md) (approved 2026-12-27; it corrects UC-32 to UC-15, adds F-20a, and moves the POI panel, skips, the missing-node check and `compileMeasure` to F-18; the entry is rewritten as built in P4).
 Depends on: F-11, F-12, F-15a, F-20a. Inputs: 5, 9.
 - POI placement with the inspection pose and a field-of-view preview; named route nodes become POI candidates, which a person confirms; a mission that targets nodes missing from the current graph is a validation case.

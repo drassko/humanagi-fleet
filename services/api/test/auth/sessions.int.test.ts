@@ -850,6 +850,19 @@ describe("the permission matrix (§14)", () => {
       siteManager: 200,
       viewer: 200,
     },
+    // F-15b: a version's POIs (no version at the matrix site: 404 where permitted), and the
+    // sensor platform types the aims use (maps.manage).
+    "GET /v1/sites/:siteId/map-versions/:number/pois": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/sensor-platform-types": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+    },
     // F-15a P5: robot reviews; the robot and the review don't exist (404 where permitted).
     "POST /v1/sites/:siteId/robot-reviews": {
       ...signedIn(403),
@@ -959,6 +972,7 @@ describe("the permission matrix (§14)", () => {
         edges: [],
         zones: [],
         notes: [],
+        pois: [],
         settings: { assumedRobotSpeedMps: 0.5 },
         extraKeys: [],
         header: { mapId: null, mapName: null, graphId: null, graphName: null },

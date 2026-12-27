@@ -467,6 +467,17 @@ export const rowBuilders: Record<
           VALUES ($1, gen_random_uuid(), gen_random_uuid(), public.ST_SetSRID(public.ST_MakePoint(0, 0), 0), 'n')`,
     params: [tenantId],
   }),
+  // F-15b: a POI placement and a capture's link.
+  map_pois: (seed, tenantId) => ({
+    sql: `INSERT INTO app.map_pois (tenant_id, version_id, poi_id, site_id, node_id, name)
+          VALUES ($1, gen_random_uuid(), gen_random_uuid(), $2, 1, 'POI')`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1]],
+  }),
+  poi_links: (seed, tenantId) => ({
+    sql: `INSERT INTO app.poi_links (tenant_id, capture_id, site_id, method, reason)
+          VALUES ($1, gen_random_uuid(), $2, 'none', 'no_poi_ref')`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1]],
+  }),
   map_publishes: (seed, tenantId) => ({
     sql: `INSERT INTO app.map_publishes (id, tenant_id, site_id, map_id, draft_fencing, base_version_id,
             site_version_id, version_id, window_start, graph_sha256, graph_canonical_sha256, requested_seq,
@@ -613,6 +624,12 @@ export async function seedMaps(superuser: pg.Client, seed: Seeded): Promise<void
            ${RANDOM_32}, 1, $5, 'seed', now(), 'expired')`,
         [t.tenantId, site, mapId, versionId, seed.persons.p1],
       );
+      // F-15b: a POI on node 1.
+      await superuser.query(
+        `INSERT INTO app.map_pois (tenant_id, version_id, poi_id, site_id, node_id, name)
+         VALUES ($1, $2, gen_random_uuid(), $3, 1, 'Seed POI')`,
+        [t.tenantId, versionId, site],
+      );
       await superuser.query(
         `INSERT INTO app.map_handovers (tenant_id, site_id, map_id, version_id, robot_id, kind, window_start,
            window_end, created_by)
@@ -681,6 +698,12 @@ export async function seedUploads(
         `t/${t.tenantId}/robots/${t.robotId}/runs/${runId}/raw/${captureId}`,
         manifestId,
       ],
+    );
+    // F-15b: the capture's link (the robot gave no place).
+    await superuser.query(
+      `INSERT INTO app.poi_links (tenant_id, capture_id, site_id, method, reason)
+       VALUES ($1, $2, $3, 'none', 'no_poi_ref')`,
+      [t.tenantId, captureId, t.siteIds[0]],
     );
     await superuser.query(
       `INSERT INTO app.run_skips (tenant_id, run_id, skip_id, poi_ref, reason, manifest_id)

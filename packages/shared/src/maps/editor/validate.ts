@@ -6,6 +6,7 @@
  */
 import { EDGE_SPEED_MIN } from "../constants.js";
 import type { DocNode, DocZone, MapDocument } from "./document.js";
+import { poiFindings, type SensorPlatformTypeView } from "./poi.js";
 import {
   corridorTouches,
   pointInPolygon,
@@ -26,11 +27,21 @@ export type Rule =
   | "island"
   | "duplicate_name"
   | "corridor_touches_no_go"
-  | "blind_edge_in_zone";
+  | "blind_edge_in_zone"
+  // F-15b (TP §4): points of interest and their aims.
+  | "poi_unreachable"
+  | "poi_name_repeated"
+  | "aim_slot_unknown"
+  | "aim_no_gimbal"
+  | "aim_gimbal_limit"
+  | "aim_gimbal_mount"
+  | "aim_body_pitch"
+  | "poi_no_aim"
+  | "poi_node_pose_changed";
 
 export interface Finding {
   rule: Rule;
-  /** One element: `node:12`, `edge:3-9` or `zone:<uuid>`. */
+  /** One element: `node:12`, `edge:3-9`, `zone:<uuid>`, `poi:<uuid>` or `poi:<uuid>:<step>`. */
   id: string;
   severity: Severity;
   detail: string;
@@ -73,8 +84,17 @@ export function islands(doc: Pick<MapDocument, "nodes" | "edges">): number[] {
 
 const xy = (n: DocNode): Point => [n.x, n.y];
 
-/** Every finding of design §5's table but the ground check, which the publish job runs. */
-export function validate(doc: MapDocument): Finding[] {
+/** What validate needs for the POI rules (F-15b TP §4): the base version and the sensor platform types. */
+export interface ValidateOptions {
+  base?: MapDocument | null;
+  types?: readonly SensorPlatformTypeView[];
+}
+
+/**
+ * Every finding of design §5's table but the ground check, which the publish
+ * job runs; with `types`, F-15b's POI rules too.
+ */
+export function validate(doc: MapDocument, o: ValidateOptions = {}): Finding[] {
   const out = new Map<string, Finding>();
   const add = (f: Finding) => {
     const key = identityOf(f);
@@ -185,6 +205,9 @@ export function validate(doc: MapDocument): Finding[] {
         detail: `The name "${name}" is used by nodes ${ids.join(", ")}.`,
       });
     }
+  }
+  if (o.types !== undefined) {
+    for (const f of poiFindings(doc, o.base ?? null, o.types)) add(f);
   }
   return [...out.values()];
 }

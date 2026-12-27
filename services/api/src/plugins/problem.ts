@@ -309,6 +309,12 @@ export const PROBLEM_TYPES = {
     title: "Map not given to the robot",
     status: 422,
   },
+  // F-15b (plan item 11): a save from an editor older than POIs.
+  "draft-outdated-editor": {
+    type: "urn:humanagi:problem:draft-outdated-editor",
+    title: "The editor is older than the draft",
+    status: 409,
+  },
   // F-15a P5 (design §10): robot reviews.
   "review-outdated": {
     type: "urn:humanagi:problem:review-outdated",

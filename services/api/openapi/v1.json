@@ -8126,6 +8126,10 @@
                       "notes": {
                         "type": "integer",
                         "minimum": 0
+                      },
+                      "pois": {
+                        "type": "integer",
+                        "minimum": 0
                       }
                     },
                     "additionalProperties": false
@@ -8769,6 +8773,7 @@
                     "grid",
                     "nodeCount",
                     "edgeCount",
+                    "poiCount",
                     "blindEdges",
                     "speedEdges"
                   ],
@@ -9137,6 +9142,9 @@
                       "type": "integer"
                     },
                     "edgeCount": {
+                      "type": "integer"
+                    },
+                    "poiCount": {
                       "type": "integer"
                     },
                     "blindEdges": {
@@ -12024,6 +12032,18 @@
                                 "enum": [
                                   "deleted_but_connected"
                                 ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "poi_node_deleted"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "poi_node_moved"
+                                ]
                               }
                             ]
                           }
@@ -12268,6 +12288,320 @@
                     },
                     "noChange": {
                       "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/map-versions/{number}/pois": {
+      "get": {
+        "summary": "A map version's points of interest (F-15b)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "poiId",
+                          "nodeId",
+                          "name",
+                          "sensorPlatformType",
+                          "aim"
+                        ],
+                        "properties": {
+                          "poiId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "nodeId": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "sensorPlatformType": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "major"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "major": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "aim": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "capture"
+                              ],
+                              "properties": {
+                                "bodyPitchDeg": {
+                                  "type": "number"
+                                },
+                                "gimbal": {
+                                  "type": "object",
+                                  "required": [
+                                    "panDeg",
+                                    "tiltDeg"
+                                  ],
+                                  "properties": {
+                                    "panDeg": {
+                                      "type": "number"
+                                    },
+                                    "tiltDeg": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "capture": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/sensor-platform-types": {
+      "get": {
+        "summary": "The sensor platform types POI aims can use: the tenant's kits and any named (F-15b)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 2000,
+              "pattern": "^[A-Za-z0-9._-]+@[0-9]+(,[A-Za-z0-9._-]+@[0-9]+)*$"
+            },
+            "in": "query",
+            "name": "ids",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "major",
+                          "version",
+                          "held",
+                          "slots",
+                          "gimbal",
+                          "robotModels"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "major": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "held": {
+                            "type": "boolean"
+                          },
+                          "slots": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "slot",
+                                "mountParent",
+                                "mountConfirmed"
+                              ],
+                              "properties": {
+                                "slot": {
+                                  "type": "string"
+                                },
+                                "mountParent": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "mountConfirmed": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "gimbal": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "pan",
+                                  "tilt"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "pan": {
+                                    "type": "object",
+                                    "required": [
+                                      "minDeg",
+                                      "maxDeg",
+                                      "confirmed"
+                                    ],
+                                    "properties": {
+                                      "minDeg": {
+                                        "type": "number"
+                                      },
+                                      "maxDeg": {
+                                        "type": "number"
+                                      },
+                                      "confirmed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "tilt": {
+                                    "type": "object",
+                                    "required": [
+                                      "minDeg",
+                                      "maxDeg",
+                                      "confirmed"
+                                    ],
+                                    "properties": {
+                                      "minDeg": {
+                                        "type": "number"
+                                      },
+                                      "maxDeg": {
+                                        "type": "number"
+                                      },
+                                      "confirmed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "robotModels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "additionalProperties": false

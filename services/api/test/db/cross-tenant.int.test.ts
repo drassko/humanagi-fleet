@@ -84,6 +84,9 @@ const KEY: Record<string, string> = {
   map_drafts: "map_id",
   map_zones: "zone_id",
   map_notes: "note_id",
+  // F-15b: keyed by POI and capture.
+  map_pois: "poi_id",
+  poi_links: "capture_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -130,6 +133,9 @@ const MAP_TABLES = [
   "map_publishes",
   "map_handovers",
   "robot_reviews",
+  // F-15b: append-only placements, insert-only links.
+  "map_pois",
+  "poi_links",
 ];
 
 /**
@@ -192,6 +198,9 @@ const NO_UPDATE = new Set([
   "map_publishes",
   "map_drafts",
   "robot_reviews",
+  // F-15b: append-only placements (written by the worker), insert-only links (the sweep).
+  "map_pois",
+  "poi_links",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

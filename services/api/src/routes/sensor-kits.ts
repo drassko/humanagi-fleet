@@ -6,12 +6,13 @@
  * and person from the session; the tenant role cannot write the tables.
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
-import type { Descriptor, SensorPlatformType } from "@humanagi/sensor-schema";
+import type { SensorPlatformType } from "@humanagi/sensor-schema";
 import type { LiveBus } from "@humanagi/shared/live";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Type, type Static } from "typebox";
 import type { Query } from "../db/index.js";
 import { hasHint } from "../db/platform.js";
+import { catalogueFor, covered } from "../db/sensor-catalogue.js";
 import { ProblemError, type ProblemSlug } from "../plugins/problem.js";
 import { pgCode, pgConstraint } from "../robots/store.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
@@ -147,25 +148,6 @@ interface Snapshot {
     calibration: { recordedAt?: string } | null;
   }[];
 }
-
-/** The highest stored minor of each (id, major) a set of snapshots names. */
-async function catalogueFor(
-  q: Query,
-  refs: readonly { id: string; major: number }[],
-): Promise<Map<string, { version: string; body: Descriptor }>> {
-  if (refs.length === 0) return new Map();
-  const rows = await q.query<{ id: string; major: number; version: string; body: Descriptor }>(
-    `SELECT DISTINCT ON (d.id, d.major) d.id, d.major, d.version, d.body
-     FROM app.sensor_descriptors d
-     JOIN unnest($1::text[], $2::int[]) AS r(id, major) ON r.id = d.id AND r.major = d.major
-     ORDER BY d.id, d.major, d.minor DESC`,
-    [refs.map((r) => r.id), refs.map((r) => r.major)],
-  );
-  return new Map(rows.map((r) => [`${r.id}@${r.major}`, { version: r.version, body: r.body }]));
-}
-
-const covered = (unconfirmed: readonly string[], pointer: string) =>
-  unconfirmed.some((u) => pointer === u || pointer.startsWith(`${u}/`));
 
 async function kitView(q: Query, robotId: string): Promise<SensorKitView | null> {
   const rows = await q.query<{

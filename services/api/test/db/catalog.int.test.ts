@@ -28,7 +28,7 @@ const INGEST_TABLES =
  * plan item 1): their policy also names humanagi_worker_rw.
  */
 const WORKER_TABLES =
-  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes')";
+  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes', 'map_pois')";
 
 /**
  * Tables with a tenant_id that are not tenant tables: app.job_slots, ADR-0051's
@@ -968,7 +968,7 @@ describe("catalog and roles", () => {
        FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
        WHERE c.relnamespace = 'app'::regnamespace
          AND c.relname IN ('map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes',
-                           'map_handovers', 'robot_reviews')
+                           'map_handovers', 'robot_reviews', 'map_pois', 'poi_links')
          AND r.rolname <> 'humanagi_owner'
        ORDER BY 1`,
     );
@@ -982,6 +982,9 @@ describe("catalog and roles", () => {
       map_version_extras: ["INSERT", "SELECT"],
       map_zones: ["SELECT"],
       robot_reviews: ["INSERT", "SELECT"],
+      // F-15b: read only; the worker writes placements, the sweep links.
+      map_pois: ["SELECT"],
+      poi_links: ["SELECT"],
     };
     const worker: Record<string, string[]> = {
       map_drafts: ["SELECT"],
@@ -989,6 +992,7 @@ describe("catalog and roles", () => {
       map_publishes: ["SELECT"],
       map_version_extras: ["INSERT", "SELECT"],
       map_zones: ["INSERT", "SELECT"],
+      map_pois: ["INSERT", "SELECT"],
     };
     const expected = [
       ...Object.entries(tenant).flatMap(([t, ps]) => ps.map((p) => `${t}:humanagi_tenant_rw:${p}`)),
@@ -1070,7 +1074,8 @@ describe("catalog and roles", () => {
        FROM pg_proc p
        WHERE p.pronamespace = 'app'::regnamespace
          AND p.proname IN ('map_site_checks', 'map_import_commit', 'map_import_fail', 'maps_append_only',
-                           'map_imports_end_cleanup', 'map_imports_sweep', 'map_imports_cleaned')
+                           'map_imports_end_cleanup', 'map_imports_sweep', 'map_imports_cleaned',
+                           'poi_link_sweep')
        ORDER BY p.proname`,
     );
     expect(result.rows).toEqual([
@@ -1108,6 +1113,13 @@ describe("catalog and roles", () => {
         grantees: ["humanagi_tenant_rw", "humanagi_worker_rw"],
       },
       { proname: "maps_append_only", prosecdef: false, search_path: true, grantees: [] },
+      // F-15b: the linking sweep, as the worker's login, across tenants (a definer).
+      {
+        proname: "poi_link_sweep",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_worker"],
+      },
     ]);
   });
 

@@ -91,6 +91,8 @@ export function renameNode(doc: MapDocument, id: number, name: string | null): M
 export function deleteNode(doc: MapDocument, id: number): MapDocument {
   if (id === 0) throw new EditRefused("node 0 is the robot's recovery home and can't be deleted");
   node(doc, id);
+  const poi = doc.pois.find((p) => p.nodeId === id);
+  if (poi !== undefined) throw new EditRefused(`Move or delete POI ${poi.name} first`);
   return {
     ...doc,
     nodes: doc.nodes.filter((n) => n.id !== id),

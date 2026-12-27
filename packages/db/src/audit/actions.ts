@@ -174,6 +174,8 @@ const MapFailureReason = Type.Union([
   Type.Literal("no_ground"),
   Type.Literal("ground_index_missing"),
   Type.Literal("read_back_mismatch"),
+  // F-15b (TP §6): a poi_id already placed on another site.
+  Type.Literal("poi_other_site"),
 ]);
 /** F-15a: a finding's identity, the rule plus one element (design §5). */
 const FindingIdentity = Type.String({ pattern: "^[a-z_]{1,40}:[A-Za-z0-9:-]{1,80}$" });
@@ -675,6 +677,10 @@ export const AUDIT_ACTIONS = {
         requested_by: Type.Optional(Uuid),
         version_number: Type.Optional(Type.Integer({ minimum: 1 })),
         failure_reason: Type.Optional(MapFailureReason),
+        // F-15b (plan item 2): POIs added, changed and removed against the draft's base version.
+        pois_added: Type.Optional(ZoneCount),
+        pois_changed: Type.Optional(ZoneCount),
+        pois_removed: Type.Optional(ZoneCount),
       },
       { additionalProperties: false },
     ),
@@ -743,7 +749,15 @@ export const AUDIT_ACTIONS = {
     targetKind: "map_import",
     stages: ["done"],
     details: Type.Object(
-      { site_id: Uuid, old_map_id: Uuid, zones: ZoneCount, docks: ZoneCount, notes: ZoneCount },
+      {
+        site_id: Uuid,
+        old_map_id: Uuid,
+        zones: ZoneCount,
+        docks: ZoneCount,
+        notes: ZoneCount,
+        // F-15b: optional, so imports that send no POI count still pass.
+        pois: Type.Optional(ZoneCount),
+      },
       { additionalProperties: false },
     ),
   },

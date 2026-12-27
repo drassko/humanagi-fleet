@@ -101,6 +101,7 @@ function documentOf(over: Partial<MapDocument> = {}): MapDocument {
     edges: [edge(0, 1), edge(1, 2)],
     zones: [],
     notes: [],
+    pois: [],
     settings: { assumedRobotSpeedMps: 0.5 },
     extraKeys: [],
     header: { mapId: null, mapName: null, graphId: null, graphName: null },

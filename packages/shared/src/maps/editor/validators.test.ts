@@ -48,11 +48,38 @@ describe("the generated document validator", () => {
       edges: [],
       zones: [],
       notes: [],
+      pois: [],
       settings: { assumedRobotSpeedMps: 0.5 },
       extraKeys: [],
       header: { mapId: null, mapName: null, graphId: null, graphName: null },
     };
     expect(validateDocument(empty)).toBe(true);
+    // F-15b: pois is required, and an aim needs a sensor platform type.
+    const old: Record<string, unknown> = { ...empty };
+    delete old["pois"];
+    expect(validateDocument(old)).toBe(false);
+    const poi = {
+      id: "7a000000-0000-4000-8000-000000000001",
+      nodeId: 3,
+      name: "Pump P-101",
+      sensorPlatformType: null,
+      aim: [],
+    };
+    expect(validateDocument({ ...empty, pois: [poi] })).toBe(true);
+    expect(
+      validateDocument({ ...empty, pois: [{ ...poi, aim: [{ capture: ["thermal"] }] }] }),
+    ).toBe(false);
+    const typed = { ...poi, sensorPlatformType: { id: "humanagi.a2w-inspection-kit", major: 1 } };
+    expect(
+      validateDocument({
+        ...empty,
+        pois: [{ ...typed, aim: [{ gimbal: { panDeg: -20, tiltDeg: 0 }, capture: ["thermal"] }] }],
+      }),
+    ).toBe(true);
+    expect(
+      validateDocument({ ...empty, pois: [{ ...typed, aim: Array(9).fill({ capture: [] }) }] }),
+    ).toBe(false);
+    expect(validateDocument({ ...empty, pois: [{ ...typed, name: "" }] })).toBe(false);
     expect(validateDocument({ ...empty, extra: 1 })).toBe(false);
     expect(validateDocument({ ...empty, settings: { assumedRobotSpeedMps: 2 } })).toBe(false);
   });

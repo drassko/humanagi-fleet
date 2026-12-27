@@ -36,6 +36,8 @@ export interface RemapConfirmed {
   zones: number;
   docks: number;
   notes: number;
+  /** F-15b: the POIs that stay behind; absent from imports older than POIs. */
+  pois?: number | undefined;
 }
 
 /** F-15a: the editor's checks on an import request (Technical Plan §12). */
@@ -187,6 +189,7 @@ export function recordImport(q: Query, i: NewImport): void {
         zones: i.remapConfirmed.zones,
         docks: i.remapConfirmed.docks,
         notes: i.remapConfirmed.notes,
+        ...(i.remapConfirmed.pois === undefined ? {} : { pois: i.remapConfirmed.pois }),
       },
     });
   }
@@ -393,6 +396,8 @@ export interface VersionDetailRow {
   base_key: string;
   node_count: number;
   edge_count: number;
+  /** F-15b: the version's POIs. */
+  poi_count: number;
   blind_edges: [number, number][];
   speed_edges: { a: number; b: number; speed: number }[];
   grid: {
@@ -421,6 +426,7 @@ export async function versionDetail(
        b.point_count AS base_points, b.object_key AS base_key,
        (SELECT count(*)::int FROM app.route_nodes n WHERE n.version_id = v.id) AS node_count,
        (SELECT count(*)::int FROM app.route_edges e WHERE e.version_id = v.id) AS edge_count,
+       (SELECT count(*)::int FROM app.map_pois p WHERE p.version_id = v.id) AS poi_count,
        coalesce((SELECT jsonb_agg(jsonb_build_array(e.node_a, e.node_b) ORDER BY e.node_a, e.node_b)
                  FROM app.route_edges e WHERE e.version_id = v.id AND e.blind), '[]'::jsonb) AS blind_edges,
        coalesce((SELECT jsonb_agg(jsonb_build_object('a', e.node_a, 'b', e.node_b, 'speed', e.speed)

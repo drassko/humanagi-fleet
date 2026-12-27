@@ -1,0 +1,1680 @@
+{
+  "//": "Synthetic test data (CLAUDE.md \u00a75.2): one POI with an 8-step aim per named node of the real reduced site A graph, for the validation bench (F-15b plan item 7).",
+  "pois": [
+    {
+      "id": "e5a56a14-481c-5154-883d-c658302f0936",
+      "nodeId": 81,
+      "name": "Asset A-81",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "15d2ab3b-ef6f-545a-9dc5-555f40bfc1cb",
+      "nodeId": 85,
+      "name": "Asset A-85",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "b7454e5e-d0b2-5fec-9c74-b0721c7799bf",
+      "nodeId": 89,
+      "name": "Asset A-89",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "de15f834-0fbe-56bc-8307-2aaa5d3307c3",
+      "nodeId": 92,
+      "name": "Asset A-92",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "4b85fa8b-f251-5569-9ff8-c882b712dccb",
+      "nodeId": 93,
+      "name": "Asset A-93",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "6e5d5d92-ea2d-5378-821c-5d115e5e0dfb",
+      "nodeId": 94,
+      "name": "Asset A-94",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "4e8080a2-3da0-5e5c-9d8b-c5bc399df3cc",
+      "nodeId": 95,
+      "name": "Asset A-95",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "ed5dca5a-9a66-5e5b-9c16-38e82d3d8c13",
+      "nodeId": 96,
+      "name": "Asset A-96",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "96c575ef-734a-57a4-a7a7-a904a5ecc00b",
+      "nodeId": 97,
+      "name": "Asset A-97",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "0e7f0959-9a60-5f46-b8ee-79981fd1d37f",
+      "nodeId": 100,
+      "name": "Asset A-100",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "385f290b-43e6-568c-a710-6136b6acd702",
+      "nodeId": 104,
+      "name": "Asset A-104",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "1125b90e-8217-527d-9e55-a79ea33f7d6a",
+      "nodeId": 105,
+      "name": "Asset A-105",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "2975a810-f78a-51fb-b42a-65cbe2057da9",
+      "nodeId": 108,
+      "name": "Asset A-108",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "0bd535d8-a62d-573b-b871-38d119504b1d",
+      "nodeId": 113,
+      "name": "Asset A-113",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "962e4df1-c576-5d1b-938c-b263765234b7",
+      "nodeId": 114,
+      "name": "Asset A-114",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "e1d46e2a-54f8-55b3-a106-2ff62d7cf27b",
+      "nodeId": 116,
+      "name": "Asset A-116",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "ca886002-812c-592d-bd74-5104a4d1766b",
+      "nodeId": 117,
+      "name": "Asset A-117",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "8b7c4d99-c17f-59d7-b0dd-d1da4e396399",
+      "nodeId": 118,
+      "name": "Asset A-118",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "de326e45-6f89-578c-9d6f-0592a925ae66",
+      "nodeId": 119,
+      "name": "Asset A-119",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "81179bcb-eb27-5dad-98e2-4ca0b9302a37",
+      "nodeId": 120,
+      "name": "Asset A-120",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "5fd8308a-3314-5a9d-83b6-2eb26d693685",
+      "nodeId": 121,
+      "name": "Asset A-121",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "bb0ad3c1-d6e9-558b-9eb7-78150e880286",
+      "nodeId": 122,
+      "name": "Asset A-122",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "dc1afa4c-defb-55ce-8a80-975e79908ac1",
+      "nodeId": 124,
+      "name": "Asset A-124",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "23acb45f-f287-5162-be6e-3bc64180a593",
+      "nodeId": 125,
+      "name": "Asset A-125",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    },
+    {
+      "id": "0250d63f-32ef-577d-89e3-1af3398b4fae",
+      "nodeId": 126,
+      "name": "Asset A-126",
+      "sensorPlatformType": {
+        "id": "humanagi.a2w-inspection-kit",
+        "major": 1
+      },
+      "aim": [
+        {
+          "gimbal": {
+            "panDeg": -40,
+            "tiltDeg": -10
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -30,
+            "tiltDeg": -7
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -20,
+            "tiltDeg": -4
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": -10,
+            "tiltDeg": -1
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 0,
+            "tiltDeg": 2
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 10,
+            "tiltDeg": 5
+          },
+          "capture": ["visual"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 20,
+            "tiltDeg": 8
+          },
+          "capture": ["thermal"]
+        },
+        {
+          "gimbal": {
+            "panDeg": 30,
+            "tiltDeg": 11
+          },
+          "capture": ["visual"]
+        }
+      ]
+    }
+  ]
+}

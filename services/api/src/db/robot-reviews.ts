@@ -352,6 +352,8 @@ function renumber(doc: MapDocument, from: number, to: number): MapDocument {
       const b = e.b === from ? to : e.b;
       return { ...e, a: Math.min(a, b), b: Math.max(a, b) };
     }),
+    // F-15b (plan item 10): a renumbered draft node keeps its POI.
+    pois: doc.pois.map((p) => (p.nodeId === from ? { ...p, nodeId: to } : p)),
   };
 }
 
@@ -490,6 +492,12 @@ export async function acceptReview(
       renumbered[String(old)] = next;
       next += 1;
     }
+  }
+  // F-15b (TP §6): the robot's deletion of a node that carries a POI can't be taken.
+  for (const conflict of c.result.conflicts) {
+    if (conflict.reason !== "poi_node_deleted" || input.choices[conflict.key] !== "robot") continue;
+    const poi = conflict.draft as { name?: string } | null;
+    throw refused("poi_on_node", `Move or delete POI ${poi?.name ?? "on this node"} first.`);
   }
   const accepted = new Set(input.accept);
   const applied: string[] = [];

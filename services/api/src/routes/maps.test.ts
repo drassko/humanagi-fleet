@@ -207,6 +207,7 @@ async function start(opts: { objectStore?: boolean; maxPcdBytes?: number } = {})
               base_key: "t/x/bases/b.pcd",
               node_count: 38,
               edge_count: 48,
+              poi_count: 0,
               blind_edges: [[0, 1]],
               speed_edges: [{ a: 1, b: 2, speed: 0.5 }],
               grid: {
@@ -565,6 +566,7 @@ describe("the map reads", () => {
       base: { fileName: "cloud.pcd", size: 1_666_840, sha256: PCD_SHA, points: 138_882 },
       nodeCount: 38,
       edgeCount: 48,
+      poiCount: 0,
       blindEdges: [{ a: 0, b: 1 }],
       speedEdges: [{ a: 1, b: 2, speed: 0.5 }],
       graphHeader: { graphId: null, mapId: null, nextNodeId: null },

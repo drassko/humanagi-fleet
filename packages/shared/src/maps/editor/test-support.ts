@@ -7,7 +7,14 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkPoseGraph } from "../index.js";
-import { fromRouteRows, type DocZone, type DocNote, type MapDocument } from "./document.js";
+import {
+  fromRouteRows,
+  type DocNote,
+  type DocPoi,
+  type DocZone,
+  type MapDocument,
+} from "./document.js";
+import type { SensorPlatformTypeView } from "./poi.js";
 import { addNode, connect, deleteNode, disconnect, setEdge } from "./edit.js";
 
 const ROOT = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
@@ -74,6 +81,8 @@ export function robotDocument(base: MapDocument, robot: "q03" | "q04"): MapDocum
     ...base,
     zones: [],
     notes: [],
+    // F-15b: a robot's file carries no POIs.
+    pois: [],
     nodes: base.nodes.map((n) => ({ ...n, dock: false })),
   };
   for (const op of edits.robots[robot] ?? []) {
@@ -131,3 +140,31 @@ export function groundIndexBytes(o: {
   }
   return buffer;
 }
+
+/** The site's synthetic POIs (F-15b plan item 7). */
+export function sitePois(site: Site): DocPoi[] {
+  return (
+    JSON.parse(readFileSync(`${ROOT}synthetic/maps/f15b-${site}-pois.json`, "utf8")) as {
+      pois: DocPoi[];
+    }
+  ).pois;
+}
+
+/** The A2-W inspection kit as `GET …/sensor-platform-types` serves it today: mounts unconfirmed. */
+export const A2W_KIT: SensorPlatformTypeView = {
+  id: "humanagi.a2w-inspection-kit",
+  major: 1,
+  version: "1.0",
+  held: true,
+  slots: ["thermal", "acoustic", "ultrasonic", "visual"].map((slot) => ({
+    slot,
+    mountParent: null,
+    mountConfirmed: false,
+  })),
+  gimbal: {
+    id: "iqr.ptu-2",
+    pan: { minDeg: -60, maxDeg: 60, confirmed: true },
+    tilt: { minDeg: -60, maxDeg: 60, confirmed: true },
+  },
+  robotModels: ["A2-W"],
+};

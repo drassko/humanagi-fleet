@@ -35,6 +35,11 @@ export interface FileEntry {
   file_id: FileId;
   slot: string;
   output: string;
+  /**
+   * Where the capture was taken (F-15b TP §7): `poi:<uuid>` (a platform POI, what F-18's
+   * missions write), `node:<n>` or `node:<graph_id>:<n>` (a route node; the graph id is
+   * everything before the last colon), or any other text as a label (today's node names).
+   */
   poi: string | null;
   task: string | null;
   captured_at: string;

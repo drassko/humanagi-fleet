@@ -468,6 +468,7 @@ export function mapRoutes({ signer, maxPcdBytes }: MapRouteOptions) {
                 },
           nodeCount: v.node_count,
           edgeCount: v.edge_count,
+          poiCount: v.poi_count,
           blindEdges: v.blind_edges.map(([a, b]) => ({ a, b })),
           speedEdges: v.speed_edges,
         };

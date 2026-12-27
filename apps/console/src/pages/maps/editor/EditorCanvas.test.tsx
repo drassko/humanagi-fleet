@@ -39,6 +39,7 @@ const DOC: MapDocument = {
   edges: [{ a: 0, b: 1, speed: null, blind: false, direction: "both", costFactor: null }],
   zones: [],
   notes: [],
+  pois: [],
   settings: { assumedRobotSpeedMps: 0.5 },
   extraKeys: [],
   header: { mapId: null, mapName: null, graphId: null, graphName: null },

@@ -55,7 +55,13 @@ const ConflictSchema = Type.Object(
     base: Type.Unknown(),
     robot: Type.Unknown(),
     draft: Type.Unknown(),
-    reason: Type.Union([Type.Literal("both_changed"), Type.Literal("deleted_but_connected")]),
+    reason: Type.Union([
+      Type.Literal("both_changed"),
+      Type.Literal("deleted_but_connected"),
+      // F-15b: a robot deleting or moving a node that carries a POI.
+      Type.Literal("poi_node_deleted"),
+      Type.Literal("poi_node_moved"),
+    ]),
   },
   { additionalProperties: false },
 );
