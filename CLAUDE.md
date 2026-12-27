@@ -12,7 +12,7 @@ This file tells Claude Code how to build the HumanAGI Fleet platform: what it is
 
 **Reference material in this repository** (read the relevant file before working on a feature; these are not auto-loaded)
 - `docs/architecture/architecture-design.md` — the Architecture Design Document (source of truth); `docs/architecture/humanagi-fleet-architecture.drawio` + `.png` — architecture diagram.
-- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0057 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0050 replaces ADR-0010 for D-10; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design; ADR-0050 and ADR-0051, the second of which refines D-37 and D-25 and has no decision of its own, in F-20a, which also amended ADR-0024, ADR-0037, ADR-0044 and ADR-0046; ADR-0052, an exception to D-18 and NFR-06 with no decision of its own, in F-45, which also noted ADR-0037 and ADR-0044; F-46 noted ADR-0052, ADR-0037 and ADR-0044; ADR-0053, ADR-0054, ADR-0055 and ADR-0056, which refine D-23 and have no decision of their own, in F-15a, which also amended ADR-0023, ADR-0047 and ADR-0049; ADR-0057, which refines D-23 and D-15 and has no decision of its own, in F-15b, which also noted ADR-0053, ADR-0055 and ADR-0056) and the template.
+- `docs/adr/` — Architecture Decision Records ADR-0001 … ADR-0058 (one per decision D-01 … D-39; ADR-0041 replaces ADR-0029 for D-29; ADR-0050 replaces ADR-0010 for D-10; ADR-0025 and ADR-0030 were written in F-00, ADR-0037 in F-03, ADR-0038 in F-01, ADR-0035 in F-05, ADR-0031, ADR-0032, ADR-0034, ADR-0036 and ADR-0039 in F-04, ADR-0033 in F-31; ADR-0040, which refines D-31, D-33, D-34 and D-37 and has no decision of its own, in F-39; ADR-0041 in F-06; ADR-0042 and ADR-0043, which refine D-27 and D-25 and have no decision of their own, in F-07; ADR-0041 was amended, and ADR-0025 noted, in F-41; ADR-0044 and ADR-0045, which refine D-37, D-25, D-22 and D-27 and have no decision of their own, in F-08, which also amended ADR-0011, ADR-0035, ADR-0037 and ADR-0042; F-11 amended ADR-0015 and ADR-0031 and noted ADR-0037 and ADR-0017; ADR-0046, which amends D-10 and has no decision of its own, in F-12, which also amended ADR-0005 and ADR-0015 and noted ADR-0030, ADR-0037, ADR-0041, ADR-0042, ADR-0043, ADR-0044 and ADR-0045; ADR-0047, ADR-0048 and ADR-0049, which refine D-23 and D-12 and have no decision of their own, in F-13, which also amended ADR-0023 and the F-12 design; ADR-0050 and ADR-0051, the second of which refines D-37 and D-25 and has no decision of its own, in F-20a, which also amended ADR-0024, ADR-0037, ADR-0044 and ADR-0046; ADR-0052, an exception to D-18 and NFR-06 with no decision of its own, in F-45, which also noted ADR-0037 and ADR-0044; F-46 noted ADR-0052, ADR-0037 and ADR-0044; ADR-0053, ADR-0054, ADR-0055 and ADR-0056, which refine D-23 and have no decision of their own, in F-15a, which also amended ADR-0023, ADR-0047 and ADR-0049; ADR-0057, which refines D-23 and D-15 and has no decision of its own, in F-15b, which also noted ADR-0053, ADR-0055 and ADR-0056; ADR-0058, which refines D-24 and has no decision of its own, in F-16, which also noted ADR-0024, ADR-0050 and ADR-0051) and the template.
 - `docs/backlog.md` — phase 1 build order with acceptance criteria and the EGM mode per item.
 - `docs/design-system/` — tokens (`tokens.css` is the source of truth; `tokens.json` is generated from it), component styles and component guidelines.
 - `docs/screens/` — PNG screenshots of the 7 key screens in dark and light themes; `docs/screens/source/` — their HTML markup for exact spacing and structure.
@@ -220,6 +220,7 @@ Roles are granted per tenant and can be narrowed to sites; one person may hold d
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
+| Request route plans | – | Yes | Yes | Yes | – | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
 | View fleet, live map, reports | Support access | Yes | Yes | Yes | Yes | Yes |
@@ -379,14 +380,16 @@ Planning flow: choose site, map version, robot model (footprint, max speed, step
 
 Route validation = map editor checks + every leg clear of keep-out areas and closures + every POI reachable at its approach pose + battery reserve kept + inside time window.
 
-**Planning engine** (`worker`, own high-priority queue (ADR-0050; the priority lane arrives with F-16); route graph and cost grid cached per map version):
+**Planning engine** (`worker`, plan-only slots (ADR-0050, ADR-0058); travel tables stored per map version):
 1. Planning space: route graph where defined; else a cost grid from a grid of trust `planning` inflated by the footprint (with display grids, the route graph only; ADR-0049). Keep-out forbidden; speed zones add cost; closures removed.
 2. Stop order: minimise total time with fixed first/last stops, time windows, required order, charging stop when below reserve — **OR-Tools** routing solver.
 3. Paths: **A\*** between consecutive stops to each POI's inspection pose, smoothed inside the corridor.
 4. Estimates: time from speed limits + capture durations; energy from the robot model profile.
 5. Output: a `RouteVersion` (ordered stops and tasks, path per leg, corridor width and speed per segment, time and energy estimates, validation report, deviation policy).
 
-Targets: ≤ 5 s for 100 POIs, ≤ 1 s to re-plan an edited leg (to confirm). The same engine plans Meet & Greet routes and re-plans around closures.
+Targets: ≤ 5 s for 100 POIs, ≤ 1 s to re-plan an edited leg (to confirm), on the minimum self-hosted server (§18). The same engine plans Meet & Greet routes and re-plans around closures.
+
+**Phase 1 engine** (F-16, ADR-0058; until a grid of trust `planning` exists, steps 1–5 are interim): the published route graph only; time per hop from the compiled `edge_settings` speeds, else the version's assumed speed; blind edges cost 2× and warn; one-way edges kept. Each version has travel tables (`route_travel_tables`: least cost, time, next hop, the robot's BFS parent per pair, arcs), built by the `routes.tables` job at publish, at import, on demand and by a backfill. A leg is a node-id list with **anchors** where the robot's own BFS would leave it (F-18 sends one navigate per anchor). Stop order: Held–Karp up to 12 POI stops, OR-Tools above; unreachable POIs dropped with reasons; outcomes `ok`, `ok_with_warnings`, `infeasible`; energy and capture time `null` (input 4). Two kinds of request: **leg lookups** (`GET …/map-versions/{n}/route-leg`, synchronous in `api` from the stored tables) and **plans** (`POST …/route-plans` → `202 { planId }`; a `plan.route` job on `WORKER_PLAN_SLOTS` plan-only slots polling every 200 ms, killed after 15 s and never retried; the `routes.plans_sweep` loop closes plans whose job ended without a result; `site.route_plan.finished` live event). A plan is a proposal on the site's current version, not a route version (F-17 copies it).
 
 **Transfer**: dispatch sends a signed mission package (route version, map version, deviation policy) over Robot Link. If the robot lacks that map bundle, send it first; do not dispatch until confirmed.
 
@@ -444,7 +447,7 @@ Integrity chain: SHA-256 per chunk (acked individually once durably stored; resu
 | Platform GPU worker (optional) | Object and PPE detection on high-resolution images | Written by the worker |
 | External worker | Partner or customer models | Posted through the Worker API |
 
-**Jobs** (our job tables, ADR-0050): enqueue in the producer's transaction → claim with lease → process → results written in one transaction that completes the job; 3 retries with exponential backoff → dead jobs, kept and shown to admins (F-20); one queue per job type (CPU, GPU, plan, export, report).
+**Jobs** (our job tables, ADR-0050): enqueue in the producer's transaction → claim with lease → process → results written in one transaction that completes the job; 3 retries with exponential backoff → dead jobs, kept and shown to admins (F-20); one queue per job type (CPU, GPU, plan, export, report). Each worker slot has its own queues, poll, client and limits: plan slots claim only `plan.route`, kill a child after 15 s and never retry (F-16, ADR-0058).
 
 **External worker protocol**: `job.expected` at dispatch (tenant, analysis type, count, ETA) → `job.ready` with job ID and short-lived input links → claim (lease with timeout) → post results with confidence, or failure → unclaimed/expired jobs return to the queue ("waiting for analysis"). Notices by webhook or polling: `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result`.
 
@@ -527,7 +530,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | Map, MapVersion | one coordinate frame (robot map and graph ids, current version, replaced by); version numbered per site, origin, graph file, header, `edge_settings`, warnings (F-13) | Site |
 | MapBase, MapGrid | the point cloud as uploaded (SHA-256, size, bounds); the derived display grid (trust, parameters, warnings) | Map |
 | MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
-| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed; F-13's route graph (`route_nodes`, `route_edges`: robot node ids, PointZ, quaternion, neighbours, effective `blind` and `speed`) | MapVersion |
+| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, effective `blind` and `speed`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
 | MapBundle | map version, keep-out and speed masks, checksum, signature, robot acks | MapVersion |
 | TemporaryClosure | edge or area, reason, expiry, created by | MapVersion |
@@ -540,6 +543,8 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | MapPoi | F-15b: a POI's placement in a published version (`map_pois`): stable POI id, route node (one POI per node), site, name, sensor platform type and major, aim steps; append-only | MapVersion |
 | PoiLink | F-15b: a verified capture's link to a POI (`poi_links`): POI and version, or none; method (POI id, node in the version given, node in the version current then); reason when unmatched; written once by a worker sweep | Capture |
 | Route, RouteVersion | ordered stops and tasks, path per leg, corridor and speed per segment, estimates, deviation policy | MapVersion |
+| RouteTravelTables | F-16: a published version's travel tables (`route_travel_tables`): engine version, status (ready, too large, failed), node count, the tables (least cost, travel time, next hop, the robot's BFS parent, arcs) or the error code; built by a job, rebuilt when stale | MapVersion |
+| RoutePlan | F-16: a plan request and its result (`route_plans`): site, Map, version, robot model, requester, request, state (pending, ok, ok with warnings, infeasible, failed), reason, result, job; deleted 7 days after it finishes | Site |
 | RouteDeviation | run, local revision, location, reason, as-driven path, LiDAR snapshot, proposal status | MissionRun |
 | InspectionTask | sensor action, parameters, analysis location, analyzer | POI |
 | ThresholdRule | output, warning, alarm, hysteresis, rate, baseline | InspectionTask |
@@ -590,8 +595,8 @@ t/{tenant_id}/
 
 | Interface | Client | Transport | Examples |
 | --- | --- | --- | --- |
-| REST API `/v1` | Console, integrations | HTTPS; console: session cookie (backend-for-frontend, ADR-0039); integrations: API keys or OAuth tokens | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack` |
-| Live updates | Console | WebSocket, subscribed per site or robot | `robot.pose`, `robot.state`, `mission.progress`, `guide.progress`, `alarm.raised` |
+| REST API `/v1` | Console, integrations | HTTPS; console: session cookie (backend-for-frontend, ADR-0039); integrations: API keys or OAuth tokens | `GET /v1/sites/{id}/robots`, `POST /v1/missions`, `POST /v1/robots/{id}/commands`, `POST /v1/alarms/{id}/ack`, `GET /v1/sites/{id}/map-versions/{n}/route-leg`, `POST /v1/sites/{id}/route-plans` (F-16) |
+| Live updates | Console | WebSocket, subscribed per site or robot | `robot.pose`, `robot.state`, `mission.progress`, `guide.progress`, `alarm.raised`, `site.route_plan.finished` (F-16) |
 | Worker API | External workers | HTTPS + service token; webhooks | `GET /v1/jobs?state=ready`, `POST /v1/jobs/{id}/claim`, `POST /v1/jobs/{id}/result` |
 | Robot Link | Robots | gRPC, mTLS, robot-initiated bidirectional stream | `RobotLink.Connect` with `Envelope` |
 | Upload | Robots | gRPC, mTLS, client stream with acks | `Ingest.Upload` |
@@ -653,6 +658,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 - One `docker-compose.yml` + `.env` per install, signed images; profiles `gpu`, `monitoring` (phase 2); the `nginx` image contains the console build.
 - The `humanagi` tool: `install` (generates unique credentials, incl. RustFS keys; prepares the RustFS volume for UID 10001), `upgrade` (pull images → migrations as one-shot container → restart), `backup`, `restore` (tested at every release), `status`, `logs`; `promote` in phase 2. Field engineers never edit Compose files; all config lives in `.env` (maps 1:1 to Helm values later).
 - Every container: health check, `restart: unless-stopped`; systemd starts the stack at boot. Service restart < 60 s.
+- Minimum self-hosted server: 4 vCPU x86_64 (2020 or later), 16 GB RAM, 200 GB SSD, running the whole phase 1 stack; also NFR-22's reference hardware (F-16).
 - Backups: pgBackRest nightly base + continuous WAL (RPO ≤ 15 min, to confirm); nightly object-store copy to a customer-chosen location; restore on a new host within one working day (to confirm).
 - Licensing: signed license file (robots, sites, modules, retention, storage tier), checked offline. Online installs pull from our registry; air-gapped installs import an offline bundle.
 - Supply chain: signed images, SBOM per release, dependency scanning in CI.
@@ -685,7 +691,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | NFR-19 | Credential revocation ≤ 60 s (database-outage exception for connected robots: ADR-0045) |
 | NFR-20 | Data API p95 < 500 ms per page (to confirm) |
 | NFR-21 | Map change reaches online robots ≤ 1 min |
-| NFR-22 | Auto route planning ≤ 5 s / 100 POIs; leg re-plan ≤ 1 s (to confirm) |
+| NFR-22 | Auto route planning ≤ 5 s / 100 POIs; leg re-plan ≤ 1 s (to confirm), on the minimum self-hosted server (§18) |
 | NFR-23 | Robot never enters keep-out offline; deviations reported ≤ 1 min after reconnect |
 
 ---

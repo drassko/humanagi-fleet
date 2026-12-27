@@ -2,7 +2,8 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2026-12-27, after `/egm:egm-review` (Stages 5–9);
-    building.
+    built in P1–P3 on 2026-12-27 (see "Build notes"); the acceptance measurement (item 38) is
+    still to be recorded.
 *   **Date:** 2026-12-27
 *   **Backlog item:** F-16 Route planning engine (Full), [`docs/backlog.md`](../backlog.md). This
     design rewrites the item's acceptance criteria (see "Backlog and architecture changes"): energy,
@@ -1499,3 +1500,42 @@ numbers are referred to elsewhere in this design.
     tables after a publish and an import, leg lookup, plan end to end).
 *   No `buf` check is needed: no `.proto` file changes.
 *   The acceptance measurement (item 38).
+
+## Build notes
+
+Recorded on 2026-12-27, when P1–P3 were built.
+
+**Deviations from the plan.**
+
+*   `app.route_plans` has one more CHECK than item 21 lists: `state = 'pending'` exactly when
+    `finished_at` is null.
+*   The leg lookup's cache also compares the row's `built_at`, so a row rebuilt in place (never
+    by the same engine version today) is not served from a stale entry.
+*   An order pair of one POI with itself answers `order-has-cycle` (a cycle of one), not
+    `pair-not-in-stops`.
+*   The plan job takes the robot model code from the stored request: `humanagi_worker_rw` has no
+    grant on `app.robot_models`, and `api` checked the code before enqueueing.
+*   An `infeasible` result whose ordering gives no reason is written with `no_reachable_stops`.
+*   A plan slot kills a child at the run limit even after it entered its result transaction; a
+    child that completed by then is accepted as completed.
+*   A publish writes each node's neighbours sorted, in `route_nodes` and in the graph file the
+    robot receives (`neighboursOf`, F-15a). Anchors on a published version can therefore differ
+    from the imported version of the same graph; the tables follow the robot's file. The stack
+    test checks the import's leg against the golden leg and only the anchors' shape after a
+    publish.
+*   The golden comparison of OR-Tools' order allows 0.01 s per leg: OR-Tools solves on
+    centisecond integer costs.
+
+**Image size.** OR-Tools and what it brings (pandas, protobuf, absl, immutabledict) add about
+180 MB to the worker image (OR-Tools 89 MB, pandas 84 MB); the dev image is 825 MB.
+
+**Benchmark.** `tests/routes/bench_plan.py` (100 POI stops on site A's main component, time limit
+off) gave a median of 22.8 s on the author's development machine (Apple silicon, 5 runs).
+`bench-baseline.json` holds 40.2 s, the median from the first P2 CI run (GitHub Actions
+`ubuntu-latest`), per item 30; the step fails above 80.5 s. This is the
+search without the 2.5 s wall-clock limit; a production plan stops at the limit with the best
+order found (`limitFired`).
+
+**Acceptance measurement (item 38).** Not yet run: it needs the minimum server (4 vCPU, 16 GB)
+with the stack up. Until it is recorded here, F-16 stays `building` in the backlog.
+

@@ -323,13 +323,16 @@ Depends on: F-11, F-12, F-15a, F-20a. Inputs: 5, 9.
 
 ## M6 — Routes and missions
 
-### F-16 Route planning engine — Full — approved
-Implements: Route planner (auto route creation); NFR-22; D-24.
-Depends on: F-07 (RobotModel), F-13, F-15a (route graph, zones), F-15b (POIs). Inputs: 4, 5.
-- Planning space from the route graph (a cost grid only from a grid of trust `planning`; F-13's grids are `display`, ADR-0049); OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
-- ≤ 5 s for 100 POIs and ≤ 1 s for a leg re-plan (to confirm), measured on the reference hardware the design names (the minimum self-hosted server specification); a CI benchmark tracks regressions.
-- A priority lane for planning jobs on F-20a's runtime, for example a worker slot that claims only `plan.*` queues, with a `NOTIFY` wake-up if polling misses the 5 s target (F-20a design, RV8; ADR-0050).
-- Golden tests with fixed maps and expected results, including the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions.
+### F-16 Route planning engine — Full — building
+Implements: Route planner (auto route creation); NFR-22; D-24; ADR-0058.
+Depends on: F-07 (RobotModel), F-13, F-15a (route graph, zones), F-15b (POIs), F-20a (job runtime). Inputs: 4, 5.
+Built 2026-12-27 (P1–P3); done once the acceptance measurement on the minimum server is recorded (design plan item 38).
+- Planning on the published route graph only (a cost grid only from a grid of trust `planning`, ADR-0049): directed arcs, time from compiled edge speeds or the assumed speed, blind edges 2× with a warning, one-way edges kept.
+- Travel tables per version (`route_travel_tables`), built by the `routes.tables` job at publish, at import, on demand and by a backfill; anchors where the robot's own BFS leaves the planned path.
+- Leg lookups synchronous in `api` from the stored tables; plans as `plan.route` jobs on plan-only slots (200 ms poll, 15 s run limit, never retried), closed by the `routes.plans_sweep` loop when the job ends without a result; caps per person, tenant and install.
+- Stop order: start, end and required order (fixed or partial); exact up to 12 POI stops, OR-Tools above; unreachable POIs dropped with reasons; typed outcomes; energy and capture time not estimated (input 4).
+- ≤ 5 s for 100 POIs and ≤ 1 s for a leg (to confirm), measured by hand on the minimum self-hosted server (4 vCPU, 16 GB); a CI benchmark tracks regressions.
+- Golden tests on the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions, against an independently computed optimum; the robot's BFS replicated against the legacy C++.
 
 ### F-17 Route planner workspace — Full — todo
 Implements: Route planner (planning a route, validation); UC-33; screen 04; D-23, D-24.
@@ -339,6 +342,7 @@ Depends on: F-15a, F-15b, F-16. Inputs: 9.
 - A person reviews both themes against `docs/screens/04-*` and records the review in the PR.
 - Live map (F-14a) gains the route layer.
 - From F-15b: inspection tasks on POIs (sensor action, parameters, analysis location); the approach-heading rule, since a POI's aim is relative to its node's heading (ADR-0057).
+- From F-16 (ADR-0058): time windows and locked legs; copying a plan into a route version; showing energy and capture time as not estimated until input 4.
 
 ### F-18 Mission dispatch and execution — Full — todo
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24.
@@ -364,6 +368,7 @@ Depends on: F-08, F-12, F-15b, F-15c, F-17. Inputs: 1.
   - linking skips to POIs;
   - `compileMeasure`: each aim step to legacy `measure` entries, with the conversion from the stored frame to the robot's pan, tilt and body-pitch signs (open questions for the edge team);
   - the check that a mission targets no node missing from its pinned version.
+- From F-16 (ADR-0058): compiling each leg into one `navigate` per anchor; checking the plan's version against the robot's handover ("Version given").
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
@@ -438,6 +443,7 @@ Depends on: F-20, F-24. Inputs: none.
 Implements: Meet & Greet navigation; UC-12, UC-13, UC-14, UC-24; screen 06; D-04, D-24.
 Depends on: F-08, F-15a, F-16. Inputs: 9.
 - Places and people with aliases; `ResolveRequest` with fuzzy matching and candidates; route planning on the graph; `RoutePatch` revisions acknowledged before following; guest queue.
+- From F-16 (ADR-0058): reuse the engine core (legs and anchors from the stored travel tables), starting from the robot's current node.
 
 ## M10 — Admin and packaging
 
@@ -521,6 +527,7 @@ Moved after F-33 on 2026-12-27 by the author, so the robot software that loads b
 - Signed map bundle compiled and pushed to robots over Robot Link; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027). Replaces F-15a's file handovers.
 - Keep-out and speed masks enforced by the robot's own navigation; no-go zones on a schedule.
 - Temporary closures apply immediately and expire.
+- From F-16 (ADR-0058): closures removed from the planning space and reflected in the travel tables.
 
 ### F-42 Field cutover of the shim — Full — todo
 Implements: Robot edge agent and robot link; ADR-0041 (amended by F-41).

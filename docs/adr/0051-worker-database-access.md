@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-20a ([`docs/designs/F-20a-worker-runtime.md`](../designs/F-20a-worker-runtime.md), Technical Plan §§ 3, 4 and 10)
 - **Amends:** ADR-0037 (a second tenant role; the slot table as a recorded relaxation of T2), ADR-0044 (a Python twin of the entry point; the repository layout)
+- **Noted by:** F-16 (ADR-0058, 2026-12-27: three more `job_slots` readers; see the note below)
 
 ## Context
 
@@ -165,6 +166,10 @@ The worker's S3 client (minio-py) enforces TLS 1.3 itself, because RustFS also a
 "Allows one statement per call. It always uses the extended protocol" (§3) holds only for statements with parameters. psycopg sends a statement without parameters over the simple protocol, which runs several statements in one call, even when it is given an empty parameter tuple. `humanagi_db` therefore prepares those statements, and PostgreSQL refuses to prepare more than one command. The `;` check stays the first guard. The decision is unchanged.
 
 Python also has no copy of the audit action list. A transaction is given the actions it may write (`ActionSpec`: target kind and stages). The worker's contract test checks every declared action against `actions.json` (P4).
+
+## Note from F-16 (2026-12-27)
+
+Three more definer functions read `app.job_slots` ([ADR-0058](0058-route-planning-on-the-graph.md)): `app.job_facts(job)` (no grantee; only `app.route_plan_sweep` calls it) returns a plan job's state, dead reason, deadline, lease and a classified `failure_kind` (`run_limit` or `other`), never the error text, and checks the current tenant (limit 4); `app.job_queue_depth_tenant(queue)` counts the current tenant's queued and active jobs of a queue (limit 4); `app.job_queue_depth(queue)` counts them install-wide (limit 3: a count, no payload, no error text). The last two are granted to `humanagi_tenant_rw` for `api`'s plan caps: a reviewed exception to §2, since an install-wide count of one queue is what a `429 planning-busy` already reveals.
 
 ## Revisit when
 

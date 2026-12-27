@@ -7,6 +7,7 @@
 - **Deciders:** Dragan Stankovski
 - **Written in:** F-20a ([`docs/designs/F-20a-worker-runtime.md`](../designs/F-20a-worker-runtime.md), Technical Plan §§ 4–9)
 - **Amends:** ADR-0046 (how the relay turns ready-for-analysis rows into jobs)
+- **Noted by:** F-16 (ADR-0058, 2026-12-27: plan slots, two lock keys; see the note below)
 
 ## Context
 
@@ -177,6 +178,10 @@ The design's Alternatives A–E, G–O, W and Y give each option in full.
   - alerts.
 - **F-21:** the Worker API, with a tenant-scoped claim.
 - **F-16:** a priority lane for planning, and `NOTIFY`.
+
+## Note from F-16 (2026-12-27)
+
+[ADR-0058](0058-route-planning-on-the-graph.md) adds per-slot work to the supervisor. Each worker slot has its own queues, poll interval, job client, an optional run limit and whether its failures are permanent. `WORKER_PLAN_SLOTS` (1–2) slots claim only `plan.route`, poll every 200 ms on their own connection, kill a child after 15 s and record it with `app.job_fail(…, 'run_limit', permanent => true)`, and fail every other job of theirs permanently: plan jobs are never retried (rule 3's three retries do not apply to them). A graceful stop still releases the job. There is no `NOTIFY` wake-up; the follow-up "F-16: a priority lane for planning, and `NOTIFY`" is done without `NOTIFY`. Rule 9's lock keys gain `humanagi.routes.plans-sweep` (the `routes.plans_sweep` loop) and `humanagi.routes.plan-request` (taken by `api`'s plan request transaction, so the caps it counts hold under concurrency).
 
 ## Revisit when
 

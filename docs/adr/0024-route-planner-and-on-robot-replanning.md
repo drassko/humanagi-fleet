@@ -5,7 +5,7 @@
 - **Decision log:** D-24
 - **Phase:** 1 (multi-robot splitting phase 2, traffic coordination phase 3)
 - **Deciders:** Dragan Stankovski
-- **Amended by:** F-20a (2026-12-22, the planning queue; see the note below)
+- **Amended by:** F-20a (2026-12-22, the planning queue; see the note below); F-16 (ADR-0058, 2026-12-27, planning on the published graph; see the note below)
 
 ## Context
 
@@ -90,6 +90,10 @@ The robot never enters a keep-out area, never exceeds a speed zone, never drops 
 ## Note from F-20a (2026-12-22)
 
 pg-boss was replaced by the platform's own job tables ([ADR-0050](0050-job-queue-in-postgresql.md)). "On its own high-priority pg-boss queue" now reads "on its own high-priority queue (ADR-0050)". F-20a has no priority lane yet. F-16 adds it, for example a worker slot that claims only `plan.*` queues, together with a `NOTIFY` wake-up for its 5 s target.
+
+## Note from F-16 (2026-12-27)
+
+[ADR-0058](0058-route-planning-on-the-graph.md) refines this record for phase 1 until maps have a grid of trust `planning`. Planning steps 1–5 are interim: the planning space is the published route graph only (no cost grid; ADR-0049); stop order is Held–Karp up to 12 POI stops and OR-Tools above; paths follow the graph's least-time next hops, with anchors where the robot's own BFS would leave them, in place of A\* smoothed in a corridor; estimates are travel time only, with energy and capture time `null` until input 4. The output is a plan (`humanagi.route-plan-result.v1`), not a `RouteVersion`: F-17 copies a plan into a route version. The priority lane is a plan-only worker slot polling every 200 ms on its own connection; there is no `NOTIFY` wake-up.
 
 ## References
 

@@ -72,6 +72,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0055](0055-validation-ratchet.md) | — | The validation ratchet: structural findings block unless the base version has them; amends ADR-0049 | 1 | Accepted |
 | [0056](0056-remap-gate.md) | — | The re-map gate: confirm what stays behind; hand over the new Map only after its old zones are acknowledged; amends ADR-0047 | 1 | Accepted |
 | [0057](0057-poi-aims.md) | — | POIs at route nodes; aims as ordered joint-angle steps in a fixed frame; confirmed limits block, unconfirmed warn | 1 | Accepted |
+| [0058](0058-route-planning-on-the-graph.md) | — | Route planning on the published graph: travel tables, anchors, leg lookups in `api`, plan jobs never retried, plan contract; refines D-24 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

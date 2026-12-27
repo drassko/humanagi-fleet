@@ -1,0 +1,7 @@
+{
+  "source": "F-16 P2's first CI push run (GitHub Actions ubuntu-latest, run 52180899896), 2026-12-27",
+  "site": "A",
+  "stops": 100,
+  "runs": 5,
+  "median_s": 40.243
+}

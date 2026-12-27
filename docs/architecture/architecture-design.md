@@ -132,7 +132,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | One current certificate per robot, reloaded by `robot-link` and `ingest` at least every 30 s (F-07, ADR-0027 amendment); during a database outage, connected robots stay connected within the limits of ADR-0045; OAuth tokens revoked in Keycloak |
 | NFR-20 | Data API responsiveness | p95 < 500 ms per page (to confirm) | Cursor paging on indexed columns; continuous aggregates; rate limits per credential |
 | NFR-21 | Map change reaches robots | ≤ 1 min after publishing, for online robots | Bundle pushed over the Robot Link config channel; robot acknowledgement shown in the console |
-| NFR-22 | Auto route planning | ≤ 5 s for a route of 100 POIs; ≤ 1 s to re-plan an edited leg (to confirm) | Planning engine on its own high-priority worker queue; route graph and cost grid cached per map version |
+| NFR-22 | Auto route planning | ≤ 5 s for a route of 100 POIs; ≤ 1 s to re-plan an edited leg (to confirm), on the minimum self-hosted server | Plans on plan-only worker slots; travel tables stored per map version, so a leg is looked up in `api` (F-16, ADR-0058) |
 | NFR-23 | Safe behavior without connection | The robot never enters a keep-out area; deviations reported ≤ 1 min after reconnect | Masks and deviation policy enforced on the robot; deviations queued for upload |
 
 ## System architecture
@@ -179,6 +179,8 @@ Every install is one `docker-compose.yml` plus an `.env` file, running the same 
 **The `humanagi` tool.** Field engineers and customer IT never edit Compose files. The tool covers `install`, `upgrade`, `backup`, `restore`, `status` and `logs`. An upgrade pulls new images, runs database migrations as a one-shot container, then restarts services.
 
 **Compose profiles** switch optional parts on: `gpu` adds `worker-gpu` (on the same host or a separate GPU machine), and `monitoring` adds Prometheus and Grafana in phase 2.
+
+**Minimum self-hosted server.** 4 vCPU x86_64 (2020 or later), 16 GB RAM and 200 GB SSD, running the whole phase 1 stack. It is also the reference hardware for NFR-22 (F-16).
 
 **Self-healing on one host.** Every container has a health check and `restart: unless-stopped`; systemd starts the stack at boot.
 
@@ -274,6 +276,7 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
+| Request route plans | – | Yes | Yes | Yes | – | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
 | View fleet, live map, reports | Support access | Yes | Yes | Yes | Yes | Yes |
@@ -514,6 +517,11 @@ Validation runs the map editor's checks plus route checks: every leg clear of ke
 
 The engine runs in `worker` on its own high-priority queue, so planning never waits behind analysis jobs. The same engine plans Meet & Greet routes and re-plans around temporary closures.
 
+**Phase 1 engine (F-16, ADR-0058).** Until a map has a grid of trust `planning`, steps 1–5 run on the published route graph only. Time per hop comes from the version's compiled edge speeds, else its assumed robot speed; blind edges cost twice as much and warn; one-way edges are kept. Each published version gets stored travel tables (least time, next hop, and the robot's own breadth-first route for every pair of nodes), built by a job at publish and at import. Paths follow the least-time next hops; a leg's anchors mark where the robot's own route would leave the plan, so a mission sends one navigate step per anchor. Stop order is exact up to 12 POIs and uses OR-Tools above. Estimates are travel time only: energy and capture time are shown as not estimated until the robot specs confirm them. The engine answers two kinds of request:
+
+- **A leg**, while a person drags a stop: `api` reads it from the stored tables at once.
+- **A plan** for a set of POIs: a job on plan-only worker slots (polled every 200 ms, killed after 15 s, never retried), whose result arrives as a live event. Unreachable POIs are dropped with a reason. A plan is a proposal on the site's current map version; publishing it as a route version is the next step.
+
 **Transfer to the robot.** Dispatch sends a mission package over Robot Link: the route version, the map version it was planned on, the deviation policy and a signature. The robot must already hold the signed map bundle for that version; if it does not, `robot-link` sends the bundle first, and the platform does not dispatch until the robot confirms it. The robot verifies the signature and the map version, stores the package in the mission executor and acknowledges.
 
 **On-robot re-planning.** The robot works with two layers. The route is its global path. Its local planner (the Nav2 controller, or Unitree navigation through the robot adapter) steers around small obstacles inside the corridor without changing the route. When a leg is blocked, the robot re-plans that leg on board, on the same map, keep-out mask and known closures.
@@ -746,9 +754,11 @@ About thirty core entities cover both robot roles, maps and customer integration
 | Map, MapVersion | one coordinate frame (robot map and graph ids, current version, replaced by); version numbered per site, origin, graph file, header, `edge_settings`, warnings (F-13) | Site |
 | MapBase, MapGrid | the point cloud as uploaded (SHA-256, size, bounds); the derived display grid (trust, parameters, warnings) | Map |
 | MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
-| Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed; F-13's route graph (`route_nodes`, `route_edges`: robot node ids, PointZ, quaternion, neighbours, effective `blind` and `speed`) | MapVersion |
+| Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, effective `blind` and `speed`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
 | Route, RouteVersion | ordered stops and tasks, path per leg, corridor and speed per segment, time and energy estimates, deviation policy | MapVersion |
+| RouteTravelTables | F-16: a published version's travel tables (`route_travel_tables`): engine version, status (ready, too large, failed), node count, the tables (least cost, travel time, next hop, the robot's BFS parent, arcs) or the error code; built by a job, rebuilt when stale | MapVersion |
+| RoutePlan | F-16: a plan request and its result (`route_plans`): site, Map, version, robot model, requester, request, state (pending, ok, ok with warnings, infeasible, failed), reason, result, job; deleted 7 days after it finishes | Site |
 | InspectionTask | sensor action, parameters, analysis location, analyzer | POI |
 | ThresholdRule | output, warning, alarm, hysteresis, rate, baseline | InspectionTask |
 | MissionRun | route version, robot, schedule, status, revision, data status | Site |
