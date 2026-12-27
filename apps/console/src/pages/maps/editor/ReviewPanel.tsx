@@ -47,6 +47,19 @@ const KIND_WORD: Record<Change["kind"], string> = {
   changed: "Changed",
 };
 
+/** Why a conflict arose, in words (F-15b adds a POI's node deleted or moved by the robot). */
+const CONFLICT_WORDS: Record<
+  ReviewView["conflicts"][number]["reason"],
+  (draft: unknown) => string
+> = {
+  both_changed: () => "changed on the robot and in the draft.",
+  deleted_but_connected: () => "deleted by the robot, but the draft has connected it since.",
+  poi_node_deleted: (draft) =>
+    `deleted by the robot, but it carries POI ${(draft as { name?: string } | null)?.name ?? ""}. Move or delete the POI first.`,
+  poi_node_moved: (draft) =>
+    `moved or turned by the robot; it carries POI ${(draft as { name?: string } | null)?.name ?? ""}, whose aim is relative to the node.`,
+};
+
 /** A change key in words: "Node 12", "Edge 3–9", "Edge 3–9 settings", "Unknown key vendor". */
 export function changeLabel(key: string): string {
   const [kind, rest = ""] = key.split(/:(.*)/s);
@@ -63,6 +76,8 @@ export function changeLabel(key: string): string {
       return `Zone ${rest.slice(0, 8)}`;
     case "note":
       return `Note ${rest.slice(0, 8)}`;
+    case "poi":
+      return `POI ${rest.slice(0, 8)}`;
     default:
       return key;
   }
@@ -290,10 +305,7 @@ export function ReviewPanel({
                   className="flex flex-wrap items-center gap-2 text-body text-hf-primary"
                 >
                   <span className="flex-1">
-                    {changeLabel(c.key)}:{" "}
-                    {c.reason === "both_changed"
-                      ? "changed on the robot and in the draft."
-                      : "deleted by the robot, but the draft has connected it since."}
+                    {changeLabel(c.key)}: {CONFLICT_WORDS[c.reason](c.draft)}
                   </span>
                   <div className="min-w-48">
                     <Field label={`Choice for ${changeLabel(c.key)}`}>

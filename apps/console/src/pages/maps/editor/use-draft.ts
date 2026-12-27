@@ -52,14 +52,16 @@ export interface DraftActions {
 }
 
 async function baseDocument(siteId: string, number: number): Promise<MapDocument> {
-  const [graph, zones, notes] = await Promise.all([
+  const [graph, zones, notes, pois] = await Promise.all([
     call<VersionGraphInput>(`/v1/sites/${siteId}/map-versions/${number}/graph`),
     editorApi.zones(siteId, number),
     editorApi.notes(siteId, number),
+    // F-15b: the base's POIs, for the node-pose warning and the compare panel.
+    editorApi.pois(siteId, number),
   ]);
   return fromVersion(
     { ...graph, extraKeys: graph.extraKeys ?? [] },
-    { zones: zones.items, notes: notes.items },
+    { zones: zones.items, notes: notes.items, pois: pois.items },
   );
 }
 

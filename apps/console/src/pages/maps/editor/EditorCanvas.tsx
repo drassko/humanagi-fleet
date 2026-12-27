@@ -31,7 +31,7 @@ import {
   SnappableMode,
 } from "@deck.gl-community/editable-layers";
 import { Button, readMapColours, type MapColours, type Rgba } from "@humanagi/design-system";
-import type { MapDocument } from "@humanagi/shared/maps/editor";
+import { capturePans, nodeYaw, rayBearing, type MapDocument } from "@humanagi/shared/maps/editor";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { downsample, paintGrid } from "../../../map/grid-image";
@@ -51,9 +51,10 @@ export type Tool =
   | "draw-no-go"
   | "draw-speed"
   | "add-note"
+  | "make-poi"
   | "measure";
 
-export type LayerId = "graph" | "walls" | "no_go" | "speed" | "docks" | "notes";
+export type LayerId = "graph" | "walls" | "no_go" | "speed" | "docks" | "notes" | "pois";
 
 export interface CanvasEvent {
   x: number;
@@ -200,6 +201,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
       }
       if (id === "zones" || id === "walls") return { layer: "zone", zoneId: info.object?.id ?? "" };
       if (id === "notes") return { layer: "note", noteId: info.object?.id ?? "" };
+      if (id === "pois") return { layer: "poi", poiId: info.object?.id ?? "" };
       return { layer: null };
     };
     const d = new Deck<OrthographicView>({
@@ -409,6 +411,58 @@ export function EditorCanvas(props: EditorCanvasProps) {
                 ? colours.accent
                 : colours.neutral,
             pickable: !locked.has("notes"),
+            updateTriggers: { getPolygon: [px], getFillColor: [selection, colours] },
+          }),
+      // F-15b (TP §3, §5): each capture step's ray from the node, 3 m, labelled in the panel
+      // "Field of view unknown"; the selected POI's in accent.
+      hidden.has("pois")
+        ? null
+        : new LineLayer<{ from: [number, number]; to: [number, number]; selected: boolean }>({
+            id: "poi-rays",
+            data: doc.pois.flatMap((p) => {
+              const n = nodes.get(p.nodeId);
+              if (n === undefined) return [];
+              const selected = selection?.kind === "poi" && selection.id === p.id;
+              return capturePans(p.aim).map(({ panDeg }) => {
+                const bearing = rayBearing(nodeYaw(n), panDeg);
+                return {
+                  from: [n.x, n.y] as [number, number],
+                  to: [n.x + 3 * Math.cos(bearing), n.y + 3 * Math.sin(bearing)] as [
+                    number,
+                    number,
+                  ],
+                  selected,
+                };
+              });
+            }),
+            getSourcePosition: (r) => r.from,
+            getTargetPosition: (r) => r.to,
+            getColor: (r) => (r.selected ? colours.accent : withAlpha(colours.neutral, 220)),
+            getWidth: (r) => (r.selected ? 2 : 1),
+            widthUnits: "pixels",
+            updateTriggers: { getColor: [selection, colours], getWidth: [selection] },
+          }),
+      // F-15b: POIs as 12 px diamonds beside their node (CLAUDE.md §20.7: grey outline, no result yet).
+      hidden.has("pois")
+        ? null
+        : new SolidPolygonLayer<{ id: string; x: number; y: number }>({
+            id: "pois",
+            data: doc.pois.flatMap((p) => {
+              const n = nodes.get(p.nodeId);
+              return n === undefined ? [] : [{ id: p.id, x: n.x + 10 * px, y: n.y + 10 * px }];
+            }),
+            getPolygon: (p) => [
+              [p.x, p.y + 6 * px],
+              [p.x + 6 * px, p.y],
+              [p.x, p.y - 6 * px],
+              [p.x - 6 * px, p.y],
+            ],
+            getFillColor: (p) =>
+              selection?.kind === "poi" && selection.id === p.id
+                ? colours.accent
+                : withAlpha(colours.neutral, 200),
+            getLineColor: colours.neutral,
+            pickable: !locked.has("pois"),
             updateTriggers: { getPolygon: [px], getFillColor: [selection, colours] },
           }),
       measure.from !== null

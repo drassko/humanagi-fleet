@@ -330,6 +330,7 @@ function VersionDetail({
           ],
           ["SHA-256", v.base.sha256, true],
           ["Graph", `${v.nodeCount} nodes · ${v.edgeCount} edges`],
+          ["POIs", `${v.poiCount ?? 0}`],
           [
             "Robot map",
             v.graphHeader.mapId ?? "Not in the graph file",

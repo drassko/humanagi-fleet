@@ -608,6 +608,17 @@ the Where column refer to this design's Technical Plan (TP).
     *   **Tests** sit where the plan put them, with `poi-links.int.test.ts` written in P1 as
         planned; the cross-tenant case uses a node name that only tenant B's map has.
 
+*   **P2 (2026-12-27).**
+    *   **The editor** gains the POI layer (diamonds beside their node, rays per capture step),
+        the "Make POI" tool, the POI tab, the POI panel and "Add POIs from named nodes"; the
+        base document reads the base version's POIs; the review panel words the two POI
+        conflicts.
+    *   **The stack spec covers CUJ 1 only:** the dev stack's sensor catalogue is empty unless a
+        test seeds it, so the Playwright tenant holds no kit and "Add step" stays disabled there.
+        Aims (CUJ 2) are covered by the component tests and `pois.maps.test.ts`, which seeds the
+        launch descriptors.
+    *   **Bundle:** the editor's chunk is 465 KiB gzip, within its 480 KiB override.
+
 ## Future Improvements
 
 *   **A field-of-view wedge** once descriptors carry sourced fields of view and confirmed mounts.

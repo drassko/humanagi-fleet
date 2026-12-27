@@ -47,6 +47,8 @@ export interface RemapCounts {
   zones: number;
   docks: number;
   notes: number;
+  /** F-15b: the POIs that stay behind. */
+  pois: number;
 }
 
 /** The site's current Map, its current version and its base's SHA-256 (the re-map gate's comparison). */
@@ -148,9 +150,10 @@ export function ImportDialog({
 
   /** F-15a: the zones, extra docks and notes of the current version that a new cloud leaves behind. */
   const remapCounts = async (ref: CurrentMapRef): Promise<RemapCounts> => {
-    const [zones, notes, graphRead] = await Promise.all([
+    const [zones, notes, pois, graphRead] = await Promise.all([
       editorApi.zones(siteId, ref.versionNumber),
       editorApi.notes(siteId, ref.versionNumber),
+      editorApi.pois(siteId, ref.versionNumber),
       call<{ nodes: { id: number; dock?: boolean }[] }>(
         `/v1/sites/${siteId}/map-versions/${ref.versionNumber}/graph`,
       ),
@@ -160,6 +163,7 @@ export function ImportDialog({
       zones: zones.items.length,
       notes: notes.items.length,
       docks: graphRead.nodes.filter((n) => n.dock === true).length,
+      pois: pois.items.length,
     };
   };
 
@@ -177,7 +181,7 @@ export function ImportDialog({
           .getDraft(siteId, current.mapId)
           .then((d) => d.state === "editing" && (d.revision > 1 || d.isRollback))
           .catch(() => false);
-        if (counts.zones + counts.docks + counts.notes > 0 || edited) {
+        if (counts.zones + counts.docks + counts.notes + counts.pois > 0 || edited) {
           setUnderstood(false);
           setStage({ kind: "gate", body, counts });
           return;
@@ -434,7 +438,7 @@ export function ImportDialog({
         {gate === null ? null : (
           <Notice tone="info" title="This point cloud replaces the current map">
             <p>
-              {`The current map's ${gate.counts.zones} zone${gate.counts.zones === 1 ? "" : "s"}, ${gate.counts.docks} dock${gate.counts.docks === 1 ? "" : "s"} and ${gate.counts.notes} note${gate.counts.notes === 1 ? "" : "s"} stay on the old map, and its draft's unpublished edits are lost.`}{" "}
+              {`The current map's ${gate.counts.zones} zone${gate.counts.zones === 1 ? "" : "s"}, ${gate.counts.docks} dock${gate.counts.docks === 1 ? "" : "s"}, ${gate.counts.notes} note${gate.counts.notes === 1 ? "" : "s"} and ${gate.counts.pois} POI${gate.counts.pois === 1 ? "" : "s"} stay on the old map, and its draft's unpublished edits are lost.`}{" "}
               Robots on the new map drive without those limits until you redraw them and publish.
             </p>
             <label className="mt-2 flex items-center gap-2">

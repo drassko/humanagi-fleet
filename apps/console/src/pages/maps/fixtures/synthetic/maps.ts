@@ -1,6 +1,7 @@
 // Synthetic test data: not real maps, files or hashes (CLAUDE.md §5.2). UI data
 // for the Maps page tests; no physics is asserted on it.
 import { SITE_A, SITE_B } from "@humanagi/shared/access/fixtures";
+import type { SensorPlatformTypeView } from "@humanagi/shared/maps/editor";
 
 export { SITE_A, SITE_B };
 
@@ -114,3 +115,22 @@ export function pcdFile(points = 4, name = "plant-north.pcd", promise = points):
 export function graphFile(name = "plant-north.json"): File {
   return new File([JSON.stringify({ graph: [] })], name, { type: "application/json" });
 }
+
+/** F-15b: the A2-W kit as `GET …/sensor-platform-types` serves it (limits from its descriptor; mounts unconfirmed). */
+export const A2W_KIT: SensorPlatformTypeView = {
+  id: "humanagi.a2w-inspection-kit",
+  major: 1,
+  version: "1.0",
+  held: true,
+  slots: ["thermal", "acoustic", "ultrasonic", "visual"].map((slot) => ({
+    slot,
+    mountParent: null,
+    mountConfirmed: false,
+  })),
+  gimbal: {
+    id: "iqr.ptu-2",
+    pan: { minDeg: -60, maxDeg: 60, confirmed: true },
+    tilt: { minDeg: -60, maxDeg: 60, confirmed: true },
+  },
+  robotModels: ["A2-W"],
+};

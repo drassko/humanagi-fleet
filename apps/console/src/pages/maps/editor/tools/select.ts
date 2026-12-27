@@ -4,14 +4,16 @@ export type Selection =
   | { kind: "edge"; a: number; b: number }
   | { kind: "zone"; id: string }
   | { kind: "note"; id: string }
+  | { kind: "poi"; id: string }
   | null;
 
 export interface Pick {
-  layer: "node" | "edge" | "zone" | "note" | null;
+  layer: "node" | "edge" | "zone" | "note" | "poi" | null;
   nodeId?: number;
   edge?: [number, number];
   zoneId?: string;
   noteId?: string;
+  poiId?: string;
 }
 
 export function select(pick: Pick): Selection {
@@ -24,6 +26,8 @@ export function select(pick: Pick): Selection {
       return pick.zoneId === undefined ? null : { kind: "zone", id: pick.zoneId };
     case "note":
       return pick.noteId === undefined ? null : { kind: "note", id: pick.noteId };
+    case "poi":
+      return pick.poiId === undefined ? null : { kind: "poi", id: pick.poiId };
     default:
       return null;
   }

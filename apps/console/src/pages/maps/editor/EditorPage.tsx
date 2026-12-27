@@ -38,6 +38,13 @@ import {
   updateNote,
   updateZone,
   validate,
+  deletePoi,
+  makePoi,
+  movePoi,
+  poiCandidates,
+  renamePoi,
+  setAim,
+  islands,
   type DocEdge,
   type DocNode,
   type DocNote,
@@ -62,6 +69,9 @@ import { editorApi, editorRefusalText } from "./editor-api";
 import { LevelPicker } from "./LevelPicker";
 import { PublishDialog, type OldZone } from "./PublishDialog";
 import { ReviewPanel } from "./ReviewPanel";
+import { AddPoisDialog } from "./AddPoisDialog";
+import { PoiPanel } from "./PoiPanel";
+import { PoiTable } from "./PoiTable";
 import { addAt, heightResolver } from "./tools/add-node";
 import { connectStep } from "./tools/connect";
 import { zoneFrom } from "./tools/draw-polygon";
@@ -80,6 +90,7 @@ const TOOLS: { id: Tool; label: string }[] = [
   { id: "draw-no-go", label: "Draw no-go zone" },
   { id: "draw-speed", label: "Draw speed zone" },
   { id: "add-note", label: "Add note" },
+  { id: "make-poi", label: "Make POI" },
   { id: "measure", label: "Measure" },
 ];
 
@@ -90,6 +101,7 @@ const LAYERS: { id: LayerId; label: string }[] = [
   { id: "speed", label: "Speed zones" },
   { id: "docks", label: "Docks" },
   { id: "notes", label: "Notes" },
+  { id: "pois", label: "POIs" },
 ];
 
 const ZONE_HELP: Record<DocZone["kind"], (limit: number | null) => string> = {
@@ -214,9 +226,33 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
     if (editing && Number.isInteger(n) && n > 0) setRollbackTo(n);
   }, [editing, search]);
 
+  // F-15b (TP §4): the kits the tenant holds, plus any the draft's or the base's POIs name.
+  const namedTypes = useMemo(
+    () =>
+      [
+        ...new Set(
+          [...(doc?.pois ?? []), ...(base?.pois ?? [])].flatMap((p) =>
+            p.sensorPlatformType === null
+              ? []
+              : [`${p.sensorPlatformType.id}@${p.sensorPlatformType.major}`],
+          ),
+        ),
+      ].sort(),
+    [doc?.pois, base?.pois],
+  );
+  const types = useQuery({
+    queryKey: ["sensor-platform-types", siteId, namedTypes.join(",")],
+    queryFn: () => editorApi.sensorPlatformTypes(siteId, namedTypes),
+    staleTime: 60_000,
+  });
+  const typeList = useMemo(() => types.data?.items ?? [], [types.data]);
+  const [addingPois, setAddingPois] = useState(false);
   const findings = useMemo(
-    () => (doc === null || base === null ? null : ratchet(validate(doc), validate(base))),
-    [doc, base],
+    () =>
+      doc === null || base === null
+        ? null
+        : ratchet(validate(doc, { base, types: typeList }), validate(base)),
+    [doc, base, typeList],
   );
   const compiled = useMemo(
     () => (doc === null || base === null ? null : compileEdgeSettings(doc, base)),
@@ -317,6 +353,16 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
           setSelection({ kind: "note", id: note.id });
         });
         return;
+      case "make-poi":
+        if (e.pick.layer === "node" && e.pick.nodeId !== undefined) {
+          const nodeId = e.pick.nodeId;
+          attempt(() => {
+            const id = uuid();
+            apply(makePoi(doc, nodeId, id));
+            setSelection({ kind: "poi", id });
+          });
+        }
+        return;
       case "measure":
         setMeasure((m) => measureStep(m, e.x, e.y));
         return;
@@ -398,6 +444,11 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
     selection?.kind === "zone" ? doc.zones.find((z) => z.id === selection.id) : undefined;
   const selectedNote =
     selection?.kind === "note" ? doc.notes.find((n) => n.id === selection.id) : undefined;
+  const selectedPoi =
+    selection?.kind === "poi" ? doc.pois.find((p) => p.id === selection.id) : undefined;
+  const poiFindings = [...(findings?.blocking ?? []), ...(findings?.warnings ?? [])].filter((f) =>
+    f.id.startsWith("poi:"),
+  );
 
   const previous = maps.data?.maps.find((m) => m.replacedBy === mapId) ?? null;
   const published = thisMap?.versions.some((v) => (v.origin as string) === "published") ?? false;
@@ -606,6 +657,9 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             </Button>
           ) : null}
           {editing ? (
+            <Button onClick={() => setAddingPois(true)}>Add POIs from named nodes</Button>
+          ) : null}
+          {editing ? (
             <Button variant="primary" onClick={() => setPublishing(true)}>
               {baseSummary?.origin === "import" ? "Publish to hand over" : "Publish"}
             </Button>
@@ -759,6 +813,34 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
                 })
               }
             />
+          ) : selectedPoi !== undefined ? (
+            <PoiPanel
+              poi={selectedPoi}
+              nodes={(() => {
+                const cut = new Set(islands(doc));
+                const taken = new Set(
+                  doc.pois.filter((p) => p.id !== selectedPoi.id).map((p) => p.nodeId),
+                );
+                return doc.nodes.filter((n) => !cut.has(n.id) && !taken.has(n.id));
+              })()}
+              types={typeList}
+              findings={poiFindings.filter(
+                (f) =>
+                  f.id === `poi:${selectedPoi.id}` || f.id.startsWith(`poi:${selectedPoi.id}:`),
+              )}
+              editing={editing}
+              onRename={(name) => attempt(() => apply(renamePoi(doc, selectedPoi.id, name)))}
+              onMove={(nodeId) => attempt(() => apply(movePoi(doc, selectedPoi.id, nodeId)))}
+              onAim={(type, steps) =>
+                attempt(() => apply(setAim(doc, selectedPoi.id, type, steps)))
+              }
+              onDelete={() =>
+                attempt(() => {
+                  apply(deletePoi(doc, selectedPoi.id));
+                  setSelection(null);
+                })
+              }
+            />
           ) : selectedNote !== undefined ? (
             <div className="flex flex-col gap-2">
               <Field label="Note">
@@ -792,7 +874,7 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             </div>
           ) : (
             <p className="text-small text-hf-secondary">
-              Select a node, an edge, a zone or a note on the map or in the tables.
+              Select a node, an edge, a zone, a note or a POI on the map or in the tables.
             </p>
           )}
         </section>
@@ -827,6 +909,7 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             { id: "edges", label: "Edges", count: doc.edges.length },
             { id: "zones", label: "Zones", count: doc.zones.length },
             { id: "notes", label: "Notes", count: doc.notes.length },
+            { id: "pois", label: "POIs", count: doc.pois.length },
           ]}
           value={tab}
           onValueChange={setTab}
@@ -845,6 +928,12 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
             getRowId={(e) => `${e.a}-${e.b}`}
             empty={{ icon: MapIcon, title: "No edges" }}
           />
+        ) : tab === "pois" ? (
+          <PoiTable
+            pois={doc.pois}
+            findings={poiFindings}
+            onSelect={(id) => setSelection({ kind: "poi", id })}
+          />
         ) : tab === "zones" ? (
           <DataTable
             columns={zoneColumns}
@@ -861,6 +950,18 @@ function Editor({ siteId, mapId, personId }: { siteId: string; mapId: string; pe
           />
         )}
       </section>
+      <AddPoisDialog
+        open={addingPois}
+        onOpenChange={setAddingPois}
+        candidates={poiCandidates(doc)}
+        onAdd={(nodeIds) =>
+          attempt(() => {
+            let next = doc;
+            for (const nodeId of nodeIds) next = makePoi(next, nodeId, uuid());
+            apply(next);
+          })
+        }
+      />
       <LevelPicker
         candidates={pickLevel?.candidates ?? null}
         onChoose={(z) => {

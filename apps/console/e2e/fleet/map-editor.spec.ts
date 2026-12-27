@@ -5,7 +5,8 @@
  * admin imports fixture C at a site of its own, opens the editor, draws a
  * speed zone over the canvas, publishes (the worker's map.publish job), and
  * gives the published version to a robot at the site: the downloaded file
- * carries the platform's stamp and the robot's own next_node_id. Axe in both
+ * carries the platform's stamp and the robot's own next_node_id. F-15b (CUJ 1):
+ * a POI added from a named node is published with the version. Axe in both
  * themes on the editor.
  */
 import { readFileSync } from "node:fs";
@@ -83,6 +84,16 @@ test("a tenant admin draws a speed zone, publishes, and gives the version to a r
   await expect(page.getByRole("cell", { name: "Speed zone", exact: true })).toBeVisible();
   await expect(page.getByText("· saved", { exact: false })).toBeVisible({ timeout: 10_000 });
 
+  // F-15b (CUJ 1): a POI from the robot's named node asset-01 (node 6 of fixture C).
+  await page.getByRole("button", { name: "Add POIs from named nodes" }).click();
+  const add = page.getByRole("dialog", { name: "Add POIs from named nodes" });
+  await add.getByRole("checkbox", { name: "Add node 6 asset-01" }).click();
+  await expectAccessible(page);
+  await add.getByRole("button", { name: "Add 1 POI" }).click();
+  await page.getByRole("tab", { name: /POIs/ }).click();
+  await expect(page.getByRole("cell", { name: "asset-01", exact: true })).toBeVisible();
+  await expect(page.getByText("· saved", { exact: false })).toBeVisible({ timeout: 10_000 });
+
   await page.getByRole("button", { name: "Publish to hand over" }).click();
   const publish = page.getByRole("dialog", { name: "Publish to hand over" });
   await expect(publish.getByText("What the robots get")).toBeVisible();
@@ -98,6 +109,7 @@ test("a tenant admin draws a speed zone, publishes, and gives the version to a r
 
   await page.getByRole("button", { name: "Back to maps" }).click();
   await expect(page.getByRole("heading", { name: "Current map · version 2" })).toBeVisible();
+  await expect(page.getByText("POIs", { exact: true }).locator("xpath=..")).toContainText("1");
   await page.getByRole("combobox", { name: "Robot" }).click();
   await page.getByRole("option", { name: robot.name }).click();
   const [file] = await Promise.all([

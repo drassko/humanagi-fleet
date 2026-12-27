@@ -16,7 +16,7 @@ import { productionFeatures } from "../../../features";
 import { expectNoAxeViolations } from "../../../test/axe";
 import { problem, stubApi } from "../../../test/fake-api";
 import { renderApp, unmountApp } from "../../../test/render-app";
-import { MAP_CURRENT, SITE_A, SITES, VERSION_2 } from "../fixtures/synthetic/maps";
+import { A2W_KIT, MAP_CURRENT, SITE_A, SITES, VERSION_2 } from "../fixtures/synthetic/maps";
 import type { EditorCanvasProps } from "./EditorCanvas";
 
 const canvas = vi.hoisted(() => ({ props: null as EditorCanvasProps | null }));
@@ -176,6 +176,9 @@ function routes(
     [`GET /v1/sites/${SITE_A}/map-versions/2/graph`]: () => ({ body: graphOf(baseDoc) }),
     [`GET /v1/sites/${SITE_A}/map-versions/2/zones`]: () => ({ body: { items: baseDoc.zones } }),
     [`GET /v1/sites/${SITE_A}/map-versions/2/notes`]: () => ({ body: { items: [] } }),
+    // F-15b: the base's POIs and the kits aims can use.
+    [`GET /v1/sites/${SITE_A}/map-versions/2/pois`]: () => ({ body: { items: [] } }),
+    [`GET /v1/sites/${SITE_A}/sensor-platform-types`]: () => ({ body: { items: [A2W_KIT] } }),
     [`POST /v1/sites/${SITE_A}/maps/${MAP_CURRENT}/draft`]: () => ({ status: 201, body: draft }),
     [`POST /v1/sites/${SITE_A}/maps/${MAP_CURRENT}/draft/ids`]: () => ({
       body: { first: 5000, count: 50 },
@@ -319,6 +322,40 @@ describe("the map editor's safeguards and findings", () => {
     );
   });
 
+  it("adds POIs from named nodes, lists them, and makes a POI on a clicked node (F-15b CUJ 1)", async () => {
+    const api = routes(
+      documentOf({ nodes: [node(0, 0, "home"), node(1, 2, "asset-01"), node(2, 4)] }),
+    );
+    await open();
+    await page.getByRole("button", { name: "Add POIs from named nodes" }).click();
+    await page.getByRole("checkbox", { name: "Add node 1 asset-01" }).click();
+    await page.getByRole("button", { name: "Add 1 POI" }).click();
+    await page.getByRole("tab", { name: /POIs/ }).click();
+    await expect.element(page.getByRole("cell", { name: "asset-01" })).toBeVisible();
+    await page.getByRole("button", { name: "Select POI" }).click();
+    await expect
+      .element(
+        page.getByRole("region", { name: "Properties" }).getByText("No aim yet", { exact: false }),
+      )
+      .toBeVisible();
+    await page.getByRole("button", { name: "Make POI" }).click();
+    await vi.waitFor(() => expect(canvas.props?.tool).toBe("make-poi"));
+    canvas.props?.onClick({ x: 4, y: 0, pick: { layer: "node", nodeId: 2 } });
+    await expect.element(page.getByRole("cell", { name: "Node 2" })).toBeVisible();
+    await vi.waitFor(
+      () =>
+        expect(
+          api.calls.some(
+            (c) =>
+              c.method === "PUT" &&
+              c.path.endsWith("/draft") &&
+              (c.body as { document: { pois: unknown[] } }).document.pois.length === 2,
+          ),
+        ).toBe(true),
+      { timeout: 6000 },
+    );
+  });
+
   it("reaches every tool by keyboard, and marks the one in use", async () => {
     routes(documentOf());
     await open();
@@ -332,6 +369,7 @@ describe("the map editor's safeguards and findings", () => {
       "Draw no-go zone",
       "Draw speed zone",
       "Add note",
+      "Make POI",
       "Measure",
     ]) {
       const button = toolbar.getByRole("button", { name });

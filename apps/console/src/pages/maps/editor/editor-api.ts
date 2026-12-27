@@ -4,7 +4,14 @@
  * (`draft-taken-over`, `findings-block`, …) and, for `findings-block`,
  * `handover-refused` and `map-import-refused`, their reasons.
  */
-import type { DocNote, DocZone, Finding, MapDocument } from "@humanagi/shared/maps/editor";
+import type {
+  DocNote,
+  DocZone,
+  Finding,
+  MapDocument,
+  SensorPlatformTypeView,
+  VersionPoi,
+} from "@humanagi/shared/maps/editor";
 import { apiFetch } from "../../../shell/api";
 import { ApiError, call } from "../../people-api";
 
@@ -158,6 +165,14 @@ export const editorApi = {
     }),
   compare: (siteId: string, from: number, to: number) =>
     call<{ changes: Change[] }>(`${base(siteId)}/map-versions/${from}/compare/${to}`),
+  /** F-15b: a version's POI placements. */
+  pois: (siteId: string, number: number) =>
+    call<{ items: VersionPoi[] }>(`${base(siteId)}/map-versions/${number}/pois`),
+  /** F-15b: the sensor platform types aims can use (the tenant's kits, plus `ids`: `id@major`). */
+  sensorPlatformTypes: (siteId: string, ids: string[] = []) =>
+    call<{ items: SensorPlatformTypeView[] }>(
+      `${base(siteId)}/sensor-platform-types${ids.length === 0 ? "" : `?ids=${encodeURIComponent(ids.join(","))}`}`,
+    ),
   zones: (siteId: string, number: number) =>
     call<{ items: DocZone[] }>(`${base(siteId)}/map-versions/${number}/zones`),
   notes: (siteId: string, number: number) =>
@@ -234,6 +249,8 @@ export function editorRefusalText(err: unknown): string {
       return "The ground index isn't ready yet, so nodes placed here can't be checked. Try again in a few minutes.";
     case "handover-refused":
       return detail ?? "The map wasn't given to the robot.";
+    case "draft-outdated-editor":
+      return "This editor is older than the draft. Reload the page.";
     case "review-outdated":
       return "The draft changed since this review was read. The list is updated; check it again.";
     case "review-refused": {
@@ -261,7 +278,7 @@ export interface ReviewView {
     base: unknown;
     robot: unknown;
     draft: unknown;
-    reason: "both_changed" | "deleted_but_connected";
+    reason: "both_changed" | "deleted_but_connected" | "poi_node_deleted" | "poi_node_moved";
   }[];
   collisions: { draftOnly: number[]; published: number[] };
   outsideWindow: number[];

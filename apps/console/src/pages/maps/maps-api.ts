@@ -156,6 +156,8 @@ export interface MapVersion {
   grid: MapGrid | null;
   nodeCount: number;
   edgeCount: number;
+  /** F-15b: the version's POIs (absent from servers before F-15b). */
+  poiCount?: number;
   blindEdges: { a: number; b: number }[];
   speedEdges: { a: number; b: number; speed: number }[];
 }
@@ -200,7 +202,13 @@ export { POLL_MS as IMPORT_POLL_MS };
 async function startImport(
   siteId: string,
   body: ImportBody,
-  remapConfirmed: { mapId: string; zones: number; docks: number; notes: number } | null = null,
+  remapConfirmed: {
+    mapId: string;
+    zones: number;
+    docks: number;
+    notes: number;
+    pois?: number;
+  } | null = null,
 ): Promise<CreatedImport> {
   const response = await apiFetch(`${base(siteId)}/map-imports`, {
     method: "POST",
@@ -518,9 +526,10 @@ const REASON_TEXT: Record<string, string> = {
   base_required: "Choose the version the robot's file was copied from.",
   robot_not_at_site: "The robot isn't at this site.",
   remap_unconfirmed:
-    "This point cloud replaces the current map, whose zones, notes or docks stay behind. Confirm what stays behind.",
+    "This point cloud replaces the current map, whose zones, notes, docks or POIs stay behind. Confirm what stays behind.",
   remap_counts_changed:
-    "The current map's zones, notes or docks changed since you confirmed them. Check again.",
+    "The current map's zones, notes, docks or POIs changed since you confirmed them. Check again.",
+  poi_other_site: "A POI in this draft belongs to another site's map. Make it a new POI here.",
   map_not_current: "The map was replaced while this was running.",
   no_ground:
     "A node placed on the platform has no ground in the scan. Move it onto scanned ground.",

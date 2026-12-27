@@ -111,6 +111,7 @@ function routes(
       body: { items: answers.zones ?? [] },
     }),
     [`GET /v1/sites/${SITE_A}/map-versions/2/notes`]: () => ({ body: { items: [] } }),
+    [`GET /v1/sites/${SITE_A}/map-versions/2/pois`]: () => ({ body: { items: [] } }),
     [`GET /v1/sites/${SITE_A}/map-versions/2/graph`]: () => ({ body: { nodes: [], edges: [] } }),
   });
 }
@@ -282,7 +283,7 @@ describe("the re-map gate (F-15a §12)", () => {
     await page.getByRole("button", { name: "Import map" }).last().click();
     await expect.element(page.getByText("This point cloud replaces the current map")).toBeVisible();
     await expect
-      .element(page.getByText("1 zone, 0 docks and 0 notes", { exact: false }))
+      .element(page.getByText("1 zone, 0 docks, 0 notes and 0 POIs", { exact: false }))
       .toBeVisible();
     expect(api.calls.some((c) => c.method === "POST" && c.path.endsWith("/map-imports"))).toBe(
       false,
@@ -297,6 +298,7 @@ describe("the re-map gate (F-15a §12)", () => {
       zones: 1,
       docks: 0,
       notes: 0,
+      pois: 0,
     });
   });
 
