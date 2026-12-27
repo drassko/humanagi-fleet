@@ -1,7 +1,7 @@
 # F-15b Points of interest
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved by the author on 2026-12-27. Reviewed 2026-12-26/27 (`/egm:egm-review`
+*   **Status:** Done (2026-12-27); built in phases P1–P4, see the build notes. Approved by the author on 2026-12-27. Reviewed 2026-12-26/27 (`/egm:egm-review`
     Stages 5–9 and one Stage 9 re-audit); the resolutions F15b-R1 to R5 and every accepted finding
     are applied.
 *   **Date:** 2026-12-27
@@ -618,6 +618,24 @@ the Where column refer to this design's Technical Plan (TP).
         Aims (CUJ 2) are covered by the component tests and `pois.maps.test.ts`, which seeds the
         launch descriptors.
     *   **Bundle:** the editor's chunk is 465 KiB gzip, within its 480 KiB override.
+
+*   **P3 (2026-12-27).**
+    *   **The loop** `maps.poi_links` (60 s, 50 s timeout) runs in every install, after the job
+        loops; each tick logs `{linked, unmatched}` counts per method and reason.
+    *   **The captures read** left-joins `poi_links` and the POI's name in the link's version;
+        `routes/captures.ts` maps a row with no link to both fields null, a linked row to
+        `linkedPoi`, and an unmatched row to `poiReason` (detail keys `n`, `v`, `label` only).
+        The card's image alt text uses the POI's name when linked.
+    *   **The live map** selects a POI by click (a second click clears it) without touching the
+        robot selection; a POI whose node isn't in the graph read is left out of the layer.
+    *   **The stack test** waits up to 75 s for the real loop to link CUJ 4's capture (`node:<graph
+        id>:6` when the Map has a graph id) and to give `pyro278` its `no_node_named` reason.
+
+*   **P4 (2026-12-27).** ADR-0057 written; notes on ADR-0053, ADR-0055 and ADR-0056; the
+    architecture document (POI layer row, "Placing a POI", validation, MapPoi and PoiLink), CLAUDE.md
+    (§9, §11, §15, §20.7, the ADR list) and `MapMarkers.md` updated in the repository and in their
+    claude.ai originals; the backlog entry rewritten as built, with items moved into F-17, F-18,
+    F-22, F-34 and F-42.
 
 ## Future Improvements
 

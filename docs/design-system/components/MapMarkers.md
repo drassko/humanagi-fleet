@@ -6,6 +6,8 @@ The symbols drawn on the 2D occupancy map and the 3D point cloud: robots, route,
 - **Halo** (F-14a): every robot marker sits on a disk in `map-free`, 2px wider than its outermost ring, and its heading wedge has a 2px `map-free` edge. No status colour reaches 3:1 against `map-obstacle`; `map-free` does, so markers stay visible over obstacle cells. The wedge reaches 6px past the outermost ring, so the heading shows on a selected marker.
 - **Route**: 2px `accent`; travelled part `map-route-done`. **Waypoint**: 8px hollow circle with its number.
 - **POI**: 12px diamond, filled with the latest `sev-*` result, grey outline when pending.
+- **POI states before results** (F-15b): with no result yet, a POI is a 12px diamond with a `text-secondary` outline; selected, it is filled in `accent`. Its name shows on hover and while selected, and in the POIs table. The live map draws no aims.
+- **Aim ray** (F-15b, map editor): each step of a POI's aim that captures draws a 3 m line from the node at the step's pan, in `text-secondary` (the selected POI's in `accent`), labelled "Field of view unknown". No wedge is drawn: no descriptor gives a field of view.
 - **Dock**: rounded square with the `battery-charging` glyph, in `text-secondary` (never a status colour); node 0, the robot's recovery home, is always one. **No-go zone**: `map-zone-nogo` fill, dashed `status-error` outline.
 - **Wall** (F-15a): a dashed `status-error` line, no fill.
 - **Speed zone** (F-15a): `status-guiding` at 12 %, a dashed `status-guiding` outline, and its limit ("0.3 m/s") beside it.

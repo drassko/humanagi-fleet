@@ -56,3 +56,7 @@ ADR-0049 has two severities: errors block, warnings don't. Real robot graphs alr
 ## References
 
 - [F-15a design](../designs/F-15a-map-editor.md), Technical Plan §5
+
+## Note from F-15b (2026-12-27)
+
+F-15b adds POI rules to the shared validator, with ids in this record's form: `poi:<poi_id>` or `poi:<poi_id>:<step index>`. `poi_unreachable`, `poi_name_repeated`, `aim_slot_unknown` and `aim_no_gimbal` block; `aim_gimbal_limit` blocks when the limit is confirmed and warns otherwise; `aim_gimbal_mount`, `aim_body_pitch`, `poi_no_aim` and `poi_node_pose_changed` warn. None of them is structural, so none is inherited from the base version ([F-15b design](../designs/F-15b-points-of-interest.md), Technical Plan §4; ADR-0057).

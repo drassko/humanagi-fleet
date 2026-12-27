@@ -434,7 +434,7 @@ Site managers edit maps directly in the console. They draw virtual walls, no-go 
 | No-go zones (including ATEX and restricted areas) | Polygons, optionally active on a schedule | Site manager | Enforced: part of the keep-out mask |
 | Speed zones | Polygons with a maximum speed | Site manager | Enforced: speed mask |
 | Waypoints and route graph | Points and edges (direction, cost, stop or pass-through) | Site manager | Followed when navigating |
-| POIs | Point, inspection pose (position, heading, sensor aim and height) and tasks | Site manager; analysts edit tasks and thresholds only | Robot stops at the pose and captures |
+| POIs | A route node (its position and stop heading) with an asset name and an aim: ordered steps of body pitch, gimbal pan and tilt, and the sensor slots that capture (ADR-0057); tasks from F-17 | Site manager; analysts edit tasks and thresholds only | Robot stops at the node and captures |
 | Docks and home positions | Point with orientation | Site manager | Used for charging and returning |
 | Meet & Greet places | Point or area, with aliases | Site manager | Destinations for guiding |
 | Temporary closures | An edge or area with an expiry time | Operator | Enforced immediately, without a new version |
@@ -442,16 +442,17 @@ Site managers edit maps directly in the console. They draw virtual walls, no-go 
 
 **Editing tools.** Select, move, rotate and vertex editing; draw points, polylines, polygons, rectangles and circles; snap to the grid, to walls in the occupancy map and to existing vertices. The editor also offers distance and area measurement, copy and paste, multi-select, per-layer visibility and lock, undo and redo, keyboard shortcuts, a properties panel and search by name. The editor is built on deck.gl editable layers, in map-frame meters, over the occupancy grid.
 
-**Placing a POI.** The editor drags a robot outline to the inspection position, turns the heading arrow, and sets the sensor's aim point and height. A field-of-view preview shows what the camera will see. The editor checks at once that the pose is in free space, outside no-go zones and reachable on the route graph.
+**Placing a POI (F-15b).** Today's robots stop only at route nodes, so a POI stands at one route node, with the node's position and stop heading; one POI per node, and a stable POI id across versions and robot reviews. Its aim is an ordered list of steps, each an optional body pitch, an optional gimbal pan and tilt, and the sensor slots that capture there, in angles relative to the node's heading (ADR-0057). The editor checks every step against the sensor platform type's descriptor and the robot model's body pitch range: confirmed limits block publishing, unconfirmed ones warn. Each capturing step shows as a ray from the node, labelled "Field of view unknown", until descriptors carry a sourced field of view. Verified captures are linked to POIs by a worker sweep from the robot's `poi_ref`, by a fixed grammar, and the reason is recorded when no POI matches.
 
 **Validation** runs before every publish. Errors block publishing:
 
 - route edges that cross virtual walls, no-go zones or occupied cells;
 - waypoints, POIs or docks inside occupied or no-go space;
 - POIs that cannot be reached, or route-graph islands;
-- self-intersecting zones, and places without a waypoint.
+- self-intersecting zones, and places without a waypoint;
+- POIs with repeated names, aim steps that capture with a slot the sensor platform type lacks or turn a gimbal it doesn't have, and gimbal angles outside confirmed limits (F-15b).
 
-Structural findings (route-graph islands, a missing node 0, repeated node names) block unless the draft's base version already has them and the person acknowledges each one: the validation ratchet (ADR-0055). Warnings do not block: passages narrower than a robot model's footprint, POIs close to a zone edge, and every grid-based check while grids are `display` (ADR-0049).
+Structural findings (route-graph islands, a missing node 0, repeated node names) block unless the draft's base version already has them and the person acknowledges each one: the validation ratchet (ADR-0055). Warnings do not block: passages narrower than a robot model's footprint, POIs close to a zone edge, every grid-based check while grids are `display` (ADR-0049), and, for POIs, angles outside unconfirmed limits, unconfirmed gimbal mounts, a POI without an aim, and a POI whose node moved or turned since the base version (F-15b).
 
 **Versions and workflow**
 
@@ -470,7 +471,7 @@ Structural findings (route-graph islands, a missing node 0, repeated node names)
 
 Robot Link pushes the bundle over the config channel. Robots download it, verify it, load it and acknowledge, and the console shows which version each robot is running. A robot on an older version than a route needs cannot be dispatched on that route. Robots in the middle of a mission switch at the end of the mission, except for a new no-go zone or virtual wall: those apply immediately, after an operator confirms.
 
-**Until signed bundles reach robots (F-15a).** Today's robots follow their route graph file. A published version is a graph file generated by the platform, stamped with its Map and version, and given to one robot at a time with its own window of node ids; the latest handover is shown as the robot's "Version given" (ADR-0053). Speed zones compile into the file: graph edges whose corridor touches a speed zone are written at the zone's limit. Walls and no-go zones produce no file content; they block publishing any graph edge or node that crosses them. Off the graph, and on a path's first hop, the robot is not limited, and the editor says so for each zone kind (ADR-0054). Docks are a role on a route node; node 0 is the robot's recovery home. Node height comes from a multi-level ground index derived with the display grid. A robot's own graph edits come back as a robot review: compared with its base version and the draft, and applied change by change.
+**Until signed bundles reach robots (F-15a).** Today's robots follow their route graph file. A published version is a graph file generated by the platform, stamped with its Map and version, and given to one robot at a time with its own window of node ids; the latest handover is shown as the robot's "Version given" (ADR-0053). Speed zones compile into the file: graph edges whose corridor touches a speed zone are written at the zone's limit. Walls and no-go zones produce no file content; they block publishing any graph edge or node that crosses them. Off the graph, and on a path's first hop, the robot is not limited, and the editor says so for each zone kind (ADR-0054). Docks are a role on a route node; node 0 is the robot's recovery home. Node height comes from a multi-level ground index derived with the display grid. A robot's own graph edits come back as a robot review: compared with its base version and the draft, and applied change by change. POIs are not written into the graph file (F-15b): a publish that changes only POIs changes only the file's stamp.
 
 **Enforcement and safety.** The keep-out and speed masks feed the robot's own navigation stack: the ROS 2 Nav2 keep-out and speed filters, or the Unitree equivalent through the robot adapter. Platform validation is a planning aid. The robot's local planner and obstacle detection remain responsible for safe motion. Virtual zones do not replace physical barriers or permits in hazardous areas such as ATEX zones.
 
@@ -773,6 +774,8 @@ About thirty core entities cover both robot roles, maps and customer integration
 | MapPublish | F-15a: a publish request: the parked file and rows, the site's version when requested, acknowledgements, state, failure reason | Map |
 | MapHandover | F-15a: a version given to a robot (export or accepted review) with its node-id window; the latest is the robot's base; append-only | Map + Robot |
 | RobotReview | F-15a: a robot's changed graph file, its base version and source, state (proposed, accepted, dismissed, superseded, expired); bytes cleared when resolved | Map + Robot |
+| MapPoi | F-15b: a POI's placement in a published version (`map_pois`): stable POI id, route node (one POI per node), site, name, sensor platform type and major, aim steps; append-only | MapVersion |
+| PoiLink | F-15b: a verified capture's link to a POI (`poi_links`): POI and version, or none; method (POI id, node in the version given, node in the version current then); reason when unmatched; written once by a worker sweep | Capture |
 | IntegrationCredential | type (API key or OAuth client), name, prefix, secret hash, scopes, sites, robots, data types, expiry, IP allowlist, status, created by, last used | Tenant |
 | ExportProfile | destination type, bucket or container, prefix, credential reference (encrypted), scope, trigger, format, privacy options | Tenant |
 | ExportDelivery | run or batch, files, bytes, attempts, status, delivered at | ExportProfile |

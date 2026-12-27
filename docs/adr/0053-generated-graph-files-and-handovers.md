@@ -66,3 +66,7 @@ ADR-0047 makes the platform the master of maps and route graphs, but in F-13 it 
 
 - Architecture Design Document, "Map editor"
 - [F-15a design](../designs/F-15a-map-editor.md), Technical Plan §7–§10, §16
+
+## Note from F-15b (2026-12-27)
+
+POIs are not written into the generated graph file (F15b-D9). A publish that changes only POIs makes a new version whose file differs from the previous one only in its stamp (`humanagi.version_id`); a robot given the previous version runs the same graph. F-15b doesn't mark that ([F-15b design](../designs/F-15b-points-of-interest.md), Technical Plan §6; ADR-0057).

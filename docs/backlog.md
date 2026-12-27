@@ -312,13 +312,14 @@ Depends on: F-05, F-08, F-13, F-14a. Inputs: 5, 9.
 - Live map and robot dashboard (F-14a) gain the zone, dock and note layers with their table twin.
 - The sample data's defects are validation test cases: graph islands and duplicate names.
 
-### F-15b Points of interest — Full — building
-Implements: Map editor (POIs and their aims); UC-15 (part). Design: [`docs/designs/F-15b-points-of-interest.md`](designs/F-15b-points-of-interest.md) (approved 2026-12-27; it corrects UC-32 to UC-15, adds F-20a, and moves the POI panel, skips, the missing-node check and `compileMeasure` to F-18; the entry is rewritten as built in P4).
+### F-15b Points of interest — Full — done
+Implements: Map editor (POIs and their aims); UC-15 (part). Design: [`docs/designs/F-15b-points-of-interest.md`](designs/F-15b-points-of-interest.md) (approved 2026-12-27; it corrects UC-32 to UC-15, adds F-20a, and moves the POI panel, skips, the missing-node check and `compileMeasure` to F-18). Done 2026-12-27. ADR-0057.
 Depends on: F-11, F-12, F-15a, F-20a. Inputs: 5, 9.
-- POI placement with the inspection pose and a field-of-view preview; named route nodes become POI candidates, which a person confirms; a mission that targets nodes missing from the current graph is a validation case.
-- From F-11 (deferred here): decide where the sensor aim lives (POI or inspection task), with its own ADR; decide the robot-model body-pitch limits; decide the aim check (confirmed limits block, unconfirmed limits warn). Evidence: legacy missions set pan and tilt per measurement and often reset them; `body_tilt` pitches the A2-W up to 34.4° nose-down, unconfirmed for every A2-W; the pan-tilt limits are on the sensor platform type (`humanagi.a2w-inspection-kit`).
-- From F-12: `captures.poi_ref` is the robot's text; add a nullable resolved POI key and a reconciliation step.
-- Live map gains the POI layer; replaces F-10's empty state for the robot dashboard's points of interest panel.
+- A POI is one asset at one route node, with a stable `poi_id` and per-version placements (at most one per node); its aim is an ordered list of steps (body pitch, gimbal pan and tilt, capture slots) relative to the node's heading (ADR-0057).
+- Confirmed limits block, unconfirmed limits warn; rays labelled "Field of view unknown".
+- POIs in the F-15a workflow: validation, publish, compare, rollback, robot-review conflicts, the re-map gate's count; candidates from named nodes.
+- The live map's POI layer with its table twin.
+- Verified captures linked to POIs by a fixed `poi_ref` grammar, once, by a worker sweep; the robot page's capture cards show the POI or the reason.
 
 ### F-15c Map bundles, sync and closures — Full — todo
 Implements: Map editor (sync to robots, temporary closures, scheduled zones); NFR-21; D-23; ADR-0027.
@@ -344,6 +345,7 @@ Depends on: F-15a, F-15b, F-16. Inputs: 9.
 - Route validation; publish route version; dispatch now or schedule.
 - A person reviews both themes against `docs/screens/04-*` and records the review in the PR.
 - Live map (F-14a) gains the route layer.
+- From F-15b: inspection tasks on POIs (sensor action, parameters, analysis location); the approach-heading rule, since a POI's aim is relative to its node's heading (ADR-0057).
 
 ### F-18 Mission dispatch and execution — Full — todo
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24.
@@ -363,6 +365,11 @@ Depends on: F-08, F-12, F-15b, F-15c, F-17. Inputs: 1.
 - From F-12: create the `mission_runs` row on dispatch (`origin = 'dispatch'`) before the robot's first manifest, which attaches to it; mission status is a new column, separate from `data_status`; add "close a run" (→ `abandoned`); raise F-12's 1,000-file-entry run limit or support a mission spanning several runs (RD10).
 
   The sample missions are the reference (`docs/inputs/maps/SOURCE.md`). Runs pin the graph version, because a sample mission targets nodes later removed from its graph.
+- From F-15b (design Non-Goals; ADR-0057):
+  - the robot dashboard's points of interest panel, replacing F-10's empty state;
+  - linking skips to POIs;
+  - `compileMeasure`: each aim step to legacy `measure` entries, with the conversion from the stored frame to the robot's pan, tilt and body-pitch signs (open questions for the edge team);
+  - the check that a mission targets no node missing from its pinned version.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
@@ -397,7 +404,7 @@ Depends on: F-04, F-20. Inputs: none.
 
 ### F-22 Thresholds and alarms — Full — todo
 Implements: Thresholds; Alarm lifecycle; UC-10, UC-16; D-10, D-16.
-Depends on: F-20. Inputs: 8.
+Depends on: F-15b, F-17, F-20 (F-15b and F-17 added by F-15b: thresholds attach to POIs' inspection tasks; decide whether an aim change starts a new baseline, ADR-0057). Inputs: 8.
 - Warning/alarm levels with hysteresis, rate of change, baseline deviation.
 - Lifecycle Raised → Acknowledged → Assigned → Resolved → Closed; in-app and email notifications with escalation. Emails are `exporter` jobs sent through the configured SMTP relay (ADR-0028).
 - Fleet overview (F-10) shows the open alarms panel from real alarms; replaces F-10's empty states for the open alarms tile and panel.
@@ -521,6 +528,7 @@ Depends on: F-08, F-10, F-29, F-33, F-34, F-41 (F-34 added by F-12: no robot is 
 - Enrollment of each robot with F-33's client, into the shim's certificate folder (`cert.pem`, `key.pem`, `root.pem`).
 - The cutover runbook: the two `agent.env` lines, the data on the robot at cutover (the journal, queued captures, run lineage) and the rollback.
 - The first real connection; the tag `robot-proto-v1-frozen` and its GitHub tag ruleset, if not yet set (ADR-0041).
+- From F-15b: the shim writes captures' `poi_ref` in the grammar of `packages/shared/src/manifest/` (`poi:<uuid>`, `node:[<graph id>:]<n>`, or a node name), so captures link to POIs.
 - Out of scope: retiring the shim's translation layer, which happens on each robot when the robot software rework (F-32, F-33) reaches it.
 
 ### F-34 Upload queue — Full — todo
@@ -530,6 +538,7 @@ Depends on: F-12, F-33. Inputs: 6.
 - Uploads small items first; resumes from the last acknowledged chunk; deletes local data only after the platform's "verified" acknowledgement (rule 9).
 - Reports the upload backlog ("2.4 GB queued") in its state.
 - From F-12 (design §4.6, §15): manifests first and append-only, named by their SHA-256; follow the reject-reason table; report the robot-side queue in `StateSnapshot` (files and bytes); keep local copies for a configurable time after VERIFIED (default 72 h, RD4); put each sensor unit's serial in its file entries' `metadata` (RD2); decide what a robot does when a run reaches 1,000 file entries (RD10); optional delta manifests chained by `base_sha256`.
+- From F-15b: `poi_ref` follows the grammar in `packages/shared/src/manifest/` (`poi:<uuid>` for platform missions, `node:[<graph id>:]<n>` otherwise).
 - From F-11 (via F-12): legacy `sensor_type` resolved through `packages/sensor-schema/legacy-bindings.json`; the thermal sidecar's actual range and temperature fields as capture metadata; the sidecar serial checked against the kit.
 
 ### F-35 Robot adapter (Unitree SDK2) — Full — todo

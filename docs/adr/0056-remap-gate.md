@@ -51,3 +51,7 @@ ADR-0047 makes a new point cloud a new Map that replaces the old one; carry-over
 ## References
 
 - [F-15a design](../designs/F-15a-map-editor.md), Technical Plan §12
+
+## Note from F-15b (2026-12-27)
+
+The gate counts the current version's POIs with its zones, docks and notes: `remapConfirmed.pois` carries the confirmed count, and a request without it while POIs exist is unconfirmed (`remap_unconfirmed`). POIs stay on the replaced Map; re-attaching them after a re-map is a later item (F15b-R4; [F-15b design](../designs/F-15b-points-of-interest.md), Technical Plan §6).
