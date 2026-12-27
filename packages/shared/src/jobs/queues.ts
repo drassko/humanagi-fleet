@@ -6,12 +6,13 @@
  * Test queues are registered by the worker only when WORKER_TEST_HOOKS=1.
  */
 // map.import and map.grid: F-13 (design §7). map.publish and map.backfill_keys:
-// F-15a (plan item 25b).
+// F-15a (plan item 25b). routes.tables: F-16 (plan item 16).
 export const QUEUE_NAMES = [
   "map.backfill_keys",
   "map.grid",
   "map.import",
   "map.publish",
+  "routes.tables",
   "test.echo",
   "test.fail",
   "test.slow",

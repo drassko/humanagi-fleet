@@ -23,7 +23,8 @@
     "./maps/map-rule": "./src/maps/map-rule.ts",
     "./history": "./src/history/index.ts",
     "./history/fixtures": "./src/history/fixtures/synthetic/walk.ts",
-    "./jobs": "./src/jobs/queues.ts"
+    "./jobs": "./src/jobs/queues.ts",
+    "./routes": "./src/routes/index.ts"
   },
   "files": [
     "src",
@@ -33,7 +34,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "gen:queues": "UPDATE_GENERATED=1 vitest run src/jobs/queues.test.ts",
-    "gen:validators": "UPDATE_GENERATED=1 vitest run src/maps/editor/validators.test.ts"
+    "gen:validators": "UPDATE_GENERATED=1 vitest run src/maps/editor/validators.test.ts",
+    "gen:routes": "UPDATE_GENERATED=1 vitest run src/routes/schema.test.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",

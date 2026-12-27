@@ -87,6 +87,8 @@ const KEY: Record<string, string> = {
   // F-15b: keyed by POI and capture.
   map_pois: "poi_id",
   poi_links: "capture_id",
+  // F-16: one row per version.
+  route_travel_tables: "version_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -136,6 +138,8 @@ const MAP_TABLES = [
   // F-15b: append-only placements, insert-only links.
   "map_pois",
   "poi_links",
+  // F-16: travel tables, written only through app.route_tables_put.
+  "route_travel_tables",
 ];
 
 /**
@@ -201,6 +205,8 @@ const NO_UPDATE = new Set([
   // F-15b: append-only placements (written by the worker), insert-only links (the sweep).
   "map_pois",
   "poi_links",
+  // F-16: written only through app.route_tables_put (the worker).
+  "route_travel_tables",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

@@ -1,0 +1,125 @@
+{
+  "$id": "humanagi.route-leg.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "nodes",
+    "anchors",
+    "hops",
+    "lengthM",
+    "timeS",
+    "anchorCount",
+    "warnings",
+    "caveats"
+  ],
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "anchors": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "hops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b",
+          "lengthM",
+          "speedMps",
+          "speedSource",
+          "blind",
+          "timeS"
+        ],
+        "properties": {
+          "a": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "b": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lengthM": {
+            "type": "number"
+          },
+          "speedMps": {
+            "type": "number"
+          },
+          "speedSource": {
+            "enum": [
+              "edge_setting",
+              "assumed"
+            ]
+          },
+          "blind": {
+            "type": "boolean"
+          },
+          "timeS": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "lengthM": {
+      "type": "number"
+    },
+    "timeS": {
+      "type": "number"
+    },
+    "anchorCount": {
+      "type": "integer"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "objects",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "blind_edges",
+              "one_way_guidance",
+              "order_pair_released"
+            ]
+          },
+          "objects": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reason": {
+      "const": "unreachable"
+    },
+    "caveats": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "travel_time_only",
+          "energy_profile_unconfirmed",
+          "capture_duration_unknown",
+          "navigate_turns_not_estimated"
+        ]
+      }
+    }
+  }
+}

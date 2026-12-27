@@ -7,6 +7,7 @@ dependencies = [
     "humanagi-db",
     "minio==7.2.20",
     "numpy==2.5.5",
+    "ortools==9.15.6755",
     "pillow==13.0.0",
     "scipy==1.18.1",
     "urllib3==2.8.1",
@@ -16,7 +17,12 @@ dependencies = [
 humanagi-db = { path = "../../packages/db/python", editable = true }
 
 [dependency-groups]
-dev = ["mypy==2.4.1", "pytest==9.2.0", "ruff==0.17.7"]
+dev = [
+    "jsonschema==4.25.1",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+]
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
@@ -41,5 +47,5 @@ testpaths = ["tests"]
 
 # scipy ships no type information (F-13 plan P4).
 [[tool.mypy.overrides]]
-module = ["scipy.*"]
+module = ["scipy.*", "ortools.*"]
 ignore_missing_imports = true

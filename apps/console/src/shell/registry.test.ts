@@ -134,6 +134,8 @@ describe("consoleCan", () => {
         "robots.command",
         // F-13: maps at their sites.
         "maps.manage",
+        // F-16: route plans at their sites.
+        "routes.plan",
       ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],
@@ -142,8 +144,8 @@ describe("consoleCan", () => {
         "site-manager-all": [siteLevel, []],
         "two-grants": [siteLevel, []],
         // F-09: every tenant role views its sites.
-        // F-08: operators also command robots.
-        operator: [["fleet.view", "robots.command"], []],
+        // F-08: operators also command robots; F-16: and plan routes.
+        operator: [["fleet.view", "robots.command", "routes.plan"], []],
         analyst: [["fleet.view"], []],
         viewer: [["fleet.view"], []],
       };

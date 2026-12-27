@@ -478,6 +478,12 @@ export const rowBuilders: Record<
           VALUES ($1, gen_random_uuid(), $2, 'none', 'no_poi_ref')`,
     params: [tenantId, tenantOf(seed, tenantId).siteIds[1]],
   }),
+  // F-16: a version's travel tables (no role but the definer writes them).
+  route_travel_tables: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.route_travel_tables (tenant_id, version_id, engine_version, status, node_count)
+          VALUES ($1, gen_random_uuid(), 1, 'too_large', 2)`,
+    params: [tenantId],
+  }),
   map_publishes: (seed, tenantId) => ({
     sql: `INSERT INTO app.map_publishes (id, tenant_id, site_id, map_id, draft_fencing, base_version_id,
             site_version_id, version_id, window_start, graph_sha256, graph_canonical_sha256, requested_seq,
@@ -629,6 +635,12 @@ export async function seedMaps(superuser: pg.Client, seed: Seeded): Promise<void
         `INSERT INTO app.map_pois (tenant_id, version_id, poi_id, site_id, node_id, name)
          VALUES ($1, $2, gen_random_uuid(), $3, 1, 'Seed POI')`,
         [t.tenantId, versionId, site],
+      );
+      // F-16: the version's travel tables, as a too_large row (no blob needed).
+      await superuser.query(
+        `INSERT INTO app.route_travel_tables (tenant_id, version_id, engine_version, status, node_count)
+         VALUES ($1, $2, 1, 'too_large', 2)`,
+        [t.tenantId, versionId],
       );
       await superuser.query(
         `INSERT INTO app.map_handovers (tenant_id, site_id, map_id, version_id, robot_id, kind, window_start,

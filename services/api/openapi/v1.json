@@ -12739,6 +12739,253 @@
         }
       }
     },
+    "/v1/sites/{siteId}/map-versions/{number}/route-leg": {
+      "get": {
+        "summary": "One leg between two nodes of a map version, from its travel tables (F-16)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "from",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "to",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16
+            },
+            "in": "query",
+            "name": "robotModel",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "nodes",
+                    "anchors",
+                    "hops",
+                    "lengthM",
+                    "timeS",
+                    "anchorCount",
+                    "warnings",
+                    "caveats"
+                  ],
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "anchors": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "hops": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "a",
+                          "b",
+                          "lengthM",
+                          "speedMps",
+                          "speedSource",
+                          "blind",
+                          "timeS"
+                        ],
+                        "properties": {
+                          "a": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "b": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "lengthM": {
+                            "type": "number"
+                          },
+                          "speedMps": {
+                            "type": "number"
+                          },
+                          "speedSource": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "edge_setting"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "assumed"
+                                ]
+                              }
+                            ]
+                          },
+                          "blind": {
+                            "type": "boolean"
+                          },
+                          "timeS": {
+                            "type": "number"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "lengthM": {
+                      "type": "number"
+                    },
+                    "timeS": {
+                      "type": "number"
+                    },
+                    "anchorCount": {
+                      "type": "integer"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "objects",
+                          "message"
+                        ],
+                        "properties": {
+                          "code": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "blind_edges"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "one_way_guidance"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "order_pair_released"
+                                ]
+                              }
+                            ]
+                          },
+                          "objects": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "unreachable"
+                      ]
+                    },
+                    "caveats": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "travel_time_only"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "energy_profile_unconfirmed"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "capture_duration_unknown"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "navigate_turns_not_estimated"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sites/{siteId}/live-map/positions": {
       "get": {
         "summary": "Robots' newest positions and last-hour paths on a site's Map (F-14a)",

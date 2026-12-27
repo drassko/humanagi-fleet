@@ -52,6 +52,9 @@ export const CAPABILITIES = [
   // F-13: import maps, export point clouds and make a map version current
   // (CLAUDE.md §6: maps are tenant admins' and site managers'), at the site.
   "maps.manage",
+  // F-16: request route plans and leg lookups (CLAUDE.md §6: operators and site
+  // managers plan), at the site.
+  "routes.plan",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -81,12 +84,13 @@ const SITE_LEVEL = [
   "robots.manage",
   "robots.command",
   "maps.manage",
+  "routes.plan",
 ] as const;
 
-/** Operators: view, and command robots at their sites (F-08). */
+/** Operators: view, command robots (F-08) and plan routes (F-16) at their sites. */
 const OPERATOR: RoleCapabilities = Object.freeze({
   tenantLevel: Object.freeze([]),
-  siteLevel: Object.freeze(["fleet.view", "robots.command"] as const),
+  siteLevel: Object.freeze(["fleet.view", "robots.command", "routes.plan"] as const),
 });
 
 /** Analysts and viewers: view only, so far (F-09). */

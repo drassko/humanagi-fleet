@@ -1,0 +1,338 @@
+/**
+ * The route planning contract, v1 (F-16 TP §6 field table; plan item 9): the
+ * request, the result, the leg lookup and the plan row, as JSON Schema
+ * objects. This module is the source: `schema.test.ts` writes the JSON files
+ * and `validators.gen.ts` from it (gen:routes), and `api`'s route schemas
+ * import it. Every object rejects extra properties; later fields are additive.
+ */
+
+const uuid = {
+  type: "string",
+  pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+} as const;
+const nodeId = { type: "integer", minimum: 0 } as const;
+const num = { type: "number" } as const;
+
+/** Request errors `api` answers as problem types (TP §8 endpoint table). */
+export const ROUTE_PROBLEM_TYPES = [
+  "route-tables-pending",
+  "graph-too-large",
+  "route-tables-failed",
+  "unknown-node",
+  "unknown-robot-model",
+  "poi-not-in-version",
+  "duplicate-stop",
+  "pair-not-in-stops",
+  "order-has-cycle",
+  "too-many-pending-plans",
+  "planning-busy",
+] as const;
+
+/** Reason codes in results and rows (TP §6). */
+export const DROP_REASONS = [
+  "unreachable_from_start",
+  "no_way_to_end",
+  "unreachable_in_order",
+  "node_not_in_version",
+] as const;
+export const INFEASIBLE_REASONS = ["no_home", "no_reachable_stops", "graph_too_large"] as const;
+export const FAILED_REASONS = [
+  "superseded",
+  "bad_input",
+  "tables_failed",
+  "engine_error",
+  "timeout",
+  "internal_error",
+  "busy",
+  "worker_lost",
+  "job_missing",
+] as const;
+export const BAD_INPUT_CODES = ["version_changed", "poi_moved"] as const;
+export const WARNING_CODES = ["blind_edges", "one_way_guidance", "order_pair_released"] as const;
+export const CAVEATS = [
+  "travel_time_only",
+  "energy_profile_unconfirmed",
+  "capture_duration_unknown",
+  "navigate_turns_not_estimated",
+] as const;
+
+const warning = {
+  type: "object",
+  additionalProperties: false,
+  required: ["code", "objects", "message"],
+  properties: {
+    code: { enum: [...WARNING_CODES] },
+    objects: { type: "object" },
+    message: { type: "string" },
+  },
+} as const;
+
+const hop = {
+  type: "object",
+  additionalProperties: false,
+  required: ["a", "b", "lengthM", "speedMps", "speedSource", "blind", "timeS"],
+  properties: {
+    a: nodeId,
+    b: nodeId,
+    lengthM: num,
+    speedMps: num,
+    speedSource: { enum: ["edge_setting", "assumed"] },
+    blind: { type: "boolean" },
+    timeS: num,
+  },
+} as const;
+
+const caveats = { type: "array", items: { enum: [...CAVEATS] } } as const;
+
+export const routePlanRequestSchema = {
+  $id: "humanagi.route-plan-request.v1",
+  type: "object",
+  additionalProperties: false,
+  required: ["mapVersion", "robotModel", "stops", "order"],
+  properties: {
+    mapVersion: { type: "integer", minimum: 1 },
+    robotModel: { type: "string", minLength: 1, maxLength: 16 },
+    stops: {
+      type: "array",
+      minItems: 1,
+      maxItems: 200,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["poiId"],
+        properties: { poiId: uuid },
+      },
+    },
+    start: {
+      type: "object",
+      additionalProperties: false,
+      required: ["nodeId"],
+      properties: { nodeId },
+    },
+    end: {
+      type: "object",
+      additionalProperties: false,
+      required: ["nodeId"],
+      properties: { nodeId },
+    },
+    order: {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind"],
+      properties: {
+        kind: { enum: ["free", "fixed", "partial"] },
+        pairs: {
+          type: "array",
+          maxItems: 400,
+          items: { type: "array", minItems: 2, maxItems: 2, items: uuid },
+        },
+      },
+    },
+    planningSpace: { const: "graph" },
+  },
+} as const;
+
+export const routePlanResultSchema = {
+  $id: "humanagi.route-plan-result.v1",
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "outcome",
+    "planningSpace",
+    "version",
+    "robotModel",
+    "engine",
+    "stops",
+    "legs",
+    "totals",
+    "dropped",
+    "warnings",
+  ],
+  properties: {
+    outcome: { enum: ["ok", "ok_with_warnings", "infeasible"] },
+    planningSpace: { const: "graph" },
+    version: {
+      type: "object",
+      additionalProperties: false,
+      required: ["number", "id"],
+      properties: { number: { type: "integer" }, id: { type: "string" } },
+    },
+    robotModel: { type: "string" },
+    engine: {
+      type: "object",
+      additionalProperties: false,
+      required: ["version", "solver", "limitFired", "solveMs", "params"],
+      properties: {
+        version: { type: "integer" },
+        solver: { enum: ["exact", "ortools", "fixed", "none"] },
+        limitFired: { enum: ["solutions", "time", null] },
+        solveMs: { type: "integer" },
+        params: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "hopOverheadS",
+            "navigateOverheadS",
+            "blindFactor",
+            "solutionLimit",
+            "timeLimitS",
+          ],
+          properties: {
+            hopOverheadS: num,
+            navigateOverheadS: num,
+            blindFactor: num,
+            solutionLimit: { type: "integer" },
+            timeLimitS: { type: ["number", "null"] },
+          },
+        },
+      },
+    },
+    stops: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["kind", "poiId", "nodeId", "arrivalS"],
+        properties: {
+          kind: { enum: ["start", "poi", "end"] },
+          poiId: { type: ["string", "null"] },
+          nodeId,
+          arrivalS: num,
+        },
+      },
+    },
+    legs: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "from",
+          "to",
+          "nodes",
+          "anchors",
+          "hops",
+          "lengthM",
+          "timeS",
+          "anchorCount",
+          "warnings",
+        ],
+        properties: {
+          from: { type: "integer" },
+          to: { type: "integer" },
+          nodes: { type: "array", items: nodeId },
+          anchors: { type: "array", items: nodeId },
+          hops: { type: "array", items: hop },
+          lengthM: num,
+          timeS: num,
+          anchorCount: { type: "integer" },
+          warnings: { type: "array", items: warning },
+        },
+      },
+    },
+    totals: {
+      type: "object",
+      additionalProperties: false,
+      required: ["lengthM", "travelTimeS", "anchorCount", "energy", "dwellS", "caveats"],
+      properties: {
+        lengthM: num,
+        travelTimeS: num,
+        anchorCount: { type: "integer" },
+        energy: { type: "null" },
+        dwellS: { type: "null" },
+        caveats,
+      },
+    },
+    dropped: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["poiId", "nodeId", "reason", "detail", "message"],
+        properties: {
+          poiId: { type: ["string", "null"] },
+          nodeId,
+          reason: { enum: [...DROP_REASONS] },
+          detail: { type: "object" },
+          message: { type: "string" },
+        },
+      },
+    },
+    warnings: { type: "array", items: warning },
+  },
+} as const;
+
+export const routeLegSchema = {
+  $id: "humanagi.route-leg.v1",
+  type: "object",
+  additionalProperties: false,
+  required: ["nodes", "anchors", "hops", "lengthM", "timeS", "anchorCount", "warnings", "caveats"],
+  properties: {
+    nodes: { type: "array", items: nodeId },
+    anchors: { type: "array", items: nodeId },
+    hops: { type: "array", items: hop },
+    lengthM: num,
+    timeS: num,
+    anchorCount: { type: "integer" },
+    warnings: { type: "array", items: warning },
+    reason: { const: "unreachable" },
+    caveats,
+  },
+} as const;
+
+export const routePlanRowSchema = {
+  $id: "humanagi.route-plan-row.v1",
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "id",
+    "siteId",
+    "mapId",
+    "versionId",
+    "robotModel",
+    "state",
+    "reason",
+    "detail",
+    "request",
+    "result",
+    "requestedBy",
+    "requestedAt",
+    "finishedAt",
+  ],
+  properties: {
+    id: uuid,
+    siteId: uuid,
+    mapId: uuid,
+    versionId: uuid,
+    robotModel: { type: "string" },
+    state: { enum: ["pending", "ok", "ok_with_warnings", "infeasible", "failed"] },
+    reason: { type: ["string", "null"] },
+    detail: {
+      oneOf: [
+        { type: "null" },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["code"],
+          properties: { code: { enum: [...BAD_INPUT_CODES] } },
+        },
+      ],
+    },
+    request: { type: "object" },
+    result: { type: ["object", "null"] },
+    requestedBy: {
+      type: "object",
+      additionalProperties: false,
+      required: ["personId", "name"],
+      properties: { personId: uuid, name: { type: ["string", "null"] } },
+    },
+    requestedAt: { type: "string" },
+    finishedAt: { type: ["string", "null"] },
+  },
+} as const;
+
+export const ROUTE_SCHEMAS = {
+  "route-plan-request": routePlanRequestSchema,
+  "route-plan-result": routePlanResultSchema,
+  "route-leg": routeLegSchema,
+} as const;

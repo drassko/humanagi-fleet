@@ -1,0 +1,375 @@
+{
+  "$id": "humanagi.route-plan-result.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "outcome",
+    "planningSpace",
+    "version",
+    "robotModel",
+    "engine",
+    "stops",
+    "legs",
+    "totals",
+    "dropped",
+    "warnings"
+  ],
+  "properties": {
+    "outcome": {
+      "enum": [
+        "ok",
+        "ok_with_warnings",
+        "infeasible"
+      ]
+    },
+    "planningSpace": {
+      "const": "graph"
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "id"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "robotModel": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "solver",
+        "limitFired",
+        "solveMs",
+        "params"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer"
+        },
+        "solver": {
+          "enum": [
+            "exact",
+            "ortools",
+            "fixed",
+            "none"
+          ]
+        },
+        "limitFired": {
+          "enum": [
+            "solutions",
+            "time",
+            null
+          ]
+        },
+        "solveMs": {
+          "type": "integer"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hopOverheadS",
+            "navigateOverheadS",
+            "blindFactor",
+            "solutionLimit",
+            "timeLimitS"
+          ],
+          "properties": {
+            "hopOverheadS": {
+              "type": "number"
+            },
+            "navigateOverheadS": {
+              "type": "number"
+            },
+            "blindFactor": {
+              "type": "number"
+            },
+            "solutionLimit": {
+              "type": "integer"
+            },
+            "timeLimitS": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "stops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "poiId",
+          "nodeId",
+          "arrivalS"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "start",
+              "poi",
+              "end"
+            ]
+          },
+          "poiId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nodeId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "arrivalS": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "legs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "nodes",
+          "anchors",
+          "hops",
+          "lengthM",
+          "timeS",
+          "anchorCount",
+          "warnings"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "a",
+                "b",
+                "lengthM",
+                "speedMps",
+                "speedSource",
+                "blind",
+                "timeS"
+              ],
+              "properties": {
+                "a": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "b": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "lengthM": {
+                  "type": "number"
+                },
+                "speedMps": {
+                  "type": "number"
+                },
+                "speedSource": {
+                  "enum": [
+                    "edge_setting",
+                    "assumed"
+                  ]
+                },
+                "blind": {
+                  "type": "boolean"
+                },
+                "timeS": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "lengthM": {
+            "type": "number"
+          },
+          "timeS": {
+            "type": "number"
+          },
+          "anchorCount": {
+            "type": "integer"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "objects",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "enum": [
+                    "blind_edges",
+                    "one_way_guidance",
+                    "order_pair_released"
+                  ]
+                },
+                "objects": {
+                  "type": "object"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lengthM",
+        "travelTimeS",
+        "anchorCount",
+        "energy",
+        "dwellS",
+        "caveats"
+      ],
+      "properties": {
+        "lengthM": {
+          "type": "number"
+        },
+        "travelTimeS": {
+          "type": "number"
+        },
+        "anchorCount": {
+          "type": "integer"
+        },
+        "energy": {
+          "type": "null"
+        },
+        "dwellS": {
+          "type": "null"
+        },
+        "caveats": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "travel_time_only",
+              "energy_profile_unconfirmed",
+              "capture_duration_unknown",
+              "navigate_turns_not_estimated"
+            ]
+          }
+        }
+      }
+    },
+    "dropped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "poiId",
+          "nodeId",
+          "reason",
+          "detail",
+          "message"
+        ],
+        "properties": {
+          "poiId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nodeId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "enum": [
+              "unreachable_from_start",
+              "no_way_to_end",
+              "unreachable_in_order",
+              "node_not_in_version"
+            ]
+          },
+          "detail": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "objects",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "blind_edges",
+              "one_way_guidance",
+              "order_pair_released"
+            ]
+          },
+          "objects": {
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

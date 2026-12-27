@@ -858,6 +858,12 @@ describe("the permission matrix (§14)", () => {
       siteManager: 404,
       viewer: 404,
     },
+    // F-16: a leg lookup (routes.plan; no version at the matrix site: 404 where permitted).
+    "GET /v1/sites/:siteId/map-versions/:number/route-leg": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
     "GET /v1/sites/:siteId/sensor-platform-types": {
       ...signedIn(403),
       tenantAdmin: 200,
@@ -1113,7 +1119,9 @@ describe("the permission matrix (§14)", () => {
           ? `?from=${new Date(Date.now() - 3_600_000).toISOString()}&to=${new Date().toISOString()}&robots=${matrixRobot.robotId}`
           : url.endsWith("/history/at")
             ? `?t=${new Date().toISOString()}&robots=${matrixRobot.robotId}`
-            : "");
+            : url.endsWith("/route-leg")
+              ? "?from=0&to=1"
+              : "");
     cookies.otherSiteManager.cookie = await sessionCookie(
       deps(),
       await member({ ...t, siteId: otherSite }, "site_manager"),

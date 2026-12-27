@@ -294,6 +294,31 @@ export const PROBLEM_TYPES = {
     title: "Not the site's current map",
     status: 409,
   },
+  "route-tables-pending": {
+    type: "urn:humanagi:problem:route-tables-pending",
+    title: "Travel tables are being built",
+    status: 409,
+  },
+  "graph-too-large": {
+    type: "urn:humanagi:problem:graph-too-large",
+    title: "The route graph is too large to plan on",
+    status: 422,
+  },
+  "route-tables-failed": {
+    type: "urn:humanagi:problem:route-tables-failed",
+    title: "Travel tables could not be built",
+    status: 422,
+  },
+  "unknown-node": {
+    type: "urn:humanagi:problem:unknown-node",
+    title: "Node not in this map version",
+    status: 422,
+  },
+  "unknown-robot-model": {
+    type: "urn:humanagi:problem:unknown-robot-model",
+    title: "Unknown robot model",
+    status: 422,
+  },
   "findings-block": {
     type: "urn:humanagi:problem:findings-block",
     title: "Findings block publishing",

@@ -26,6 +26,7 @@ const SITE_CAPS = [
   "maps.manage",
   "robots.command",
   "robots.manage",
+  "routes.plan",
   "sites.edit",
   "sites.manage",
   "users.grant_basic",
@@ -44,6 +45,7 @@ describe("role-to-capability map", () => {
     "robots.manage",
     "robots.command",
     "maps.manage",
+    "routes.plan",
   ];
 
   it("gives the tenant admin every tenant-level action and the site-level ones", () => {
@@ -67,10 +69,10 @@ describe("role-to-capability map", () => {
     expect(ROLE_CAPABILITIES.site_manager).toEqual({ tenantLevel: [], siteLevel: SITE_LEVEL });
   });
 
-  it("gives operators fleet.view and robots.command (F-08)", () => {
+  it("gives operators fleet.view, robots.command (F-08) and routes.plan (F-16)", () => {
     expect(ROLE_CAPABILITIES.operator).toEqual({
       tenantLevel: [],
-      siteLevel: ["fleet.view", "robots.command"],
+      siteLevel: ["fleet.view", "robots.command", "routes.plan"],
     });
   });
 
@@ -150,12 +152,15 @@ describe("grant checks", () => {
     expect(canAtSite(admin, "sites.manage", OTHER_SITE)).toBe(true);
   });
 
-  it("gives operators only robots.command beyond fleet.view, at their sites (F-08)", () => {
+  it("gives operators only robots.command and routes.plan beyond fleet.view, at their sites", () => {
     const grants: Grant[] = [{ role: "operator", siteId: SITE_A }];
     expect(canAtSite(grants, "robots.command", SITE_A)).toBe(true);
     expect(canAtSite(grants, "robots.command", SITE_B)).toBe(false);
     expect(canTenantWide(grants, "robots.command")).toBe(false);
-    for (const c of CAPABILITIES.filter((n) => n !== "fleet.view" && n !== "robots.command")) {
+    expect(canAtSite(grants, "routes.plan", SITE_A)).toBe(true);
+    expect(canAtSite(grants, "routes.plan", SITE_B)).toBe(false);
+    const operatorCaps = ["fleet.view", "robots.command", "routes.plan"];
+    for (const c of CAPABILITIES.filter((n) => !operatorCaps.includes(n))) {
       expect(canAnywhere(grants, c)).toBe(false);
     }
   });

@@ -7,9 +7,12 @@ unchanged. Run by hand on the machine that holds the samples; never in CI:
 
     uv run --with numpy python tools/maps/reduce_sample_map.py \
         --source sample_maps --site <file stem> --label site-a \
-        --out packages/shared/fixtures/maps/site-a [--header-variant <dir>]
+        --out packages/shared/fixtures/maps/site-a [--header-variant <dir>] \
+        [--mission sample_maps/missions/<file>.json]
 
-The source folder holds ``pcd_maps/<stem>.pcd`` and ``poses/<stem>.json``. The
+The source folder holds ``pcd_maps/<stem>.pcd`` and ``poses/<stem>.json``. With
+``--mission`` (F-16 plan item 18) it also writes ``stops.json``: the mission's
+``navigate`` targets as node ids in mission order; no asset or site name is written. The
 fixtures are real data (CLAUDE.md §5.2); the owner agreed to commit reduced
 copies of sites A and C on 2026-12-21 (docs/inputs/maps/SOURCE.md). This script
 runs no probe or grid code: the worker's tests check the fixtures (plan P4).
@@ -100,6 +103,32 @@ def header_variant(graph: dict, label: str) -> dict:
     return out
 
 
+def navigate_targets(mission: dict) -> list[int]:
+    """The mission's navigate targets, as node ids in mission order (F-16 plan item 18)."""
+    out: list[int] = []
+
+    def find(value: object) -> int | None:
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                if key == "target_node_id":
+                    return int(inner)
+                found = find(inner)
+                if found is not None:
+                    return found
+        elif isinstance(value, list):
+            for inner in value:
+                found = find(inner)
+                if found is not None:
+                    return found
+        return None
+
+    for step in mission.get("mission_steps", []):
+        target = find(step)
+        if target is not None:
+            out.append(target)
+    return out
+
+
 def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=4) + "\n", encoding="utf-8")
 
@@ -112,6 +141,10 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--voxel", type=float, default=0.25)
     ap.add_argument("--header-variant", type=Path, help="also write a graph with a header here")
+    ap.add_argument("--mission", type=Path, help="also write stops.json from this mission file")
+    ap.add_argument(
+        "--stops-consent", default="2026-12-27", help="date of the owner's consent to the stop list"
+    )
     args = ap.parse_args()
 
     _, points = read_pcd(args.source / "pcd_maps" / f"{args.site}.pcd")
@@ -122,8 +155,17 @@ def main() -> None:
     graph = json.loads((args.source / "poses" / f"{args.site}.json").read_text(encoding="utf-8"))
     graph, renamed = anonymise(graph, args.label)
 
+    stops: list[int] | None = None
+    if args.mission:
+        stops = navigate_targets(json.loads(args.mission.read_text(encoding="utf-8")))
+
     args.out.mkdir(parents=True, exist_ok=True)
     write_pcd(args.out / "cloud.pcd", reduced)
+    if stops is not None:
+        write_json(
+            args.out / "stops.json",
+            {"source": f"{args.label}, legacy mission", "navigateTargets": stops},
+        )
     write_json(args.out / "graph.json", graph)
     nodes = graph["graph"]
     (args.out / "SOURCE.md").write_text(
@@ -135,8 +177,14 @@ def main() -> None:
         f"- Graph: {len(nodes)} nodes. {len(renamed)} node names replaced with `asset-NN`"
         " (in order of first appearance; a repeated name keeps one label); `home` kept;"
         f" the site name replaced with `{args.label}`.\n"
-        "- The mission file is left out: F-13 doesn't read missions.\n"
-        "- The probe and grid checks on this fixture run in the worker's tests (F-13 plan P4).\n",
+        + (
+            f"- Stop list: `stops.json` holds the legacy mission's `navigate` targets as node ids,\n"
+            f"  in mission order ({len(stops)} steps); no asset or site name. Committed with the\n"
+            f"  owner's consent ({args.stops_consent}) for F-16's golden tests.\n"
+            if stops is not None
+            else "- The mission file is left out: F-13 doesn't read missions.\n"
+        )
+        + "- The probe and grid checks on this fixture run in the worker's tests (F-13 plan P4).\n",
         encoding="utf-8",
     )
     if args.header_variant:

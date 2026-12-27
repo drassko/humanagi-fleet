@@ -46,6 +46,7 @@ import { captureRoutes } from "./routes/captures.js";
 import { mapEditorRoutes } from "./routes/map-editor.js";
 import { robotReviewRoutes } from "./routes/robot-reviews.js";
 import { poiRoutes } from "./routes/pois.js";
+import { routeLegRoutes, type RouteLegOptions } from "./routes/route-legs.js";
 import { mapRoutes } from "./routes/maps.js";
 import { historyRoutes } from "./routes/history.js";
 import { liveMapRoutes } from "./routes/live-map.js";
@@ -125,6 +126,8 @@ export interface ServerOptions {
   objectStore?: ObjectStoreConfig | undefined;
   /** Map imports (F-13 §6): the largest point cloud a signed upload accepts (default 64 MiB). */
   maps?: { maxPcdBytes?: number };
+  /** Leg lookups (F-16 §7): the decoded-tables cache (tests pass their own). */
+  routeLegs?: RouteLegOptions;
 }
 
 export interface Lifecycle {
@@ -152,6 +155,7 @@ export async function buildServer({
   robots = {},
   objectStore,
   maps = {},
+  routeLegs = {},
 }: ServerOptions): Promise<FastifyInstance> {
   const options = {
     // Exactly one trusted hop: Nginx, which overwrites X-Forwarded-For.
@@ -267,6 +271,8 @@ export async function buildServer({
   await app.register(mapEditorRoutes());
   await app.register(robotReviewRoutes());
   await app.register(poiRoutes());
+  // F-16: leg lookups from a version's travel tables.
+  await app.register(routeLegRoutes(routeLegs));
   // F-14a: the live map's positions read.
   await app.register(liveMapRoutes());
   await app.register(historyRoutes());

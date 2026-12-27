@@ -154,6 +154,10 @@ def test_stores_reads_back_and_commits_with_the_grid_warnings(grid_a: Grid) -> N
     assert not any(w["rule"] == "grid_node_unknown" for w in warnings)
     assert "map_publish_fail" not in db.names()
     assert db.txs[1].get("actions") is not None
+    # F-16: the new version's travel tables are enqueued in the same result transaction.
+    queue, data, options = dict(db.calls)["enqueue"]
+    assert queue == "routes.tables"
+    assert options["unique_key"] == f"route-tables:{data['versionId']}"
 
 
 def test_a_retry_of_an_ended_publish_only_completes_the_job(grid_a: Grid) -> None:
@@ -213,6 +217,11 @@ def test_a_commit_that_finds_the_site_changed_logs_its_reason(grid_a: Grid) -> N
     run(publish_row(grid_a), store_for(grid_a), number=None, log=log)
     [line] = [json.loads(x) for x in log.getvalue().splitlines() if "maps.publish.failed" in x]
     assert line["reason"] == "map_changed"
+
+
+def test_a_refused_commit_enqueues_no_tables(grid_a: Grid) -> None:
+    db = run(publish_row(grid_a), store_for(grid_a), number=None)
+    assert "enqueue" not in db.names()
 
 
 def test_without_a_ready_grid_there_are_no_grid_warnings(grid_a: Grid) -> None:

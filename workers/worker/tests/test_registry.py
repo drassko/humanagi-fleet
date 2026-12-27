@@ -46,12 +46,14 @@ def test_the_test_queues_register_only_with_the_flag() -> None:
         "map.grid",
         "map.import",
         "map.publish",
+        "routes.tables",
     ]
     assert build_registry(test_hooks=True).queues == [
         "map.backfill_keys",
         "map.grid",
         "map.import",
         "map.publish",
+        "routes.tables",
         "test.echo",
         "test.fail",
         "test.slow",

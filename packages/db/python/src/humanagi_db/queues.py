@@ -14,6 +14,7 @@ QueueName = Literal[
     "map.grid",
     "map.import",
     "map.publish",
+    "routes.tables",
     "test.echo",
     "test.fail",
     "test.slow",

@@ -149,7 +149,16 @@ def run(job: JobContext) -> None:
 
     def commit(q: TenantQuery) -> int | None:
         number = q.query(COMMIT, (pub.id, key, json.dumps(warnings)))[0]["number"]
-        return None if number is None else int(number)
+        if number is None:
+            return None
+        # F-16 (plan item 12): the new version's travel tables, built by their own job, so a
+        # table build can never fail a publish.
+        q.enqueue(
+            "routes.tables",
+            {"versionId": pub.version_id},
+            unique_key=f"route-tables:{pub.version_id}",
+        )
+        return int(number)
 
     number = job.result_tx(commit)
     if number is None:

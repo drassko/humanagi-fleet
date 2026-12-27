@@ -28,7 +28,7 @@ const INGEST_TABLES =
  * plan item 1): their policy also names humanagi_worker_rw.
  */
 const WORKER_TABLES =
-  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes', 'map_pois')";
+  "('jobs', 'site_maps', 'maps', 'map_bases', 'map_versions', 'route_nodes', 'route_edges', 'map_imports', 'map_grids', 'site_map_periods', 'map_version_extras', 'map_drafts', 'map_zones', 'map_notes', 'map_publishes', 'map_pois', 'route_travel_tables')";
 
 /**
  * Tables with a tenant_id that are not tenant tables: app.job_slots, ADR-0051's
@@ -1057,6 +1057,42 @@ describe("catalog and roles", () => {
       // The sweep's clean-up, as the worker's login, across tenants (definer).
       map_publishes_cleaned: { prosecdef: true, search_path: true, grantees: ["humanagi_worker"] },
     });
+  });
+
+  it("the F-16 travel tables: read-only grants and a definer that only the worker writes through", async () => {
+    const grants = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace AND c.relname = 'route_travel_tables'
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(grants.rows.map((r) => r.grant)).toEqual([
+      "route_travel_tables:humanagi_tenant_rw:SELECT",
+      "route_travel_tables:humanagi_worker_rw:SELECT",
+    ]);
+    const fns = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace AND p.proname = 'route_tables_put'`,
+    );
+    expect(fns.rows).toEqual([
+      {
+        proname: "route_tables_put",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_worker_rw"],
+      },
+    ]);
   });
 
   it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {
