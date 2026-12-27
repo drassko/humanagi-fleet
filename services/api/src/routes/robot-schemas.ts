@@ -400,6 +400,48 @@ export const CaptureItemSchema = Type.Object(
     size: Type.Integer({ minimum: 0 }),
     verifiedAt: Timestamp,
     fileUrl: Type.Union([Type.String(), Type.Null()]),
+    /** F-15b: the POI the capture was linked to; null while unlinked or unmatched. */
+    linkedPoi: Type.Union([
+      Type.Object(
+        {
+          id: Uuid,
+          name: Type.String(),
+          method: Type.Union([
+            Type.Literal("poi_id"),
+            Type.Literal("node_given"),
+            Type.Literal("node_current_then"),
+          ]),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Null(),
+    ]),
+    /** F-15b: why the capture has no POI; null while no link row exists or when linked. */
+    poiReason: Type.Union([
+      Type.Object(
+        {
+          code: Type.Union([
+            Type.Literal("poi_unknown"),
+            Type.Literal("graph_mismatch"),
+            Type.Literal("no_poi_at_node"),
+            Type.Literal("no_node_named"),
+            Type.Literal("name_repeated"),
+            Type.Literal("no_poi_ref"),
+            Type.Literal("no_version"),
+          ]),
+          detail: Type.Object(
+            {
+              n: Type.Optional(Type.Integer()),
+              v: Type.Optional(Type.Integer()),
+              label: Type.Optional(Type.String()),
+            },
+            { additionalProperties: false },
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Null(),
+    ]),
   },
   { additionalProperties: false },
 );

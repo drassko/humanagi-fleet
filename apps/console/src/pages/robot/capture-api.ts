@@ -23,6 +23,50 @@ export interface CaptureItem {
   verifiedAt: string;
   /** A signed same-origin link; null when the install has no object storage configured. */
   fileUrl: string | null;
+  /** F-15b: the platform POI the capture is linked to; null while unlinked. */
+  linkedPoi: {
+    id: string;
+    name: string;
+    method: "poi_id" | "node_given" | "node_current_then";
+  } | null;
+  /** F-15b: why the capture has no POI; null while the sweep hasn't reached it, or when linked. */
+  poiReason: PoiReason | null;
+}
+
+export type PoiReasonCode =
+  | "poi_unknown"
+  | "graph_mismatch"
+  | "no_poi_at_node"
+  | "no_node_named"
+  | "name_repeated"
+  | "no_poi_ref"
+  | "no_version";
+
+export interface PoiReason {
+  code: PoiReasonCode;
+  detail: { n?: number; v?: number; label?: string };
+}
+
+/** The reason's words (F-15b TP §7). */
+export function poiReasonText({ code, detail }: PoiReason): string {
+  const v = detail.v ?? "?";
+  const label = detail.label ?? "";
+  switch (code) {
+    case "poi_unknown":
+      return "No POI with this id at this site";
+    case "graph_mismatch":
+      return "The robot's graph isn't this site's map";
+    case "no_poi_at_node":
+      return `Node ${detail.n ?? "?"} has no POI in version ${v}`;
+    case "no_node_named":
+      return `No node in version ${v} is named ${label}`;
+    case "name_repeated":
+      return `Two nodes in version ${v} are named ${label}`;
+    case "no_poi_ref":
+      return "The robot gave no place";
+    case "no_version":
+      return "No map version at the capture's time";
+  }
 }
 
 export interface CapturePage {

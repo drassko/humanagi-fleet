@@ -13,6 +13,7 @@ import { stubApi, type Handler } from "../../test/fake-api";
 import { renderApp, unmountApp } from "../../test/render-app";
 import { FLEET_RESPONSE, FLEET_ROBOTS, SERVER_TIME } from "../fleet/fixtures/synthetic/fleet";
 import { mediaOf, refusalText, uploadLine } from "./CapturePanel";
+import { poiReasonText } from "./capture-api";
 import { ALL_UPLOADED, BACKLOG, CAPTURES, NO_CAPTURES } from "./fixtures/synthetic/captures";
 
 const viewer = () => {
@@ -62,6 +63,27 @@ describe("uploadLine and refusalText", () => {
   });
 });
 
+describe("poiReasonText", () => {
+  it("words every reason code", () => {
+    expect(poiReasonText({ code: "no_poi_at_node", detail: { n: 6, v: 3 } })).toBe(
+      "Node 6 has no POI in version 3",
+    );
+    expect(poiReasonText({ code: "name_repeated", detail: { label: "asset-01", v: 2 } })).toBe(
+      "Two nodes in version 2 are named asset-01",
+    );
+    expect(poiReasonText({ code: "poi_unknown", detail: {} })).toBe(
+      "No POI with this id at this site",
+    );
+    expect(poiReasonText({ code: "graph_mismatch", detail: {} })).toBe(
+      "The robot's graph isn't this site's map",
+    );
+    expect(poiReasonText({ code: "no_poi_ref", detail: {} })).toBe("The robot gave no place");
+    expect(poiReasonText({ code: "no_version", detail: {} })).toBe(
+      "No map version at the capture's time",
+    );
+  });
+});
+
 describe("mediaOf", () => {
   it("shows an image when the stored Content-Type is an image, whatever the data kind", () => {
     const image = CAPTURES.items[0];
@@ -85,13 +107,17 @@ for (const theme of ["dark", "light"] as const) {
         () => ({ body: BACKLOG }),
       );
       renderApp({ path: `/fleet/${q01.id}`, me: viewer(), features: productionFeatures });
-      const portrait = page.getByRole("img", { name: "image at POI-3" });
+      // F-15b: a linked capture shows the POI's name, an unmatched one the robot's text and why.
+      const portrait = page.getByRole("img", { name: "image at Pump P-101" });
       await expect.element(portrait).toBeVisible();
       await expect
         .poll(() => (portrait.element() as HTMLImageElement).naturalWidth)
         .toBeGreaterThan(0);
       await expect.element(page.getByRole("img", { name: "image at no POI" })).toBeVisible();
       await expect.element(page.getByRole("heading", { name: "No POI" })).toBeVisible();
+      await expect.element(page.getByRole("heading", { name: "Pump P-101" })).toBeVisible();
+      await expect.element(page.getByRole("heading", { name: "POI-1" })).toBeVisible();
+      await expect.element(page.getByText("No node in version 4 is named POI-1")).toBeVisible();
       await expect.element(page.getByRole("link", { name: "Download" })).toBeVisible();
       await expect.element(page.getByText("2.4 MB")).toBeVisible();
       expect(page.getByText("Not analysed yet").elements()).toHaveLength(3);

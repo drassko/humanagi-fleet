@@ -263,3 +263,106 @@ describe("robot reviews and POIs (CUJ 3)", () => {
     expect(accepted.body.reasons[0]?.code).toBe("poi_on_node");
   });
 });
+
+/** A verified capture of the robot's run at the site, written as ingest would (foreign keys off). */
+async function verifiedCapture(
+  tenantId: string,
+  site: string,
+  robotId: string,
+  poiRef: string,
+): Promise<string> {
+  const id = randomUUID();
+  const run = randomUUID();
+  await s.superuser.query("BEGIN");
+  try {
+    await s.superuser.query("SET LOCAL session_replication_role = replica");
+    await s.superuser.query(
+      `INSERT INTO app.mission_runs (id, tenant_id, site_id, robot_id, robot_run_id, assignment_id)
+       VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid())`,
+      [run, tenantId, site, robotId],
+    );
+    await s.superuser.query(
+      `INSERT INTO app.captures (id, tenant_id, run_id, robot_id, file_id, poi_ref, slot, output, assignment_id,
+         descriptor_id, descriptor_version, data_kind, content_type, captured_at, size, sha256, state, verified_at,
+         object_key, manifest_id, correlation_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 'thermal', 'radiometric_frame', gen_random_uuid(), 'optris.pi-thermal',
+         '1.0', 'thermal_image', 'application/octet-stream', clock_timestamp(), 1, '\\x${"00".repeat(32)}',
+         'verified', clock_timestamp(), 'k', gen_random_uuid(), 'c')`,
+      [id, tenantId, run, robotId, `capture-${id.slice(0, 8)}`, poiRef],
+    );
+    await s.superuser.query("COMMIT");
+  } catch (err) {
+    await s.superuser.query("ROLLBACK");
+    throw err;
+  }
+  return id;
+}
+
+describe("linking captures to POIs (CUJ 4)", () => {
+  it("the worker's sweep links a capture at a given node, and says why another has no POI", async () => {
+    const t = await tenant(s);
+    const { site, mapId, draft } = await opened(t);
+    const pumpId = randomUUID();
+    await save(t, site, draft, { ...draft.document, pois: [pump(pumpId)] });
+    const n = await publish(t, site, mapId);
+    const { robotId } = await s.db.tx(
+      { tenantId: t.tenantId, requestId: `test-${randomUUID()}`, actor: { kind: "system" } },
+      (q) => seedRobot(q, t.tenantId, site, t.personId, `Q 03/${randomUUID().slice(0, 4)}`),
+      SEED,
+    );
+    // The version is given to the robot before it captures.
+    const given = await fetch(`${BASE}/v1/sites/${site}/map-versions/${n}/handovers`, {
+      method: "POST",
+      headers: {
+        cookie: `__Host-hf_session=${t.cookie}`,
+        "x-hf-context": `tenant:${t.tenantId}`,
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ robotId }),
+    });
+    expect(given.status).toBe(200);
+    const graph = await s.superuser.query<{ g: string | null }>(
+      "SELECT robot_graph_id AS g FROM app.maps WHERE id = $1",
+      [mapId],
+    );
+    const g = graph.rows[0]?.g ?? null;
+    const atNode = await verifiedCapture(
+      t.tenantId,
+      site,
+      robotId,
+      g === null ? "node:6" : `node:${g}:6`,
+    );
+    const unnamed = await verifiedCapture(t.tenantId, site, robotId, "pyro278");
+    interface Item {
+      id: string;
+      poi: string | null;
+      linkedPoi: { id: string; name: string; method: string } | null;
+      poiReason: { code: string; detail: Record<string, unknown> } | null;
+    }
+    // The loop runs every 60 s: wait up to 75 s for both rows.
+    const started = Date.now();
+    let items: Item[];
+    for (;;) {
+      items = (
+        await call<{ items: Item[] }>(
+          t,
+          "GET",
+          `/v1/sites/${site}/robots/${robotId}/captures?limit=10`,
+        )
+      ).body.items;
+      if (items.every((i) => i.linkedPoi !== null || i.poiReason !== null)) break;
+      if (Date.now() - started > 75_000) throw new Error("captures not linked within 75 s");
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+    expect(items.find((i) => i.id === atNode)).toMatchObject({
+      linkedPoi: { id: pumpId, name: "Pump P-101", method: "node_given" },
+      poiReason: null,
+    });
+    expect(items.find((i) => i.id === unnamed)).toMatchObject({
+      poi: "pyro278",
+      linkedPoi: null,
+      poiReason: { code: "no_node_named", detail: { label: "pyro278", v: n } },
+    });
+  }, 120_000);
+});

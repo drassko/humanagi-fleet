@@ -303,6 +303,7 @@ describe("MapView (F-14a)", () => {
         ],
         docks: [{ id: 4, x: 1, y: 1 }],
         notes: [{ id: "n1", x: 5, y: 5, text: "Door sticks" }],
+        pois: [{ id: "p1", name: "Pump P-101", nodeId: 4, x: 1, y: 1 }],
       },
     });
     await vi.waitFor(() => expect(layer("zones")).toBeDefined());
@@ -317,6 +318,24 @@ describe("MapView (F-14a)", () => {
     await expect.element(page.getByText("Door sticks")).toBeVisible();
     act(() => onHover({}));
     await vi.waitFor(() => expect(page.getByText("Door sticks").elements()).toHaveLength(0));
+    // F-15b: a POI diamond, labelled on hover and while selected; a second click clears it.
+    expect(layer("pois")?.props.data).toHaveLength(1);
+    const poiHover = decks[0]?.props["onHover"] as (info: {
+      layer?: { id: string };
+      object?: { id?: string };
+    }) => void;
+    act(() => poiHover({ layer: { id: "pois" }, object: { id: "p1" } }));
+    await expect.element(page.getByText("Pump P-101")).toBeVisible();
+    act(() => poiHover({}));
+    await vi.waitFor(() => expect(page.getByText("Pump P-101").elements()).toHaveLength(0));
+    const onClick = decks[0]?.props["onClick"] as (info: {
+      layer?: { id: string };
+      object?: { id?: string };
+    }) => void;
+    act(() => onClick({ layer: { id: "pois" }, object: { id: "p1" } }));
+    await expect.element(page.getByText("Pump P-101")).toBeVisible();
+    act(() => onClick({ layer: { id: "pois" }, object: { id: "p1" } }));
+    await vi.waitFor(() => expect(page.getByText("Pump P-101").elements()).toHaveLength(0));
   });
 
   it("ends deck.gl when it unmounts", async () => {

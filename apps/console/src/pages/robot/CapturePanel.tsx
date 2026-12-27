@@ -15,6 +15,7 @@ import { Camera } from "lucide-react";
 import { useNow } from "../fleet/use-now";
 import { ago, clockTime } from "../fleet/view";
 import {
+  poiReasonText,
   useRobotCaptures,
   useRobotUploads,
   type CaptureItem,
@@ -58,7 +59,8 @@ export function uploadLine(u: UploadStatus): string {
  */
 export function mediaOf(c: CaptureItem): CaptureMedia {
   if (c.contentType.startsWith("image/") && c.fileUrl !== null) {
-    return { kind: "image", src: c.fileUrl, alt: `${c.output} at ${c.poi ?? "no POI"}` };
+    const at = c.linkedPoi?.name ?? c.poi ?? "no POI";
+    return { kind: "image", src: c.fileUrl, alt: `${c.output} at ${at}` };
   }
   return {
     kind: "file",
@@ -110,6 +112,8 @@ export function CapturePanel({ siteId, robotId }: { siteId: string; robotId: str
               <CaptureCard
                 media={mediaOf(c)}
                 poi={c.poi}
+                {...(c.linkedPoi === null ? {} : { poiName: c.linkedPoi.name })}
+                {...(c.poiReason === null ? {} : { poiNote: poiReasonText(c.poiReason) })}
                 source={`${c.slot} · ${c.output}`}
                 receivedAt={`Received ${clockTime(c.verifiedAt)} · ${ago(now - Date.parse(c.verifiedAt))}`}
                 analysis={{ state: "none" }}

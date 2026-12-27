@@ -94,6 +94,20 @@ function routes(opts: { remappedHoursAgo?: number; noMap?: boolean; layers?: boo
               ],
             },
           }),
+          // F-15b: one POI on node 1.
+          [`GET ${north}/map-versions/2/pois`]: () => ({
+            body: {
+              items: [
+                {
+                  poiId: "9e000000-0000-4000-8000-000000000001",
+                  nodeId: 1,
+                  name: "Pump P-101",
+                  sensorPlatformType: null,
+                  aim: [],
+                },
+              ],
+            },
+          }),
           [`GET ${north}/handovers/latest`]: () => ({
             body: {
               items: [
@@ -151,7 +165,7 @@ for (const theme of ["dark", "light"] as const) {
       await expectNoAxeViolations();
     });
 
-    it("draws the version's zones and notes with their table twin, and shows the version given (F-15a)", async () => {
+    it("draws the version's zones, notes and POIs with their table twin, and shows the version given (F-15a, F-15b)", async () => {
       routes({ layers: true });
       await open(`/live-map?site=${SITE_NORTH}&robot=${Q05}`);
       const popover = page.getByRole("dialog", { name: "Q-05 on the map" });
@@ -161,6 +175,14 @@ for (const theme of ["dark", "light"] as const) {
       await expect.element(layers.getByText("Pump pit")).toBeVisible();
       await layers.getByRole("tab", { name: /Notes/ }).click();
       await expect.element(layers.getByText("Door sticks")).toBeVisible();
+      // F-15b: the POI at its node, and its row in the POIs tab.
+      await vi.waitFor(() =>
+        expect(deckLayer("pois")?.props.data).toEqual([
+          { id: "9e000000-0000-4000-8000-000000000001", name: "Pump P-101", nodeId: 1, x: 6, y: 0 },
+        ]),
+      );
+      await layers.getByRole("tab", { name: /POIs/ }).click();
+      await expect.element(layers.getByText("Pump P-101")).toBeVisible();
       await expectNoAxeViolations();
     });
 

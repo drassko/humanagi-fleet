@@ -68,3 +68,24 @@ export const LongNames: Story = {
     receivedAt: "Received 23:59 · 3 days ago",
   },
 };
+
+/** F-15b: linked to a platform POI, whose name replaces the robot's text. */
+export const LinkedPoi: Story = {
+  args: { poi: "asset-01", poiName: "Pump P-101 bearing", poiNote: "ignored when linked" },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement);
+    await expect(card.getByRole("heading", { name: "Pump P-101 bearing" })).toBeVisible();
+    await expect(card.queryByText("asset-01")).toBeNull();
+    await expect(card.queryByText("ignored when linked")).toBeNull();
+  },
+};
+
+/** F-15b: not linked; the robot's text with the reason beneath it. */
+export const UnmatchedPoi: Story = {
+  args: { poi: "asset-09", poiNote: "No node in version 4 is named asset-09" },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement);
+    await expect(card.getByRole("heading", { name: "asset-09" })).toBeVisible();
+    await expect(card.getByText("No node in version 4 is named asset-09")).toBeVisible();
+  },
+};

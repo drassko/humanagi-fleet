@@ -20,6 +20,7 @@ import type { CapturePageSchema, UploadStatusSchema } from "./robot-schemas.js";
 const SITE = "5a1e0c4b-7d2a-4f3e-8b6c-1a2b3c4d5e01";
 const ROBOT = "0b000000-0000-4000-8000-000000000001";
 const RUN = "3f000000-0000-4000-8000-000000000001";
+const POI = "9e000000-0000-4000-8000-000000000001";
 const NOW = new Date("2026-12-19T10:00:00Z");
 const BASE = `/v1/sites/${SITE}/robots/${ROBOT}`;
 
@@ -37,6 +38,12 @@ const capture = (n: number) => ({
   verified_at: new Date(`2026-12-19T09:5${n}:00Z`),
   verified_key: `2026-12-19 09:5${n}:00.123456+00`,
   object_key: `t/x/robots/${ROBOT}/runs/${RUN}/raw/ca000000-0000-4000-8000-00000000000${n}`,
+  // F-15b: capture 3 linked, capture 2 unmatched, capture 1 not swept yet.
+  link_poi_id: n === 3 ? POI : null,
+  link_poi_name: n === 3 ? "Pump P-101" : null,
+  link_method: n === 3 ? "node_given" : n === 2 ? "none" : null,
+  link_reason: n === 2 ? "no_node_named" : null,
+  link_reason_detail: n === 2 ? { label: "POI-2", v: 4 } : n === 3 ? {} : null,
 });
 
 let app: FastifyInstance | undefined;
@@ -124,6 +131,12 @@ describe("GET …/captures", () => {
       size: 80569,
       verifiedAt: "2026-12-19T09:53:00.000Z",
       fileUrl: null,
+      linkedPoi: { id: POI, name: "Pump P-101", method: "node_given" },
+      poiReason: null,
+    });
+    expect(body.items[1]).toMatchObject({
+      linkedPoi: null,
+      poiReason: { code: "no_node_named", detail: { label: "POI-2", v: 4 } },
     });
     expect(body.nextCursor).not.toBeNull();
     // The cursor carries the microsecond key of the last row.
@@ -140,6 +153,8 @@ describe("GET …/captures", () => {
     const body = (await get(`${BASE}/captures`)).json<Static<typeof CapturePageSchema>>();
     expect(body.items).toHaveLength(3);
     expect(body.nextCursor).toBeNull();
+    // Not swept yet: both null, and the robot's text stays in `poi`.
+    expect(body.items[2]).toMatchObject({ poi: null, linkedPoi: null, poiReason: null });
     expect(sql.find((q) => q.text.includes("ORDER BY c.verified_at DESC"))?.params[2]).toBe(7);
   });
 

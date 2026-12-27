@@ -18,13 +18,27 @@ const item = (n: number, over: Partial<CaptureItem>): CaptureItem => ({
   size: 80_569,
   verifiedAt: "2026-12-18T09:58:00.000Z",
   fileUrl: landscape,
+  linkedPoi: null,
+  poiReason: null,
   ...over,
 });
 
-/** Three captures: two images, and a file that is not an image. */
+/**
+ * Three captures: two images, and a file that is not an image. F-15b: the first is linked to a
+ * POI, the second not swept yet, and the file unmatched with its reason.
+ */
 export const CAPTURES: CapturePage = {
   items: [
-    item(3, { poi: "POI-3", fileUrl: portrait, size: 226_002 }),
+    item(3, {
+      poi: "POI-3",
+      fileUrl: portrait,
+      size: 226_002,
+      linkedPoi: {
+        id: "9e000000-0000-4000-8000-0000000000c1",
+        name: "Pump P-101",
+        method: "node_given",
+      },
+    }),
     item(2, { poi: null, verifiedAt: "2026-12-18T09:55:00.000Z" }),
     item(1, {
       output: "capture_files",
@@ -32,6 +46,7 @@ export const CAPTURES: CapturePage = {
       contentType: "application/octet-stream",
       size: 2_400_000,
       verifiedAt: "2026-12-18T09:50:00.000Z",
+      poiReason: { code: "no_node_named", detail: { label: "POI-1", v: 4 } },
     }),
   ],
   nextCursor: null,

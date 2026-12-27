@@ -11,6 +11,10 @@ export interface CaptureCardProps {
   media: CaptureMedia;
   /** The POI as the robot named it; null shows "No POI". */
   poi: string | null;
+  /** F-15b: the platform POI the capture is linked to; shown in place of `poi`. */
+  poiName?: string;
+  /** F-15b: why an unlinked capture has no POI, shown under the robot's text in muted text. */
+  poiNote?: string;
   /** Sensor and output, for example "Visual camera · image". */
   source: string;
   /** Already formatted in the site's timezone, with recency: "Received 10:42 · 4 min ago". */
@@ -36,7 +40,15 @@ export function formatBytes(bytes: number): string {
  * One sensor capture at one POI (F-12): the image or file, what it is, and when
  * it arrived. Sensor images keep their own palettes: never tinted by theme.
  */
-export function CaptureCard({ media, poi, source, receivedAt, analysis }: CaptureCardProps) {
+export function CaptureCard({
+  media,
+  poi,
+  poiName,
+  poiNote,
+  source,
+  receivedAt,
+  analysis,
+}: CaptureCardProps) {
   return (
     <article className="flex flex-col overflow-hidden rounded-lg border border-hf-subtle bg-hf-surface text-hf-primary">
       <div className="flex aspect-4/3 items-center justify-center border-b border-hf-subtle bg-hf-raised">
@@ -67,7 +79,10 @@ export function CaptureCard({ media, poi, source, receivedAt, analysis }: Captur
         )}
       </div>
       <div className="flex flex-col gap-1 p-4">
-        <h3 className="text-h3 break-words">{poi ?? "No POI"}</h3>
+        <h3 className="text-h3 break-words">{poiName ?? poi ?? "No POI"}</h3>
+        {poiName === undefined && poiNote !== undefined ? (
+          <span className="text-small break-words text-hf-muted">{poiNote}</span>
+        ) : null}
         <span className="text-small break-words text-hf-secondary">{source}</span>
         <span className="text-small text-hf-secondary">{receivedAt}</span>
         {analysis.state === "none" ? (

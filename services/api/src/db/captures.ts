@@ -23,6 +23,12 @@ export interface CaptureRow {
   /** verified_at as PostgreSQL prints it, to the microsecond, for the cursor. */
   verified_key: string;
   object_key: string;
+  /** F-15b: the capture's POI link, null while the sweep hasn't reached it. */
+  link_poi_id: string | null;
+  link_poi_name: string | null;
+  link_method: string | null;
+  link_reason: string | null;
+  link_reason_detail: Record<string, unknown> | null;
 }
 
 export interface UploadStatusRow {
@@ -71,9 +77,14 @@ export function capturesPage(
 ): Promise<CaptureRow[]> {
   return q.query<CaptureRow>(
     `SELECT c.id, c.run_id, c.file_id, c.poi_ref, c.task_ref, c.slot, c.output, c.data_kind,
-       c.content_type, c.size, c.verified_at, c.verified_at::text AS verified_key, c.object_key
+       c.content_type, c.size, c.verified_at, c.verified_at::text AS verified_key, c.object_key,
+       l.poi_id AS link_poi_id, p.name AS link_poi_name, l.method AS link_method,
+       l.reason AS link_reason, l.reason_detail AS link_reason_detail
      FROM app.captures c
      JOIN app.mission_runs m ON m.tenant_id = c.tenant_id AND m.id = c.run_id
+     LEFT JOIN app.poi_links l ON l.tenant_id = c.tenant_id AND l.capture_id = c.id
+     LEFT JOIN app.map_pois p
+       ON p.tenant_id = l.tenant_id AND p.version_id = l.version_id AND p.poi_id = l.poi_id
      WHERE c.robot_id = $1 AND m.site_id = $2 AND c.state = 'verified'
        AND ($4::timestamptz IS NULL OR (c.verified_at, c.id) < ($4::timestamptz, $5::uuid))
      ORDER BY c.verified_at DESC, c.id DESC

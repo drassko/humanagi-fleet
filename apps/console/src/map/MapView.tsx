@@ -7,7 +7,8 @@
  * `robotMarker`). Markers are sized in screen pixels, so the polygons are
  * rebuilt when the zoom changes. F-15a adds the published version's zones
  * (no-go and speed fills, dashed outlines, walls as dashed lines, speed
- * labels), docks and notes (labelled on hover). Labels, the popover and the zoom buttons are
+ * labels), docks and notes (labelled on hover); F-15b its POIs (diamonds, labelled on hover and
+ * selection). Labels, the popover and the zoom buttons are
  * HTML over the canvas. Loaded only through MapView.lazy.ts.
  */
 import {
@@ -63,6 +64,17 @@ export interface MapOverlay {
   zones: readonly DocZone[];
   docks: readonly { id: number; x: number; y: number }[];
   notes: readonly DocNote[];
+  /** F-15b: the version's POIs at their nodes' positions; aims are not drawn on the live map. */
+  pois: readonly OverlayPoi[];
+}
+
+/** F-15b: one POI as the live map draws it. */
+export interface OverlayPoi {
+  id: string;
+  name: string;
+  nodeId: number;
+  x: number;
+  y: number;
 }
 
 interface ZoneDatum {
@@ -181,6 +193,17 @@ function readSecondaryColour(): Rgba {
 }
 
 /** A square outline (outer ring, inner hole) centred on (x, y), half-sizes in world units. */
+/** F-15b: a diamond with a hole, `outer` and `inner` half-diagonals in metres. */
+function diamondRing(x: number, y: number, outer: number, inner: number): [number, number][][] {
+  const ring = (h: number): [number, number][] => [
+    [x, y + h],
+    [x + h, y],
+    [x, y - h],
+    [x - h, y],
+  ];
+  return [ring(outer), ring(inner)];
+}
+
 function squareRing(x: number, y: number, outer: number, inner: number): [number, number][][] {
   const ring = (h: number): [number, number][] => [
     [x - h, y - h],
@@ -270,6 +293,9 @@ export function MapView(props: MapViewProps) {
   const overlay = props.overlay ?? null;
   const [hoveredNode, setHoveredNode] = useState<number | null>(null);
   const [hoveredNote, setHoveredNote] = useState<string | null>(null);
+  // F-15b: the hovered and the selected POI; either shows its label.
+  const [hoveredPoi, setHoveredPoi] = useState<string | null>(null);
+  const [selectedPoi, setSelectedPoi] = useState<string | null>(null);
   const zones = useMemo(() => zoneData(overlay?.zones ?? []), [overlay]);
   const probe = useMemo(() => (props.probe ?? probeWebGL2)(), [props.probe]);
   const { theme } = useTheme();
@@ -405,9 +431,15 @@ export function MapView(props: MapViewProps) {
           nodeSelect.current?.(info.object?.nodeId ?? null);
           return;
         }
+        if (info.layer?.id === "pois") {
+          const id = info.object?.id ?? null;
+          setSelectedPoi((current) => (current === id ? null : id));
+          return;
+        }
         select.current(info.object?.id ?? null);
       },
-      onHover: (info: PickingInfo<{ nodeId?: number; noteId?: string }>) => {
+      onHover: (info: PickingInfo<{ id?: string; nodeId?: number; noteId?: string }>) => {
+        setHoveredPoi(info.layer?.id === "pois" ? (info.object?.id ?? null) : null);
         setHoveredNode(info.layer?.id === "nodes" ? (info.object?.nodeId ?? null) : null);
         setHoveredNote(info.layer?.id === "notes" ? (info.object?.noteId ?? null) : null);
       },
@@ -684,6 +716,21 @@ export function MapView(props: MapViewProps) {
             pickable: true,
           })
         : null,
+      // F-15b: POIs, 12 px diamonds with a grey outline (no result yet; CLAUDE.md §20.7),
+      // filled in accent when selected; labelled on hover and selection.
+      overlay !== null && overlay.pois.length > 0
+        ? new SolidPolygonLayer<OverlayPoi>({
+            id: "pois",
+            data: overlay.pois,
+            getPolygon: (p) =>
+              p.id === selectedPoi
+                ? diamondRing(p.x, p.y, 6 * px, 0)
+                : diamondRing(p.x, p.y, 6 * px, 4.5 * px),
+            getFillColor: (p) => (p.id === selectedPoi ? colours.accent : secondaryColour),
+            pickable: true,
+            updateTriggers: { getPolygon: [px, selectedPoi], getFillColor: [selectedPoi, colours] },
+          })
+        : null,
       // F-14b: stop markers, neutral squares with a hole, 12 px wide.
       stops !== undefined && stops.length > 0
         ? new SolidPolygonLayer<{ id: string; x: number; y: number }>({
@@ -728,6 +775,7 @@ export function MapView(props: MapViewProps) {
     namedNodes,
     zones,
     overlay,
+    selectedPoi,
   ]);
 
   if (!probe.webgl2) {
@@ -782,6 +830,20 @@ export function MapView(props: MapViewProps) {
     const [nx, ny] = viewport.project([note.x, note.y]);
     if (nx !== undefined && ny !== undefined) noteScreen = [nx, ny];
   }
+  // F-15b: the hovered or selected POI's name, placed over it.
+  const poiId = hoveredPoi ?? selectedPoi;
+  const poi = poiId === null ? undefined : overlay?.pois.find((p) => p.id === poiId);
+  let poiScreen: [number, number] | null = null;
+  if (poi !== undefined && view !== null && size !== null) {
+    const viewport = new OrthographicViewport({
+      ...view,
+      width: size.width,
+      height: size.height,
+      flipY: false,
+    });
+    const [nx, ny] = viewport.project([poi.x, poi.y]);
+    if (nx !== undefined && ny !== undefined) poiScreen = [nx, ny];
+  }
   const fit = () => {
     if (bounds !== null && size !== null) setView(fitView(bounds, size.width, size.height));
   };
@@ -816,6 +878,14 @@ export function MapView(props: MapViewProps) {
           style={{ left: noteScreen[0] + 8, top: noteScreen[1] - 24 }}
         >
           {note.text}
+        </span>
+      ) : null}
+      {poiScreen !== null && poi !== undefined ? (
+        <span
+          className="pointer-events-none absolute max-w-64 rounded-sm bg-hf-overlay px-2 text-small text-hf-primary shadow-hf-overlay"
+          style={{ left: poiScreen[0] + 8, top: poiScreen[1] - 24 }}
+        >
+          {poi.name}
         </span>
       ) : null}
       <div className="absolute top-3 right-3 flex flex-col gap-2">

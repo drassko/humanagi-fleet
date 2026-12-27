@@ -5,7 +5,7 @@
  * held in a PoseStore. Used by the live map page (all robots) and the robot
  * page's panel (one robot).
  *
- * F-15a: the drawn version's zones, docks and notes, and the version each
+ * F-15a (and F-15b's POIs): the drawn version's zones, docks and notes, and the version each
  * robot was given last (`GET /handovers/latest`).
  *
  * Without the "positions" feature (an api older than F-14a) the map is drawn
@@ -32,7 +32,7 @@ import {
 } from "../shell/LiveProvider";
 import { editorApi } from "../pages/maps/editor/editor-api";
 import { fetchGrid, type GridCodes } from "./grid-image";
-import type { MapGridImage, MapOverlay } from "./MapView";
+import type { MapGridImage, MapOverlay, OverlayPoi } from "./MapView";
 import { periodsOf, PoseStore, type TrackLatest, type TrackSnapshot } from "./pose-store";
 
 /** "Live", "Connecting…", "Reconnecting…" or the older-api sentence (Technical Plan §8). */
@@ -67,6 +67,18 @@ export interface LiveMap {
 }
 
 const NO_TRACKS: TrackSnapshot = new Map();
+
+/** F-15b: each POI at its node's position; a POI whose node isn't in the graph read is left out. */
+export function placePois(
+  pois: readonly { poiId: string; nodeId: number; name: string }[],
+  nodes: readonly { id: number; x: number; y: number }[],
+): OverlayPoi[] {
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  return pois.flatMap((p) => {
+    const n = at.get(p.nodeId);
+    return n === undefined ? [] : [{ id: p.poiId, name: p.name, nodeId: p.nodeId, x: n.x, y: n.y }];
+  });
+}
 
 export interface LiveMapOptions {
   /** False in History mode (F-14b): no positions read and no live subscription. */
@@ -136,6 +148,15 @@ export function useLiveMap(
     placeholderData: (previous) => previous,
     retry: false,
   });
+  // F-15b: the version's POIs, read once per version.
+  const pois = useQuery({
+    queryKey: ["map-pois", siteId ?? "", number ?? 0],
+    queryFn: () => editorApi.pois(siteId ?? "", number ?? 0),
+    enabled: siteId !== undefined && number !== null,
+    staleTime: Infinity,
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
   const handovers = useQuery({
     queryKey: ["handovers", siteId ?? "", "latest"],
     queryFn: () => editorApi.latestHandovers(siteId ?? ""),
@@ -150,8 +171,9 @@ export function useLiveMap(
             zones: zones.data?.items ?? [],
             notes: notes.data?.items ?? [],
             docks: (graph.data?.nodes ?? []).filter((n) => n.dock === true || n.id === 0),
+            pois: placePois(pois.data?.items ?? [], graph.data?.nodes ?? []),
           },
-    [zones.data, notes.data, graph.data],
+    [zones.data, notes.data, graph.data, pois.data],
   );
   const versionGiven = useMemo(
     () => new Map((handovers.data?.items ?? []).map((h) => [h.robotId, h.versionNumber])),

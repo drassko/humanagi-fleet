@@ -6,7 +6,13 @@
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { FastifyInstance } from "fastify";
-import { capturesPage, refusals, robotForCaptures, uploadStatus } from "../db/captures.js";
+import {
+  type CaptureRow,
+  capturesPage,
+  refusals,
+  robotForCaptures,
+  uploadStatus,
+} from "../db/captures.js";
 import type { FileSigner } from "../storage/sign.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
 import {
@@ -23,6 +29,40 @@ export interface CaptureRouteOptions {
 
 const view = { name: "fleet.view" as const, level: "site" as const, siteParam: "siteId" };
 const DEFAULT_CAPTURES = 6;
+
+type LinkMethod = "poi_id" | "node_given" | "node_current_then";
+type ReasonCode =
+  | "poi_unknown"
+  | "graph_mismatch"
+  | "no_poi_at_node"
+  | "no_node_named"
+  | "name_repeated"
+  | "no_poi_ref"
+  | "no_version";
+
+/** F-15b TP §7: the link row as `linkedPoi` and `poiReason`; both null while no row exists. */
+export function poiLink(c: CaptureRow): {
+  linkedPoi: { id: string; name: string; method: LinkMethod } | null;
+  poiReason: { code: ReasonCode; detail: { n?: number; v?: number; label?: string } } | null;
+} {
+  if (c.link_method === null) return { linkedPoi: null, poiReason: null };
+  if (c.link_reason === null && c.link_poi_id !== null) {
+    return {
+      linkedPoi: {
+        id: c.link_poi_id,
+        name: c.link_poi_name ?? "",
+        method: c.link_method as LinkMethod,
+      },
+      poiReason: null,
+    };
+  }
+  const raw = c.link_reason_detail ?? {};
+  const detail: { n?: number; v?: number; label?: string } = {};
+  if (typeof raw.n === "number") detail.n = raw.n;
+  if (typeof raw.v === "number") detail.v = raw.v;
+  if (typeof raw.label === "string") detail.label = raw.label;
+  return { linkedPoi: null, poiReason: { code: c.link_reason as ReasonCode, detail } };
+}
 
 export function captureRoutes({ signer }: CaptureRouteOptions) {
   return (app: FastifyInstance) => {
@@ -65,6 +105,7 @@ export function captureRoutes({ signer }: CaptureRouteOptions) {
               size: Number(c.size),
               verifiedAt: c.verified_at.toISOString(),
               fileUrl: signer ? await signer.sign(c.object_key, c.content_type) : null,
+              ...poiLink(c),
             })),
           ),
           nextCursor: rows.length > limit && last ? encodeCursor(last.verified_key, last.id) : null,
