@@ -1143,3 +1143,11 @@ The drift report of 2026-12-27 found that F-15a (ADR-0053, ADR-0056) changed two
 
 - **A graph on the current Map's point cloud no longer adds a version** (Goal 5, CUJ 3, §5). An import whose cloud's SHA-256 equals the current Map's base is refused with `use_robot_review` (or `edits_present` while the draft has changes), unless it is the current version itself (`already_current`). A robot's changed graph on the same cloud is reviewed onto the draft instead (`POST …/robot-reviews`, F-15a §10, ADR-0053), and versions come from publishing the draft. An import with a different cloud still creates a new Map, now behind F-15a's re-map gate (ADR-0056).
 - **Make current is replaced by rollback** (CUJ 4, §5, the endpoint table, the console). `POST …/make-current` stays in `/v1` but answers `409 map-make-current-replaced`, and the console no longer offers "Make current". Going back to an earlier version is a rollback: the draft is reset to that version and published as a new one (F-15a §11).
+
+### Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: the import commit enqueues travel tables (F-16).** `app.map_import_commit` (redefined in `20270115100000_route_tables.sql`, otherwise a verbatim copy of F-15a's body) also enqueues `routes.tables` for the version it makes current, in the same transaction (F-16 F16-D18, plan item 10).
+- **Accepted: stop lists from the missions (F-16).** `tools/maps/reduce_sample_map.py` gained `--mission` and `--stops-consent` and writes `stops.json` (the mission's `navigate` node ids, no names); sites A and C carry one, with the owner's consent of 2026-12-27 recorded in their `SOURCE.md` and in `docs/inputs/maps/SOURCE.md`. The mission files themselves stay out (F-16 plan item 18).
+- **Accepted: worker dependencies (F-16).** `ortools` is a runtime dependency, `jsonschema` a dev dependency, and the mypy override also covers `ortools.*` (F-16 plan item 1).

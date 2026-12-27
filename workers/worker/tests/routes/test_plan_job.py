@@ -7,6 +7,7 @@ the small graphs are synthetic.
 from __future__ import annotations
 
 import io
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,7 +37,7 @@ CLAIM = ClaimedJob(
     "plan.route",
     1,
     "66666666-6666-4666-8666-666666666666",
-    datetime(2026, 12, 27, tzinfo=UTC),
+    datetime(2026, 12, 27, tzinfo=UTC),  # lease_until: claimed at 2026-12-26 23:55
     "req-1",
 )
 REQUEST = {
@@ -76,6 +77,7 @@ class World:
                     "map_id": MAP,
                     "version_id": VERSION,
                     "request": self.request,
+                    "requested_at": datetime(2026, 12, 26, 23, 55, tzinfo=UTC),
                 }
             ]
         if sql == plan_job.CURRENT:
@@ -294,3 +296,31 @@ def test_the_test_delay_needs_the_hooks(monkeypatch: pytest.MonkeyPatch) -> None
 def test_a_bad_payload_is_permanent() -> None:
     with pytest.raises(PermanentFailure):
         plan_job.plan_id_of({"planId": "nope"})
+
+
+def test_plan_completed_carries_ids_stop_counts_and_stage_durations() -> None:
+    nodes, edges = site_c()
+    db = RecordingDb(World(nodes, edges, stored=ready_row(nodes, edges)).respond)
+    done = [json.loads(x) for x in run(db).splitlines() if '"plan_completed"' in x][0]
+    assert (done["plan_id"], done["version_id"]) == (PLAN, VERSION)
+    assert (done["stops_requested"], done["stops_planned"], done["stops_dropped"]) == (2, 2, 0)
+    for stage in ("queue_wait_ms", "startup_ms", "load_ms", "solve_ms", "write_ms"):
+        assert isinstance(done[stage], int) and done[stage] >= 0, stage
+    # Claimed at lease_until − 300 s = 2026-12-26 23:55, the plan was requested then too.
+    assert done["queue_wait_ms"] == 0
+
+
+def test_an_inline_build_logs_travel_tables_built() -> None:
+    nodes, edges = site_c()
+    built = [
+        json.loads(x)
+        for x in run(RecordingDb(World(nodes, edges).respond)).splitlines()
+        if '"travel_tables_built"' in x
+    ]
+    assert len(built) == 1
+    assert (built[0]["status"], built[0]["node_count"], built[0]["inline"]) == (
+        "ready",
+        len(nodes),
+        True,
+    )
+    assert isinstance(built[0]["duration_ms"], int)

@@ -260,3 +260,9 @@ Pinned images: `timescale/timescaledb-ha:pg17.12-ts2.32.3` · `rustfs/rustfs:1.0
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The text above is kept as approved.
 
 - **Corrected: optional Compose variables.** The rule that every `${VAR}` is written `${VAR:?VAR is required}` now holds for required variables only. Later items added optional tuning and bind settings with safe defaults, written `${VAR:-default}` (for example `ROBOT_LINK_BIND`, `INGEST_BIND`, `MAP_MAX_PCD_BYTES`, `AUTH_SESSION_IDLE_S`; F-04, F-07, F-08, F-12, F-13). `config -q` against `.env.example` still fails on a missing required variable; a missing optional one takes its default.
+
+## Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: the `python` job's matrix and steps.** The matrix also runs `packages/db/python` (F-20a), and for `workers/worker` one more step runs the route-plan benchmark against `tests/routes/bench-baseline.json` (F-16 plan item 30, F16-D5).

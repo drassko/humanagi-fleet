@@ -1539,3 +1539,60 @@ order found (`limitFired`).
 **Acceptance measurement (item 38).** Not yet run: it needs the minimum server (4 vCPU, 16 GB)
 with the stack up. Until it is recorded here, F-16 stays `building` in the backlog.
 
+## Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`.
+The text above is kept as approved; these notes correct or complete it.
+
+*   **Fixed in code: observability (TP §13).** `plan_completed` now carries the plan and version
+    ids, the requested, planned and dropped stop counts, and `queue_wait_ms` (claim time less
+    `requested_at`; the claim time is `lease_until` less ADR-0050's 300 s lease), `startup_ms`,
+    `load_ms`, `solve_ms` (with the engine's own `engine_solve_ms`) and `write_ms`, beside
+    `duration_ms`. Tables built inline by the plan handler log `travel_tables_built` too
+    (`inline: true`).
+*   **Fixed in code: tests.** `workers/worker/tests/routes/test_contract_schemas.py` validates the
+    engine's results on sites A and C (with dropped stops), an infeasible result and the golden
+    legs against the generated JSON Schemas with `jsonschema` (item 9). `test_tables_job.py` has
+    the I/O-error case: it raises for the queue's retry and writes no row (item 20).
+*   **Corrected: the result contract (TP §6).** Every `dropped[]` entry also carries a required
+    `message` (the CLAUDE.md §20.8 wording, for example "Pump 3 (node 4) can't be reached from the
+    start"); `packages/shared/src/routes/schema.ts` is the contract.
+*   **Corrected: how the tables are built (TP §3, item 4).** One all-sources Dijkstra on the forward
+    graph gives the costs; `next` is then taken by scanning arcs in (from, to) order for the
+    smallest successor on the destination's tree. The tie tolerance is relative,
+    1e-9 × max(1, cost). The tested properties (smallest-id ties, summed hop times equal `time`)
+    are those of the text above.
+*   **Corrected: Held–Karp (TP §5).** It is plain Python, not NumPy. Ties keep the first minimum
+    found (a strict `<`, the smallest final index), which is deterministic but not always the
+    lexicographically smallest order.
+*   **Corrected: where `too_large` is decided (item 4).** `build_tables` takes a built space and
+    never answers `too_large`; `store.build_row` (and `build_space`'s `GraphTooLarge`) decide it.
+*   **Corrected: `leg()` and caveats (item 5).** `Leg` has no caveats; callers add
+    `caveats(tables)` (the leg lookup, the golden legs, the result's totals).
+*   **Corrected: the backfill block (item 10).** It sets `app.tenant_id` and `app.request_id` per
+    tenant and restores nothing, as the precedent it follows (`map_editor.sql`) does; it sets no
+    actor, since it writes no audit row.
+*   **Corrected: the BFS-oracle stub (item 17).** `GraphNode`'s `x, y, z` are `float`; the BFS
+    never reads them.
+*   **Corrected: stop lists (item 18).** The consent date of the reduced cloud and graph stays
+    2026-12-21 in the script; the stop list's own consent date is a separate option,
+    `--stops-consent` (default 2026-12-27). `stops.json`'s `source` names the fixture label
+    ("site-a, legacy mission"), not the bare letter.
+*   **Corrected: P1 test files (item 20).** The cases of `test_space.py`, `test_tables.py`,
+    `test_order.py` and `test_result.py` are in `test_engine.py`; `test_legs.py` holds the
+    parity-fixture check.
+*   **Corrected: the worker stack test (item 31).** It writes the plan row with foreign keys off
+    (`session_replication_role = replica`) and random site, Map, version and person ids, in place
+    of inserting those rows: the timeout, `worker_lost` and `busy` jobs never read them.
+*   **Corrected: the plan row's schema (TP §11).** The GET response, and so the OpenAPI document,
+    gives `request` and `result` as free-form objects (the serializer would otherwise drop
+    properties of the contract's open `objects` fields); the POST body uses the contract's request
+    schema, and the tests check results against the contract's result schema.
+*   **Done in documents.** CLAUDE.md §15 and the architecture data model now say `route_edges`
+    carry the edge's own `blind` and `speed`, with compiled speeds in `map_versions.edge_settings`;
+    the NFR-22 rows say the targets are measured end to end at the 95th percentile (the claude.ai
+    original updated too).
+*   **Accepted: a zero-length leg has no anchors (TP §4).** The robot is already at the stop, so no
+    `navigate` step is sent (`legs.py`'s comment; `test_engine.py`).
+*   **Still open: the acceptance measurement (item 38)**, as the build notes say.
+

@@ -1087,3 +1087,9 @@ The policy's function runs once per statement, never once per row, and the plann
 ### Note from F-20a (2026-12-22)
 
 pg-boss was never installed: F-20a replaced it with job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)). `withJobTenant` and `services/api/src/db/jobs.ts` are deleted in F-20a's P2. Background jobs now run in Python through `humanagi_db` (ADR-0051), which copies `db.tx`'s role switch and context settings. The text above is kept as built.
+
+## Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: two more cross-tenant definer functions (F-16, ADR-0058).** `humanagi_tenant_rw` may execute `app.job_queue_depth(queue)`, an install-wide count of one queue's queued and active jobs, for `api`'s planning cap: a count only, which a `429 planning-busy` already reveals. `humanagi_worker` executes `app.route_plan_sweep()`, which visits each tenant in turn. The 2026-12-17 note's "one cross-tenant read" now has these beside it; ADR-0051's F-16 note records both, and the catalog test pins their grants.

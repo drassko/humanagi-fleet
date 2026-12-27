@@ -530,7 +530,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | Map, MapVersion | one coordinate frame (robot map and graph ids, current version, replaced by); version numbered per site, origin, graph file, header, `edge_settings`, warnings (F-13) | Site |
 | MapBase, MapGrid | the point cloud as uploaded (SHA-256, size, bounds); the derived display grid (trust, parameters, warnings) | Map |
 | MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
-| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, effective `blind` and `speed`) | MapVersion |
+| Waypoint, Edge, Zone | geometry, kind, stop/pass-through, open/closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, the edge's own `blind` and `speed`; compiled speeds are in `map_versions.edge_settings`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
 | MapBundle | map version, keep-out and speed masks, checksum, signature, robot acks | MapVersion |
 | TemporaryClosure | edge or area, reason, expiry, created by | MapVersion |
@@ -691,7 +691,7 @@ Internal live events in phase 1 use PostgreSQL `LISTEN/NOTIFY` (payload = IDs on
 | NFR-19 | Credential revocation ≤ 60 s (database-outage exception for connected robots: ADR-0045) |
 | NFR-20 | Data API p95 < 500 ms per page (to confirm) |
 | NFR-21 | Map change reaches online robots ≤ 1 min |
-| NFR-22 | Auto route planning ≤ 5 s / 100 POIs; leg re-plan ≤ 1 s (to confirm), on the minimum self-hosted server (§18) |
+| NFR-22 | Auto route planning ≤ 5 s / 100 POIs; leg re-plan ≤ 1 s (to confirm), on the minimum self-hosted server (§18), end to end at the 95th percentile |
 | NFR-23 | Robot never enters keep-out offline; deviations reported ≤ 1 min after reconnect |
 
 ---

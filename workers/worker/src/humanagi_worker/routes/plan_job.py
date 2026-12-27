@@ -15,6 +15,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from humanagi_db import TenantQuery
@@ -36,11 +37,14 @@ from humanagi_worker.routes.store import (
 AUDIT = AuditNone("a plan is a proposal (F-16 TP §11)")
 QUEUE = "plan.route"
 TEST_DELAY_MAX_S = 120.0
+LEASE_S = 300
+"""ADR-0050's fixed lease: a claim sets `lease_until` to now + 300 s, so the claim time is
+`lease_until` − 300 s (TP §13's queue wait and child start-up)."""
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 PLAN = """
 SELECT r.id::text AS id, r.state, r.site_id::text AS site_id, r.map_id::text AS map_id,
-       r.version_id::text AS version_id, r.request
+       r.version_id::text AS version_id, r.request, r.requested_at
 FROM app.route_plans r WHERE r.id = %s
 """
 CURRENT = """
@@ -150,20 +154,35 @@ def solve(loaded: Loaded, version: dict[str, Any]) -> Finish:
     return Finish(result["outcome"], result)
 
 
+def _ms(seconds: float) -> int:
+    return max(0, int(seconds * 1000))
+
+
 def run(job: JobContext, test_hooks: bool = False) -> None:
     plan_id = plan_id_of(job.data)
     started = time.monotonic()
+    claimed_at = job.claim.lease_until - timedelta(seconds=LEASE_S)
+    startup_ms = _ms((datetime.now(UTC) - claimed_at).total_seconds())
     row = job.read_tx(lambda q: _first(q.query(PLAN, (plan_id,))))
     if row is None or row["state"] != "pending":
         # Superseded, or already closed: nothing to write (ADR-0050 has no cancel).
         job.complete_only()
         return
+    requested_at = row.get("requested_at")
+    queue_wait_ms = (
+        _ms((claimed_at - requested_at).total_seconds())
+        if isinstance(requested_at, datetime)
+        else None
+    )
     delay = job.data.get("testDelayS")
     if test_hooks and isinstance(delay, (int, float)) and 0 < delay <= TEST_DELAY_MAX_S:
         time.sleep(float(delay))
 
+    t_load = time.monotonic()
     loaded = job.read_tx(lambda q: load(q, row))
+    load_ms = _ms(time.monotonic() - t_load)
     built: BuiltRow | None = None
+    solve_ms: int | None = None
     finish: Finish
     if loaded.bad_input is not None:
         finish = Finish("failed", reason="bad_input", detail={"code": loaded.bad_input})
@@ -173,8 +192,19 @@ def run(job: JobContext, test_hooks: bool = False) -> None:
         try:
             if loaded.tables is None and loaded.stored_status != "too_large":
                 assert loaded.rows is not None  # noqa: S101 - read with the plan's version
+                t_build = time.monotonic()
                 built = build_row(loaded.rows)
                 loaded.tables = built.tables
+                event(
+                    job.log,
+                    "travel_tables_built",
+                    logging.INFO if built.status != "failed" else logging.WARNING,
+                    version_id=row["version_id"],
+                    status=built.status,
+                    node_count=built.node_count,
+                    duration_ms=_ms(time.monotonic() - t_build),
+                    inline=True,
+                )
             if built is not None and built.status == "failed":
                 finish = Finish("failed", reason="tables_failed")
             else:
@@ -182,7 +212,9 @@ def run(job: JobContext, test_hooks: bool = False) -> None:
                     "id": row["version_id"],
                     "number": loaded.rows.number if loaded.rows else 0,
                 }
+                t_solve = time.monotonic()
                 finish = solve(loaded, version)
+                solve_ms = _ms(time.monotonic() - t_solve)
         except Exception as err:  # noqa: BLE001 - every engine error is written to the plan
             event(
                 job.log,
@@ -208,25 +240,36 @@ def run(job: JobContext, test_hooks: bool = False) -> None:
         )
         return bool(result[0]["wrote"])
 
+    t_write = time.monotonic()
     wrote = job.result_tx(write)
+    write_ms = _ms(time.monotonic() - t_write)
     if not wrote:
         event(job.log, "plan_already_closed", plan_id=plan_id)
         return
-    engine = (finish.result or {}).get("engine", {})
+    result = finish.result or {}
+    engine = result.get("engine", {})
     event(
         job.log,
         "plan_completed",
         logging.INFO if finish.outcome != "failed" else logging.WARNING,
         plan_id=plan_id,
+        version_id=row["version_id"],
         site_id=row["site_id"],
         outcome=finish.outcome,
         reason=finish.reason,
         solver=engine.get("solver"),
         limit_fired=engine.get("limitFired"),
-        solve_ms=engine.get("solveMs"),
-        stops=len(loaded.request.get("stops", [])),
+        stops_requested=len(loaded.request.get("stops", [])),
+        stops_planned=sum(1 for s in result.get("stops", []) if s.get("kind") == "poi"),
+        stops_dropped=len(result.get("dropped", [])),
         tables_built=built.status if built is not None else None,
-        duration_ms=int((time.monotonic() - started) * 1000),
+        queue_wait_ms=queue_wait_ms,
+        startup_ms=startup_ms,
+        load_ms=load_ms,
+        solve_ms=solve_ms,
+        engine_solve_ms=engine.get("solveMs"),
+        write_ms=write_ms,
+        duration_ms=_ms(time.monotonic() - started),
     )
 
 

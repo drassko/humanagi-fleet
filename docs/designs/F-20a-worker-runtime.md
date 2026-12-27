@@ -1794,3 +1794,13 @@ If the P1 check fails, P4 waits until the author records the fallback in the P1 
 ### Drift report (2026-12-27)
 
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The status line said "Approved" for a built item; it now says Done.
+
+### Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: per-slot work (F-16, ADR-0058, ADR-0050's F-16 note).** The `Supervisor` takes one `SlotSpec` per slot (queues, job client, poll and jitter, an optional run limit, whether failures are permanent) in place of one queue list and a concurrency. `__main__` builds `WORKER_CONCURRENCY` general slots (every queue but `plan.route`) and `WORKER_PLAN_SLOTS` (1–2, default 1) plan slots: a 0.2 s poll, a 15 s run limit recorded as `run_limit` (with a `run_limit` event), every failure permanent. The health rule is unchanged, per slot. There is no `NOTIFY` wake-up: the priority lane this design left to F-16 is a poll.
+- **Corrected: connections.** Plan slots claim on their own pool of 1 beside the pool of 2, plus one per running child: up to 6 connections at the defaults (2 general and 1 plan slot) and 9 at most (4 and 2), within ADR-0037's budget of 10 per service.
+- **Accepted: more `job_slots` readers (ADR-0051's F-16 note).** `app.job_facts` (no grantee; the plan sweep's, tenant-checked), `app.job_queue_depth_tenant` (tenant-checked) and `app.job_queue_depth` (cross-tenant, a count, granted to `humanagi_tenant_rw` as a reviewed exception). The function count, the cross-tenant list and "every other function checks the current tenant" are wider now.
+- **Corrected: settings, loops and lock keys.** The settings table also has `WORKER_PLAN_SLOTS` (F-16) and `MAP_SENSOR_HEIGHT_M` (F-13). The loops are now `jobs.cleanup`, `jobs.stats`, `maps.poi_links` (F-15b), `routes.plans_sweep` (F-16) and, with storage, `maps.imports_sweep`; ADR-0050 rule 9 lists their lock keys and `humanagi.routes.plan-request`.
+- **Accepted: the queue list and `pnpm test:worker`.** The queues are extended by F-15a (`map.publish`, `map.backfill_keys`) and F-16 (`routes.tables`, `plan.route`), as this design intended. `pnpm test:worker` also runs F-16's `routes.stack.test.ts`; the helper `worker()` gained `kill`.

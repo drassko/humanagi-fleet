@@ -1540,3 +1540,9 @@ Each phase leaves the repository green; nothing in a phase depends on a later on
 ### Note from F-20a (2026-12-22)
 
 pg-boss was replaced by job tables of our own ([ADR-0050](../adr/0050-job-queue-in-postgresql.md)). `withJobTenant` is deleted in F-20a's P2. A job still acts as the system: the Python entry point `humanagi_db` sets `actor_kind = 'system'` (ADR-0051). The anchor runner stays a timer in `api`. The text above is kept as built.
+
+## Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: transactions that write without an audit row, by a named exemption.** Since F-15a (`DRAFT_EXEMPT`, a draft's working copy) and F-16, a route may declare `"none"` and still write, when its transaction passes a fixed `auditExempt` reason defined in `services/api/src/db/`: F-16's plan request (`PLAN_REQUEST_EXEMPT`: a plan row is a short-lived proposal; F-17's route-version publish is audited) and the leg lookup's enqueue of a `routes.tables` job (`TABLES_ENQUEUE_EXEMPT`: derived data). The commit check still refuses any write without an audit row or a named exemption. The rule "`none` is for routes that write nothing" and the list of places allowed to pass `auditExempt` are wider in practice; F-16 TP §11 and ADR-0058 record the plan case, and `NO_AUDIT_ROUTES` keeps each route's reason.

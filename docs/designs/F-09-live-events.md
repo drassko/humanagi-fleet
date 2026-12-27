@@ -419,3 +419,9 @@ Built against baseline `c0593cd`. Where the build differs from the text above:
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The text above is kept as approved.
 
 - **Corrected: amended by F-14a.** F-14a added the `site` family on `hf_live_site`; `api` listens on `hf_live_pose` again; the client ops `positions` and `positions-off` and the server messages `positions` and `positions-refused` are new, and `ready` carries `features`. `site.maps.changed` is also sent with `pg_notify` from SQL functions (F-13's import commit, and since F-15a the publish and rollback functions), outside the TypeScript `LiveBus`. ADR-0011's "Amendment from F-14a" records this; F-14a's Technical Plan has the protocol.
+
+## Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: `planId` and a second type sent from SQL (F-16).** The payload gains an optional `planId`, allowed only on `site.route_plan.finished` (the `site` family, `hf_live_site`). That type is published with `pg_notify` by `app.route_plan_finish` and `app.route_plan_sweep`, outside the TypeScript `LiveBus`, as `site.maps.changed` is. F-16 plan item 22 and ADR-0058 record it.

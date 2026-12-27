@@ -132,7 +132,7 @@ Targets marked "to confirm" are working values to be checked in the pilot.
 | NFR-19 | Credential revocation | Effective everywhere ≤ 60 s | One current certificate per robot, reloaded by `robot-link` and `ingest` at least every 30 s (F-07, ADR-0027 amendment); during a database outage, connected robots stay connected within the limits of ADR-0045; OAuth tokens revoked in Keycloak |
 | NFR-20 | Data API responsiveness | p95 < 500 ms per page (to confirm) | Cursor paging on indexed columns; continuous aggregates; rate limits per credential |
 | NFR-21 | Map change reaches robots | ≤ 1 min after publishing, for online robots | Bundle pushed over the Robot Link config channel; robot acknowledgement shown in the console |
-| NFR-22 | Auto route planning | ≤ 5 s for a route of 100 POIs; ≤ 1 s to re-plan an edited leg (to confirm), on the minimum self-hosted server | Plans on plan-only worker slots; travel tables stored per map version, so a leg is looked up in `api` (F-16, ADR-0058) |
+| NFR-22 | Auto route planning | ≤ 5 s for a route of 100 POIs; ≤ 1 s to re-plan an edited leg (to confirm), on the minimum self-hosted server, end to end at the 95th percentile | Plans on plan-only worker slots; travel tables stored per map version, so a leg is looked up in `api` (F-16, ADR-0058) |
 | NFR-23 | Safe behavior without connection | The robot never enters a keep-out area; deviations reported ≤ 1 min after reconnect | Masks and deviation policy enforced on the robot; deviations queued for upload |
 
 ## System architecture
@@ -754,7 +754,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | Map, MapVersion | one coordinate frame (robot map and graph ids, current version, replaced by); version numbered per site, origin, graph file, header, `edge_settings`, warnings (F-13) | Site |
 | MapBase, MapGrid | the point cloud as uploaded (SHA-256, size, bounds); the derived display grid (trust, parameters, warnings) | Map |
 | MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
-| Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, effective `blind` and `speed`) | MapVersion |
+| Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, the edge's own `blind` and `speed`; compiled speeds are in `map_versions.edge_settings`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
 | Route, RouteVersion | ordered stops and tasks, path per leg, corridor and speed per segment, time and energy estimates, deviation policy | MapVersion |
 | RouteTravelTables | F-16: a published version's travel tables (`route_travel_tables`): engine version, status (ready, too large, failed), node count, the tables (least cost, travel time, next hop, the robot's BFS parent, arcs) or the error code; built by a job, rebuilt when stale | MapVersion |

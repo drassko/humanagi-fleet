@@ -1347,3 +1347,9 @@ Files to modify:
 - **Corrected: `tenant:create`'s first admin.** The first admin is invited (an `invited` membership for 7 days, through `prov_invite_tenant_admin`), not made `active`, and an existing account is accepted, inside or outside the tenant's domains, with no code for a used one (F-39 D4 and item 13).
 - **Corrected: the "unused" rule.** An account that carries the platform's tag, has no password credential and no identity-provider link also counts as unused (F-39 item 25a; ADR-0033, "The 'unused' rule, widened").
 - **Accepted: where the invitee's person row is written.** The invitation route writes it with `upsertPerson` inside the outcome transaction's `complete` hook, on a second pool connection, not before the transaction. The call is idempotent, so a retried outcome transaction writes the same row; the cost is one extra connection while an invitation completes.
+
+## Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Corrected: capabilities per role.** Operators hold `fleet.view`, `robots.command` (F-08) and `routes.plan` (F-16); tenant admins and site managers also hold `robots.command`, `maps.manage` (F-13) and `routes.plan` at site level. `packages/shared/src/access/capabilities.ts` stays the source. Site-level admin-only is still only `robots.enroll`, so the second-factor rule is unchanged.

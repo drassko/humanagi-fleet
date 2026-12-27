@@ -2458,3 +2458,9 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
 
 - **Fixed in code: "Take over".** The editor showed "Take over" to everyone on a read-only draft, though the api refuses a site manager facing a live lease held by someone else. It now shows it only to a tenant admin, or when the lease is free or has lapsed (CLAUDE.md §6: hidden, not disabled). `EditorPage.test.tsx` covers both cases.
 - **Corrected: "who and since when".** The read-only line names the holder only. The draft read has no start time, and the lease end moves every 30 s with renewals, so neither is shown.
+
+### Drift report (2026-12-28)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
+
+- **Accepted: the publish enqueues travel tables (F-16).** When `app.map_publish_commit` returns a version number, the `map.publish` job also enqueues `routes.tables` for the new version in the same result transaction (F-16 F16-D18, plan item 12).

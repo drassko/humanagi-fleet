@@ -10,6 +10,7 @@ import io
 from datetime import UTC, datetime
 from typing import Any
 
+import psycopg
 import pytest
 from humanagi_db import ClaimedJob
 from maps_fakes import RecordingDb, RecordingJobs
@@ -131,3 +132,20 @@ def test_a_fresh_row_is_left_alone_and_a_stale_one_is_rebuilt() -> None:
 def test_a_bad_payload_is_permanent() -> None:
     with pytest.raises(PermanentFailure):
         tables_job.version_id_of({"versionId": "nope"})
+
+
+def test_an_io_error_raises_for_retry_and_writes_no_row() -> None:
+    nodes, edges, _ = site_rows("site-c")
+    respond = responder(nodes, edges, None)
+
+    def flaky(sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]] | None:
+        if sql == store.EDGES:
+            raise psycopg.OperationalError("connection lost")
+        return respond(sql, params)
+
+    db = RecordingDb(flaky)
+    with pytest.raises(psycopg.OperationalError):
+        run(db)
+    # No failed row: an I/O error is not a property of the graph, so the queue retries it.
+    assert puts(db) == []
+    assert "job_complete" not in db.names()
