@@ -4,7 +4,7 @@ The order to design and build phase 1, one feature at a time. Each item names th
 
 Each item also has a `Depends on:` line (earlier items it needs), a **Forward** note where it needs an item that comes later in this list, and an `Inputs:` line naming the rows of `docs/inputs/README.md` it needs. A Forward dependency must be resolved — by reordering or by a stated stub — before the item is designed. **Stub** notes say what an item fakes until a later item delivers the real thing; the later item replaces the stub as part of its acceptance criteria.
 
-Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10, F-45 and F-46 come before F-14b).
+Item IDs are permanent and are not renumbered when items move, so the build order is the order of this list, not the numeric order (F-05 comes before F-04, F-09 before F-08, F-39 ends M1, F-41 follows F-07, F-43 follows F-10, F-42 follows F-33, F-40 sits in M10, F-45 and F-46 come before F-14b, F-15c follows F-33).
 
 **How each item runs with EGM**
 - **Full** = `/egm:egm-brainstorm` → `/egm:egm-draft` → `/egm:egm-review` → `/egm:egm-resolve` → human approval → implement. The approved design is saved in `docs/designs/<item-id>-<slug>.md`.
@@ -321,16 +321,9 @@ Depends on: F-11, F-12, F-15a, F-20a. Inputs: 5, 9.
 - The live map's POI layer with its table twin.
 - Verified captures linked to POIs by a fixed `poi_ref` grammar, once, by a worker sweep; the robot page's capture cards show the POI or the reason.
 
-### F-15c Map bundles, sync and closures — Full — todo
-Implements: Map editor (sync to robots, temporary closures, scheduled zones); NFR-21; D-23; ADR-0027.
-Depends on: F-15a, F-33 (the robot software that loads bundles). Inputs: 5, 9, 13.
-- Signed map bundle compiled and pushed to robots over Robot Link; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027). Replaces F-15a's file handovers.
-- Keep-out and speed masks enforced by the robot's own navigation; no-go zones on a schedule.
-- Temporary closures apply immediately and expire.
-
 ## M6 — Routes and missions
 
-### F-16 Route planning engine — Full — todo
+### F-16 Route planning engine — Full — designing
 Implements: Route planner (auto route creation); NFR-22; D-24.
 Depends on: F-07 (RobotModel), F-13, F-15a (route graph, zones), F-15b (POIs). Inputs: 4, 5.
 - Planning space from the route graph (a cost grid only from a grid of trust `planning`; F-13's grids are `display`, ADR-0049); OR-Tools stop ordering with time windows, fixed ends, required order, charging stop; A* paths to approach poses; time and energy estimates.
@@ -350,6 +343,7 @@ Depends on: F-15a, F-15b, F-16. Inputs: 9.
 ### F-18 Mission dispatch and execution — Full — todo
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24.
 Depends on: F-08, F-12, F-15b, F-15c, F-17. Inputs: 1.
+**Forward:** F-15c now comes after F-33 (moved 2026-12-27). Resolve before designing F-18: dispatch checks F-15a's handover ("Version given") in place of a bundle acknowledgement, as a stated stub, or F-18 waits for F-15c.
 - Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
 - Simulated robot runs a mission offline and uploads afterwards.
 - Robot dashboard (F-10) shows route progress (POI n of m) and adds Dispatch, Pause, Resume and Skip POI to the offered verbs.
@@ -519,6 +513,14 @@ Depends on: F-06, F-07, F-08, F-32. Inputs: 1, 3.
 - Commands: expired commands never applied, repeated IDs ignored, acks accepted / rejected-with-reason / completed (rule 4).
 - If robots in the field run the old agent: the migration path agreed in ADR-0041 is tested end to end.
 - Starts from the shim's v1 modules (`edge/shim/src/humanagi_shim/`: clock, store, inventory, link, events, gate, health, identity), which pass F-06's conformance scenarios in F-41.
+
+### F-15c Map bundles, sync and closures — Full — todo
+Implements: Map editor (sync to robots, temporary closures, scheduled zones); NFR-21; D-23; ADR-0027.
+Depends on: F-15a, F-33 (the robot software that loads bundles). Inputs: 5, 9, 13.
+Moved after F-33 on 2026-12-27 by the author, so the robot software that loads bundles exists before bundles are designed. Until then robots get F-15a's file handovers.
+- Signed map bundle compiled and pushed to robots over Robot Link; acknowledgement per robot shown; dispatch blocked on version mismatch. Bundles carry the signing key ID (ADR-0027). Replaces F-15a's file handovers.
+- Keep-out and speed masks enforced by the robot's own navigation; no-go zones on a schedule.
+- Temporary closures apply immediately and expire.
 
 ### F-42 Field cutover of the shim — Full — todo
 Implements: Robot edge agent and robot link; ADR-0041 (amended by F-41).
