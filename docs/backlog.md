@@ -323,10 +323,10 @@ Depends on: F-11, F-12, F-15a, F-20a. Inputs: 5, 9.
 
 ## M6 — Routes and missions
 
-### F-16 Route planning engine — Full — building
+### F-16 Route planning engine — Full — done
 Implements: Route planner (auto route creation); NFR-22; D-24; ADR-0058.
 Depends on: F-07 (RobotModel), F-13, F-15a (route graph, zones), F-15b (POIs), F-20a (job runtime). Inputs: 4, 5.
-Built 2026-12-27 (P1–P3); done once the acceptance measurement on the minimum server is recorded (design plan item 38).
+Built 2026-12-27 (P1–P3). Marked done on 2026-12-28 by the author with the acceptance measurement on the minimum server (design plan item 38) deferred: it is run, and recorded in the design's build notes, before the first pilot.
 - Planning on the published route graph only (a cost grid only from a grid of trust `planning`, ADR-0049): directed arcs, time from compiled edge speeds or the assumed speed, blind edges 2× with a warning, one-way edges kept.
 - Travel tables per version (`route_travel_tables`), built by the `routes.tables` job at publish, at import, on demand and by a backfill; anchors where the robot's own BFS leaves the planned path.
 - Leg lookups synchronous in `api` from the stored tables; plans as `plan.route` jobs on plan-only slots (200 ms poll, 15 s run limit, never retried), closed by the `routes.plans_sweep` loop when the job ends without a result; caps per person, tenant and install.

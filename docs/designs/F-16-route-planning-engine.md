@@ -2,8 +2,8 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2026-12-27, after `/egm:egm-review` (Stages 5–9);
-    built in P1–P3 on 2026-12-27 (see "Build notes"); the acceptance measurement (item 38) is
-    still to be recorded.
+    built in P1–P3 on 2026-12-27 (see "Build notes"); done on 2026-12-28, with the acceptance
+    measurement (item 38) deferred by the author until before the first pilot.
 *   **Date:** 2026-12-27
 *   **Backlog item:** F-16 Route planning engine (Full), [`docs/backlog.md`](../backlog.md). This
     design rewrites the item's acceptance criteria (see "Backlog and architecture changes"): energy,
@@ -1537,7 +1537,9 @@ search without the 2.5 s wall-clock limit; a production plan stops at the limit 
 order found (`limitFired`).
 
 **Acceptance measurement (item 38).** Not yet run: it needs the minimum server (4 vCPU, 16 GB)
-with the stack up. Until it is recorded here, F-16 stays `building` in the backlog.
+with the stack up. On 2026-12-28 the author marked F-16 done with this measurement deferred: it
+is run before the first pilot and recorded here. If a target is missed then, TP §9's remedies
+apply in order, and if it is still missed the design returns to review.
 
 ## Drift report (2026-12-28)
 
@@ -1594,5 +1596,6 @@ The text above is kept as approved; these notes correct or complete it.
     original updated too).
 *   **Accepted: a zero-length leg has no anchors (TP §4).** The robot is already at the stop, so no
     `navigate` step is sent (`legs.py`'s comment; `test_engine.py`).
-*   **Still open: the acceptance measurement (item 38)**, as the build notes say.
+*   **Deferred: the acceptance measurement (item 38)**, until before the first pilot, as the
+    build notes say.
 
