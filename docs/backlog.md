@@ -334,7 +334,7 @@ Built 2026-12-27 (P1–P3); done once the acceptance measurement on the minimum 
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg (to confirm), measured by hand on the minimum self-hosted server (4 vCPU, 16 GB); a CI benchmark tracks regressions.
 - Golden tests on the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions, against an independently computed optimum; the robot's BFS replicated against the legacy C++.
 
-### F-17 Route planner workspace — Full — todo
+### F-17 Route planner workspace — Full — designing
 Implements: Route planner (planning a route, validation); UC-33; screen 04; D-23, D-24.
 Depends on: F-15a, F-15b, F-16. Inputs: 9.
 - Auto-plan, via-points, reorder, lock legs, approach heading, stop/pass-through, corridor width; partial re-plan on edit; undo/redo; version compare.
