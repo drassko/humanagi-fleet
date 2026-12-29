@@ -34,6 +34,8 @@ export const LIVE_EVENT_TYPES = [
   "site.maps.changed",
   // F-16: a route plan reached a final state (its job's result, or the sweep); carries planId.
   "site.route_plan.finished",
+  // F-17a: a route, its draft, a version or a stored needs_replan answer changed; carries routeId.
+  "site.route.changed",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 
@@ -77,6 +79,7 @@ export interface LiveEvent {
   commandId?: string;
   /** F-16: the plan, on site.route_plan.finished events only. */
   planId?: string;
+  routeId?: string;
   /** F-08: the position, on robot.pose events only. */
   pose?: LivePose;
   /** F-08: how old the position was when the robot sent it, in ms; robot.pose only. */
@@ -141,8 +144,9 @@ export function parseLiveEventClient(
   if (e["v"] !== 1 || typeof e["type"] !== "string" || !e["type"].includes(".")) return null;
   if (!isUuidString(e["tenantId"]) || !isUuidString(e["siteId"]) || typeof e["at"] !== "string")
     return null;
-  const optional = (key: "robotId" | "missionRunId" | "alarmId" | "commandId" | "planId") =>
-    isUuidString(e[key]) ? { [key]: e[key] } : {};
+  const optional = (
+    key: "robotId" | "missionRunId" | "alarmId" | "commandId" | "planId" | "routeId",
+  ) => (isUuidString(e[key]) ? { [key]: e[key] } : {});
   const pose = clientPose(e["pose"]);
   const ageMs = e["ageMs"];
   return {
@@ -156,6 +160,7 @@ export function parseLiveEventClient(
     ...optional("alarmId"),
     ...optional("commandId"),
     ...optional("planId"),
+    ...optional("routeId"),
     ...(pose ? { pose } : {}),
     ...(typeof ageMs === "number" && Number.isFinite(ageMs) && ageMs >= 0 ? { ageMs } : {}),
   };

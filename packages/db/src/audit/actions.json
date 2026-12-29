@@ -231,6 +231,54 @@
       "done"
     ]
   },
+  "routes.draft.discarded": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.draft.opened": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.draft.taken_over": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.route.created": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.route.deleted": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.route.renamed": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.validity.flagged": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
+  "routes.version.published": {
+    "targetKind": "route",
+    "stages": [
+      "done"
+    ]
+  },
   "sensors.descriptor.imported": {
     "targetKind": "sensor_descriptor",
     "stages": [

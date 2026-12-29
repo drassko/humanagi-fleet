@@ -304,3 +304,31 @@ export async function download(
     disposition: res.headers.get("content-disposition"),
   };
 }
+
+/** F-17a: another signed-in person of the tenant with `role` at its first site. */
+async function memberOf(
+  s: Stack,
+  t: Tenant,
+  role: "operator" | "tenant_admin" | "site_manager",
+): Promise<Tenant> {
+  const user = await createUser(s.admin, t.orgId);
+  const personId = await personFor(s.db, user, s.oidc);
+  await s.db.tx(
+    { tenantId: t.tenantId, requestId: `test-${randomUUID()}`, actor: { kind: "system" as const } },
+    async (q) => {
+      await seedMembership(q, t.tenantId, personId);
+      await seedGrant(q, t.tenantId, personId, role, role === "tenant_admin" ? null : t.sites[0]);
+    },
+    SEED,
+  );
+  const cookie = await sessionCookie(
+    { db: s.db, oidc: s.oidc, superuser: s.superuser },
+    user,
+    "auto",
+  );
+  return { ...t, cookie, personId };
+}
+
+export const operatorOf = (s: Stack, t: Tenant) => memberOf(s, t, "operator");
+export const tenantAdminOf = (s: Stack, t: Tenant) => memberOf(s, t, "tenant_admin");
+export const siteManagerOf = (s: Stack, t: Tenant) => memberOf(s, t, "site_manager");

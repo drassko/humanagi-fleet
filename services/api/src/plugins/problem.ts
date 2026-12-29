@@ -309,6 +309,27 @@ export const PROBLEM_TYPES = {
     title: "Travel tables could not be built",
     status: 422,
   },
+  // F-17a (TP §6): routes, their drafts and publishing.
+  "route-name-taken": {
+    type: "urn:humanagi:problem:route-name-taken",
+    title: "Another route has that name",
+    status: 409,
+  },
+  "route-has-versions": {
+    type: "urn:humanagi:problem:route-has-versions",
+    title: "The route has published versions",
+    status: 409,
+  },
+  "route-published": {
+    type: "urn:humanagi:problem:route-published",
+    title: "The draft was published",
+    status: 409,
+  },
+  "legs-mismatch": {
+    type: "urn:humanagi:problem:legs-mismatch",
+    title: "The legs changed",
+    status: 409,
+  },
   "unknown-node": {
     type: "urn:humanagi:problem:unknown-node",
     title: "Node not in this map version",

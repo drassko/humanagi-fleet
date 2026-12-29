@@ -55,6 +55,9 @@ export const CAPABILITIES = [
   // F-16: request route plans and leg lookups (CLAUDE.md §6: operators and site
   // managers plan), at the site.
   "routes.plan",
+  // F-17a: create, edit, publish and delete routes (F17-D9: tenant admins and
+  // site managers; operators plan only), at the site.
+  "routes.edit",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -85,6 +88,7 @@ const SITE_LEVEL = [
   "robots.command",
   "maps.manage",
   "routes.plan",
+  "routes.edit",
 ] as const;
 
 /** Operators: view, command robots (F-08) and plan routes (F-16) at their sites. */

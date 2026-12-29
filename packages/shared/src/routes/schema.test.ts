@@ -8,11 +8,13 @@ import standalone from "ajv/dist/standalone/index.js";
 import { describe, expect, it } from "vitest";
 import {
   ROUTE_SCHEMAS,
+  routeDraftSchema,
   routeLegSchema,
   routePlanRequestSchema,
   routePlanResultSchema,
 } from "./schema.js";
 import {
+  validateRouteDraft,
   validateRouteLeg,
   validateRoutePlanRequest,
   validateRoutePlanResult,
@@ -35,6 +37,7 @@ function generateValidators(): string {
       validateRoutePlanRequest: routePlanRequestSchema.$id,
       validateRoutePlanResult: routePlanResultSchema.$id,
       validateRouteLeg: routeLegSchema.$id,
+      validateRouteDraft: routeDraftSchema.$id,
     })
     .replace(
       /const (func\d+) = require\("ajv\/dist\/runtime\/ucs2length"\)\.default;/,
@@ -125,5 +128,25 @@ describe("the route contract", () => {
       caveats: [],
     };
     expect(validateRouteLeg(leg)).toBe(true);
+  });
+});
+
+describe("the route draft (F-17a TP §2)", () => {
+  const draft = {
+    robotModel: "A2-W",
+    startNode: 0,
+    endNode: 0,
+    stops: [{ poiId: "11111111-1111-4111-8111-111111111111" }],
+    plan: null,
+    legs: { versionNumber: null, items: [] },
+  };
+
+  it("accepts an empty and a planned draft, and refuses extra fields", () => {
+    expect(validateRouteDraft(draft)).toBe(true);
+    expect(
+      validateRouteDraft({ ...draft, robotModel: null, startNode: null, endNode: null, stops: [] }),
+    ).toBe(true);
+    expect(validateRouteDraft({ ...draft, corridorWidth: 2 })).toBe(false);
+    expect(validateRouteDraft({ ...draft, legs: { versionNumber: 0, items: [] } })).toBe(false);
   });
 });

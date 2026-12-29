@@ -875,6 +875,87 @@ describe("the permission matrix (§14)", () => {
       tenantAdmin: 404,
       siteManager: 404,
     },
+    // F-17a: routes (fleet.view reads, routes.edit writes). The matrix site has no route of
+    // the matrix id and no map: 404 where permitted. A second create of the same name is 409.
+    "GET /v1/sites/:siteId/routes": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "POST /v1/sites/:siteId/routes": {
+      ...signedIn(403),
+      tenantAdmin: 201,
+      siteManager: 409,
+    },
+    "PATCH /v1/sites/:siteId/routes/:routeId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "DELETE /v1/sites/:siteId/routes/:routeId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/routes/:routeId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/routes/:routeId/versions/:number": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/routes/:routeId/versions/:number/validity": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
+    "GET /v1/sites/:siteId/routes/:routeId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/routes/:routeId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "PUT /v1/sites/:siteId/routes/:routeId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/routes/:routeId/draft/lease": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/routes/:routeId/draft/takeover": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "DELETE /v1/sites/:siteId/routes/:routeId/draft": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/routes/:routeId/draft/findings": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/routes/:routeId/draft/publish": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
     "GET /v1/sites/:siteId/sensor-platform-types": {
       ...signedIn(403),
       tenantAdmin: 200,
@@ -1020,6 +1101,23 @@ describe("the permission matrix (§14)", () => {
         },
       };
     },
+    "POST /v1/sites/:siteId/routes": { name: "Matrix route" },
+    "PATCH /v1/sites/:siteId/routes/:routeId": { name: "Matrix route renamed" },
+    "PUT /v1/sites/:siteId/routes/:routeId/draft": {
+      revision: 1,
+      fencing: 1,
+      document: {
+        robotModel: null,
+        startNode: null,
+        endNode: null,
+        stops: [],
+        plan: null,
+        legs: { versionNumber: null, items: [] },
+      },
+    },
+    "POST /v1/sites/:siteId/routes/:routeId/draft/lease": { fencing: 1 },
+    "DELETE /v1/sites/:siteId/routes/:routeId/draft": { fencing: 1 },
+    "POST /v1/sites/:siteId/routes/:routeId/draft/publish": { fencing: 1 },
     "POST /v1/sites/:siteId/route-plans": {
       mapVersion: 1,
       robotModel: "GO2-W",
@@ -1125,6 +1223,7 @@ describe("the permission matrix (§14)", () => {
         .replace(":publishId", MATRIX_IMPORT)
         .replace(":reviewId", MATRIX_IMPORT)
         .replace(":planId", MATRIX_PLAN)
+        .replace(":routeId", MATRIX_IMPORT)
         .replace(":other", "1")
         .replace(":number", "1")
         .replace(
@@ -1141,7 +1240,9 @@ describe("the permission matrix (§14)", () => {
             ? `?t=${new Date().toISOString()}&robots=${matrixRobot.robotId}`
             : url.endsWith("/route-leg")
               ? "?from=0&to=1"
-              : "");
+              : url.endsWith("/validity")
+                ? "?mapVersion=1"
+                : "");
     cookies.otherSiteManager.cookie = await sessionCookie(
       deps(),
       await member({ ...t, siteId: otherSite }, "site_manager"),

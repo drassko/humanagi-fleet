@@ -13331,6 +13331,3458 @@
         }
       }
     },
+    "/v1/sites/{siteId}/routes": {
+      "get": {
+        "summary": "The site's routes, with each latest version's validity on the current map (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "latestVersion",
+                          "validity",
+                          "holder",
+                          "createdAt"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "latestVersion": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "id",
+                                  "routeId",
+                                  "number",
+                                  "mapVersion",
+                                  "engineVersion",
+                                  "robotModel",
+                                  "startNode",
+                                  "endNode",
+                                  "stops",
+                                  "legs",
+                                  "lengthM",
+                                  "timeS",
+                                  "planId",
+                                  "note",
+                                  "publishedBy",
+                                  "publishedAt"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "routeId": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "mapVersion": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                  },
+                                  "engineVersion": {
+                                    "type": "integer"
+                                  },
+                                  "robotModel": {
+                                    "type": "string"
+                                  },
+                                  "startNode": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "endNode": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "stops": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "poiId",
+                                        "nodeId"
+                                      ],
+                                      "properties": {
+                                        "poiId": {
+                                          "type": "string",
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                        },
+                                        "nodeId": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "legs": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "from",
+                                        "to",
+                                        "nodes",
+                                        "anchors",
+                                        "hops",
+                                        "lengthM",
+                                        "timeS"
+                                      ],
+                                      "properties": {
+                                        "from": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "to": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "nodes": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          }
+                                        },
+                                        "anchors": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          }
+                                        },
+                                        "hops": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "a",
+                                              "b",
+                                              "lengthM",
+                                              "speedMps",
+                                              "speedSource",
+                                              "blind",
+                                              "timeS"
+                                            ],
+                                            "properties": {
+                                              "a": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "b": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "lengthM": {
+                                                "type": "number"
+                                              },
+                                              "speedMps": {
+                                                "type": "number"
+                                              },
+                                              "speedSource": {
+                                                "enum": [
+                                                  "edge_setting",
+                                                  "assumed"
+                                                ]
+                                              },
+                                              "blind": {
+                                                "type": "boolean"
+                                              },
+                                              "timeS": {
+                                                "type": "number"
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "lengthM": {
+                                          "type": "number"
+                                        },
+                                        "timeS": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "lengthM": {
+                                    "type": "number"
+                                  },
+                                  "timeS": {
+                                    "type": "number"
+                                  },
+                                  "planId": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "note": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "publishedBy": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "personId",
+                                      "name"
+                                    ],
+                                    "properties": {
+                                      "personId": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                      },
+                                      "name": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "publishedAt": {
+                                    "type": "string"
+                                  },
+                                  "validity": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "state",
+                                      "mapVersion",
+                                      "engineVersion",
+                                      "reasons",
+                                      "notes",
+                                      "timeS",
+                                      "checkedAt"
+                                    ],
+                                    "properties": {
+                                      "state": {
+                                        "enum": [
+                                          "valid",
+                                          "needs_replan",
+                                          "evaluating",
+                                          "tables_unavailable",
+                                          "map_replaced",
+                                          "no_map"
+                                        ]
+                                      },
+                                      "mapVersion": {
+                                        "type": [
+                                          "integer",
+                                          "null"
+                                        ]
+                                      },
+                                      "engineVersion": {
+                                        "type": "integer"
+                                      },
+                                      "reasons": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "additionalProperties": false,
+                                          "required": [
+                                            "code"
+                                          ],
+                                          "properties": {
+                                            "code": {
+                                              "enum": [
+                                                "leg_changed",
+                                                "hop_missing",
+                                                "hop_blind_changed",
+                                                "poi_missing",
+                                                "poi_moved",
+                                                "stop_missing",
+                                                "dock_not_dock"
+                                              ]
+                                            },
+                                            "leg": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "node": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "a": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "b": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "poiId": {
+                                              "type": "string",
+                                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                            },
+                                            "nodeBefore": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "nodeAfter": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "notes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "additionalProperties": false,
+                                          "required": [
+                                            "code",
+                                            "hops",
+                                            "timeBefore",
+                                            "timeAfter"
+                                          ],
+                                          "properties": {
+                                            "code": {
+                                              "enum": [
+                                                "speed_changed"
+                                              ]
+                                            },
+                                            "hops": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "additionalProperties": false,
+                                                "required": [
+                                                  "leg",
+                                                  "a",
+                                                  "b",
+                                                  "speedBefore",
+                                                  "speedAfter"
+                                                ],
+                                                "properties": {
+                                                  "leg": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                  },
+                                                  "a": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                  },
+                                                  "b": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                  },
+                                                  "speedBefore": {
+                                                    "type": "number"
+                                                  },
+                                                  "speedAfter": {
+                                                    "type": "number"
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "timeBefore": {
+                                              "type": "number"
+                                            },
+                                            "timeAfter": {
+                                              "type": "number"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "timeS": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "checkedAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "validity": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "state",
+                                  "mapVersion",
+                                  "engineVersion",
+                                  "reasons",
+                                  "notes",
+                                  "timeS",
+                                  "checkedAt"
+                                ],
+                                "properties": {
+                                  "state": {
+                                    "enum": [
+                                      "valid",
+                                      "needs_replan",
+                                      "evaluating",
+                                      "tables_unavailable",
+                                      "map_replaced",
+                                      "no_map"
+                                    ]
+                                  },
+                                  "mapVersion": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ]
+                                  },
+                                  "engineVersion": {
+                                    "type": "integer"
+                                  },
+                                  "reasons": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "code"
+                                      ],
+                                      "properties": {
+                                        "code": {
+                                          "enum": [
+                                            "leg_changed",
+                                            "hop_missing",
+                                            "hop_blind_changed",
+                                            "poi_missing",
+                                            "poi_moved",
+                                            "stop_missing",
+                                            "dock_not_dock"
+                                          ]
+                                        },
+                                        "leg": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "node": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "a": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "b": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "poiId": {
+                                          "type": "string",
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                        },
+                                        "nodeBefore": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "nodeAfter": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "notes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "code",
+                                        "hops",
+                                        "timeBefore",
+                                        "timeAfter"
+                                      ],
+                                      "properties": {
+                                        "code": {
+                                          "enum": [
+                                            "speed_changed"
+                                          ]
+                                        },
+                                        "hops": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "required": [
+                                              "leg",
+                                              "a",
+                                              "b",
+                                              "speedBefore",
+                                              "speedAfter"
+                                            ],
+                                            "properties": {
+                                              "leg": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "a": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "b": {
+                                                "type": "integer",
+                                                "minimum": 0
+                                              },
+                                              "speedBefore": {
+                                                "type": "number"
+                                              },
+                                              "speedAfter": {
+                                                "type": "number"
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "timeBefore": {
+                                          "type": "number"
+                                        },
+                                        "timeAfter": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "timeS": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "checkedAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "holder": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "personId",
+                                  "name"
+                                ],
+                                "properties": {
+                                  "personId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "anyOf": [
+                                      {
+                                        "type": "null"
+                                      },
+                                      {
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a route (F-17a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "\\S"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}": {
+      "patch": {
+        "summary": "Rename a route (F-17a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "\\S"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a route that has no published version (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      },
+      "get": {
+        "summary": "A route and its published versions (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "siteId",
+                    "name",
+                    "latestVersion",
+                    "versions"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "siteId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "latestVersion": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "routeId",
+                          "number",
+                          "mapVersion",
+                          "engineVersion",
+                          "robotModel",
+                          "startNode",
+                          "endNode",
+                          "lengthM",
+                          "timeS",
+                          "planId",
+                          "note",
+                          "publishedBy",
+                          "publishedAt"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "routeId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "number": {
+                            "type": "integer"
+                          },
+                          "mapVersion": {
+                            "type": "integer"
+                          },
+                          "engineVersion": {
+                            "type": "integer"
+                          },
+                          "robotModel": {
+                            "type": "string"
+                          },
+                          "startNode": {
+                            "type": "integer"
+                          },
+                          "endNode": {
+                            "type": "integer"
+                          },
+                          "lengthM": {
+                            "type": "number"
+                          },
+                          "timeS": {
+                            "type": "number"
+                          },
+                          "planId": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "note": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "publishedBy": {
+                            "type": "object",
+                            "required": [
+                              "personId",
+                              "name"
+                            ],
+                            "properties": {
+                              "personId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "anyOf": [
+                                  {
+                                    "type": "null"
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "publishedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/versions/{number}": {
+      "get": {
+        "summary": "A route version, with its validity on the site's current map version (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "routeId",
+                    "number",
+                    "mapVersion",
+                    "engineVersion",
+                    "robotModel",
+                    "startNode",
+                    "endNode",
+                    "stops",
+                    "legs",
+                    "lengthM",
+                    "timeS",
+                    "planId",
+                    "note",
+                    "publishedBy",
+                    "publishedAt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "routeId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "mapVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "engineVersion": {
+                      "type": "integer"
+                    },
+                    "robotModel": {
+                      "type": "string"
+                    },
+                    "startNode": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "endNode": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "stops": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "poiId",
+                          "nodeId"
+                        ],
+                        "properties": {
+                          "poiId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "nodeId": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "legs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "from",
+                          "to",
+                          "nodes",
+                          "anchors",
+                          "hops",
+                          "lengthM",
+                          "timeS"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "to": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "nodes": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "anchors": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "hops": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "a",
+                                "b",
+                                "lengthM",
+                                "speedMps",
+                                "speedSource",
+                                "blind",
+                                "timeS"
+                              ],
+                              "properties": {
+                                "a": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "b": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "lengthM": {
+                                  "type": "number"
+                                },
+                                "speedMps": {
+                                  "type": "number"
+                                },
+                                "speedSource": {
+                                  "enum": [
+                                    "edge_setting",
+                                    "assumed"
+                                  ]
+                                },
+                                "blind": {
+                                  "type": "boolean"
+                                },
+                                "timeS": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          },
+                          "lengthM": {
+                            "type": "number"
+                          },
+                          "timeS": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "lengthM": {
+                      "type": "number"
+                    },
+                    "timeS": {
+                      "type": "number"
+                    },
+                    "planId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "publishedBy": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "personId",
+                        "name"
+                      ],
+                      "properties": {
+                        "personId": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "publishedAt": {
+                      "type": "string"
+                    },
+                    "validity": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "state",
+                        "mapVersion",
+                        "engineVersion",
+                        "reasons",
+                        "notes",
+                        "timeS",
+                        "checkedAt"
+                      ],
+                      "properties": {
+                        "state": {
+                          "enum": [
+                            "valid",
+                            "needs_replan",
+                            "evaluating",
+                            "tables_unavailable",
+                            "map_replaced",
+                            "no_map"
+                          ]
+                        },
+                        "mapVersion": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "engineVersion": {
+                          "type": "integer"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "code"
+                            ],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "leg_changed",
+                                  "hop_missing",
+                                  "hop_blind_changed",
+                                  "poi_missing",
+                                  "poi_moved",
+                                  "stop_missing",
+                                  "dock_not_dock"
+                                ]
+                              },
+                              "leg": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "node": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "a": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "b": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "poiId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "nodeBefore": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "nodeAfter": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          }
+                        },
+                        "notes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "code",
+                              "hops",
+                              "timeBefore",
+                              "timeAfter"
+                            ],
+                            "properties": {
+                              "code": {
+                                "enum": [
+                                  "speed_changed"
+                                ]
+                              },
+                              "hops": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "leg",
+                                    "a",
+                                    "b",
+                                    "speedBefore",
+                                    "speedAfter"
+                                  ],
+                                  "properties": {
+                                    "leg": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "a": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "b": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "speedBefore": {
+                                      "type": "number"
+                                    },
+                                    "speedAfter": {
+                                      "type": "number"
+                                    }
+                                  }
+                                }
+                              },
+                              "timeBefore": {
+                                "type": "number"
+                              },
+                              "timeAfter": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        },
+                        "timeS": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "checkedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/versions/{number}/validity": {
+      "get": {
+        "summary": "A route version's validity on one map version (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "query",
+            "name": "mapVersion",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            },
+            "in": "path",
+            "name": "number",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "state",
+                    "mapVersion",
+                    "engineVersion",
+                    "reasons",
+                    "notes",
+                    "timeS",
+                    "checkedAt"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "valid",
+                        "needs_replan",
+                        "evaluating",
+                        "tables_unavailable",
+                        "map_replaced",
+                        "no_map"
+                      ]
+                    },
+                    "mapVersion": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "engineVersion": {
+                      "type": "integer"
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "code"
+                        ],
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "leg_changed",
+                              "hop_missing",
+                              "hop_blind_changed",
+                              "poi_missing",
+                              "poi_moved",
+                              "stop_missing",
+                              "dock_not_dock"
+                            ]
+                          },
+                          "leg": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "node": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "a": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "b": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "poiId": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "nodeBefore": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "nodeAfter": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "code",
+                          "hops",
+                          "timeBefore",
+                          "timeAfter"
+                        ],
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "speed_changed"
+                            ]
+                          },
+                          "hops": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "leg",
+                                "a",
+                                "b",
+                                "speedBefore",
+                                "speedAfter"
+                              ],
+                              "properties": {
+                                "leg": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "a": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "b": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "speedBefore": {
+                                  "type": "number"
+                                },
+                                "speedAfter": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          },
+                          "timeBefore": {
+                            "type": "number"
+                          },
+                          "timeAfter": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "timeS": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "checkedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/draft": {
+      "get": {
+        "summary": "A route's draft, its holder and state (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "routeId",
+                    "revision",
+                    "state",
+                    "holder",
+                    "leaseExpiresAt",
+                    "fencing",
+                    "document"
+                  ],
+                  "properties": {
+                    "routeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "editing"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "closed"
+                          ]
+                        }
+                      ]
+                    },
+                    "holder": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "personId",
+                            "name"
+                          ],
+                          "properties": {
+                            "personId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "leaseExpiresAt": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      ]
+                    },
+                    "fencing": {
+                      "type": "integer"
+                    },
+                    "document": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "required": [
+                        "robotModel",
+                        "startNode",
+                        "endNode",
+                        "stops",
+                        "plan",
+                        "legs"
+                      ],
+                      "properties": {
+                        "robotModel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 16
+                        },
+                        "startNode": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "endNode": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "stops": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "poiId"
+                            ],
+                            "properties": {
+                              "poiId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              }
+                            }
+                          }
+                        },
+                        "plan": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "planId",
+                                "result"
+                              ],
+                              "properties": {
+                                "planId": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                },
+                                "result": {
+                                  "type": "object"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "legs": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "versionNumber",
+                            "items"
+                          ],
+                          "properties": {
+                            "versionNumber": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": 1
+                            },
+                            "items": {
+                              "type": "array",
+                              "maxItems": 201,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "from",
+                                  "to",
+                                  "nodes",
+                                  "anchors",
+                                  "hops",
+                                  "lengthM",
+                                  "timeS"
+                                ],
+                                "properties": {
+                                  "from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "to": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "nodes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "anchors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "hops": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "a",
+                                        "b",
+                                        "lengthM",
+                                        "speedMps",
+                                        "speedSource",
+                                        "blind",
+                                        "timeS"
+                                      ],
+                                      "properties": {
+                                        "a": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "b": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "lengthM": {
+                                          "type": "number"
+                                        },
+                                        "speedMps": {
+                                          "type": "number"
+                                        },
+                                        "speedSource": {
+                                          "enum": [
+                                            "edge_setting",
+                                            "assumed"
+                                          ]
+                                        },
+                                        "blind": {
+                                          "type": "boolean"
+                                        },
+                                        "timeS": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "lengthM": {
+                                    "type": "number"
+                                  },
+                                  "timeS": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Open or reopen a route's draft, and hold it if nobody does (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "routeId",
+                    "revision",
+                    "state",
+                    "holder",
+                    "leaseExpiresAt",
+                    "fencing",
+                    "document"
+                  ],
+                  "properties": {
+                    "routeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "editing"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "closed"
+                          ]
+                        }
+                      ]
+                    },
+                    "holder": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "personId",
+                            "name"
+                          ],
+                          "properties": {
+                            "personId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "leaseExpiresAt": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      ]
+                    },
+                    "fencing": {
+                      "type": "integer"
+                    },
+                    "document": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "required": [
+                        "robotModel",
+                        "startNode",
+                        "endNode",
+                        "stops",
+                        "plan",
+                        "legs"
+                      ],
+                      "properties": {
+                        "robotModel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 16
+                        },
+                        "startNode": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "endNode": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "stops": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "poiId"
+                            ],
+                            "properties": {
+                              "poiId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              }
+                            }
+                          }
+                        },
+                        "plan": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "planId",
+                                "result"
+                              ],
+                              "properties": {
+                                "planId": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                },
+                                "result": {
+                                  "type": "object"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "legs": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "versionNumber",
+                            "items"
+                          ],
+                          "properties": {
+                            "versionNumber": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": 1
+                            },
+                            "items": {
+                              "type": "array",
+                              "maxItems": 201,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "from",
+                                  "to",
+                                  "nodes",
+                                  "anchors",
+                                  "hops",
+                                  "lengthM",
+                                  "timeS"
+                                ],
+                                "properties": {
+                                  "from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "to": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "nodes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "anchors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "hops": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "a",
+                                        "b",
+                                        "lengthM",
+                                        "speedMps",
+                                        "speedSource",
+                                        "blind",
+                                        "timeS"
+                                      ],
+                                      "properties": {
+                                        "a": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "b": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "lengthM": {
+                                          "type": "number"
+                                        },
+                                        "speedMps": {
+                                          "type": "number"
+                                        },
+                                        "speedSource": {
+                                          "enum": [
+                                            "edge_setting",
+                                            "assumed"
+                                          ]
+                                        },
+                                        "blind": {
+                                          "type": "boolean"
+                                        },
+                                        "timeS": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "lengthM": {
+                                    "type": "number"
+                                  },
+                                  "timeS": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "routeId",
+                    "revision",
+                    "state",
+                    "holder",
+                    "leaseExpiresAt",
+                    "fencing",
+                    "document"
+                  ],
+                  "properties": {
+                    "routeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "editing"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "closed"
+                          ]
+                        }
+                      ]
+                    },
+                    "holder": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "personId",
+                            "name"
+                          ],
+                          "properties": {
+                            "personId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "anyOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "leaseExpiresAt": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      ]
+                    },
+                    "fencing": {
+                      "type": "integer"
+                    },
+                    "document": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "required": [
+                        "robotModel",
+                        "startNode",
+                        "endNode",
+                        "stops",
+                        "plan",
+                        "legs"
+                      ],
+                      "properties": {
+                        "robotModel": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 16
+                        },
+                        "startNode": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "endNode": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "stops": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "poiId"
+                            ],
+                            "properties": {
+                              "poiId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              }
+                            }
+                          }
+                        },
+                        "plan": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "planId",
+                                "result"
+                              ],
+                              "properties": {
+                                "planId": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                },
+                                "result": {
+                                  "type": "object"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "legs": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "versionNumber",
+                            "items"
+                          ],
+                          "properties": {
+                            "versionNumber": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": 1
+                            },
+                            "items": {
+                              "type": "array",
+                              "maxItems": 201,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "from",
+                                  "to",
+                                  "nodes",
+                                  "anchors",
+                                  "hops",
+                                  "lengthM",
+                                  "timeS"
+                                ],
+                                "properties": {
+                                  "from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "to": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "nodes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "anchors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "hops": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "a",
+                                        "b",
+                                        "lengthM",
+                                        "speedMps",
+                                        "speedSource",
+                                        "blind",
+                                        "timeS"
+                                      ],
+                                      "properties": {
+                                        "a": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "b": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "lengthM": {
+                                          "type": "number"
+                                        },
+                                        "speedMps": {
+                                          "type": "number"
+                                        },
+                                        "speedSource": {
+                                          "enum": [
+                                            "edge_setting",
+                                            "assumed"
+                                          ]
+                                        },
+                                        "blind": {
+                                          "type": "boolean"
+                                        },
+                                        "timeS": {
+                                          "type": "number"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "lengthM": {
+                                    "type": "number"
+                                  },
+                                  "timeS": {
+                                    "type": "number"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save the whole route draft document (revision and fencing number) (F-17a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "fencing",
+                  "document"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "fencing": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "document": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "required": [
+                      "robotModel",
+                      "startNode",
+                      "endNode",
+                      "stops",
+                      "plan",
+                      "legs"
+                    ],
+                    "properties": {
+                      "robotModel": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 16
+                      },
+                      "startNode": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "endNode": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "stops": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "poiId"
+                          ],
+                          "properties": {
+                            "poiId": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            }
+                          }
+                        }
+                      },
+                      "plan": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "planId",
+                              "result"
+                            ],
+                            "properties": {
+                              "planId": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "result": {
+                                "type": "object"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "legs": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "versionNumber",
+                          "items"
+                        ],
+                        "properties": {
+                          "versionNumber": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1
+                          },
+                          "items": {
+                            "type": "array",
+                            "maxItems": 201,
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "from",
+                                "to",
+                                "nodes",
+                                "anchors",
+                                "hops",
+                                "lengthM",
+                                "timeS"
+                              ],
+                              "properties": {
+                                "from": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "to": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "nodes": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "anchors": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  }
+                                },
+                                "hops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "a",
+                                      "b",
+                                      "lengthM",
+                                      "speedMps",
+                                      "speedSource",
+                                      "blind",
+                                      "timeS"
+                                    ],
+                                    "properties": {
+                                      "a": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "b": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "lengthM": {
+                                        "type": "number"
+                                      },
+                                      "speedMps": {
+                                        "type": "number"
+                                      },
+                                      "speedSource": {
+                                        "enum": [
+                                          "edge_setting",
+                                          "assumed"
+                                        ]
+                                      },
+                                      "blind": {
+                                        "type": "boolean"
+                                      },
+                                      "timeS": {
+                                        "type": "number"
+                                      }
+                                    }
+                                  }
+                                },
+                                "lengthM": {
+                                  "type": "number"
+                                },
+                                "timeS": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "revision"
+                  ],
+                  "properties": {
+                    "revision": {
+                      "type": "integer"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Discard a route draft's changes; a route with no published version is deleted (F-17a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fencing"
+                ],
+                "properties": {
+                  "fencing": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "deleted"
+                  ],
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "draft": {
+                      "type": "object",
+                      "required": [
+                        "routeId",
+                        "revision",
+                        "state",
+                        "holder",
+                        "leaseExpiresAt",
+                        "fencing",
+                        "document"
+                      ],
+                      "properties": {
+                        "routeId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "revision": {
+                          "type": "integer"
+                        },
+                        "state": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "editing"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "closed"
+                              ]
+                            }
+                          ]
+                        },
+                        "holder": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "personId",
+                                "name"
+                              ],
+                              "properties": {
+                                "personId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "leaseExpiresAt": {
+                          "anyOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          ]
+                        },
+                        "fencing": {
+                          "type": "integer"
+                        },
+                        "document": {
+                          "type": "object",
+                          "additionalProperties": true,
+                          "required": [
+                            "robotModel",
+                            "startNode",
+                            "endNode",
+                            "stops",
+                            "plan",
+                            "legs"
+                          ],
+                          "properties": {
+                            "robotModel": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 16
+                            },
+                            "startNode": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "endNode": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "stops": {
+                              "type": "array",
+                              "maxItems": 200,
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "poiId"
+                                ],
+                                "properties": {
+                                  "poiId": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  }
+                                }
+                              }
+                            },
+                            "plan": {
+                              "oneOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "planId",
+                                    "result"
+                                  ],
+                                  "properties": {
+                                    "planId": {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                    },
+                                    "result": {
+                                      "type": "object"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "legs": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "versionNumber",
+                                "items"
+                              ],
+                              "properties": {
+                                "versionNumber": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ],
+                                  "minimum": 1
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "maxItems": 201,
+                                  "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "from",
+                                      "to",
+                                      "nodes",
+                                      "anchors",
+                                      "hops",
+                                      "lengthM",
+                                      "timeS"
+                                    ],
+                                    "properties": {
+                                      "from": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "to": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "nodes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "anchors": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "hops": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "additionalProperties": false,
+                                          "required": [
+                                            "a",
+                                            "b",
+                                            "lengthM",
+                                            "speedMps",
+                                            "speedSource",
+                                            "blind",
+                                            "timeS"
+                                          ],
+                                          "properties": {
+                                            "a": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "b": {
+                                              "type": "integer",
+                                              "minimum": 0
+                                            },
+                                            "lengthM": {
+                                              "type": "number"
+                                            },
+                                            "speedMps": {
+                                              "type": "number"
+                                            },
+                                            "speedSource": {
+                                              "enum": [
+                                                "edge_setting",
+                                                "assumed"
+                                              ]
+                                            },
+                                            "blind": {
+                                              "type": "boolean"
+                                            },
+                                            "timeS": {
+                                              "type": "number"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "lengthM": {
+                                        "type": "number"
+                                      },
+                                      "timeS": {
+                                        "type": "number"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/draft/lease": {
+      "post": {
+        "summary": "Renew the hold on a route draft (F-17a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fencing"
+                ],
+                "properties": {
+                  "fencing": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "leaseExpiresAt"
+                  ],
+                  "properties": {
+                    "leaseExpiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/draft/takeover": {
+      "post": {
+        "summary": "Take a route draft over: a free one, or (tenant admins) one someone else holds (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "fencing",
+                    "leaseExpiresAt"
+                  ],
+                  "properties": {
+                    "fencing": {
+                      "type": "integer"
+                    },
+                    "leaseExpiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/draft/findings": {
+      "get": {
+        "summary": "Validate a route draft on the site's current map version (F-17a)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "mapVersion",
+                    "findings"
+                  ],
+                  "properties": {
+                    "mapVersion": {
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "rule",
+                          "severity",
+                          "message"
+                        ],
+                        "properties": {
+                          "rule": {
+                            "type": "string",
+                            "enum": [
+                              "route_no_stops",
+                              "route_poi_repeated",
+                              "route_poi_missing",
+                              "route_dock_missing",
+                              "route_dock_not_dock",
+                              "route_robot_model_unknown",
+                              "route_leg_unreachable",
+                              "route_legs_changed",
+                              "route_blind_hops",
+                              "route_one_way",
+                              "route_closures_not_checked",
+                              "route_battery_not_checked",
+                              "route_capture_time_unknown"
+                            ]
+                          },
+                          "severity": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "blocks"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "warning"
+                                ]
+                              }
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "poiId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "node": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/routes/{routeId}/draft/publish": {
+      "post": {
+        "summary": "Publish a route draft as a new route version (F-17a)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fencing"
+                ],
+                "properties": {
+                  "fencing": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "routeId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "routeId",
+                    "number",
+                    "versionId",
+                    "mapVersion",
+                    "stopCount",
+                    "legCount"
+                  ],
+                  "properties": {
+                    "routeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "number": {
+                      "type": "integer"
+                    },
+                    "versionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "mapVersion": {
+                      "type": "integer"
+                    },
+                    "stopCount": {
+                      "type": "integer"
+                    },
+                    "legCount": {
+                      "type": "integer"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sites/{siteId}/live-map/positions": {
       "get": {
         "summary": "Robots' newest positions and last-hour paths on a site's Map (F-14a)",

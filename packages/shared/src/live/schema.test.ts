@@ -125,6 +125,16 @@ describe("live event schema", () => {
     ).toThrow();
   });
 
+  it("carries site.route.changed with its route, and routeId on nothing else (F-17a)", () => {
+    const routeId = "e0000000-0000-4000-8000-000000000001";
+    const event: LiveEvent = { ...EVENT, type: "site.route.changed", routeId };
+    expect(decodeLiveEvent(encodeLiveEvent(event))).toEqual(event);
+    expect(channelOf("site.route.changed")).toBe("hf_live_site");
+    expect(() => encodeLiveEvent({ ...EVENT, type: "site.route.changed" })).toThrow();
+    expect(() => encodeLiveEvent({ ...EVENT, routeId })).toThrow();
+    expect(parseLiveEventClient(event)).toEqual(event);
+  });
+
   it("carries robot.pose with its pose and age, on its own channel (F-08)", () => {
     const robotId = "0b000000-0000-4000-8000-000000000001";
     const map: LiveEvent = {

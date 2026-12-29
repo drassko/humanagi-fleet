@@ -67,6 +67,10 @@
         {
           "type": "string",
           "const": "site.route_plan.finished"
+        },
+        {
+          "type": "string",
+          "const": "site.route.changed"
         }
       ]
     },
@@ -95,6 +99,10 @@
       "format": "uuid"
     },
     "planId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "routeId": {
       "type": "string",
       "format": "uuid"
     },

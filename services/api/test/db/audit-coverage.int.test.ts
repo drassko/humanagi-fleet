@@ -28,7 +28,7 @@ import {
 import { ROUTE_DRIVERS, type DriverHarness } from "./support/audit-drivers.js";
 import { connect, dbConfig } from "./support/connections.js";
 import { assignKit, ensureLaunchCatalogue, seedKit } from "./support/sensors.js";
-import { publishSeedVersion, seedMapSite } from "./support/maps.js";
+import { publishSeedVersion, seedMapSite, seedRoutableSite } from "./support/maps.js";
 import { makeTestCa } from "@humanagi/robot-identity/testing";
 import { robotSigner } from "../../src/robots/signer.js";
 
@@ -108,6 +108,8 @@ function harness(app: FastifyInstance): DriverHarness {
       );
       return { siteId, number, robotId };
     },
+    // F-17a: a site with a POI and ready travel tables.
+    seedRoutableSite: () => seedRoutableSite(superuser, db, seed.A.tenantId, seed.persons.p1),
     // Drivers act as the console: same-origin requests (the CSRF guard, F-04 §4).
     inject: (options: InjectOptions, requestId: string) =>
       app.inject({

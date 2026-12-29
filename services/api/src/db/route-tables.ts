@@ -241,6 +241,47 @@ export function legOf(t: Tables, a: number, b: number): RouteLeg {
   };
 }
 
+/** F-17a (TP §3): a stored node list walked on a version's tables, never re-planned. */
+export type StoredWalk =
+  | { ok: false; missing: { a: number; b: number } }
+  | { ok: true; hops: RouteHop[]; anchors: number[]; lengthM: number; timeS: number };
+
+/**
+ * Walks a stored leg's nodes on these tables: each hop must be an arc in that
+ * direction. Hops, length and time are computed as `legOf` computes them,
+ * including the navigate overhead per anchor the robot's own search gives.
+ */
+export function walkStored(t: Tables, nodes: readonly number[]): StoredWalk {
+  const n = t.nodeIds.length;
+  const hops: RouteHop[] = [];
+  let time = 0;
+  for (let k = 0; k + 1 < nodes.length; k += 1) {
+    const x = nodes[k] ?? -1;
+    const y = nodes[k + 1] ?? -1;
+    const i = t.index.get(x);
+    const j = t.index.get(y);
+    const arc = i === undefined || j === undefined ? undefined : t.arcs.get(i * n + j);
+    if (arc === undefined) return { ok: false, missing: { a: x, b: y } };
+    hops.push({
+      a: x,
+      b: y,
+      lengthM: r3(arc.lengthM),
+      speedMps: r3(arc.speedMps),
+      speedSource: arc.speedSource,
+      blind: arc.blind,
+      timeS: r3(arc.timeS),
+    });
+    time += arc.timeS;
+  }
+  if (nodes.length === 1 && !t.index.has(nodes[0] ?? -1)) {
+    return { ok: false, missing: { a: nodes[0] ?? -1, b: nodes[0] ?? -1 } };
+  }
+  const anchors = anchorsOf(t, nodes);
+  time += t.navigateOverheadS * anchors.length;
+  const length = hops.reduce((s, h) => s + h.lengthM, 0);
+  return { ok: true, hops, anchors, lengthM: r3(length), timeS: r3(time) };
+}
+
 interface CacheEntry {
   builtAt: string;
   tables: Tables;

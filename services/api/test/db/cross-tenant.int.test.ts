@@ -89,6 +89,9 @@ const KEY: Record<string, string> = {
   poi_links: "capture_id",
   // F-16: one row per version.
   route_travel_tables: "version_id",
+  // F-17a: one draft per route; validity keyed by its route version.
+  route_drafts: "route_id",
+  route_validity: "route_version_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -142,6 +145,9 @@ const MAP_TABLES = [
   // the sweep (a definer).
   "route_travel_tables",
   "route_plans",
+  // F-17a: versions are insert-only; validity is written only through app.route_validity_put.
+  "route_versions",
+  "route_validity",
 ];
 
 /**
@@ -211,6 +217,11 @@ const NO_UPDATE = new Set([
   // column-level UPDATE grant (superseding).
   "route_travel_tables",
   "route_plans",
+  // F-17a: routes and drafts are updated only in named columns; versions and validity never.
+  "routes",
+  "route_drafts",
+  "route_versions",
+  "route_validity",
 ]);
 
 function underA<T>(fn: (q: Query) => Promise<T>, options?: TxOptions): Promise<T> {

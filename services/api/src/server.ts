@@ -48,6 +48,8 @@ import { robotReviewRoutes } from "./routes/robot-reviews.js";
 import { poiRoutes } from "./routes/pois.js";
 import { routeLegRoutes, type RouteLegOptions } from "./routes/route-legs.js";
 import { routePlanRoutes } from "./routes/route-plans.js";
+import { routeRoutes } from "./routes/routes.js";
+import { TablesCache } from "./db/route-tables.js";
 import type { PlanCaps } from "./db/route-plans.js";
 import { mapRoutes } from "./routes/maps.js";
 import { historyRoutes } from "./routes/history.js";
@@ -277,8 +279,12 @@ export async function buildServer({
   await app.register(robotReviewRoutes());
   await app.register(poiRoutes());
   // F-16: leg lookups from a version's travel tables.
-  await app.register(routeLegRoutes(routeLegs));
+  // F-17a: the leg lookups and the routes share one cache of decoded tables.
+  const tables = routeLegs.cache ?? new TablesCache();
+  await app.register(routeLegRoutes({ ...routeLegs, cache: tables }));
   await app.register(routePlanRoutes(routePlans === undefined ? {} : { caps: routePlans }));
+  // F-17a: routes, their drafts, versions and validity.
+  await app.register(routeRoutes({ bus, tables, now }));
   // F-14a: the live map's positions read.
   await app.register(liveMapRoutes());
   await app.register(historyRoutes());

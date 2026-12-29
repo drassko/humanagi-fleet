@@ -10,6 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkPoseGraph } from "@humanagi/shared/maps";
+import { ENGINE_VERSION } from "@humanagi/shared/routes";
 import {
   canonicalHash,
   compileEdgeSettings,
@@ -203,4 +204,56 @@ export async function publishSeedVersion(
     await superuser.query("ROLLBACK");
     throw err;
   }
+}
+
+const TABLES_SITE_C = readFileSync(
+  fileURLToPath(
+    new URL("../../../../../packages/shared/fixtures/routes/tables-site-c.bin", import.meta.url),
+  ),
+);
+
+/**
+ * F-17a (plan item 11): a version's travel tables as a ready row from the committed
+ * site-C blob (its nodes are the fixture's), so a route publish needs no worker.
+ */
+export async function seedRouteTables(
+  superuser: pg.Client,
+  tenantId: string,
+  siteId: string,
+  number: number,
+): Promise<void> {
+  await superuser.query(
+    `INSERT INTO app.route_travel_tables (tenant_id, version_id, engine_version, status, node_count, tables)
+     SELECT $1, v.id, $4, 'ready', 38, $5 FROM app.map_versions v
+     WHERE v.tenant_id = $1 AND v.site_id = $2 AND v.number = $3
+     ON CONFLICT (tenant_id, version_id) DO UPDATE SET status = 'ready', tables = excluded.tables,
+       engine_version = excluded.engine_version, built_at = now()`,
+    [tenantId, siteId, number, ENGINE_VERSION, TABLES_SITE_C],
+  );
+}
+
+/** The site-C node the routable seed puts its POI on (reachable from and back to node 0). */
+export const ROUTABLE_POI_NODE = 2;
+
+/**
+ * F-17a: a site whose current version is a publish with one POI on node 2 and ready
+ * travel tables; node 0 is the dock. Returns the site, the version number and the POI.
+ */
+export async function seedRoutableSite(
+  superuser: pg.Client,
+  db: Db,
+  tenantId: string,
+  personId: string,
+): Promise<{ siteId: string; number: number; poiId: string }> {
+  const { siteId } = await seedMapSite(superuser, db, tenantId, personId);
+  const poiId = randomUUID();
+  const number = await publishSeedVersion(superuser, db, tenantId, personId, siteId, (doc) => ({
+    ...doc,
+    pois: [
+      ...doc.pois,
+      { id: poiId, nodeId: ROUTABLE_POI_NODE, name: "Seed POI", sensorPlatformType: null, aim: [] },
+    ],
+  }));
+  await seedRouteTables(superuser, tenantId, siteId, number);
+  return { siteId, number, poiId };
 }

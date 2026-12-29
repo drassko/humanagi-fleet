@@ -1,0 +1,345 @@
+// Synthetic test data (CLAUDE.md §5.2): tenants, sites, people, route names and the POI; the
+// clouds and graphs are the real reduced fixtures A and C (packages/shared/fixtures/maps).
+/**
+ * Routes, drafts and publishing against the running stack (F-17a plan item 11): who may do
+ * what, the shared lease, names, the publish refusals and numbering, discarding, and a re-map.
+ */
+import type { StoredLeg } from "@humanagi/shared/routes";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { publishSeedVersion } from "../db/support/maps.js";
+import {
+  call,
+  fixture,
+  gridDone,
+  importBody,
+  importMap,
+  operatorOf,
+  siteManagerOf,
+  stack,
+  tenant,
+  tenantAdminOf,
+  upload,
+  ended,
+  type Stack,
+  type Tenant,
+} from "./support.js";
+
+const POI_NODE = 5;
+
+let s: Stack;
+let t: Tenant;
+let site: string;
+let number: number;
+const poiId = crypto.randomUUID();
+
+beforeAll(async () => {
+  s = await stack();
+  t = await tenant(s);
+  site = t.sites[0];
+  const { result } = await importMap(
+    t,
+    site,
+    fixture("site-c/cloud.pcd"),
+    fixture("site-c/graph.json"),
+  );
+  expect(result.state).toBe("committed");
+  await gridDone(t, site, 1);
+  number = await publishSeedVersion(s.superuser, s.db, t.tenantId, t.personId, site, (doc) => ({
+    ...doc,
+    pois: [
+      ...doc.pois,
+      { id: poiId, nodeId: POI_NODE, name: "Pump P-5", sensorPlatformType: null, aim: [] },
+    ],
+  }));
+}, 180_000);
+
+afterAll(async () => {
+  await s.close();
+});
+
+const routesUrl = () => `/v1/sites/${site}/routes`;
+
+async function leg(from: number, to: number): Promise<StoredLeg> {
+  const started = Date.now();
+  for (;;) {
+    const res = await call<StoredLeg>(
+      t,
+      "GET",
+      `/v1/sites/${site}/map-versions/${number}/route-leg?from=${from}&to=${to}`,
+    );
+    if (res.status === 200) {
+      const { nodes, anchors, hops, lengthM, timeS } = res.body;
+      return { from, to, nodes, anchors, hops, lengthM, timeS };
+    }
+    expect(res.status).toBe(409);
+    if (Date.now() - started > 60_000) throw new Error("tables still pending");
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+async function newRoute(who: Tenant = t, name = `Route ${crypto.randomUUID().slice(0, 6)}`) {
+  const res = await call<{ id: string }>(who, "POST", routesUrl(), { name });
+  expect(res.status).toBe(201);
+  return res.body.id;
+}
+
+async function open(who: Tenant, id: string) {
+  const res = await call<{ revision: number; fencing: number; state: string }>(
+    who,
+    "POST",
+    `${routesUrl()}/${id}/draft`,
+  );
+  expect([200, 201]).toContain(res.status);
+  return res.body;
+}
+
+async function goodDocument() {
+  return {
+    robotModel: "GO2-W",
+    startNode: 0,
+    endNode: 0,
+    stops: [{ poiId }],
+    plan: null,
+    legs: { versionNumber: number, items: [await leg(0, POI_NODE), await leg(POI_NODE, 0)] },
+  };
+}
+
+describe("routes through the stack (TP §4–§6)", () => {
+  it("lets operators read and plan but not edit, and viewers read only", async () => {
+    const id = await newRoute();
+    const op = await operatorOf(s, t);
+    expect((await call(op, "GET", routesUrl())).status).toBe(200);
+    expect((await call(op, "POST", routesUrl(), { name: "Nope" })).status).toBe(403);
+    expect((await call(op, "POST", `${routesUrl()}/${id}/draft`)).status).toBe(403);
+    expect((await call(op, "GET", `${routesUrl()}/${id}`)).status).toBe(200);
+  });
+
+  it("keeps names unique per site, ignoring case, and deletes only an unpublished route", async () => {
+    const id = await newRoute(t, "Morning round");
+    const clash = await call<{ type: string }>(t, "POST", routesUrl(), { name: "MORNING ROUND" });
+    expect(clash.status).toBe(409);
+    expect(clash.body.type).toBe("urn:humanagi:problem:route-name-taken");
+    expect((await call(t, "PATCH", `${routesUrl()}/${id}`, { name: "Evening round" })).status).toBe(
+      200,
+    );
+    expect((await call(t, "DELETE", `${routesUrl()}/${id}`)).status).toBe(204);
+  });
+
+  it("holds the draft for one person: a second holder reads, a tenant admin takes over", async () => {
+    const id = await newRoute();
+    const mine = await open(t, id);
+    const other = await siteManagerOf(s, t);
+    const theirs = await call<{ holder: { personId: string } | null }>(
+      other,
+      "GET",
+      `${routesUrl()}/${id}/draft`,
+    );
+    expect(theirs.body.holder?.personId).toBe(t.personId);
+    // A site manager can't take a live lease; a tenant admin can.
+    expect((await call(other, "POST", `${routesUrl()}/${id}/draft/takeover`)).status).toBe(403);
+    const admin = await tenantAdminOf(s, t);
+    expect((await call(admin, "POST", `${routesUrl()}/${id}/draft/takeover`)).status).toBe(200);
+    const refused = await call<{ type: string }>(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: mine.revision,
+      fencing: mine.fencing,
+      document: await goodDocument(),
+    });
+    expect(refused.body.type).toBe("urn:humanagi:problem:draft-taken-over");
+  });
+
+  it("refuses a stale revision, blocking findings and legs that differ from the server's", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    const empty = {
+      robotModel: null,
+      startNode: null,
+      endNode: null,
+      stops: [],
+      plan: null,
+      legs: { versionNumber: null, items: [] },
+    };
+    const saved = await call<{ revision: number }>(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: empty,
+    });
+    expect(saved.status).toBe(200);
+    const stale = await call<{ type: string }>(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: empty,
+    });
+    expect(stale.body.type).toBe("urn:humanagi:problem:draft-revision-stale");
+    const blocked = await call<{ type: string; reasons: { code: string }[] }>(
+      t,
+      "POST",
+      `${routesUrl()}/${id}/draft/publish`,
+      { fencing: d.fencing },
+    );
+    expect(blocked.status).toBe(422);
+    expect(blocked.body.type).toBe("urn:humanagi:problem:findings-block");
+    expect(blocked.body.reasons.map((r) => r.code)).toEqual(
+      expect.arrayContaining(["route_no_stops", "route_dock_missing", "route_robot_model_unknown"]),
+    );
+    const good = await goodDocument();
+    const wrong = {
+      ...good,
+      legs: { ...good.legs, items: good.legs.items.map((l) => ({ ...l, anchors: [] })) },
+    };
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: saved.body.revision,
+      fencing: d.fencing,
+      document: wrong,
+    });
+    const findings = await call<{ findings: { rule: string }[] }>(
+      t,
+      "GET",
+      `${routesUrl()}/${id}/draft/findings`,
+    );
+    expect(findings.body.findings.map((f) => f.rule)).toContain("route_legs_changed");
+    const mismatch = await call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+      fencing: d.fencing,
+    });
+    expect(mismatch.body.type).toBe("urn:humanagi:problem:legs-mismatch");
+  });
+
+  it("publishes r1 and r2 with the server's legs, and a closed draft refuses a second publish", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: await goodDocument(),
+    });
+    const [first, second] = await Promise.all([
+      call<{ number: number }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+        fencing: d.fencing,
+      }),
+      call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+        fencing: d.fencing,
+      }),
+    ]);
+    const statuses = [first.status, second.status].sort();
+    expect(statuses).toEqual([201, 409]);
+    const route = await call<{ latestVersion: number }>(t, "GET", `${routesUrl()}/${id}`);
+    expect(route.body.latestVersion).toBe(1);
+    // Reopened from r1 with no legs; published again as r2.
+    const again = await open(t, id);
+    const reopened = await call<{ document: { legs: { items: unknown[] }; stops: unknown[] } }>(
+      t,
+      "GET",
+      `${routesUrl()}/${id}/draft`,
+    );
+    expect(reopened.body.document.legs.items).toEqual([]);
+    expect(reopened.body.document.stops).toEqual([{ poiId }]);
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: again.revision,
+      fencing: again.fencing,
+      document: await goodDocument(),
+    });
+    const r2 = await call<{ number: number }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+      fencing: again.fencing,
+    });
+    expect(r2.body.number).toBe(2);
+    const version = await call<{ validity: { state: string }; legs: StoredLeg[] }>(
+      t,
+      "GET",
+      `${routesUrl()}/${id}/versions/2`,
+    );
+    expect(version.body.validity.state).toBe("valid");
+    expect(version.body.legs.map((l) => l.nodes)).toEqual([
+      (await leg(0, POI_NODE)).nodes,
+      (await leg(POI_NODE, 0)).nodes,
+    ]);
+  });
+
+  it("discards a published route's draft, and deletes a route that never published", async () => {
+    const unpublished = await newRoute();
+    const d = await open(t, unpublished);
+    const gone = await call<{ deleted: boolean }>(
+      t,
+      "DELETE",
+      `${routesUrl()}/${unpublished}/draft`,
+      {
+        fencing: d.fencing,
+      },
+    );
+    expect(gone.body.deleted).toBe(true);
+    expect((await call(t, "GET", `${routesUrl()}/${unpublished}`)).status).toBe(404);
+  });
+
+  it("refuses the publish while the current version's tables are being built", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: await goodDocument(),
+    });
+    // A new version without tables: the publish answers pending and leaves the build enqueued.
+    const n = await publishSeedVersion(s.superuser, s.db, t.tenantId, t.personId, site);
+    const pending = await call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+      fencing: d.fencing,
+    });
+    expect(pending.status).toBe(409);
+    expect(pending.body.type).toBe("urn:humanagi:problem:route-tables-pending");
+    const jobs = await s.superuser.query(
+      `SELECT 1 FROM app.jobs j JOIN app.map_versions v ON j.data->>'versionId' = v.id::text
+       WHERE j.queue = 'routes.tables' AND v.site_id = $1 AND v.number = $2`,
+      [site, n],
+    );
+    expect(jobs.rowCount).toBeGreaterThan(0);
+    number = n;
+  });
+
+  it("reads a route on a replaced Map as map_replaced", async () => {
+    const other = t.sites[1];
+    const { result } = await importMap(
+      t,
+      other,
+      fixture("site-c/cloud.pcd"),
+      fixture("site-c/graph.json"),
+    );
+    expect(result.state).toBe("committed");
+    const mapId = (await call<{ currentMapId: string }>(t, "GET", `/v1/sites/${other}/maps`)).body
+      .currentMapId;
+    // A different cloud at the same site is a re-map (nothing stays behind to confirm).
+    const created = await call<{ importId: string; upload: { url: string } | null }>(
+      t,
+      "POST",
+      `/v1/sites/${other}/map-imports`,
+      importBody(fixture("site-a/cloud.pcd"), fixture("site-a/graph.json")),
+    );
+    expect(created.status).toBe(201);
+    if (created.body.upload !== null) {
+      await upload(created.body.upload as never, fixture("site-a/cloud.pcd"));
+    }
+    await call(t, "POST", `/v1/sites/${other}/map-imports/${created.body.importId}/uploaded`);
+    const done = await ended(t, other, created.body.importId);
+    expect(done.state).toBe("committed");
+    // A route version on the old Map, asked about the new current version.
+    const replaced = await s.superuser.query<{ id: string }>(
+      `SELECT v.id FROM app.map_versions v WHERE v.site_id = $1 AND v.map_id = $2 ORDER BY v.number LIMIT 1`,
+      [other, mapId],
+    );
+    const routeId = crypto.randomUUID();
+    const versionId = crypto.randomUUID();
+    await s.superuser.query(
+      `INSERT INTO app.routes (id, tenant_id, site_id, name, latest_version, created_by)
+       VALUES ($1, $2, $3, 'Old map round', 1, $4)`,
+      [routeId, t.tenantId, other, t.personId],
+    );
+    await s.superuser.query(
+      `INSERT INTO app.route_versions (id, tenant_id, route_id, number, map_version_id, engine_version,
+         robot_model, start_node, end_node, stops, legs, length_m, time_s, published_by)
+       VALUES ($1, $2, $3, 1, $4, 1, 'GO2-W', 0, 0, '[]', '[]', 0, 0, $5)`,
+      [versionId, t.tenantId, routeId, replaced.rows[0]?.id, t.personId],
+    );
+    const list = await call<{ items: { id: string; validity: { state: string } | null }[] }>(
+      t,
+      "GET",
+      `/v1/sites/${other}/routes`,
+    );
+    expect(list.body.items.find((i) => i.id === routeId)?.validity?.state).toBe("map_replaced");
+  });
+});

@@ -1,0 +1,159 @@
+{
+  "$id": "humanagi.route-validity.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "state",
+    "mapVersion",
+    "engineVersion",
+    "reasons",
+    "notes",
+    "timeS",
+    "checkedAt"
+  ],
+  "properties": {
+    "state": {
+      "enum": [
+        "valid",
+        "needs_replan",
+        "evaluating",
+        "tables_unavailable",
+        "map_replaced",
+        "no_map"
+      ]
+    },
+    "mapVersion": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "engineVersion": {
+      "type": "integer"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "leg_changed",
+              "hop_missing",
+              "hop_blind_changed",
+              "poi_missing",
+              "poi_moved",
+              "stop_missing",
+              "dock_not_dock"
+            ]
+          },
+          "leg": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "node": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "a": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "b": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "poiId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "nodeBefore": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nodeAfter": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "hops",
+          "timeBefore",
+          "timeAfter"
+        ],
+        "properties": {
+          "code": {
+            "const": "speed_changed"
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "leg",
+                "a",
+                "b",
+                "speedBefore",
+                "speedAfter"
+              ],
+              "properties": {
+                "leg": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "a": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "b": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "speedBefore": {
+                  "type": "number"
+                },
+                "speedAfter": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "timeBefore": {
+            "type": "number"
+          },
+          "timeAfter": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "timeS": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "checkedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "detail": {
+      "type": "string"
+    }
+  }
+}

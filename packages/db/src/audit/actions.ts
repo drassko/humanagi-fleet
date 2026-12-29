@@ -761,6 +761,76 @@ export const AUDIT_ACTIONS = {
       { additionalProperties: false },
     ),
   },
+  // F-17a (plan item 5): routes, their drafts and versions, and the system's flag when a
+  // stored validity answer is needs_replan (written by app.route_validity_put).
+  "routes.route.created": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid, name: Type.String() }, { additionalProperties: false }),
+  },
+  "routes.route.renamed": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid, name: Type.String() }, { additionalProperties: false }),
+  },
+  "routes.route.deleted": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid, name: Type.String() }, { additionalProperties: false }),
+  },
+  "routes.draft.opened": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object(
+      { site_id: Uuid, reopened: Type.Boolean() },
+      { additionalProperties: false },
+    ),
+  },
+  "routes.draft.taken_over": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        previous_holder_id: Type.Union([Uuid, Type.Null()]),
+        fencing: Type.Integer({ minimum: 1 }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "routes.draft.discarded": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object({ site_id: Uuid }, { additionalProperties: false }),
+  },
+  "routes.version.published": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        number: Type.Integer({ minimum: 1 }),
+        map_version_id: Uuid,
+        engine_version: Type.Integer({ minimum: 1 }),
+        stop_count: Type.Integer({ minimum: 0 }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "routes.validity.flagged": {
+    targetKind: "route",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        route_version_id: Uuid,
+        map_version_id: Uuid,
+        engine_version: Type.Integer({ minimum: 1 }),
+        reason_codes: Type.Array(Type.String()),
+      },
+      { additionalProperties: false },
+    ),
+  },
 } as const satisfies Record<string, ActionSpec>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -18,7 +18,7 @@ import { encodeLiveEvent } from "@humanagi/shared/live/schema";
 import { validateRouteLeg, type RouteLeg } from "@humanagi/shared/routes";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import { decodeTables, legOf, TablesCache, type Tables } from "../db/route-tables.js";
+import { decodeTables, legOf, TablesCache, walkStored, type Tables } from "../db/route-tables.js";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { buildServer } from "../server.js";
 import { FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
@@ -199,6 +199,31 @@ describe("the leg walk", () => {
     expect(decodeTables(fmt2)).toBeNull();
     expect(decodeTables(deflateSync(Buffer.from("HFRT")))).toBeNull();
     expect(decodeTables(Buffer.from("not zlib"))).toBeNull();
+  });
+});
+
+describe("the stored-leg walk (F-17a TP §3)", () => {
+  it.each(["a", "c"])("gives legOf's hops, anchors, length and time on site %s", (site) => {
+    const tables = decodeTables(bin(site)) as Tables;
+    for (const [key] of Object.entries(golden(site))) {
+      const [a, b] = key.split(">").map(Number) as [number, number];
+      const leg = legOf(tables, a, b);
+      if (leg.nodes.length === 0) continue;
+      const walk = walkStored(tables, leg.nodes);
+      expect(walk.ok, key).toBe(true);
+      if (!walk.ok) continue;
+      expect(walk.hops, key).toEqual(leg.hops);
+      expect(walk.anchors, key).toEqual(leg.anchors);
+      expect(walk.lengthM, key).toBe(leg.lengthM);
+      expect(walk.timeS, key).toBe(leg.timeS);
+    }
+  });
+
+  it("names the first missing arc, and a reversed one-way arc is missing", () => {
+    const tables = decodeTables(LINE) as Tables;
+    expect(walkStored(tables, [10, 11, 12])).toMatchObject({ ok: true });
+    expect(walkStored(tables, [12, 11, 10])).toEqual({ ok: false, missing: { a: 12, b: 11 } });
+    expect(walkStored(tables, [10, 99])).toEqual({ ok: false, missing: { a: 10, b: 99 } });
   });
 });
 

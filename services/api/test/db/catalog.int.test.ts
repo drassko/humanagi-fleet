@@ -1136,6 +1136,81 @@ describe("catalog and roles", () => {
     ]);
   });
 
+  it("the F-17a tables and functions: their designed grants, no worker access", async () => {
+    const grants = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('routes', 'route_drafts', 'route_versions', 'route_validity')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    // Versions are insert-only; validity is written only through route_validity_put.
+    expect(grants.rows.map((r) => r.grant)).toEqual([
+      "route_drafts:humanagi_tenant_rw:DELETE",
+      "route_drafts:humanagi_tenant_rw:INSERT",
+      "route_drafts:humanagi_tenant_rw:SELECT",
+      "route_validity:humanagi_tenant_rw:SELECT",
+      "route_versions:humanagi_tenant_rw:INSERT",
+      "route_versions:humanagi_tenant_rw:SELECT",
+      "routes:humanagi_tenant_rw:DELETE",
+      "routes:humanagi_tenant_rw:INSERT",
+      "routes:humanagi_tenant_rw:SELECT",
+    ]);
+    const columns = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || att.attname AS grant
+       FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+       CROSS JOIN LATERAL aclexplode(att.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('routes', 'route_drafts', 'route_versions', 'route_validity')
+         AND att.attnum > 0 AND a.privilege_type = 'UPDATE'
+       ORDER BY 1`,
+    );
+    expect(columns.rows.map((r) => r.grant)).toEqual([
+      "route_drafts:humanagi_tenant_rw:document",
+      "route_drafts:humanagi_tenant_rw:fencing",
+      "route_drafts:humanagi_tenant_rw:holder_id",
+      "route_drafts:humanagi_tenant_rw:lease_expires_at",
+      "route_drafts:humanagi_tenant_rw:revision",
+      "route_drafts:humanagi_tenant_rw:state",
+      "route_drafts:humanagi_tenant_rw:updated_at",
+      "routes:humanagi_tenant_rw:latest_version",
+      "routes:humanagi_tenant_rw:name",
+    ]);
+    const fns = await superuser.query<{
+      proname: string;
+      prosecdef: boolean;
+      search_path: boolean;
+      grantees: string[];
+    }>(
+      `SELECT p.proname, p.prosecdef,
+         coalesce('search_path=pg_catalog, app, pg_temp' = ANY (p.proconfig), false) AS search_path,
+         coalesce((SELECT array_agg(r.rolname::text ORDER BY r.rolname)
+                   FROM aclexplode(p.proacl) a JOIN pg_roles r ON r.oid = a.grantee
+                   WHERE a.privilege_type = 'EXECUTE' AND r.rolname <> 'humanagi_owner'), '{}'::text[]) AS grantees
+       FROM pg_proc p
+       WHERE p.pronamespace = 'app'::regnamespace
+         AND p.proname IN ('route_draft_take', 'route_validity_put')
+       ORDER BY p.proname`,
+    );
+    expect(fns.rows).toEqual([
+      // An invoker, as map_draft_take: it changes only the caller's draft under RLS.
+      {
+        proname: "route_draft_take",
+        prosecdef: false,
+        search_path: true,
+        grantees: ["humanagi_tenant_rw"],
+      },
+      // A definer: it inserts the answer and appends the flag as the system.
+      {
+        proname: "route_validity_put",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_tenant_rw"],
+      },
+    ]);
+  });
+
   it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {
     const result = await superuser.query<{
       proname: string;

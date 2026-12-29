@@ -52,6 +52,19 @@ export const NO_AUDIT_ROUTES: readonly NoAuditRoute[] = [
     url: "/v1/sites/:siteId/maps/:mapId/draft/lease",
     reason: "renews the editor's hold on a map draft every 30 s (F-15a §3)",
   },
+  // F-17a (TP §4, §6): the route draft's working copy and its lease. The published version
+  // records what changed.
+  {
+    method: "PUT",
+    url: "/v1/sites/:siteId/routes/:routeId/draft",
+    reason:
+      "an autosave of a route draft's working copy, every 2 s; the published version records what changed (F-17a TP §4)",
+  },
+  {
+    method: "POST",
+    url: "/v1/sites/:siteId/routes/:routeId/draft/lease",
+    reason: "renews the planner's hold on a route draft every 30 s (F-17a TP §4)",
+  },
   {
     method: "POST",
     url: "/v1/sites/:siteId/maps/:mapId/draft/ids",

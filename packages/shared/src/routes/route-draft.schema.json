@@ -1,0 +1,185 @@
+{
+  "$id": "humanagi.route-draft.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "robotModel",
+    "startNode",
+    "endNode",
+    "stops",
+    "plan",
+    "legs"
+  ],
+  "properties": {
+    "robotModel": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 16
+    },
+    "startNode": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "endNode": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "stops": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "poiId"
+        ],
+        "properties": {
+          "poiId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      }
+    },
+    "plan": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "planId",
+            "result"
+          ],
+          "properties": {
+            "planId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "result": {
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "legs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "versionNumber",
+        "items"
+      ],
+      "properties": {
+        "versionNumber": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 201,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "nodes",
+              "anchors",
+              "hops",
+              "lengthM",
+              "timeS"
+            ],
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "anchors": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "hops": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "a",
+                    "b",
+                    "lengthM",
+                    "speedMps",
+                    "speedSource",
+                    "blind",
+                    "timeS"
+                  ],
+                  "properties": {
+                    "a": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "b": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "lengthM": {
+                      "type": "number"
+                    },
+                    "speedMps": {
+                      "type": "number"
+                    },
+                    "speedSource": {
+                      "enum": [
+                        "edge_setting",
+                        "assumed"
+                      ]
+                    },
+                    "blind": {
+                      "type": "boolean"
+                    },
+                    "timeS": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "lengthM": {
+                "type": "number"
+              },
+              "timeS": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

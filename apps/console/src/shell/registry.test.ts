@@ -136,6 +136,8 @@ describe("consoleCan", () => {
         "maps.manage",
         // F-16: route plans at their sites.
         "routes.plan",
+        // F-17a: routes at their sites.
+        "routes.edit",
       ];
       const expected: Record<string, [string[], string[]]> = {
         "super-admin": [[], ["tenants.manage"]],

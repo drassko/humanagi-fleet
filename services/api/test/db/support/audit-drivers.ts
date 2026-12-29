@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { makeTestCsr } from "@humanagi/robot-identity/testing";
 import type { FastifyInstance, InjectOptions } from "fastify";
+import { decodeTables, legOf } from "../../../src/db/route-tables.js";
 import type { Seeded } from "../fixtures/synthetic/tenants.js";
 
 // Routes that need a session get one from `headers` (F-31 plan item 8): a
@@ -27,6 +28,8 @@ export interface DriverHarness {
   seedMapSite(): Promise<string>;
   /** F-15a: a new site whose current version (3) is published, and a robot at the site. */
   seedPublishedMapSite(): Promise<{ siteId: string; number: number; robotId: string }>;
+  /** F-17a: a new site whose current version has a POI on node 2 and ready travel tables. */
+  seedRoutableSite(): Promise<{ siteId: string; number: number; poiId: string }>;
 }
 
 /** Sends one request and fails unless it answered `status`; returns its request ID. */
@@ -561,6 +564,91 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-17a (plan item 11): the route endpoints, each on a routable site of its own.
+  "POST /v1/sites/:siteId/routes": async (h) => {
+    const { siteId } = await h.seedRoutableSite();
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${siteId}/routes`,
+        headers: await h.headers(h.seed.persons.p1),
+        payload: { name: "Driver route" },
+      },
+      201,
+    );
+  },
+  "PATCH /v1/sites/:siteId/routes/:routeId": async (h) => {
+    const { siteId, routeId, headers } = await newRoute(h);
+    return expectStatus(
+      h,
+      {
+        method: "PATCH",
+        url: `/v1/sites/${siteId}/routes/${routeId}`,
+        headers,
+        payload: { name: "Driver route renamed" },
+      },
+      200,
+    );
+  },
+  "DELETE /v1/sites/:siteId/routes/:routeId": async (h) => {
+    const { siteId, routeId, headers } = await newRoute(h);
+    return expectStatus(
+      h,
+      { method: "DELETE", url: `/v1/sites/${siteId}/routes/${routeId}`, headers },
+      204,
+    );
+  },
+  "POST /v1/sites/:siteId/routes/:routeId/draft": async (h) => {
+    const { siteId, routeId, headers } = await newRoute(h);
+    return expectStatus(
+      h,
+      { method: "POST", url: `/v1/sites/${siteId}/routes/${routeId}/draft`, headers },
+      201,
+    );
+  },
+  "POST /v1/sites/:siteId/routes/:routeId/draft/takeover": async (h) => {
+    const { siteId, routeId, headers } = await openedRouteDraft(h);
+    return expectStatus(
+      h,
+      { method: "POST", url: `/v1/sites/${siteId}/routes/${routeId}/draft/takeover`, headers },
+      200,
+    );
+  },
+  // On a route with a published version, so the discard resets the draft (a route with none
+  // is deleted instead, under routes.route.deleted).
+  "DELETE /v1/sites/:siteId/routes/:routeId/draft": async (h) => {
+    const r = await publishedRoute(h);
+    const reopened = await h.app.inject({
+      method: "POST",
+      url: `/v1/sites/${r.siteId}/routes/${r.routeId}/draft`,
+      headers: { ...r.headers, "sec-fetch-site": "same-origin" },
+    });
+    const { fencing } = reopened.json<{ fencing: number }>();
+    return expectStatus(
+      h,
+      {
+        method: "DELETE",
+        url: `/v1/sites/${r.siteId}/routes/${r.routeId}/draft`,
+        headers: r.headers,
+        payload: { fencing },
+      },
+      200,
+    );
+  },
+  "POST /v1/sites/:siteId/routes/:routeId/draft/publish": async (h) => {
+    const { siteId, routeId, headers, fencing } = await savedRouteDraft(h);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${siteId}/routes/${routeId}/draft/publish`,
+        headers,
+        payload: { fencing, note: "driver" },
+      },
+      201,
+    );
+  },
 };
 
 /** F-15a P5: a published site, a robot given its current version, and that file as a review body. */
@@ -632,6 +720,111 @@ async function openedDraft(h: DriverHarness): Promise<{
   const draft = res.json<{ fencing: number; revision: number }>();
   return { site, mapId, headers, fencing: draft.fencing, revision: draft.revision };
 }
+
+/** F-17a: a route on a routable site of its own, created by the tenant admin. */
+async function newRoute(h: DriverHarness): Promise<{
+  siteId: string;
+  routeId: string;
+  poiId: string;
+  headers: Record<string, string>;
+}> {
+  const { siteId, poiId } = await h.seedRoutableSite();
+  const headers = await h.headers(h.seed.persons.p1);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${siteId}/routes`,
+    headers: { ...headers, "sec-fetch-site": "same-origin" },
+    payload: { name: `Route ${randomUUID().slice(0, 8)}` },
+  });
+  return { siteId, routeId: res.json<{ id: string }>().id, poiId, headers };
+}
+
+/** F-17a: a new route whose draft the tenant admin holds. */
+async function openedRouteDraft(h: DriverHarness): Promise<{
+  siteId: string;
+  routeId: string;
+  poiId: string;
+  headers: Record<string, string>;
+  fencing: number;
+  revision: number;
+}> {
+  const r = await newRoute(h);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${r.siteId}/routes/${r.routeId}/draft`,
+    headers: { ...r.headers, "sec-fetch-site": "same-origin" },
+  });
+  const draft = res.json<{ fencing: number; revision: number }>();
+  return { ...r, fencing: draft.fencing, revision: draft.revision };
+}
+
+/**
+ * F-17a: an opened draft saved with one stop (the seed POI on node 2) between dock node 0
+ * and back, with the legs the server will compute (the same tables, the same walk).
+ */
+async function savedRouteDraft(h: DriverHarness): Promise<{
+  siteId: string;
+  routeId: string;
+  headers: Record<string, string>;
+  fencing: number;
+}> {
+  const r = await openedRouteDraft(h);
+  const t = decodeTables(TABLES_SITE_C);
+  if (t === null) throw new Error("the site-C tables don't decode");
+  const legs = [
+    [0, 2],
+    [2, 0],
+  ].map(([a, b]) => {
+    const leg = legOf(t, a as number, b as number);
+    return {
+      from: a,
+      to: b,
+      nodes: leg.nodes,
+      anchors: leg.anchors,
+      hops: leg.hops,
+      lengthM: leg.lengthM,
+      timeS: leg.timeS,
+    };
+  });
+  const document = {
+    robotModel: "GO2-W",
+    startNode: 0,
+    endNode: 0,
+    stops: [{ poiId: r.poiId }],
+    plan: null,
+    legs: { versionNumber: null, items: legs },
+  };
+  const saved = await h.app.inject({
+    method: "PUT",
+    url: `/v1/sites/${r.siteId}/routes/${r.routeId}/draft`,
+    headers: { ...r.headers, "sec-fetch-site": "same-origin" },
+    payload: { revision: r.revision, fencing: r.fencing, document },
+  });
+  if (saved.statusCode !== 200)
+    throw new Error(`the route draft save answered ${saved.statusCode}`);
+  return { siteId: r.siteId, routeId: r.routeId, headers: r.headers, fencing: r.fencing };
+}
+
+/** F-17a: a route published once (r1). */
+async function publishedRoute(h: DriverHarness): Promise<{
+  siteId: string;
+  routeId: string;
+  headers: Record<string, string>;
+}> {
+  const r = await savedRouteDraft(h);
+  const res = await h.app.inject({
+    method: "POST",
+    url: `/v1/sites/${r.siteId}/routes/${r.routeId}/draft/publish`,
+    headers: { ...r.headers, "sec-fetch-site": "same-origin" },
+    payload: { fencing: r.fencing },
+  });
+  if (res.statusCode !== 201) throw new Error(`the route publish answered ${res.statusCode}`);
+  return { siteId: r.siteId, routeId: r.routeId, headers: r.headers };
+}
+
+const TABLES_SITE_C = readFileSync(
+  new URL("../../../../../packages/shared/fixtures/routes/tables-site-c.bin", import.meta.url),
+);
 
 /** A register body with a fresh name and serial. */
 /** F-11: registers an A2-W robot at tenant A's first site (sensor kits fit the A2-W); returns its ID. */

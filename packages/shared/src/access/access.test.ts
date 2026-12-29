@@ -26,6 +26,7 @@ const SITE_CAPS = [
   "maps.manage",
   "robots.command",
   "robots.manage",
+  "routes.edit",
   "routes.plan",
   "sites.edit",
   "sites.manage",
@@ -46,6 +47,7 @@ describe("role-to-capability map", () => {
     "robots.command",
     "maps.manage",
     "routes.plan",
+    "routes.edit",
   ];
 
   it("gives the tenant admin every tenant-level action and the site-level ones", () => {
@@ -159,6 +161,8 @@ describe("grant checks", () => {
     expect(canTenantWide(grants, "robots.command")).toBe(false);
     expect(canAtSite(grants, "routes.plan", SITE_A)).toBe(true);
     expect(canAtSite(grants, "routes.plan", SITE_B)).toBe(false);
+    // F-17a: operators plan but never edit or publish routes.
+    expect(canAnywhere(grants, "routes.edit")).toBe(false);
     const operatorCaps = ["fleet.view", "robots.command", "routes.plan"];
     for (const c of CAPABILITIES.filter((n) => !operatorCaps.includes(n))) {
       expect(canAnywhere(grants, c)).toBe(false);

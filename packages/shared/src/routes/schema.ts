@@ -331,8 +331,223 @@ export const routePlanRowSchema = {
   },
 } as const;
 
+/** F-17a: the validity states (TP §3). The first two are stored; the rest are worked out. */
+export const VALIDITY_STATES = [
+  "valid",
+  "needs_replan",
+  "evaluating",
+  "tables_unavailable",
+  "map_replaced",
+  "no_map",
+] as const;
+/** F-17a: why a stored answer is `needs_replan` (TP §2). */
+export const VALIDITY_REASONS = [
+  "leg_changed",
+  "hop_missing",
+  "hop_blind_changed",
+  "poi_missing",
+  "poi_moved",
+  "stop_missing",
+  "dock_not_dock",
+] as const;
+/** F-17a: the publish and findings rules (TP §5). */
+export const ROUTE_FINDING_RULES = [
+  "route_no_stops",
+  "route_poi_repeated",
+  "route_poi_missing",
+  "route_dock_missing",
+  "route_dock_not_dock",
+  "route_robot_model_unknown",
+  "route_leg_unreachable",
+  "route_legs_changed",
+  "route_blind_hops",
+  "route_one_way",
+  "route_closures_not_checked",
+  "route_battery_not_checked",
+  "route_capture_time_unknown",
+] as const;
+
+/** F-17a: one stored leg, as `legOf` computes it on the server (TP §2). */
+const storedLeg = {
+  type: "object",
+  additionalProperties: false,
+  required: ["from", "to", "nodes", "anchors", "hops", "lengthM", "timeS"],
+  properties: {
+    from: nodeId,
+    to: nodeId,
+    nodes: { type: "array", items: nodeId },
+    anchors: { type: "array", items: nodeId },
+    hops: { type: "array", items: hop },
+    lengthM: num,
+    timeS: num,
+  },
+} as const;
+
+/** F-17a: the route draft's working document (TP §2). */
+export const routeDraftSchema = {
+  $id: "humanagi.route-draft.v1",
+  type: "object",
+  additionalProperties: false,
+  required: ["robotModel", "startNode", "endNode", "stops", "plan", "legs"],
+  properties: {
+    robotModel: { type: ["string", "null"], maxLength: 16 },
+    startNode: { type: ["integer", "null"], minimum: 0 },
+    endNode: { type: ["integer", "null"], minimum: 0 },
+    stops: {
+      type: "array",
+      maxItems: 200,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["poiId"],
+        properties: { poiId: uuid },
+      },
+    },
+    plan: {
+      oneOf: [
+        { type: "null" },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["planId", "result"],
+          properties: { planId: uuid, result: { type: "object" } },
+        },
+      ],
+    },
+    legs: {
+      type: "object",
+      additionalProperties: false,
+      required: ["versionNumber", "items"],
+      properties: {
+        versionNumber: { type: ["integer", "null"], minimum: 1 },
+        items: { type: "array", maxItems: 201, items: storedLeg },
+      },
+    },
+  },
+} as const;
+
+const validityReason = {
+  type: "object",
+  additionalProperties: false,
+  required: ["code"],
+  properties: {
+    code: { enum: [...VALIDITY_REASONS] },
+    leg: { type: "integer", minimum: 0 },
+    node: nodeId,
+    a: nodeId,
+    b: nodeId,
+    poiId: uuid,
+    nodeBefore: nodeId,
+    nodeAfter: nodeId,
+  },
+} as const;
+
+const validityNote = {
+  type: "object",
+  additionalProperties: false,
+  required: ["code", "hops", "timeBefore", "timeAfter"],
+  properties: {
+    code: { const: "speed_changed" },
+    hops: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["leg", "a", "b", "speedBefore", "speedAfter"],
+        properties: {
+          leg: { type: "integer", minimum: 0 },
+          a: nodeId,
+          b: nodeId,
+          speedBefore: num,
+          speedAfter: num,
+        },
+      },
+    },
+    timeBefore: num,
+    timeAfter: num,
+  },
+} as const;
+
+/** F-17a: a validity answer for one route version on one map version (TP §3). */
+export const routeValiditySchema = {
+  $id: "humanagi.route-validity.v1",
+  type: "object",
+  additionalProperties: false,
+  required: ["state", "mapVersion", "engineVersion", "reasons", "notes", "timeS", "checkedAt"],
+  properties: {
+    state: { enum: [...VALIDITY_STATES] },
+    mapVersion: { type: ["integer", "null"] },
+    engineVersion: { type: "integer" },
+    reasons: { type: "array", items: validityReason },
+    notes: { type: "array", items: validityNote },
+    timeS: { type: ["number", "null"] },
+    checkedAt: { type: ["string", "null"] },
+    detail: { type: "string" },
+  },
+} as const;
+
+/** F-17a: a published route version (TP §2). */
+export const routeVersionSchema = {
+  $id: "humanagi.route-version.v1",
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "id",
+    "routeId",
+    "number",
+    "mapVersion",
+    "engineVersion",
+    "robotModel",
+    "startNode",
+    "endNode",
+    "stops",
+    "legs",
+    "lengthM",
+    "timeS",
+    "planId",
+    "note",
+    "publishedBy",
+    "publishedAt",
+  ],
+  properties: {
+    id: uuid,
+    routeId: uuid,
+    number: { type: "integer", minimum: 1 },
+    mapVersion: { type: "integer", minimum: 1 },
+    engineVersion: { type: "integer" },
+    robotModel: { type: "string" },
+    startNode: nodeId,
+    endNode: nodeId,
+    stops: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["poiId", "nodeId"],
+        properties: { poiId: uuid, nodeId },
+      },
+    },
+    legs: { type: "array", items: storedLeg },
+    lengthM: num,
+    timeS: num,
+    planId: { type: ["string", "null"] },
+    note: { type: ["string", "null"] },
+    publishedBy: {
+      type: "object",
+      additionalProperties: false,
+      required: ["personId", "name"],
+      properties: { personId: uuid, name: { type: ["string", "null"] } },
+    },
+    publishedAt: { type: "string" },
+    validity: routeValiditySchema,
+  },
+} as const;
+
 export const ROUTE_SCHEMAS = {
   "route-plan-request": routePlanRequestSchema,
   "route-plan-result": routePlanResultSchema,
   "route-leg": routeLegSchema,
+  "route-draft": routeDraftSchema,
+  "route-validity": routeValiditySchema,
+  "route-version": routeVersionSchema,
 } as const;

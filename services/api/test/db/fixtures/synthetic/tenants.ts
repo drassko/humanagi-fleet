@@ -492,6 +492,31 @@ export const rowBuilders: Record<
           VALUES ($1, gen_random_uuid(), 1, 'too_large', 2)`,
     params: [tenantId],
   }),
+  // F-17a: a route, its draft, a version and a validity answer (the referenced rows needn't
+  // exist: the insert is refused first).
+  routes: (seed, tenantId) => ({
+    sql: `INSERT INTO app.routes (id, tenant_id, site_id, name, created_by)
+          VALUES (gen_random_uuid(), $1, $2, 'Insert route', $3)`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  route_drafts: (seed, tenantId) => ({
+    sql: `INSERT INTO app.route_drafts (route_id, tenant_id, site_id, document, created_by)
+          VALUES (gen_random_uuid(), $1, $2, '{}', $3)`,
+    params: [tenantId, tenantOf(seed, tenantId).siteIds[1], seed.persons.p1],
+  }),
+  route_versions: (seed, tenantId) => ({
+    sql: `INSERT INTO app.route_versions (id, tenant_id, route_id, number, map_version_id, engine_version,
+            robot_model, start_node, end_node, stops, legs, length_m, time_s, published_by)
+          VALUES (gen_random_uuid(), $1, gen_random_uuid(), 1, gen_random_uuid(), 1, 'GO2-W', 0, 0,
+            '[]', '[]', 0, 0, $2)`,
+    params: [tenantId, seed.persons.p1],
+  }),
+  route_validity: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.route_validity (tenant_id, route_version_id, map_version_id, engine_version,
+            state, reasons, notes, time_s)
+          VALUES ($1, gen_random_uuid(), gen_random_uuid(), 1, 'valid', '[]', '[]', 0)`,
+    params: [tenantId],
+  }),
   map_publishes: (seed, tenantId) => ({
     sql: `INSERT INTO app.map_publishes (id, tenant_id, site_id, map_id, draft_fencing, base_version_id,
             site_version_id, version_id, window_start, graph_sha256, graph_canonical_sha256, requested_seq,
@@ -657,6 +682,32 @@ export async function seedMaps(superuser: pg.Client, seed: Seeded): Promise<void
         `INSERT INTO app.route_travel_tables (tenant_id, version_id, engine_version, status, node_count)
          VALUES ($1, $2, 1, 'too_large', 2)`,
         [t.tenantId, versionId],
+      );
+      // F-17a: a route with a draft and a published version on the seeded version, and its
+      // validity answer there.
+      const routeId = randomUUID();
+      const routeVersionId = randomUUID();
+      await superuser.query(
+        `INSERT INTO app.routes (id, tenant_id, site_id, name, latest_version, created_by)
+         VALUES ($1, $2, $3, 'Seed route', 1, $4)`,
+        [routeId, t.tenantId, site, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.route_drafts (route_id, tenant_id, site_id, document, state, created_by)
+         VALUES ($1, $2, $3, '{}', 'closed', $4)`,
+        [routeId, t.tenantId, site, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.route_versions (id, tenant_id, route_id, number, map_version_id, engine_version,
+           robot_model, start_node, end_node, stops, legs, length_m, time_s, published_by)
+         VALUES ($1, $2, $3, 1, $4, 1, 'GO2-W', 0, 0, '[]', '[]', 0, 0, $5)`,
+        [routeVersionId, t.tenantId, routeId, versionId, seed.persons.p1],
+      );
+      await superuser.query(
+        `INSERT INTO app.route_validity (tenant_id, route_version_id, map_version_id, engine_version,
+           state, reasons, notes, time_s)
+         VALUES ($1, $2, $3, 1, 'valid', '[]', '[]', 0)`,
+        [t.tenantId, routeVersionId, versionId],
       );
       await superuser.query(
         `INSERT INTO app.map_handovers (tenant_id, site_id, map_id, version_id, robot_id, kind, window_start,

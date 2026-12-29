@@ -1,0 +1,366 @@
+{
+  "$id": "humanagi.route-version.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "routeId",
+    "number",
+    "mapVersion",
+    "engineVersion",
+    "robotModel",
+    "startNode",
+    "endNode",
+    "stops",
+    "legs",
+    "lengthM",
+    "timeS",
+    "planId",
+    "note",
+    "publishedBy",
+    "publishedAt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "routeId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "mapVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "engineVersion": {
+      "type": "integer"
+    },
+    "robotModel": {
+      "type": "string"
+    },
+    "startNode": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "endNode": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "poiId",
+          "nodeId"
+        ],
+        "properties": {
+          "poiId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "nodeId": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "legs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "nodes",
+          "anchors",
+          "hops",
+          "lengthM",
+          "timeS"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "hops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "a",
+                "b",
+                "lengthM",
+                "speedMps",
+                "speedSource",
+                "blind",
+                "timeS"
+              ],
+              "properties": {
+                "a": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "b": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "lengthM": {
+                  "type": "number"
+                },
+                "speedMps": {
+                  "type": "number"
+                },
+                "speedSource": {
+                  "enum": [
+                    "edge_setting",
+                    "assumed"
+                  ]
+                },
+                "blind": {
+                  "type": "boolean"
+                },
+                "timeS": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "lengthM": {
+            "type": "number"
+          },
+          "timeS": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "lengthM": {
+      "type": "number"
+    },
+    "timeS": {
+      "type": "number"
+    },
+    "planId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "publishedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "personId",
+        "name"
+      ],
+      "properties": {
+        "personId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "publishedAt": {
+      "type": "string"
+    },
+    "validity": {
+      "$id": "humanagi.route-validity.v1",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "mapVersion",
+        "engineVersion",
+        "reasons",
+        "notes",
+        "timeS",
+        "checkedAt"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "valid",
+            "needs_replan",
+            "evaluating",
+            "tables_unavailable",
+            "map_replaced",
+            "no_map"
+          ]
+        },
+        "mapVersion": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "engineVersion": {
+          "type": "integer"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "leg_changed",
+                  "hop_missing",
+                  "hop_blind_changed",
+                  "poi_missing",
+                  "poi_moved",
+                  "stop_missing",
+                  "dock_not_dock"
+                ]
+              },
+              "leg": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "node": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "a": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "b": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "poiId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "nodeBefore": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "nodeAfter": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "hops",
+              "timeBefore",
+              "timeAfter"
+            ],
+            "properties": {
+              "code": {
+                "const": "speed_changed"
+              },
+              "hops": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "leg",
+                    "a",
+                    "b",
+                    "speedBefore",
+                    "speedAfter"
+                  ],
+                  "properties": {
+                    "leg": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "a": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "b": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "speedBefore": {
+                      "type": "number"
+                    },
+                    "speedAfter": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "timeBefore": {
+                "type": "number"
+              },
+              "timeAfter": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "timeS": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "checkedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
