@@ -3,7 +3,8 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2026-12-29, after a seven-lens Goldfish brainstorm,
     `/egm:egm-review` Stages 5–9 and a Stage 9 re-audit, with every finding resolved. Built in
-    P1–P4 on 2026-12-29 (see "Build notes"); the screen-04 review by a person is still to do.
+    P1–P4 on 2026-12-29 (see "Build notes"); both themes reviewed against screen 04 by the
+    author on 2026-12-29. Done.
 *   **Date:** 2026-12-28
 *   **Backlog item:** F-17 Route planner workspace (Full), [`docs/backlog.md`](../backlog.md). This
     design splits the item into **F-17a** (this design) and **F-17b** (route editing). It also adds
@@ -1589,8 +1590,8 @@ budget, the design-system Storybook build and offline check, `check:migrations`,
 `check:audit-migrations`, `check:live`, `check:docs`, and the Python `packages/db` tests; the
 stack e2e `routes.spec.ts` against the dev stack.
 
-**Still to do:** a person compares both themes against `docs/screens/04-*` for the parts F-17a
-builds and records the review.
+**Screen 04:** the author compared both themes against `docs/screens/04-*` for the parts F-17a
+builds on 2026-12-29.
 
 ## Drift report (2026-12-29)
 
