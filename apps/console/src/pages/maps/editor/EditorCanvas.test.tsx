@@ -165,3 +165,38 @@ describe("aim rays (F-15b TP §3)", () => {
     expect(FOV_UNKNOWN).toBe("Field of view unknown");
   });
 });
+
+describe("the route planner's use of the canvas (F-17a TP §7)", () => {
+  it("lets a POI be picked while read-only with every other layer locked, and draws extra layers", async () => {
+    const POI = "7b000000-0000-4000-8000-000000000001";
+    const { ScatterplotLayer } = await import("@deck.gl/layers");
+    const extra = new ScatterplotLayer<{ p: [number, number] }>({
+      id: "route-stops",
+      data: [{ p: [5, 3] }],
+      getPosition: (d) => d.p,
+      getRadius: 10,
+      radiusUnits: "pixels",
+    });
+    const { onClick, box, screen } = mount({
+      doc: {
+        ...DOC,
+        pois: [{ id: POI, nodeId: 0, name: "Pump", sensorPlatformType: null, aim: [] }],
+      },
+      readOnly: true,
+      locked: new Set(["graph", "walls", "no_go", "speed", "docks", "notes"]),
+      extraLayers: [extra],
+    });
+    await tick();
+    await tick();
+    const canvas = box.querySelector("canvas") as HTMLCanvasElement;
+    // The POI's diamond sits 10 px off its node, away from the zoom buttons in the top right.
+    const view = fitView([0, 0, 10, 6], box.clientWidth, box.clientHeight);
+    const px = 1 / 2 ** (view.zoom as number);
+    await userEvent.click(canvas, { position: screen(10 * px, 10 * px) });
+    await vi.waitFor(() =>
+      expect(
+        onClick.mock.calls.some(([e]) => (e as { pick: { poiId?: string } }).pick.poiId === POI),
+      ).toBe(true),
+    );
+  });
+});

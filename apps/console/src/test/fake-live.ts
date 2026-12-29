@@ -71,7 +71,13 @@ export class FakeLiveClient implements LiveClientLike {
     this.options.onSiteReload?.(site);
   }
   /** Delivers an event as the client does: the registry's keys are invalidated. */
-  event(event: { type: string; siteId: string; robotId?: string; commandId?: string }): void {
+  event(event: {
+    type: string;
+    siteId: string;
+    robotId?: string;
+    commandId?: string;
+    routeId?: string;
+  }): void {
     const full = {
       v: 1 as const,
       tenantId: "7e000000-0000-4000-8000-000000000001",

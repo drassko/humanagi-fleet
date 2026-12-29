@@ -12,6 +12,7 @@
 import {
   Deck,
   OrthographicView,
+  type Layer,
   type OrthographicViewState,
   type PickingInfo,
 } from "@deck.gl/core";
@@ -79,6 +80,8 @@ export interface EditorCanvasProps {
   onDrag: (nodeId: number, x: number, y: number, phase: "move" | "end") => void;
   onDrawn: (kind: "wall" | "no_go" | "speed", coordinates: number[][]) => void;
   probe?: () => WebGLProbe;
+  /** F-17a: layers drawn above the map's own (the route planner's route); the editor passes none. */
+  extraLayers?: readonly Layer[];
 }
 
 const DASH = new PathStyleExtension({ dash: true });
@@ -547,6 +550,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
             },
           })
         : null,
+      ...(props.extraLayers ?? []),
     ];
     d.setProps({
       layers,
@@ -571,6 +575,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     colours,
     readOnly,
     props.outlined,
+    props.extraLayers,
     drawModes,
   ]);
 

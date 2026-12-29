@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { robotCapturesKey, robotUploadsKey } from "../pages/robot/capture-api";
 import { sensorKitKey } from "../pages/robot/sensor-api";
+import { routesKey } from "../pages/routes/RoutesPage";
 import { fakeLive } from "../test/fake-live";
 import type { LivePosition, PositionRobots } from "./live";
 import {
@@ -243,6 +244,18 @@ describe("LiveProvider positions (F-14a)", () => {
     await expect.poll(() => live.clients.length).toBe(1);
     live.last().event({ type: "site.maps.changed", siteId: SITE_A });
     expect(invalidated).toEqual([mapsKey(SITE_A), ["live-map-positions", SITE_A]]);
+  });
+
+  it("re-reads the site's routes on site.route.changed, at once (F-17a)", async () => {
+    const { live, invalidated } = mount();
+    await expect.poll(() => live.clients.length).toBe(1);
+    live.last().event({
+      type: "site.route.changed",
+      siteId: SITE_A,
+      routeId: "7a000000-0000-4000-8000-000000000001",
+    });
+    // The pages keep every route query under this key (pages/routes/RoutesPage.tsx routesKey).
+    expect(invalidated).toEqual([routesKey(SITE_A)]);
   });
 
   it("re-reads the site's fleet and positions on robot.moved, at once", async () => {

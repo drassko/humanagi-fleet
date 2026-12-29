@@ -155,6 +155,9 @@ export function fleetRegistry(
     "site.maps.changed": (event) => [mapsKey(event.siteId), positionsPrefix(event.siteId)],
     // F-14a: a robot left or joined the site (sent for both sites).
     "robot.moved": (event) => [fleetKey(event.siteId), positionsPrefix(event.siteId)],
+    // F-17a: a route, its draft, a version or a stored validity answer changed. Every route
+    // query of the site sits under ["routes", siteId] (pages/routes), so one key reloads them.
+    "site.route.changed": (event) => [["routes", event.siteId]],
   };
 }
 

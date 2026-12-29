@@ -1,4 +1,4 @@
-import { Bot, Building2, LayoutGrid, Landmark, Map, Radar, Users } from "lucide-react";
+import { Bot, Building2, LayoutGrid, Landmark, Map, Radar, Route, Users } from "lucide-react";
 import type { FeatureDescriptor } from "./shell/feature";
 
 /**
@@ -7,7 +7,7 @@ import type { FeatureDescriptor } from "./shell/feature";
  * same ids, paths, capabilities and nav; F-39 moved Tenants the same way.
  * F-10 added Fleet, with the robot dashboard as its child route. F-13 added
  * Maps after Fleet (order 3, leaving 2 for the live map), with each site's maps
- * as its child route. F-14a added the live map at order 2.
+ * as its child route. F-14a added the live map at order 2. F-17a added Routes at order 4.
  */
 export const productionFeatures: readonly FeatureDescriptor[] = [
   // F-10: the fleet overview, first in the main group, so it is the landing
@@ -51,6 +51,35 @@ export const productionFeatures: readonly FeatureDescriptor[] = [
         atSite: true,
         load: () =>
           import("./pages/maps/editor/EditorPage").then((m) => ({ default: m.EditorPage })),
+      },
+    ],
+  },
+  // F-17a: routes and the route planner (TP §7), after Maps. Every fleet.view holder reads
+  // routes; trying a plan needs routes.plan at the site (hidden, not disabled).
+  {
+    id: "routes",
+    path: "/routes",
+    capability: "fleet.view",
+    nav: { label: "Routes", icon: Route, group: "main", order: 4 },
+    load: () => import("./pages/routes/RoutesPage").then((m) => ({ default: m.RoutesPage })),
+    children: [
+      {
+        path: "/routes/$siteId",
+        load: () => import("./pages/routes/RoutesPage").then((m) => ({ default: m.RoutesPage })),
+      },
+      {
+        path: "/routes/$siteId/new",
+        capability: "routes.plan",
+        atSite: true,
+        load: () => import("./pages/routes/PlannerPage").then((m) => ({ default: m.PlannerPage })),
+      },
+      {
+        path: "/routes/$siteId/$routeId",
+        load: () => import("./pages/routes/PlannerPage").then((m) => ({ default: m.PlannerPage })),
+      },
+      {
+        path: "/routes/$siteId/$routeId/versions/$n",
+        load: () => import("./pages/routes/VersionPage").then((m) => ({ default: m.VersionPage })),
       },
     ],
   },

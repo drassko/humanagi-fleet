@@ -247,3 +247,95 @@ export async function untilIngestAccepts(r: Registered, timeoutMs = 60_000): Pro
     client.close();
   }
 }
+
+/**
+ * F-17a: an API call from the page with its session, as the console makes it (the tenant
+ * named in x-hf-context); answers the status and the parsed body.
+ */
+export async function apiCall<T = unknown>(
+  page: Page,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: T }> {
+  return page.evaluate(
+    async ({ method, path, body }) => {
+      const me = (await (await fetch("/v1/me")).json()) as { tenant?: { id: string } };
+      const res = await fetch(path, {
+        method,
+        headers: {
+          "x-hf-context": `tenant:${me.tenant?.id ?? ""}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      return { status: res.status, body: (text === "" ? null : JSON.parse(text)) as T };
+    },
+    { method, path, body },
+  );
+}
+
+/**
+ * F-17a: publishes the site's current version with `edit` applied to its document, through the
+ * map editor's API (open the draft, save, publish, wait for the worker's map.publish job);
+ * answers the new version number.
+ */
+export async function publishEdit(
+  page: Page,
+  siteId: string,
+  edit: (doc: { pois: unknown[] } & Record<string, unknown>) => Record<string, unknown>,
+): Promise<number> {
+  const maps = await apiCall<{ currentMapId: string }>(page, "GET", `/v1/sites/${siteId}/maps`);
+  const draftUrl = `/v1/sites/${siteId}/maps/${maps.body.currentMapId}/draft`;
+  const draft = await apiCall<{
+    revision: number;
+    fencing: number;
+    document: { pois: unknown[] } & Record<string, unknown>;
+  }>(page, "POST", draftUrl);
+  const saved = await apiCall<{ revision: number }>(page, "PUT", draftUrl, {
+    revision: draft.body.revision,
+    fencing: draft.body.fencing,
+    document: edit(draft.body.document),
+  });
+  expect(saved.status).toBe(200);
+  const findings = await apiCall<{ inheritable: { rule: string; id: string }[] }>(
+    page,
+    "GET",
+    `${draftUrl}/findings`,
+  );
+  const published = await apiCall<{ publishId: string }>(page, "POST", `${draftUrl}/publish`, {
+    fencing: draft.body.fencing,
+    revision: saved.body.revision,
+    acknowledged: findings.body.inheritable.map((x) => `${x.rule}:${x.id}`),
+  });
+  expect(published.status).toBe(202);
+  for (let i = 0; i < 240; i += 1) {
+    const p = await apiCall<{ state: string; versionNumber: number | null }>(
+      page,
+      "GET",
+      `/v1/sites/${siteId}/map-publishes/${published.body.publishId}`,
+    );
+    if (p.body.state === "committed") return p.body.versionNumber ?? 0;
+    if (p.body.state !== "queued") throw new Error(`map publish ${p.body.state}`);
+    await page.waitForTimeout(500);
+  }
+  throw new Error("map publish still queued");
+}
+
+/** F-17a: seeds POIs on `nodeIds` of the site's current version; answers the new version. */
+export function seedPois(page: Page, siteId: string, nodeIds: readonly number[]): Promise<number> {
+  return publishEdit(page, siteId, (doc) => ({
+    ...doc,
+    pois: [
+      ...doc.pois,
+      ...nodeIds.map((n) => ({
+        id: crypto.randomUUID(),
+        nodeId: n,
+        name: `POI at node ${n}`,
+        sensorPlatformType: null,
+        aim: [],
+      })),
+    ],
+  }));
+}
