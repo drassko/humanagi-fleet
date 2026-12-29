@@ -53,6 +53,11 @@ describe("a robot's state changes (F-45)", () => {
     // written first and the first snapshot's row follows; either way, some row
     // then carries the activity (Technical Plan §4).
     await sim.start();
+    // The robot is online first. Right after the outage test's PostgreSQL stop,
+    // robot-link's listener may still be in its reconnect backoff (up to 30 s)
+    // and miss this robot's robot.certificate.changed; the reconnect's gap
+    // reload, or the regular one, lets it in within 60 s (F-08 §7).
+    await until(async () => (await onlineRobots(c.superuser, [robot.robotId])).size === 1, 60_000);
     await until(async () => (await rows()).some((r) => r.activity !== null), 20_000);
     const start = await rows();
     expect(start[0]).toMatchObject({ connected: true, gapBefore: true });
