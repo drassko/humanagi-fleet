@@ -2,7 +2,8 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2026-12-29, after a seven-lens Goldfish brainstorm,
-    `/egm:egm-review` Stages 5–9 and a Stage 9 re-audit, with every finding resolved. Building.
+    `/egm:egm-review` Stages 5–9 and a Stage 9 re-audit, with every finding resolved. Built in
+    P1–P4 on 2026-12-29 (see "Build notes"); the screen-04 review by a person is still to do.
 *   **Date:** 2026-12-28
 *   **Backlog item:** F-17 Route planner workspace (Full), [`docs/backlog.md`](../backlog.md). This
     design splits the item into **F-17a** (this design) and **F-17b** (route editing). It also adds
@@ -1538,6 +1539,58 @@ repository root.
         `route-reorder.spec.ts`, with the median recorded in "Build notes";
     *   **manual review:** a person compares both themes against `docs/screens/04-*` for the parts
         F-17a builds, and records the review in the commit.
+
+--------------------------------------------------------------------------------
+
+## Build notes
+
+Built on 2026-12-29 in four phases, each pushed after the local checks of the Verification Plan:
+P1 `a9336e4` (shared lease), P2 `574e54d` (routes, validity, API and tests), P3 `7e00b2b`
+(console, stack e2e, measurement), P4 (these documents). CI passed on P1 and P2.
+
+**Deviations from the plan, and why:**
+
+*   **The console lease (item 2).** The shared code is `useLeaseTimers` and `leaseProblem` in
+    `apps/console/src/shell/use-leased-draft.ts`: the save and renewal timers and the
+    classification of save problems, with the map editor's behaviour unchanged. The map editor's
+    hook keeps its undo history, id pool and base document, and the planner's `use-route-draft.ts`
+    builds on the same two helpers; a single `useLeasedDraft` owning the document would have
+    meant rewriting the map editor's hook for no behaviour change.
+*   **Site C, not site A, in the stack tests (items 11, 12, 21).** The map-suite tests and the
+    stack e2e use the reduced site-C fixture (38 nodes), whose legs and anchors were checked
+    against its committed travel tables; the edits file is
+    `packages/shared/fixtures/synthetic/maps/f17a-site-c-edits.json`. The route runs from home
+    node 0 through a POI on node 5 to an extra dock on node 7. Site A stays the dev fleet's map.
+*   **The race tests (item 11).** Two concurrent publishes of one draft give one `201` and one
+    `409 route-published` (the second finds the draft closed) and never the same number. The
+    `FOR SHARE` interleaving with a map publish is not forced in a test; the lock order is the
+    one map publishes and imports use.
+*   **The engine case (item 11).** The engine version is 1 and cannot go lower, so the test
+    stores an answer for engine version 2 and checks that it is never read as engine 1's.
+*   **The re-map case (item 11).** A re-map is imported for real; the route version on the old
+    Map is inserted with the superuser client, then the list reads it as `map_replaced`.
+*   **The e2e (item 21).** Setup (import, POIs, docks, POI checks) uses the pointer, as the
+    other stack specs do; the reorder is by keyboard; axe runs on the planner in both themes.
+    `seedPois` and `publishEdit` drive the map editor's API from the page (`apiCall`).
+*   **The list's 10 s polling (item 16)** has no component test of its own; the stack e2e waits
+    for "Needs re-plan" through it.
+*   **New files the plan did not name:** `services/api/src/db/route-validity.ts` (the pure
+    drivability check), `services/api/src/db/draft-lease.test.ts`,
+    `apps/console/src/pages/routes/fixtures/synthetic/routes.ts`, and a bundle-budget override
+    for `PlannerPage.tsx` (480 KiB gzip, as the map editor's: the same canvas, lazy).
+
+**Measurements.** The reorder timing mark (item 22, `route-reorder.spec.ts`, dev machine, dev
+stack): median 41 ms over 20 reorders (min 32, max 69). F-17a sets no threshold; this is the
+regression baseline.
+
+**Checks run before each push:** `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db`
+(878 tests), `pnpm test:maps` (47, of which 18 new), `pnpm test:e2e`, the console build and
+budget, the design-system Storybook build and offline check, `check:migrations`,
+`check:audit-migrations`, `check:live`, `check:docs`, and the Python `packages/db` tests; the
+stack e2e `routes.spec.ts` against the dev stack.
+
+**Still to do:** a person compares both themes against `docs/screens/04-*` for the parts F-17a
+builds and records the review.
 
 --------------------------------------------------------------------------------
 

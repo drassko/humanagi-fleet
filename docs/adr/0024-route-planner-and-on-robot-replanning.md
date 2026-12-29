@@ -95,6 +95,10 @@ pg-boss was replaced by the platform's own job tables ([ADR-0050](0050-job-queue
 
 [ADR-0058](0058-route-planning-on-the-graph.md) refines this record for phase 1 until maps have a grid of trust `planning`. Planning steps 1–5 are interim: the planning space is the published route graph only (no cost grid; ADR-0049); stop order is Held–Karp up to 12 POI stops and OR-Tools above; paths follow the graph's least-time next hops, with anchors where the robot's own BFS would leave them, in place of A\* smoothed in a corridor; estimates are travel time only, with energy and capture time `null` until input 4. The output is a plan (`humanagi.route-plan-result.v1`), not a `RouteVersion`: F-17 copies a plan into a route version. The priority lane is a plan-only worker slot polling every 200 ms on its own connection; there is no `NOTIFY` wake-up.
 
+## Note from F-17a (2026-12-29)
+
+[ADR-0059](0059-route-versions-and-validity.md) adds route versions and their validity across map versions. A route version is planned on one map version and is valid on others as recorded per (route version, map version, engine version), computed in `api` by walking the stored legs (drivability). Tenant admins and site managers publish route versions; operators plan only. Via-points, locked legs, the time window and dispatch are F-17b's and F-18's.
+
 ## References
 
 - Architecture Design Document: Route planner; Map editor; Robot edge agent and robot link; NFR-22, NFR-23; Risks R18, R19; UC-33 to UC-35

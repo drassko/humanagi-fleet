@@ -84,6 +84,10 @@ Plan only on the published route graph of the site's current map version, with t
 - The acceptance measurement on the minimum server misses NFR-22.
 - Robot software stops planning its own path between targets (anchors become one per stop).
 
+## Note from F-17a (2026-12-29)
+
+`anchorsOf`, the anchor walk over the stored legacy BFS parents, is also used to decide whether a published route version is still driven the same way on a later map version ([ADR-0059](0059-route-versions-and-validity.md)): it runs over the stored node list, never a re-planned one. A new helper, `walkStored`, reads the stored hops' arcs, speeds and times from the tables as `legOf` does.
+
 ## References
 
 - [F-16 design](../designs/F-16-route-planning-engine.md), Technical Plan §1–§11

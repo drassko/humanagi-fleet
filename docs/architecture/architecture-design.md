@@ -99,7 +99,7 @@ Thirty-five use cases across ten actors; thirty-two are in phase 1.
 | UC-30 | Customer platform | Pull its robots' data incrementally through the Data API; receive webhooks | 1 |
 | UC-31 | Site manager | Edit and publish a map: walls, no-go and speed zones, POIs, route graph, places | 1 |
 | UC-32 | Operator | Close a corridor or area temporarily, with an expiry time | 1 |
-| UC-33 | Operator / Site manager | Plan a route automatically from selected POIs, adjust it and publish it | 1 |
+| UC-33 | Site manager (tenant admin); operators plan only | Plan a route automatically from selected POIs, adjust it and publish it | 1 |
 | UC-34 | Robot | Re-plan around a blocked path within the deviation policy, online or offline, and report it | 1 |
 | UC-35 | Site manager | Review obstacles reported by robots; accept them as a temporary closure or a map change | 1 |
 
@@ -277,6 +277,7 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
 | Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
 | Request route plans | – | Yes | Yes | Yes | – | – |
+| Create and publish routes | – | Yes | Yes | – | – | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
 | Acknowledge and resolve alarms | – | Yes | Yes | Yes | Yes | – |
 | View fleet, live map, reports | Support access | Yes | Yes | Yes | Yes | Yes |
@@ -522,6 +523,8 @@ The engine runs in `worker` on its own high-priority queue, so planning never wa
 - **A leg**, while a person drags a stop: `api` reads it from the stored tables at once.
 - **A plan** for a set of POIs: a job on plan-only worker slots (polled every 200 ms, killed after 15 s, never retried), whose result arrives as a live event. Unreachable POIs are dropped with a reason. A plan is a proposal on the site's current map version; publishing it as a route version is the next step.
 
+**Routes and validity (F-17a, ADR-0059).** A route has at most one draft, held by one person under the map editor's lease, and immutable versions (r1, r2, …). Publishing recomputes every leg on the site's current map version, refuses when the path or anchors differ from what the person saw, and stores the server's legs with the map version and engine version. Tenant admins and site managers publish; operators can try plans but keep none. A route version is planned on one map version and is valid on later versions of the same Map as recorded: the first time someone (or, later, dispatch) asks, `api` walks the stored legs on that version's travel tables and stores the answer once. A route needs a re-plan when a hop is gone or its blind setting changed, the robot's own search would leave the path at a different node, or a stop, dock or POI is gone; a speed-only change keeps it valid with the new travel time shown. A route on a replaced Map reads as needing a re-plan. Dispatch (F-18) uses a route version only where it is valid on the map version the robot was given.
+
 **Transfer to the robot.** Dispatch sends a mission package over Robot Link: the route version, the map version it was planned on, the deviation policy and a signature. The robot must already hold the signed map bundle for that version; if it does not, `robot-link` sends the bundle first, and the platform does not dispatch until the robot confirms it. The robot verifies the signature and the map version, stores the package in the mission executor and acknowledges.
 
 **On-robot re-planning.** The robot works with two layers. The route is its global path. Its local planner (the Nav2 controller, or Unitree navigation through the robot adapter) steers around small obstacles inside the corridor without changing the route. When a leg is blocked, the robot re-plans that leg on board, on the same map, keep-out mask and known closures.
@@ -548,7 +551,7 @@ An inspection is a route of waypoints with points of interest (POIs), each with 
 
 **Building blocks**
 
-- **Route**: ordered waypoints on one map version, with POIs attached; planned and versioned in the route planner.
+- **Route**: ordered waypoints with POIs attached, planned on one map version and valid on later versions as recorded (ADR-0059); planned and versioned in the route planner.
 - **POI**: an asset or location ("Pump P-101 bearing"), the pose to inspect it from, and one or more **inspection tasks**.
 - **Inspection task**: a sensor action with parameters (from the descriptor), where analysis runs (robot, platform worker, GPU worker or external worker), and thresholds per output.
 - **Mission run**: status `Planned → Dispatched → Running ⇄ Paused → Completed | Aborted | Failed`. Each POI moves `Pending → Captured → Uploaded → Analysed → Reviewed`, or `Skipped` with a reason such as "path blocked".
@@ -756,7 +759,9 @@ About thirty core entities cover both robot roles, maps and customer integration
 | MapImport | state, files and hashes, failure reason, the request's audit sequence | Site |
 | Waypoint, Edge, Zone | geometry, kind, stop or pass-through, open or closed; F-13's route graph (`route_nodes`: robot node ids, PointZ, quaternion, neighbours, dock; `route_edges`: length, direction, cost factor, the edge's own `blind` and `speed`; compiled speeds are in `map_versions.edge_settings`) | MapVersion |
 | POI | asset name, inspection pose, tags | MapVersion |
-| Route, RouteVersion | ordered stops and tasks, path per leg, corridor and speed per segment, time and energy estimates, deviation policy | MapVersion |
+| Route, RouteVersion | F-17a: a named route per site (`routes`) and its immutable versions (`route_versions`): ordered stops (POI and node), the server's legs (nodes, anchors, F-16 hops), map version, engine version, robot model, docks, length and time, the plan it came from, note; tasks are on POIs (F-15d), corridor and deviation policy come with F-19 | Site |
+| RouteDraft | F-17a: a route's working copy (`route_drafts`): document, revision, the F-15a lease columns, state (editing, closed); no base version | Route |
+| RouteValidity | F-17a: a route version's validity on a map version (`route_validity`): engine version, state (valid, needs replan), reasons, notes, travel time; computed on first read and stored once; written only through `app.route_validity_put` | RouteVersion |
 | RouteTravelTables | F-16: a published version's travel tables (`route_travel_tables`): engine version, status (ready, too large, failed), node count, the tables (least cost, travel time, next hop, the robot's BFS parent, arcs) or the error code; built by a job, rebuilt when stale | MapVersion |
 | RoutePlan | F-16: a plan request and its result (`route_plans`): site, Map, version, robot model, requester, request, state (pending, ok, ok with warnings, infeasible, failed), reason, result, job; deleted 7 days after it finishes | Site |
 | InspectionTask | sensor action, parameters, analysis location, analyzer | POI |
@@ -974,7 +979,7 @@ This design is based on 39 decisions (D-25 and D-30 were decided in backlog item
 | D-21 | Customer data is delivered by push export (Parquet, raw files and manifests to S3, Azure or Google Cloud) and by a read-only Data API | 1 |
 | D-22 | Integration credentials (API keys, OAuth clients) are scoped by site, robot and data type, expire, rotate, and can be revoked within 60 s | 1 |
 | D-23 | Maps are edited in the console and published as versioned, signed bundles that robots enforce through keep-out and speed masks | 1 |
-| D-24 | Routes are planned in a route planner workspace on the shared map canvas, separate from the map editor; the platform plans the global route, and the robot re-plans locally within a deviation policy, online or offline | 1 |
+| D-24 | Routes are planned in a route planner workspace on the shared map canvas, separate from the map editor; the platform plans the global route, and the robot re-plans locally within a deviation policy, online or offline (route versions and validity across map versions: ADR-0059) | 1 |
 | D-25 | Monorepo layout and tooling: pnpm workspaces with a catalog, Node.js 24, TypeScript 6.0 strict, Python 3.12 with uv, dbmate forward-only SQL migrations, pinned image tags, repository checks in `tools/` run in CI; `nginx` publishes ports through an `edge` network with IP masquerade disabled | 1 |
 | D-26 | One shared Keycloak realm for every install; each tenant is a Keycloak Organization; the API maps the token's organization to the tenant and checks RoleGrant before setting row-level security | 1 |
 | D-27 | Each install has its own robot CA (offline root, intermediate on the host), one-year robot certificates issued by enrollment and revocable within 60 s, and separate signing and master keys | 1 |

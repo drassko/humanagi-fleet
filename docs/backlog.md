@@ -334,8 +334,8 @@ Built 2026-12-27 (P1–P3). Marked done on 2026-12-28 by the author with the acc
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg (to confirm), measured by hand on the minimum self-hosted server (4 vCPU, 16 GB); a CI benchmark tracks regressions.
 - Golden tests on the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions, against an independently computed optimum; the robot's BFS replicated against the legacy C++.
 
-### F-17a Route planner workspace — Full — approved
-Implements: Route planner (planning a route, validation); UC-33; screen 04 (in part); D-23, D-24; ADR-0059 (to write). Design: [`docs/designs/F-17a-route-planner-workspace.md`](designs/F-17a-route-planner-workspace.md) (approved 2026-12-29). It splits F-17 into F-17a and F-17b, adds F-15d, and moves the time window, the live-map route layer, "dispatch now or schedule" and pass-through stops to F-18.
+### F-17a Route planner workspace — Full — building
+Implements: Route planner (planning a route, validation); UC-33; screen 04 (in part); D-23, D-24; ADR-0059. Design: [`docs/designs/F-17a-route-planner-workspace.md`](designs/F-17a-route-planner-workspace.md) (approved 2026-12-29). Built 2026-12-29 (P1–P4); ADR-0059 accepted; done once a person has reviewed both themes against screen 04. It splits F-17 into F-17a and F-17b, adds F-15d, and moves the time window, the live-map route layer, "dispatch now or schedule" and pass-through stops to F-18.
 Depends on: F-15a, F-15b, F-16. Inputs: 5.
 - Routes, one leased draft per route (the F-15a lease, extracted into shared code), and immutable route versions that store the server's legs, map version, engine version and source plan.
 - The planner on the shared map canvas: select POIs (map or list), Auto-plan with F-16 unchanged, reorder, validate, publish; operators plan only (Try a plan), tenant admins and site managers publish (`routes.edit`).
