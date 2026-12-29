@@ -272,7 +272,7 @@ Depends on: F-09, F-10, F-13. Inputs: 5.
 - Replaces F-10's empty state for the robot dashboard's map panel and shows the fleet overview's Live map action.
 - Adds MapMarkers to `packages/design-system` under F-01's contribution contract; deck.gl with a budget override (ADR-0007).
 - The dev fleet (F-43) moves its simulated robots along fixture site A's pose graph once that map is imported on the dev site (the simulator's made-up `graph_id` goes).
-- POI, zone, route and alarm layers come with F-15 (zones and docks in F-15a, POIs in F-15b) and F-17; no seed data is invented for them.
+- POI, zone, route and alarm layers come with F-15 (zones and docks in F-15a, POIs in F-15b) and F-18 (the route layer, moved from F-17 by F-17a); no seed data is invented for them.
 
 ### F-45 State-change recording — Full — done
 Implements: data model (robot state history for F-14b's timeline); NFR-06 exception (ADR-0052). Design: [`docs/designs/F-45-state-change-recording.md`](designs/F-45-state-change-recording.md).
@@ -334,19 +334,33 @@ Built 2026-12-27 (P1–P3). Marked done on 2026-12-28 by the author with the acc
 - ≤ 5 s for 100 POIs and ≤ 1 s for a leg (to confirm), measured by hand on the minimum self-hosted server (4 vCPU, 16 GB); a CI benchmark tracks regressions.
 - Golden tests on the sample sites' real pose graphs (38–126 nodes) and their real stop lists from the legacy missions, against an independently computed optimum; the robot's BFS replicated against the legacy C++.
 
-### F-17 Route planner workspace — Full — designing
-Implements: Route planner (planning a route, validation); UC-33; screen 04; D-23, D-24.
-Depends on: F-15a, F-15b, F-16. Inputs: 9.
-- Auto-plan, via-points, reorder, lock legs, approach heading, stop/pass-through, corridor width; partial re-plan on edit; undo/redo; version compare.
-- Route validation; publish route version; dispatch now or schedule.
-- A person reviews both themes against `docs/screens/04-*` and records the review in the PR.
-- Live map (F-14a) gains the route layer.
-- From F-15b: inspection tasks on POIs (sensor action, parameters, analysis location); the approach-heading rule, since a POI's aim is relative to its node's heading (ADR-0057).
-- From F-16 (ADR-0058): time windows and locked legs; copying a plan into a route version; showing energy and capture time as not estimated until input 4.
+### F-17a Route planner workspace — Full — approved
+Implements: Route planner (planning a route, validation); UC-33; screen 04 (in part); D-23, D-24; ADR-0059 (to write). Design: [`docs/designs/F-17a-route-planner-workspace.md`](designs/F-17a-route-planner-workspace.md) (approved 2026-12-29). It splits F-17 into F-17a and F-17b, adds F-15d, and moves the time window, the live-map route layer, "dispatch now or schedule" and pass-through stops to F-18.
+Depends on: F-15a, F-15b, F-16. Inputs: 5.
+- Routes, one leased draft per route (the F-15a lease, extracted into shared code), and immutable route versions that store the server's legs, map version, engine version and source plan.
+- The planner on the shared map canvas: select POIs (map or list), Auto-plan with F-16 unchanged, reorder, validate, publish; operators plan only (Try a plan), tenant admins and site managers publish (`routes.edit`).
+- Validity per route version and map version: computed in `api` on first read and stored once per engine version; decided by drivability (stored hops in direction, blind status, `anchorsOf`, stops, docks and POIs in place); speed-only changes stay valid with a note; re-maps read "map replaced". F-18 dispatches only on a `valid` answer.
+- Energy, capture time and battery shown as not estimated or not checked; closures not checked until F-15c.
+- A person reviews both themes against `docs/screens/04-*` for the parts built, and records the review in the commit.
+
+### F-17b Route editing — Full — todo
+Implements: Route planner (adjusting a route); screen 04 (the rest); D-24.
+Depends on: F-17a. Inputs: 5.
+- Via-points, locked legs and partial re-plan on edit, with the F-16 plan contract and engine change they need (additive; the request schema rejects unknown fields today, and `partial` order has no adjacency).
+- Undo/redo; version compare; the 1 s leg-edit target (NFR-22, measured with F-16's deferred measurement).
+- Archiving routes, if data shows a need; operator plan mode changes, if any.
+
+### F-15d POI tasks — Full — todo
+Implements: Inspection task (sensor action and parameters); D-15. Split from F-17 by the F-17a design.
+Depends on: F-11, F-15b. Inputs: 3.
+- A list of tasks per POI, keyed by aim slot: the slot's sensor action and parameters from its sensor-type descriptor; versioned with the map (the map document, `map_publish_commit`, `app.map_pois`).
+- The platform-type view gains each slot's sensor type, actions and parameters; validation against the aim's capturing slots (a capturing slot without a task warns; a task on a slot no step captures blocks), with the confirmed and unconfirmed limits rule (ADR-0057); "required" defined for descriptor parameters.
+- The POI panel's Task group in the map editor.
+- Thresholds and the analysis location stay outside map versions (F-22).
 
 ### F-18 Mission dispatch and execution — Full — todo
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24.
-Depends on: F-08, F-12, F-15b, F-15c, F-17. Inputs: 1.
+Depends on: F-08, F-12, F-15b, F-15c, F-15d, F-17a. Inputs: 1.
 **Forward:** F-15c now comes after F-33 (moved 2026-12-27). Resolve before designing F-18: dispatch checks F-15a's handover ("Version given") in place of a bundle acknowledgement, as a stated stub, or F-18 waits for F-15c.
 - Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
 - Simulated robot runs a mission offline and uploads afterwards.
@@ -369,6 +383,7 @@ Depends on: F-08, F-12, F-15b, F-15c, F-17. Inputs: 1.
   - `compileMeasure`: each aim step to legacy `measure` entries, with the conversion from the stored frame to the robot's pan, tilt and body-pitch signs (open questions for the edge team);
   - the check that a mission targets no node missing from its pinned version.
 - From F-16 (ADR-0058): compiling each leg into one `navigate` per anchor; checking the plan's version against the robot's handover ("Version given").
+- From F-17a (design, "Backlog and architecture changes"): dispatch a route version only when `api`'s validity function answers `valid` for the robot's handover version; the time window, "dispatch now or schedule", the live-map route layer and pass-through stops; record the tasks (F-15d) a run used.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
@@ -377,6 +392,7 @@ Depends on: F-14a, F-18. Inputs: 1, 3.
 - `RouteDeviation` reported online and queued offline (≤ 1 min after reconnect); stale platform patches rejected with current revision and position.
 - Console shows deviations on the live map and mission report; site manager accepts or dismisses closure/map-change proposals.
 - Simulation tests: blocked leg online, offline, no path, battery reserve.
+- From F-17a: corridor width and the deviation policy on route versions (F-17a stores neither).
 
 ## M7 — Analysis, alarms, reports
 
@@ -403,7 +419,8 @@ Depends on: F-04, F-20. Inputs: none.
 
 ### F-22 Thresholds and alarms — Full — todo
 Implements: Thresholds; Alarm lifecycle; UC-10, UC-16; D-10, D-16.
-Depends on: F-15b, F-17, F-20 (F-15b and F-17 added by F-15b: thresholds attach to POIs' inspection tasks; decide whether an aim change starts a new baseline, ADR-0057). Inputs: 8.
+Depends on: F-15b, F-15d, F-17a, F-20 (F-15b and F-17 added by F-15b: thresholds attach to POIs' inspection tasks; decide whether an aim change starts a new baseline, ADR-0057; F-17 became F-17a, and tasks moved to F-15d). Inputs: 8.
+- From F-17a: the judging record, thresholds and analysis location per POI task, kept outside map versions so analysts edit it without map rights.
 - Warning/alarm levels with hysteresis, rate of change, baseline deviation.
 - Lifecycle Raised → Acknowledged → Assigned → Resolved → Closed; in-app and email notifications with escalation. Emails are `exporter` jobs sent through the configured SMTP relay (ADR-0028).
 - Fleet overview (F-10) shows the open alarms panel from real alarms; replaces F-10's empty states for the open alarms tile and panel.
