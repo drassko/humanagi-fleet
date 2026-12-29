@@ -1546,7 +1546,7 @@ repository root.
 
 Built on 2026-12-29 in four phases, each pushed after the local checks of the Verification Plan:
 P1 `a9336e4` (shared lease), P2 `574e54d` (routes, validity, API and tests), P3 `7e00b2b`
-(console, stack e2e, measurement), P4 (these documents). CI passed on P1 and P2.
+(console, stack e2e, measurement), P4 `54c7cb0` (these documents). CI passed on all four.
 
 **Deviations from the plan, and why:**
 
@@ -1591,6 +1591,100 @@ stack e2e `routes.spec.ts` against the dev stack.
 
 **Still to do:** a person compares both themes against `docs/screens/04-*` for the parts F-17a
 builds and records the review.
+
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The
+text above is kept as approved; this section records what was fixed and what the text no longer
+says exactly.
+
+**Fixed in code:**
+
+*   **Changed legs (TP §4, §7, CUJ 5).** After a map publish the planner marks a leg whose nodes
+    *or anchors* changed (it compared nodes only). A banner "Check these legs before publishing"
+    lists "Leg {k} changed on version {n}" for every changed leg, including the last one into
+    the end dock, which has no stop row; the stop rows carry the same words.
+*   **The route view for every role (G5, TP §7).** A person without `routes.edit` who opens a
+    route sees its latest version: its stops, legs, docks and robot model, with nothing to change.
+    Auto-plan appears only with `routes.plan`, so operators plan from the published route (a
+    local copy, not kept) and viewers only look. Every role sees the latest version's validity
+    on the current map version on the planner, as a tag with the `needs_replan` reasons or the
+    `speed_changed` note (`ValidityNotices.tsx`, shared with the version page).
+*   **Take over** is shown only to a tenant admin, or to anyone allowed to edit when the lease
+    has lapsed, as in the map editor (F-15a §3).
+*   **"Open in map editor"** links to `/maps/$siteId/edit` for `maps.manage` holders.
+*   **The selected stop's ring** is a 2 px `accent` ring on a layer of its own
+    (`route-stop-ring`), clear of the filled circle.
+*   **`route_validity_computed`** is logged after the insert and carries `inserted`.
+*   **The draft findings GET** commits its possible tables enqueue under `TABLES_ENQUEUE_EXEMPT`,
+    the reason F-16's leg lookups use, not `VALIDITY_EXEMPT`.
+*   **Tests added:**
+    *   `PlannerPage.test.tsx`: the viewer's and the operator's route view with validity, the
+        site manager without Take over, the map-editor link, the CUJ 5 refresh with a refused
+        lookup retried (`pendingRetry`, the wait tests shorten) and anchor-only changes marked on
+        leg 1 and the last leg, the dropped-stops notice, and POI picking and move-up and
+        move-down by keyboard;
+    *   `RoutesPage.test.tsx`: "No map", "Tables unavailable", the reload on
+        `site.route.changed`, and creating a route from the keyboard;
+    *   `EditorCanvas.test.tsx`: three cases (a POI picked while read-only, the extra layers
+        drawn, nothing drawn while read-only); `route-layers.test.ts`: the accent ring;
+    *   `route-versions.maps.test.ts`: an operator reading versions and validity and refused on
+        publish and discard; the old fencing number refused on renewal and publish; one
+        `routes.draft.opened` for two opens; `route_poi_repeated`, `route_poi_missing` and
+        `route_dock_not_dock`; the publish audit entries, r1's engine version and its first
+        validity row; a published route's draft discarded back to its latest version; and
+        `graph-too-large` on publish;
+    *   `route-validity.maps.test.ts`: later reads answer the stored row; no row for
+        `tables_unavailable`; exactly one `routes.validity.flagged` entry and one live event;
+    *   `test/db/route-validity-put.int.test.ts` (new): the definer refuses another tenant's route
+        version and a map version on another site, stores once, and restores the request's actor
+        after the system's audit entry (F-03's rule for definer functions);
+    *   the stack e2e and the reorder measurement run as the stored site manager, granted a site
+        of their own in `beforeAll`; the e2e reads its POI nodes from the edits fixture, checks
+        the plan's dropped stops, and asserts the `leg_changed` reason on the version page. Run as
+        the site manager, the reorder measurement gave a median of 42 ms over 20 (min 33,
+        max 68), in line with the 41 ms baseline.
+
+**Corrected:**
+
+*   **Keys (TP §2).** `app.routes` has `id` as its primary key plus `UNIQUE (tenant_id, id)`, and
+    `app.route_drafts` has `route_id` plus `UNIQUE (tenant_id, route_id)`, the repository's
+    convention (`app.map_drafts`, `app.route_plans`).
+*   **`LeaseSpec` (TP §4).** It takes `takenOverAction` (the full audit action) in place of
+    `auditPrefix`, and `notFoundDetail`.
+*   **An open draft (TP §2).** `POST /{id}/draft` on a draft that is still editing returns it as
+    stored, legs included; only a created or reopened draft comes back with empty legs. The
+    planner looks the legs up again when their version is not the current one.
+*   **Exemptions (TP §6, item 9).** Three named constants: `VALIDITY_EXEMPT` (the list, version and
+    validity GETs that may store an answer), `DRAFT_EXEMPT` (autosave and renewal) and
+    `PUBLISH_EXEMPT` (a publish that answers pending keeps its tables enqueue). The findings GET
+    uses F-16's `TABLES_ENQUEUE_EXEMPT`.
+*   **Rate limits (TP §6).** The map editor has no draft-save or renewal limits; route endpoints
+    use the server's defaults, as the map editor's do.
+*   **Contracts (item 3).** The findings list and the route list item are TypeBox schemas in
+    `services/api/src/routes/route-schemas.ts`, not entries of `ROUTE_SCHEMAS`.
+*   **Auto-plan (item 19).** The planner polls `GET …/route-plans/{id}` every 1 s, for up to 30 s,
+    and copies the plan's stops and legs as soon as it finishes; there is no separate accept
+    step. Undo is choosing again.
+*   **Test files and helpers (items 10, 11, 14).** The audit drivers act as the tenant admin; the
+    API validity test has its own `publish` helper; `seedRouteTables` takes the superuser client
+    and tenant and has a companion `seedRoutableSite`; the navigation assertions are in
+    `registry.test.ts`, not `router.test.tsx`; the live reload is in `LiveProvider.tsx` and its
+    test, with `test/fake-live.ts`.
+*   **The edits fixture (item 12)** names `seedPoiNodes` [5, 9] and `seedPoiDropped`: none,
+    because every node of fixture C is reachable from home and back. The e2e checks that no
+    stop is listed as dropped; dropping itself is tested by F-16's worker tests and the
+    planner's component test.
+
+**Accepted:**
+
+*   `useLeaseTimers` and `leaseProblem` in place of one `useLeasedDraft`, site C in place of
+    site A, the race tests and the engine case, as the build notes say.
+*   **`route_leg_unreachable` has no stack test:** fixture C has no stop a leg cannot reach, and a
+    graph island blocks the map publish (ADR-0055). The rule shares the publish path the other
+    blocking rules test.
+*   **The list's 10 s polling** still has no component test; the stack e2e waits for "Needs
+    re-plan" through it.
 
 --------------------------------------------------------------------------------
 

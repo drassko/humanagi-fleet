@@ -2,14 +2,15 @@
  * Route endpoints (F-17a TP §6; plan item 9): routes, their leased drafts,
  * publishing, versions and validity. Tenant admins and site managers edit
  * (`routes.edit`); every role reads (`fleet.view`). Reads that compute a
- * validity answer may store it (VALIDITY_EXEMPT, TP §3). Rate limits are the
+ * validity answer may store it (VALIDITY_EXEMPT, TP §3); the draft findings may
+ * enqueue a tables build (TABLES_ENQUEUE_EXEMPT, as F-16's lookups). Rate limits are the
  * server's defaults, as for the map editor's endpoints.
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { Query } from "@humanagi/db";
 import type { LiveBus } from "@humanagi/shared/live";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import type { TablesCache } from "../db/route-tables.js";
+import { TABLES_ENQUEUE_EXEMPT, type TablesCache } from "../db/route-tables.js";
 import {
   createRoute,
   deleteRoute,
@@ -422,7 +423,7 @@ export function routeRoutes({ bus, tables, now = () => new Date() }: RouteRouteO
         // A pending answer commits the tables enqueue, so it returns a marker (as F-16's lookups).
         const out = await request.tenantTx(
           (q) => draftFindings(q, tables, tenantId, siteId, routeId),
-          VALIDITY_EXEMPT,
+          TABLES_ENQUEUE_EXEMPT,
         );
         if (out.kind === "pending") {
           reply.header("Retry-After", "5");

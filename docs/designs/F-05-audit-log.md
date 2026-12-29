@@ -1546,3 +1546,10 @@ pg-boss was replaced by job tables of our own ([ADR-0050](../adr/0050-job-queue-
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
 
 - **Accepted: transactions that write without an audit row, by a named exemption.** Since F-15a (`DRAFT_EXEMPT`, a draft's working copy) and F-16, a route may declare `"none"` and still write, when its transaction passes a fixed `auditExempt` reason defined in `services/api/src/db/`: F-16's plan request (`PLAN_REQUEST_EXEMPT`: a plan row is a short-lived proposal; F-17's route-version publish is audited) and the leg lookup's enqueue of a `routes.tables` job (`TABLES_ENQUEUE_EXEMPT`: derived data). The commit check still refuses any write without an audit row or a named exemption. The rule "`none` is for routes that write nothing" and the list of places allowed to pass `auditExempt` are wider in practice; F-16 TP §11 and ADR-0058 record the plan case, and `NO_AUDIT_ROUTES` keeps each route's reason.
+
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
+
+- **Accepted: three more named exemptions (F-17a).** `VALIDITY_EXEMPT` (the route list, version and validity GETs that may store a derived validity answer), `DRAFT_EXEMPT` for a route draft's autosave and renewal (`PUT …/draft` and `POST …/draft/lease` are in `NO_AUDIT_ROUTES`), and `PUBLISH_EXEMPT` (a route publish that answers pending keeps its `routes.tables` enqueue; a published version is audited). The draft findings GET uses F-16's `TABLES_ENQUEUE_EXEMPT`. All are constants in `services/api/src/db/routes.ts`.
+- **Accepted: a system audit row inside a person's request (F-17a TP §3, ADR-0059).** `app.route_validity_put` appends `routes.validity.flagged` as the system when it stores a `needs_replan` answer, then restores the request's actor settings, as `app.route_plan_sweep` does; the row keeps the request ID. `route-validity-put.int.test.ts` checks the restore.

@@ -2464,3 +2464,9 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
 
 - **Accepted: the publish enqueues travel tables (F-16).** When `app.map_publish_commit` returns a version number, the `map.publish` job also enqueues `routes.tables` for the new version in the same result transaction (F-16 F16-D18, plan item 12).
+
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
+
+- **Accepted: the lease lives in shared code (F-17a P1).** Items 21 and 33's lease logic is now `services/api/src/db/draft-lease.ts` (`take`, `requireHolder`, `renewLease`, `takeOver`, `LEASE_S`, driven by `MAP_LEASE` in `map-editor.ts`) and `apps/console/src/shell/use-leased-draft.ts` (`useLeaseTimers`, `leaseProblem`), used by the map editor and the route planner. The checks, their order, the audit entry and the console's behaviour are unchanged; `map-editor.ts` and `use-draft.ts` keep their exported names. `EditorCanvas` has an optional `extraLayers` prop the map editor does not pass.

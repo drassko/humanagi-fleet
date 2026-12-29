@@ -497,7 +497,7 @@ Routes are planned in a **Route planner** workspace, separate from the map edito
 
 The map editor stays the site's world model: walls, zones, the route graph, POIs, docks and places. The route planner shows those layers read-only, with a link that opens the same spot in the map editor. Meet & Greet routes are planned automatically by the same engine for each guest request; operators see and change them live on the robot dashboard and the live map.
 
-**Planning a route.** Operators and site managers plan in Missions → Routes:
+**Planning a route.** Operators and site managers plan in Routes (under Missions once F-18 adds it):
 
 1. Choose the site, map version and robot model. The model sets the footprint, maximum speed and step height used for planning. Set the start dock and the end dock.
 2. Select POIs on the map (click or lasso), from the asset list or by tag, or start from an existing route.

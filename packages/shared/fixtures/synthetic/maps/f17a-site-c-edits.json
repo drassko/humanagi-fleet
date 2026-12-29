@@ -10,20 +10,54 @@
       [5, 6, 7]
     ]
   },
+  "seedPoiNodes": [5, 9],
+  "seedPoiDropped": {
+    "expect": [],
+    "why": "Every node of fixture C is reachable from home node 0 and back, so a plan over the seeded POIs drops none; dropping is tested in the worker (F-16) and the planner's component test."
+  },
   "edits": {
-    "edgeRemoved": { "remove": [2, 3], "expect": ["needs_replan", "hop_missing"] },
+    "edgeRemoved": {
+      "remove": [2, 3],
+      "expect": ["needs_replan", "hop_missing"]
+    },
     "oneWayReversed": {
       "edge": [1, 2],
       "direction": "b_to_a",
       "expect": ["needs_replan", "hop_missing"]
     },
-    "anchorMoved": { "add": [0, 3], "expect": ["needs_replan", "leg_changed"] },
-    "hopBlind": { "edge": [3, 4], "blind": true, "expect": ["needs_replan", "hop_blind_changed"] },
-    "hopSpeed": { "edge": [3, 4], "speed": 0.3, "expect": ["valid", "speed_changed"] },
-    "awayFromRoute": { "edge": [13, 14], "speed": 0.3, "expect": ["valid", null] },
-    "poiRemoved": { "expect": ["needs_replan", "poi_missing"] },
-    "poiMoved": { "toNode": 4, "expect": ["needs_replan", "poi_moved"] },
-    "dockNodeRemoved": { "node": 7, "expect": ["needs_replan", "stop_missing"] },
-    "dockRoleRemoved": { "node": 7, "expect": ["needs_replan", "dock_not_dock"] }
+    "anchorMoved": {
+      "add": [0, 3],
+      "expect": ["needs_replan", "leg_changed"]
+    },
+    "hopBlind": {
+      "edge": [3, 4],
+      "blind": true,
+      "expect": ["needs_replan", "hop_blind_changed"]
+    },
+    "hopSpeed": {
+      "edge": [3, 4],
+      "speed": 0.3,
+      "expect": ["valid", "speed_changed"]
+    },
+    "awayFromRoute": {
+      "edge": [13, 14],
+      "speed": 0.3,
+      "expect": ["valid", null]
+    },
+    "poiRemoved": {
+      "expect": ["needs_replan", "poi_missing"]
+    },
+    "poiMoved": {
+      "toNode": 4,
+      "expect": ["needs_replan", "poi_moved"]
+    },
+    "dockNodeRemoved": {
+      "node": 7,
+      "expect": ["needs_replan", "stop_missing"]
+    },
+    "dockRoleRemoved": {
+      "node": 7,
+      "expect": ["needs_replan", "dock_not_dock"]
+    }
   }
 }

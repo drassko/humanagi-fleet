@@ -13,7 +13,12 @@ import {
   type MapDocument,
   type VersionGraphInput,
 } from "@humanagi/shared/maps/editor";
-import type { RouteDraftDocument, RouteFinding, StoredLeg } from "@humanagi/shared/routes";
+import {
+  emptyRouteDraft,
+  type RouteDraftDocument,
+  type RouteFinding,
+  type StoredLeg,
+} from "@humanagi/shared/routes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { CheckCheck, Route as RouteIcon, Send, Sparkles } from "lucide-react";
@@ -32,13 +37,16 @@ import { robotsApi } from "../robots/robots-api";
 import { FindingsList } from "./FindingsList";
 import { PoiPicker, type PickablePoi } from "./PoiPicker";
 import { routeLayers } from "./route-layers";
-import { lengthText, routesApi, timeText, type PlanRow } from "./routes-api";
-import { routesKey } from "./RoutesPage";
+import { lengthText, routesApi, timeText, type PlanRow, type RouteVersionView } from "./routes-api";
+import { routesKey, ValidityTag } from "./RoutesPage";
 import { StopList, type StopRow } from "./StopList";
 import { useRouteDraft } from "./use-route-draft";
+import { ValidityNotices } from "./ValidityNotices";
 
 /** While the new version's tables are being built, leg lookups are retried every 10 s (TP §4). */
 export const PENDING_RETRY_MS = 10_000;
+/** The retry wait in use; tests shorten it. */
+export const pendingRetry = { ms: PENDING_RETRY_MS };
 /** Every layer but the POIs is locked: a locked layer cannot be picked (TP §7). */
 const LOCKED: ReadonlySet<LayerId> = new Set<LayerId>([
   "graph",
@@ -66,8 +74,28 @@ export function PlannerPage() {
       routeId={canEdit ? routeId : null}
       viewedRouteId={routeId}
       personId={me.person.id}
+      canPlan={canAtSite(grants, "routes.plan", siteId)}
+      canOpenEditor={canAtSite(grants, "maps.manage", siteId)}
+      tenantAdmin={grants.some((g) => g.role === "tenant_admin")}
     />
   );
+}
+
+/** A published version as a document the planner shows (its stored stops and legs). */
+export function documentOf(v: RouteVersionView): RouteDraftDocument {
+  return {
+    ...emptyRouteDraft(),
+    robotModel: v.robotModel,
+    startNode: v.startNode,
+    endNode: v.endNode,
+    stops: (v.stops ?? []).map((s) => ({ poiId: s.poiId })),
+    legs: { versionNumber: v.mapVersion, items: v.legs ?? [] },
+  };
+}
+
+/** Whether a leg looked up again differs from the one kept: its nodes or its anchors (TP §4). */
+export function legChanged(kept: StoredLeg, now: StoredLeg): boolean {
+  return kept.nodes.join() !== now.nodes.join() || kept.anchors.join() !== now.anchors.join();
 }
 
 async function versionDocument(siteId: string, number: number): Promise<MapDocument> {
@@ -83,6 +111,16 @@ async function versionDocument(siteId: string, number: number): Promise<MapDocum
   );
 }
 
+/** Whether someone else's lease is still running; only a tenant admin takes a live one (F-15a §3). */
+function leaseLive(draft: { holder: unknown; leaseExpiresAt: string | null } | null): boolean {
+  return (
+    draft !== null &&
+    draft.holder !== null &&
+    draft.leaseExpiresAt !== null &&
+    Date.parse(draft.leaseExpiresAt) > Date.now()
+  );
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function Planner({
@@ -90,20 +128,28 @@ function Planner({
   routeId,
   viewedRouteId,
   personId,
+  canPlan,
+  canOpenEditor,
+  tenantAdmin,
 }: {
   siteId: string;
-  /** The route the person edits; null when they may only plan (or try a plan). */
+  /** The route the person edits; null when they may only plan (or try a plan), or only look. */
   routeId: string | null;
   viewedRouteId: string | null;
   personId: string;
+  canPlan: boolean;
+  canOpenEditor: boolean;
+  tenantAdmin: boolean;
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   useWatchSites([siteId]);
   const [state, act] = useRouteDraft(siteId, routeId, personId);
   const doc = state.doc;
-  const editing = state.status === "editing" || state.status === "local";
   const editor = routeId !== null;
+  /** Without `routes.edit` or `routes.plan` the route is shown, never changed (G5). */
+  const viewOnly = !editor && !canPlan;
+  const editing = state.status === "editing" || (state.status === "local" && !viewOnly);
 
   const maps = useQuery({ queryKey: mapsKey(siteId), queryFn: () => mapsApi.listMaps(siteId) });
   const currentMap = maps.data?.maps.find((m) => m.id === maps.data?.currentMapId) ?? null;
@@ -138,6 +184,20 @@ function Planner({
     queryFn: () => routesApi.route(siteId, viewedRouteId ?? ""),
     enabled: viewedRouteId !== null,
   });
+  const latest = route.data?.versions[0]?.number ?? 0;
+  /** The latest version, with its validity on the current map version (TP §7 banners). */
+  const published = useQuery({
+    queryKey: ["routes", siteId, viewedRouteId ?? "new", "version", latest],
+    queryFn: () => routesApi.version(siteId, viewedRouteId ?? "", latest),
+    enabled: viewedRouteId !== null && latest > 0,
+  });
+  // People who may not edit see the route as published; those who may plan start from it.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (editor || seeded.current || published.data === undefined) return;
+    seeded.current = true;
+    act.setDoc(documentOf(published.data));
+  }, [editor, published.data]);
 
   const { theme } = useTheme();
   const colours: MapColours = useMemo(() => {
@@ -185,7 +245,7 @@ function Planner({
         } catch (err) {
           if (err instanceof ApiError && err.type === "route-tables-pending") {
             setRefreshing(true);
-            await sleep(PENDING_RETRY_MS);
+            await sleep(pendingRetry.ms);
             continue;
           }
           throw err;
@@ -219,7 +279,7 @@ function Planner({
           setMessage(`There is no path from node ${from} to node ${to}.`);
           continue;
         }
-        if (all && kept !== undefined && kept.nodes.join() !== l.nodes.join()) changed.add(k);
+        if (all && kept !== undefined && legChanged(kept, l)) changed.add(k);
         items.push(l);
       }
       setRefreshing(false);
@@ -254,7 +314,7 @@ function Planner({
   }, [number, mapDoc.data, state.status]);
 
   const update = (next: RouteDraftDocument) => {
-    void relegs(next, doc);
+    if (editing) void relegs(next, doc);
   };
 
   const togglePoi = (poiId: string) => {
@@ -390,9 +450,9 @@ function Planner({
     nodeId: poiById.get(s.poiId)?.nodeId ?? null,
     changed: changedLegs.has(i),
   }));
+  const changedList = [...changedLegs].sort((a, b) => a - b);
   const lengthM = doc.legs.items.reduce((sum, l) => sum + l.lengthM, 0);
   const timeS = doc.legs.items.reduce((sum, l) => sum + l.timeS, 0);
-  const latest = route.data?.versions[0]?.number ?? 0;
   const title = route.data?.name ?? (viewedRouteId === null ? "Try a plan" : "Route");
 
   return (
@@ -413,8 +473,25 @@ function Planner({
             </Link>
           </>
         ) : null}
+        {canOpenEditor ? (
+          <>
+            {" · "}
+            <Link className="text-hf-accent underline" to={`/maps/${siteId}/edit`}>
+              Open in map editor
+            </Link>
+          </>
+        ) : null}
       </p>
-      {!editor ? (
+      {viewedRouteId !== null && published.data !== undefined ? (
+        <section aria-label="Validity" className="flex flex-col gap-2">
+          <p className="text-small text-hf-secondary">
+            r{latest} on map version {number ?? "—"}:{" "}
+            <ValidityTag validity={published.data.validity ?? null} />
+          </p>
+          <ValidityNotices validity={published.data.validity ?? null} />
+        </section>
+      ) : null}
+      {!editor && canPlan ? (
         <Notice tone="info" title="Plans are not kept. Ask a site manager to save a route." />
       ) : null}
       {state.status === "readonly" &&
@@ -422,7 +499,7 @@ function Planner({
       state.draft?.holder !== undefined ? (
         <Notice tone="info" title={`Being edited by ${state.draft.holder.name ?? "someone"}.`} />
       ) : null}
-      {state.status === "readonly" ? (
+      {state.status === "readonly" && (tenantAdmin || !leaseLive(state.draft)) ? (
         <div>
           <Button onClick={() => void act.takeOver()}>Take over</Button>
         </div>
@@ -431,6 +508,15 @@ function Planner({
         <Notice tone="info" title={`Map version ${number ?? ""} was published. Refreshing legs.`} />
       ) : null}
       {message !== null ? <Notice tone="info" title={message} /> : null}
+      {changedList.length > 0 ? (
+        <Notice tone="info" title="Check these legs before publishing">
+          <ul>
+            {changedList.map((k) => (
+              <li key={k}>{`Leg ${k + 1} changed on version ${number ?? ""}`}</li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
       {dropped.length > 0 ? (
         <Notice tone="info" title="The plan dropped some stops">
           <ul>
@@ -484,7 +570,9 @@ function Planner({
                 label: `${m.code} · ${m.name}`,
               }))}
               value={doc.robotModel}
-              onValueChange={(code) => act.setDoc({ ...doc, robotModel: code })}
+              onValueChange={(code) => {
+                if (editing) act.setDoc({ ...doc, robotModel: code });
+              }}
               placeholder="Choose a robot model"
             />
           </Field>
@@ -519,6 +607,7 @@ function Planner({
           <StopList
             stops={stopRows}
             disabled={!editing}
+            mapVersion={number}
             selected={selected}
             onSelect={setSelected}
             onMove={move}
@@ -527,18 +616,20 @@ function Planner({
             }
           />
           <div className="flex flex-wrap gap-2">
-            <Button
-              icon={Sparkles}
-              loading={busy === "plan"}
-              onClick={() => void autoPlan()}
-              {...(doc.robotModel === null || doc.stops.length === 0
-                ? { disabledReason: "Choose a robot model and at least one POI" }
-                : !editing
-                  ? { disabledReason: "Take over the draft first" }
-                  : {})}
-            >
-              Auto-plan
-            </Button>
+            {canPlan ? (
+              <Button
+                icon={Sparkles}
+                loading={busy === "plan"}
+                onClick={() => void autoPlan()}
+                {...(doc.robotModel === null || doc.stops.length === 0
+                  ? { disabledReason: "Choose a robot model and at least one POI" }
+                  : !editing
+                    ? { disabledReason: "Take over the draft first" }
+                    : {})}
+              >
+                Auto-plan
+              </Button>
+            ) : null}
             {editor ? (
               <>
                 <Button

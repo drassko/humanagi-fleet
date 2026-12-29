@@ -1599,3 +1599,9 @@ The text above is kept as approved; these notes correct or complete it.
 *   **Deferred: the acceptance measurement (item 38)**, until before the first pilot, as the
     build notes say.
 
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
+
+- **Accepted: one shared tables cache (F-17a).** The leg-lookup cache is one `TablesCache` in `server.ts`, shared with F-17a's route endpoints, which decode tables through it when they compute validity, under the server's default rate limits. It is still keyed by tenant, version and engine version, filled only after an RLS-checked read and bounded at 64 MB, so the bound on decompression holds without the lookup limit.
+- **Still deferred: the acceptance measurement (item 38)**, until before the first pilot (commit `5a91e42`); NFR-22 stays unverified until then.

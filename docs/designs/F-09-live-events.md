@@ -425,3 +425,9 @@ Built against baseline `c0593cd`. Where the build differs from the text above:
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
 
 - **Accepted: `planId` and a second type sent from SQL (F-16).** The payload gains an optional `planId`, allowed only on `site.route_plan.finished` (the `site` family, `hf_live_site`). That type is published with `pg_notify` by `app.route_plan_finish` and `app.route_plan_sweep`, outside the TypeScript `LiveBus`, as `site.maps.changed` is. F-16 plan item 22 and ADR-0058 record it.
+
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
+
+- **Accepted: `routeId` and a third type sent from SQL (F-17a TP §8).** The payload gains an optional `routeId`, allowed only on (and required by) `site.route.changed`. `app.route_validity_put` sends it with `pg_notify` when it stores a `needs_replan` answer; `api` sends it through the bus on route changes. The payload is still IDs only, on the `site` channel.

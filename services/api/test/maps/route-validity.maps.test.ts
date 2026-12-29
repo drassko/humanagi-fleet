@@ -202,6 +202,16 @@ describe("route validity through the stack (TP §3)", () => {
     ).toBe(0);
     const v = await settled(n);
     expect(v).toMatchObject({ state: "valid", reasons: [], notes: [] });
+    // Later reads answer the stored row, not a new computation: the same check time, one row.
+    const second = await call<RouteValidity>(t, "GET", validityUrl(n));
+    const third = await call<RouteValidity>(t, "GET", validityUrl(n));
+    expect(second.body.checkedAt).not.toBeNull();
+    expect(third.body.checkedAt).toBe(second.body.checkedAt);
+    const rows = await s.superuser.query(
+      "SELECT 1 FROM app.route_validity rv JOIN app.map_versions v ON v.id = rv.map_version_id WHERE v.site_id = $1 AND v.number = $2",
+      [site, n],
+    );
+    expect(rows.rowCount).toBe(1);
   });
 
   it("keeps an edit away from the route valid, with the time unchanged and no note", async () => {
@@ -313,6 +323,11 @@ describe("route validity through the stack (TP §3)", () => {
       );
       const v = await call<RouteValidity>(t, "GET", validityUrl(n));
       expect(v.body.state).toBe("tables_unavailable");
+      const rows = await s.superuser.query(
+        "SELECT 1 FROM app.route_validity rv JOIN app.map_versions v ON v.id = rv.map_version_id WHERE v.site_id = $1 AND v.number = $2",
+        [site, n],
+      );
+      expect(rows.rowCount).toBe(0);
     }
   });
 
@@ -346,13 +361,21 @@ describe("route validity through the stack (TP §3)", () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     await s.superuser.query("UNLISTEN hf_live_site");
-    const audits = await s.superuser.query<{ actor_kind: string }>(
-      `SELECT actor_kind FROM app.audit_events
-       WHERE tenant_id = $1 AND action = 'routes.validity.flagged' AND target_id = $2`,
-      [t.tenantId, routeId],
+    const audits = await s.superuser.query<{
+      actor_kind: string;
+      details: { map_version_id: string };
+    }>(
+      `SELECT actor_kind, details FROM app.audit_events
+       WHERE tenant_id = $1 AND action = 'routes.validity.flagged' AND target_id = $2
+         AND details->>'map_version_id' = (SELECT id::text FROM app.map_versions WHERE site_id = $3 AND number = $4)`,
+      [t.tenantId, routeId, site, flagged.mapVersion],
     );
-    expect(audits.rows.length).toBeGreaterThan(0);
-    expect(audits.rows.every((r) => r.actor_kind === "system")).toBe(true);
+    // Exactly one entry and one event for this answer; the actor's restore is tested in
+    // route-validity-put.int.test.ts.
+    expect(audits.rows.map((r) => r.actor_kind)).toEqual(["system"]);
+    expect(
+      notices.filter((x) => x["type"] === "site.route.changed" && x["routeId"] === routeId).length,
+    ).toBe(1);
   });
 
   it("stores one answer when two list reads race, without a deadlock", async () => {

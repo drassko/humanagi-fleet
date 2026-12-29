@@ -9,17 +9,30 @@
  */
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { REPO_ROOT, statePath } from "../auth/stack";
+import { readPeople, REPO_ROOT, sql, statePath } from "../auth/stack";
 import { registerRobots, seedPois } from "../fleet/support";
 
-test.use({ storageState: statePath("tenantAdmin") });
+test.use({ storageState: statePath("siteManager") });
 
 const SITE = `Reorder measure ${Date.now().toString(36)}`;
 const RUNS = 20;
 
+test.beforeAll(() => {
+  registerRobots(1, "RRM", { site: SITE });
+  // The site manager manages this site too (a synthetic grant, as the global setup's keeper).
+  const { siteManager } = readPeople();
+  sql(
+    [
+      "INSERT INTO app.role_grants (tenant_id, person_id, role, site_id)",
+      "SELECT s.tenant_id, p.id, 'site_manager', s.id FROM app.sites s",
+      `JOIN app.persons p ON p.email = '${siteManager.email}'`,
+      `WHERE s.name = '${SITE}';`,
+    ].join(" "),
+  );
+});
+
 test("logs the median time from a reorder to the redrawn route", async ({ page }) => {
   test.setTimeout(600_000);
-  registerRobots(1, "RRM", { site: SITE });
   await page.goto("/maps");
   await page.getByRole("combobox", { name: "Site" }).click();
   await page.getByRole("option", { name: SITE, exact: true }).click();

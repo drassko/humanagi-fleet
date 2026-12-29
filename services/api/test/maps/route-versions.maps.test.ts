@@ -2,7 +2,8 @@
 // clouds and graphs are the real reduced fixtures A and C (packages/shared/fixtures/maps).
 /**
  * Routes, drafts and publishing against the running stack (F-17a plan item 11): who may do
- * what, the shared lease, names, the publish refusals and numbering, discarding, and a re-map.
+ * what, the shared lease and its fencing, names, the audit entries, each blocking finding, the
+ * publish refusals and numbering, discarding, a graph too large and a re-map.
  */
 import type { StoredLeg } from "@humanagi/shared/routes";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -104,6 +105,28 @@ async function goodDocument() {
   };
 }
 
+/** A route with r1 published from `goodDocument`; answers its id. */
+async function publishedRoute(): Promise<string> {
+  const id = await newRoute();
+  const d = await open(t, id);
+  await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+    revision: d.revision,
+    fencing: d.fencing,
+    document: await goodDocument(),
+  });
+  const r1 = await call(t, "POST", `${routesUrl()}/${id}/draft/publish`, { fencing: d.fencing });
+  expect(r1.status).toBe(201);
+  return id;
+}
+
+const audits = async (action: string, routeId: string): Promise<number> =>
+  (
+    await s.superuser.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM app.audit_events WHERE action = $1 AND target_id = $2",
+      [action, routeId],
+    )
+  ).rows[0]?.n ?? 0;
+
 describe("routes through the stack (TP §4–§6)", () => {
   it("lets operators read and plan but not edit, and viewers read only", async () => {
     const id = await newRoute();
@@ -112,6 +135,22 @@ describe("routes through the stack (TP §4–§6)", () => {
     expect((await call(op, "POST", routesUrl(), { name: "Nope" })).status).toBe(403);
     expect((await call(op, "POST", `${routesUrl()}/${id}/draft`)).status).toBe(403);
     expect((await call(op, "GET", `${routesUrl()}/${id}`)).status).toBe(200);
+  });
+
+  it("lets an operator read a published version and its validity, never publish", async () => {
+    const id = await publishedRoute();
+    const op = await operatorOf(s, t);
+    expect((await call(op, "GET", `${routesUrl()}/${id}/versions/1`)).status).toBe(200);
+    expect(
+      (await call(op, "GET", `${routesUrl()}/${id}/versions/1/validity?mapVersion=${number}`))
+        .status,
+    ).toBe(200);
+    expect(
+      (await call(op, "POST", `${routesUrl()}/${id}/draft/publish`, { fencing: 1 })).status,
+    ).toBe(403);
+    expect((await call(op, "DELETE", `${routesUrl()}/${id}/draft`, { fencing: 1 })).status).toBe(
+      403,
+    );
   });
 
   it("keeps names unique per site, ignoring case, and deletes only an unpublished route", async () => {
@@ -145,6 +184,49 @@ describe("routes through the stack (TP §4–§6)", () => {
       document: await goodDocument(),
     });
     expect(refused.body.type).toBe("urn:humanagi:problem:draft-taken-over");
+    // The old fencing number is refused everywhere: renewal and publish too.
+    const renew = await call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/lease`, {
+      fencing: mine.fencing,
+    });
+    expect(renew.body.type).toBe("urn:humanagi:problem:draft-taken-over");
+    const publish = await call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+      fencing: mine.fencing,
+    });
+    expect(publish.body.type).toBe("urn:humanagi:problem:draft-taken-over");
+    expect(await audits("routes.draft.taken_over", id)).toBe(1);
+  });
+
+  it("audits a draft's creation once; opening a draft already open writes nothing", async () => {
+    const id = await newRoute();
+    await open(t, id);
+    await open(t, id);
+    expect(await audits("routes.draft.opened", id)).toBe(1);
+  });
+
+  it("blocks a repeated POI, a POI not on the version and a node that is no dock", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    const good = await goodDocument();
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: {
+        ...good,
+        endNode: POI_NODE,
+        stops: [{ poiId }, { poiId }, { poiId: crypto.randomUUID() }],
+      },
+    });
+    const blocked = await call<{ type: string; reasons: { code: string }[] }>(
+      t,
+      "POST",
+      `${routesUrl()}/${id}/draft/publish`,
+      { fencing: d.fencing },
+    );
+    expect(blocked.status).toBe(422);
+    expect(blocked.body.reasons.map((r) => r.code)).toEqual(
+      expect.arrayContaining(["route_poi_repeated", "route_poi_missing", "route_dock_not_dock"]),
+    );
+    expect(await audits("routes.version.published", id)).toBe(0);
   });
 
   it("refuses a stale revision, blocking findings and legs that differ from the server's", async () => {
@@ -241,6 +323,20 @@ describe("routes through the stack (TP §4–§6)", () => {
       fencing: again.fencing,
     });
     expect(r2.body.number).toBe(2);
+    expect(await audits("routes.version.published", id)).toBe(2);
+    const stored = await s.superuser.query<{
+      number: number;
+      engine_version: number;
+      rows: number;
+    }>(
+      `SELECT rv.number, rv.engine_version,
+         (SELECT count(*)::int FROM app.route_validity x WHERE x.route_version_id = rv.id) AS rows
+       FROM app.route_versions rv WHERE rv.route_id = $1 ORDER BY rv.number`,
+      [id],
+    );
+    // r1 carries the engine version and has its first validity answer stored at publish.
+    expect(stored.rows[0]).toMatchObject({ number: 1, engine_version: 1 });
+    expect(stored.rows[0]?.rows).toBeGreaterThanOrEqual(1);
     const version = await call<{ validity: { state: string }; legs: StoredLeg[] }>(
       t,
       "GET",
@@ -253,7 +349,26 @@ describe("routes through the stack (TP §4–§6)", () => {
     ]);
   });
 
-  it("discards a published route's draft, and deletes a route that never published", async () => {
+  it("discards a published route's draft back to its latest version", async () => {
+    const id = await publishedRoute();
+    const d = await open(t, id);
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: { ...(await goodDocument()), stops: [] },
+    });
+    const reset = await call<{
+      deleted: boolean;
+      draft?: { document: { stops: unknown[]; legs: { items: unknown[] } } };
+    }>(t, "DELETE", `${routesUrl()}/${id}/draft`, { fencing: d.fencing });
+    expect(reset.body.deleted).toBe(false);
+    expect(reset.body.draft?.document.stops).toEqual([{ poiId }]);
+    expect(reset.body.draft?.document.legs.items).toEqual([]);
+    expect((await call(t, "GET", `${routesUrl()}/${id}`)).status).toBe(200);
+    expect(await audits("routes.draft.discarded", id)).toBe(1);
+  });
+
+  it("deletes a route that never published when its draft is discarded", async () => {
     const unpublished = await newRoute();
     const d = await open(t, unpublished);
     const gone = await call<{ deleted: boolean }>(
@@ -290,6 +405,29 @@ describe("routes through the stack (TP §4–§6)", () => {
     );
     expect(jobs.rowCount).toBeGreaterThan(0);
     number = n;
+  });
+
+  it("refuses the publish when the current version's graph is too large to plan on", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: { ...(await goodDocument()), legs: { versionNumber: null, items: [] } },
+    });
+    // A new version nobody has read yet, whose tables are recorded as too large.
+    const m = await publishSeedVersion(s.superuser, s.db, t.tenantId, t.personId, site);
+    await s.superuser.query(
+      `INSERT INTO app.route_travel_tables (tenant_id, version_id, engine_version, status, node_count)
+       SELECT $1, id, 1, 'too_large', 38 FROM app.map_versions WHERE site_id = $2 AND number = $3`,
+      [t.tenantId, site, m],
+    );
+    const big = await call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+      fencing: d.fencing,
+    });
+    expect(big.status).toBe(422);
+    expect(big.body.type).toBe("urn:humanagi:problem:graph-too-large");
+    number = m;
   });
 
   it("reads a route on a replaced Map as map_replaced", async () => {

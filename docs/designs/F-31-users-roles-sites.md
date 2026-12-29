@@ -1353,3 +1353,9 @@ Files to modify:
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
 
 - **Corrected: capabilities per role.** Operators hold `fleet.view`, `robots.command` (F-08) and `routes.plan` (F-16); tenant admins and site managers also hold `robots.command`, `maps.manage` (F-13) and `routes.plan` at site level. `packages/shared/src/access/capabilities.ts` stays the source. Site-level admin-only is still only `robots.enroll`, so the second-factor rule is unchanged.
+
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
+
+- **Corrected: capabilities per role.** Tenant admins and site managers also hold `routes.edit` at site level (F-17a F17-D9, ADR-0059); operators do not. The console hides New route, Validate and Publish without it.

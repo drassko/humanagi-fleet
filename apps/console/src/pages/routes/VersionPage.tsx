@@ -1,4 +1,4 @@
-import { DataTable, Field, Notice, Select } from "@humanagi/design-system";
+import { DataTable, Field, Select } from "@humanagi/design-system";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Route as RouteIcon } from "lucide-react";
@@ -8,8 +8,9 @@ import { ShellPage } from "../../shell/states/states";
 import { mapsApi } from "../maps/maps-api";
 import { peopleApi } from "../people-api";
 import { siteTime } from "../maps/MapsPage";
-import { lengthText, reasonText, routesApi, timeText } from "./routes-api";
+import { lengthText, routesApi, timeText } from "./routes-api";
 import { ValidityTag } from "./RoutesPage";
+import { ValidityNotices } from "./ValidityNotices";
 
 /**
  * A published route version (F-17a TP §7; plan item 20): its stops and legs,
@@ -98,24 +99,7 @@ export function VersionPage() {
                 <span className="ml-2 text-small text-hf-secondary">{validity.detail}</span>
               ) : null}
             </div>
-            {validity !== null && validity.reasons.length > 0 ? (
-              <Notice tone="info" title="Re-plan this route before it is dispatched">
-                <ul>
-                  {validity.reasons.map((r, i) => (
-                    <li key={`${r.code}-${i}`}>{reasonText(r)}</li>
-                  ))}
-                </ul>
-              </Notice>
-            ) : null}
-            {validity !== null
-              ? validity.notes.map((n) => (
-                  <Notice
-                    key="speed"
-                    tone="info"
-                    title={`Speed changed on ${n.hops.length} hop${n.hops.length === 1 ? "" : "s"}; travel time ${timeText(n.timeBefore)} → ${timeText(n.timeAfter)}`}
-                  />
-                ))
-              : null}
+            <ValidityNotices validity={validity} />
           </section>
           <section aria-label="Legs" className="flex flex-col gap-2">
             <h2 className="text-h2 text-hf-primary">Legs</h2>

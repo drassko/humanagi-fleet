@@ -375,7 +375,7 @@ Tools: select, move, rotate, vertex edit; draw points, polylines, polygons, rect
 
 ## 10. Route planner (D-24)
 
-A separate **Route planner** workspace (Missions → Routes) on the **same map canvas** as the map editor. Map layers are read-only there, with "Open in map editor". Operators and site managers plan; maps stay the site's world model.
+A separate **Route planner** workspace (Routes in the side navigation; under Missions once F-18 adds it) on the **same map canvas** as the map editor. Map layers are read-only there, with "Open in map editor". Operators and site managers plan; maps stay the site's world model.
 
 Planning flow: choose site, map version, robot model (footprint, max speed, step height), start and end dock → select POIs (click, lasso, list, tag, or copy a route) → **Auto-plan** → review (route line with arrows, numbered stops, distance and time per leg, total, battery with reserve, speed zones, warnings) → adjust (drag to add via-points, reorder stops, lock legs, fix approach heading, stop/pass-through, corridor width per leg; each change re-plans only affected legs; undo/redo; compare versions) → validate → publish route version → dispatch now or schedule.
 
@@ -806,7 +806,7 @@ Token usage:
 Status colour fills only small things: dots, chip tints at 14% (`color-mix(in srgb, var(--c) 14%, transparent)`), map markers, the left edge of an alarm row. Large areas stay neutral. Always icon + word with the colour.
 
 ### 20.5 App shell and layout
-- **Side navigation**: `nav-width` 232px on `bg-surface`, collapsible to a 64px icon rail with a **burger button** at the top of the nav (`aria-label` "Collapse menu"/"Expand menu", `aria-expanded`). Collapsed: labels hidden (shown as tooltips/`title`), the alarm count becomes a small badge on the icon, group headings become dividers. Remember the choice per user. Items: Fleet, Live map, Missions (→ Routes / route planner), Inspections, Alarms (count of unacknowledged in `sev-alarm`), Reports; Admin group: Robots, Users and roles (plus sensors, integrations by role). Current page: `accent-soft` background, `accent` icon. Tenant/site switcher at the top. Hidden, not disabled, by role.
+- **Side navigation**: `nav-width` 232px on `bg-surface`, collapsible to a 64px icon rail with a **burger button** at the top of the nav (`aria-label` "Collapse menu"/"Expand menu", `aria-expanded`). Collapsed: labels hidden (shown as tooltips/`title`), the alarm count becomes a small badge on the icon, group headings become dividers. Remember the choice per user. Items: Fleet, Live map, Missions (→ Routes / route planner; Routes is its own item until F-18 adds Missions), Inspections, Alarms (count of unacknowledged in `sev-alarm`), Reports; Admin group: Robots, Users and roles (plus sensors, integrations by role). Current page: `accent-soft` background, `accent` icon. Tenant/site switcher at the top. Hidden, not disabled, by role.
 - **Top bar**: 56px on `bg-surface`: site selector, search ("Search robots, POIs, alarms"), notifications, avatar.
 - **Pages** are fluid: page padding `space-6` (32px) on desktop; side menu + content in a wrapping flex row so the nav stacks on narrow screens; wide tables scroll inside their box.
 - Icons: **Lucide**, 16px inline / 20px navigation, stroke 1.75, `currentColor`. Status icons are reserved for their states.

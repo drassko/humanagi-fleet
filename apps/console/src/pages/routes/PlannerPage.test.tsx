@@ -3,16 +3,20 @@
  * The route planner (F-17a plan item 19): the canvas inputs (POIs pickable, every other layer
  * locked, the route drawn as extra layers), a POI pick adds a stop, the stop list reorders by
  * keyboard, operators get no draft and no route calls, a draft someone else holds is read-only,
- * and a publish refused for changed legs says so; both themes; axe.
+ * and a publish refused for changed legs says so; people who may not edit see the published route
+ * with its validity; a map publish refreshes every leg, retrying while tables are pending, and
+ * marks the legs whose nodes or anchors changed; the stops a plan drops are listed; both themes;
+ * axe.
  */
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { productionFeatures } from "../../features";
 import { expectNoAxeViolations } from "../../test/axe";
 import { problem, stubApi } from "../../test/fake-api";
 import { renderApp, unmountApp } from "../../test/render-app";
 import type { EditorCanvasProps } from "../maps/editor/EditorCanvas";
+import { pendingRetry } from "./PlannerPage";
 import {
   draft,
   GRAPH,
@@ -21,9 +25,12 @@ import {
   POI_A,
   POI_B,
   POIS,
+  PLAN,
   ROUTE,
   SITE_A,
   SITES,
+  validity,
+  version,
 } from "./fixtures/synthetic/routes";
 
 const canvas = vi.hoisted(() => ({ props: null as EditorCanvasProps | null }));
@@ -80,9 +87,30 @@ function routes(holder: string | null, extra: Parameters<typeof stubApi>[0] = {}
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
+/** The route with r1 published, and r1's validity on the current version. */
+const published = (v: ReturnType<typeof validity>) => ({
+  [`GET /v1/sites/${SITE_A}/routes/${ROUTE}`]: () => ({
+    body: {
+      id: ROUTE,
+      siteId: SITE_A,
+      name: "Morning round",
+      latestVersion: 1,
+      versions: [version(1)],
+    },
+  }),
+  [`GET /v1/sites/${SITE_A}/routes/${ROUTE}/versions/1`]: () => ({
+    body: { ...version(1), validity: v },
+  }),
+});
+
+const NEEDS_REPLAN = validity("needs_replan", {
+  reasons: [{ code: "hop_missing", leg: 0, a: 0, b: 1 }],
+});
+
 afterEach(() => {
   unmountApp();
   canvas.props = null;
+  pendingRetry.ms = 10_000;
 });
 
 for (const theme of ["dark", "light"] as const) {
@@ -109,6 +137,7 @@ for (const theme of ["dark", "light"] as const) {
         "route-path",
         "route-arrows",
         "route-stops",
+        "route-stop-ring",
         "route-stop-numbers",
       ]);
       await expect.element(page.getByRole("button", { name: "Publish r1" })).toBeVisible();
@@ -165,6 +194,205 @@ for (const theme of ["dark", "light"] as const) {
       await expect
         .element(page.getByRole("button", { name: "Move Pump P-1 down" }))
         .not.toBeInTheDocument();
+    });
+
+    it("hides Take over from a site manager while someone else's lease runs", async () => {
+      routes("0e000000-0000-4000-8000-0000000000ff");
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("site-manager"),
+        features: productionFeatures,
+      });
+      await expect.element(page.getByText("Being edited by Ana Manager.")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Take over" })).not.toBeInTheDocument();
+    });
+
+    it("shows a viewer the published route and its validity, with nothing to change", async () => {
+      const api = routes(null, published(NEEDS_REPLAN));
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("viewer"),
+        features: productionFeatures,
+      });
+      await expect.element(page.getByText("Needs re-plan")).toBeVisible();
+      await expect
+        .element(page.getByText("Leg 1: hop 0 → 1 is no longer on the map in that direction."))
+        .toBeVisible();
+      await expect.element(page.getByRole("img", { name: /1 stops/ })).toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: /^1\. Pump P-1/ })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Auto-plan" })).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: /Publish/ })).not.toBeInTheDocument();
+      await expect.element(page.getByText(/Plans are not kept/)).not.toBeInTheDocument();
+      await expect
+        .element(page.getByRole("link", { name: "Open in map editor" }))
+        .not.toBeInTheDocument();
+      // The on-screen numbers are the stored version's (G9): 4 m, 0:08 min.
+      await expect.element(page.getByText("4 m")).toBeVisible();
+      await expect.element(page.getByText("0:08 min")).toBeVisible();
+      canvas.props?.onClick({ x: 4, y: 0, pick: { layer: "poi", poiId: POI_B } });
+      await expect.element(page.getByRole("img", { name: /1 stops/ })).toBeInTheDocument();
+      expect(api.calls.some((c) => c.method === "POST")).toBe(false);
+      await expectNoAxeViolations();
+    });
+
+    it("lets an operator plan from the published route, with the speed note", async () => {
+      routes(null, {
+        ...published(
+          validity("valid", {
+            notes: [
+              {
+                code: "speed_changed",
+                hops: [{ leg: 0, a: 0, b: 1, speedBefore: 0.5, speedAfter: 0.33 }],
+                timeBefore: 8,
+                timeAfter: 12,
+              },
+            ],
+          }),
+        ),
+      });
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("operator"),
+        features: productionFeatures,
+      });
+      await expect.element(page.getByText("Valid", { exact: true })).toBeVisible();
+      await expect
+        .element(page.getByText("Speed changed on 1 hop; travel time 0:08 min → 0:12 min"))
+        .toBeVisible();
+      await expect
+        .element(page.getByText("Plans are not kept. Ask a site manager to save a route."))
+        .toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Auto-plan" })).toBeVisible();
+      await expect.element(page.getByRole("checkbox", { name: "Stop at Valve V-2" })).toBeVisible();
+    });
+
+    it("links route editors who manage maps to the map editor", async () => {
+      routes(persona("tenant-admin").person.id);
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("tenant-admin"),
+        features: productionFeatures,
+      });
+      await expect
+        .element(page.getByRole("link", { name: "Open in map editor" }))
+        .toHaveAttribute("href", `/maps/${SITE_A}/edit`);
+    });
+
+    it("refreshes every leg after a map publish, retrying while tables are pending", async () => {
+      pendingRetry.ms = 50;
+      let pending = 1;
+      const api = routes(persona("tenant-admin").person.id, {
+        [`POST /v1/sites/${SITE_A}/routes/${ROUTE}/draft`]: () => ({
+          body: draft(persona("tenant-admin").person.id, {
+            ...DOC,
+            legs: { ...DOC.legs, versionNumber: 1 },
+          }),
+        }),
+        [`GET /v1/sites/${SITE_A}/map-versions/2/route-leg`]: (_b, url) => {
+          if (pending > 0) {
+            pending -= 1;
+            return problem("route-tables-pending", 503);
+          }
+          const from = Number(url.searchParams.get("from"));
+          const to = Number(url.searchParams.get("to"));
+          const nodes = from <= to ? range(from, to) : range(to, from).reverse();
+          // Same nodes everywhere; leg 1 and the last leg (into the end dock) get another anchor.
+          const anchors =
+            (from === 0 && to === 1) || (from === 2 && to === 0) ? [...nodes] : [nodes.at(-1) ?? 0];
+          return { body: { ...leg(nodes), anchors, anchorCount: 1, warnings: [], caveats: [] } };
+        },
+      });
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("tenant-admin"),
+        features: productionFeatures,
+      });
+      await expect
+        .element(page.getByText("Map version 2 was published. Refreshing legs.").first())
+        .toBeVisible();
+      await expect.element(page.getByText("Check these legs before publishing")).toBeVisible();
+      await expect.element(page.getByText("Leg 1 changed on version 2").first()).toBeVisible();
+      await expect.element(page.getByText("Leg 3 changed on version 2")).toBeVisible();
+      await expect.element(page.getByText("Leg 2 changed on version 2")).not.toBeInTheDocument();
+      await expect
+        .element(page.getByText("Map version 2 was published. Refreshing legs."))
+        .not.toBeInTheDocument();
+      // One refused lookup, then the three legs.
+      expect(api.calls.filter((c) => c.path.endsWith("/route-leg")).length).toBe(4);
+    });
+
+    it("lists the stops a plan drops, with their reasons", async () => {
+      routes(persona("tenant-admin").person.id, {
+        [`POST /v1/sites/${SITE_A}/route-plans`]: () => ({ status: 202, body: { planId: PLAN } }),
+        [`GET /v1/sites/${SITE_A}/route-plans/${PLAN}`]: () => ({
+          body: {
+            id: PLAN,
+            state: "ok_with_warnings",
+            reason: null,
+            result: {
+              version: { number: 2, id: "7e000000-0000-4000-8000-000000000001" },
+              stops: [
+                { kind: "start", poiId: null, nodeId: 0 },
+                { kind: "poi", poiId: POI_A, nodeId: 1 },
+                { kind: "end", poiId: null, nodeId: 0 },
+              ],
+              legs: [
+                { ...leg([0, 1]), from: 0, to: 1 },
+                { ...leg([1, 0]), from: 1, to: 2 },
+              ],
+              totals: { lengthM: 4, travelTimeS: 8 },
+              dropped: [
+                {
+                  poiId: POI_B,
+                  nodeId: 2,
+                  reason: "unreachable",
+                  message: "Valve V-2 (node 2) can't be reached from the start dock.",
+                },
+              ],
+            },
+          },
+        }),
+      });
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("tenant-admin"),
+        features: productionFeatures,
+      });
+      await page.getByRole("button", { name: "Auto-plan" }).click();
+      await expect.element(page.getByText("The plan dropped some stops")).toBeVisible();
+      await expect
+        .element(page.getByText("Valve V-2 (node 2) can't be reached from the start dock."))
+        .toBeVisible();
+      await expect.element(page.getByRole("img", { name: /1 stops/ })).toBeInTheDocument();
+      await expect.element(page.getByText("4 m")).toBeVisible();
+    });
+
+    it("picks POIs and moves stops with the keyboard", async () => {
+      routes(persona("tenant-admin").person.id, {
+        [`POST /v1/sites/${SITE_A}/routes/${ROUTE}/draft`]: () => ({
+          body: draft(persona("tenant-admin").person.id, { ...DOC, stops: [{ poiId: POI_A }] }),
+        }),
+      });
+      renderApp({
+        path: `/routes/${SITE_A}/${ROUTE}`,
+        me: persona("tenant-admin"),
+        features: productionFeatures,
+      });
+      const valve = page.getByRole("checkbox", { name: "Stop at Valve V-2" });
+      await expect.element(valve).toBeVisible();
+      (valve.element() as HTMLElement).focus();
+      await userEvent.keyboard(" ");
+      await expect.element(page.getByRole("img", { name: /2 stops/ })).toBeInTheDocument();
+      const up = page.getByRole("button", { name: "Move Valve V-2 up" });
+      await expect.element(up).toBeVisible();
+      (up.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("button", { name: "Move Valve V-2 down" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: /^1\. Valve V-2/ })).toBeVisible();
+      const down = page.getByRole("button", { name: "Move Valve V-2 down" });
+      (down.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("button", { name: "Move Pump P-1 down" })).toBeVisible();
     });
 
     it("says when a publish is refused because the legs changed", async () => {

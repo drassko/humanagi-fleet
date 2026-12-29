@@ -1,25 +1,48 @@
 // Synthetic test data (CLAUDE.md §5.2): the site, the robot, the POIs and the route of the stack
 // run; the point cloud and graph are the real reduced fixture C.
 /**
- * The route planner against the dev stack (F-17a plan item 21; CUJ 1 and CUJ 2's B case): a
- * tenant admin imports fixture C at a site of its own, POIs are published on two nodes, a route
- * is created, auto-planned by the worker, reordered by keyboard, validated and published as r1,
- * which is valid on its own map version; a later map edit that moves an anchor makes it need a
- * re-plan. Axe in both themes on the planner. The operator journey (CUJ 4) is covered by
- * PlannerPage.test.tsx and the API role tests: the stack has no stored operator session.
+ * The route planner against the dev stack (F-17a plan item 21; CUJ 1 and CUJ 2's B case): the
+ * stored site manager, granted a site of its own in `beforeAll`, imports fixture C there, POIs are
+ * published on the fixture's seed nodes, a route is created, auto-planned by the worker (which
+ * drops none of them, as the fixture records), reordered by keyboard, validated and published as
+ * r1, which is valid on its own map version; a later map edit that moves an anchor makes it need
+ * a re-plan, with its reason. Axe in both themes on the planner. The operator journey (CUJ 4) is
+ * covered by PlannerPage.test.tsx and the API role tests: the stack has no stored operator
+ * session.
  */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { REPO_ROOT, statePath } from "../auth/stack";
+import { readPeople, REPO_ROOT, sql, statePath } from "../auth/stack";
 import { expect, expectAccessible, test } from "../support/me";
 import { publishEdit, registerRobots, seedPois } from "./support";
 
-test.use({ storageState: statePath("tenantAdmin") });
+test.use({ storageState: statePath("siteManager") });
 
 const FIXTURES = join(REPO_ROOT, "packages/shared/fixtures/maps");
 const SITE = `Routes e2e ${Date.now().toString(36)}`;
-/** Fixture C nodes the POIs go on: reachable from home node 0 and back. */
-const POI_NODES = [5, 9];
+/** Fixture C nodes the POIs go on, and the stops a plan over them drops (plan item 12). */
+const EDITS = JSON.parse(
+  readFileSync(
+    join(REPO_ROOT, "packages/shared/fixtures/synthetic/maps/f17a-site-c-edits.json"),
+    "utf8",
+  ),
+) as { seedPoiNodes: number[]; seedPoiDropped: { expect: string[] } };
+const POI_NODES = EDITS.seedPoiNodes;
+
+test.beforeAll(() => {
+  registerRobots(1, "RTE", { site: SITE });
+  // The site manager manages this site too (a synthetic grant, as the global setup's keeper).
+  const { siteManager } = readPeople();
+  sql(
+    [
+      "INSERT INTO app.role_grants (tenant_id, person_id, role, site_id)",
+      "SELECT s.tenant_id, p.id, 'site_manager', s.id FROM app.sites s",
+      `JOIN app.persons p ON p.email = '${siteManager.email}'`,
+      `WHERE s.name = '${SITE}';`,
+    ].join(" "),
+  );
+});
 
 async function useTheme(page: Page, label: "Dark" | "Light") {
   await page.getByRole("button", { name: /account menu for/ }).click();
@@ -33,11 +56,10 @@ async function choose(page: Page, field: string, option: RegExp | string) {
   await page.getByRole("option", { name: option }).first().click();
 }
 
-test("a tenant admin plans, reorders, validates and publishes a route; a map edit flags it", async ({
+test("a site manager plans, reorders, validates and publishes a route; a map edit flags it", async ({
   page,
 }) => {
   test.setTimeout(480_000);
-  registerRobots(1, "RTE", { site: SITE });
 
   await page.goto("/maps");
   await page.getByRole("combobox", { name: "Site" }).click();
@@ -71,6 +93,14 @@ test("a tenant admin plans, reorders, validates and publishes a route; a map edi
   ).toBeVisible({
     timeout: 60_000,
   });
+  // The stops the plan dropped are listed with their reasons; on fixture C it drops none.
+  if (EDITS.seedPoiDropped.expect.length === 0) {
+    await expect(page.getByText("The plan dropped some stops")).toHaveCount(0);
+  } else {
+    for (const message of EDITS.seedPoiDropped.expect) {
+      await expect(page.getByText(message)).toBeVisible();
+    }
+  }
   // A reorder by keyboard: focus the first row's move-down and press Enter.
   const down = page.getByRole("button", { name: /^Move POI at node \d+ down$/ }).first();
   await down.focus();
@@ -103,4 +133,10 @@ test("a tenant admin plans, reorders, validates and publishes a route; a map edi
   }));
   await page.goto(`/routes/${siteId}`);
   await expect(page.getByText("Needs re-plan")).toBeVisible({ timeout: 120_000 });
+  // The reason, on the version page.
+  await page.getByRole("link", { name: "Pump round" }).click();
+  await page.getByRole("link", { name: "Published r1" }).click();
+  await expect(
+    page.getByText(/^Leg 1: the robot.s own search would leave the path/).first(),
+  ).toBeVisible();
 });

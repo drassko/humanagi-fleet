@@ -1093,3 +1093,9 @@ pg-boss was never installed: F-20a replaced it with job tables of our own ([ADR-
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `ac22266`. The text above is kept as approved.
 
 - **Accepted: two more cross-tenant definer functions (F-16, ADR-0058).** `humanagi_tenant_rw` may execute `app.job_queue_depth(queue)`, an install-wide count of one queue's queued and active jobs, for `api`'s planning cap: a count only, which a `429 planning-busy` already reveals. `humanagi_worker` executes `app.route_plan_sweep()`, which visits each tenant in turn. The 2026-12-17 note's "one cross-tenant read" now has these beside it; ADR-0051's F-16 note records both, and the catalog test pins their grants.
+
+## Drift report (2026-12-29)
+
+`/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
+
+- **Accepted: one more definer function, with its own test (F-17a, ADR-0059).** `app.route_validity_put` (SECURITY DEFINER, fixed `search_path`, `EXECUTE` for `humanagi_tenant_rw` only) stores a route version's validity answer. It reads only the caller's tenant (`app.current_tenant()`) and refuses a route version and map version not on one site. Its own test, `services/api/test/db/route-validity-put.int.test.ts`, has the cross-tenant case; `catalog.int.test.ts` pins its owner, `search_path` and grantees.

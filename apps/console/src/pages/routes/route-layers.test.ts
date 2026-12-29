@@ -1,7 +1,8 @@
 // Synthetic test data: a made-up three-node line (CLAUDE.md §5.2).
 /** The route layers' geometry (F-17a plan item 18): paths per leg, arrows per hop, numbered stops. */
 import { describe, expect, it } from "vitest";
-import { routeArrows, routePaths, stopMarks } from "./route-layers";
+import type { MapColours } from "@humanagi/design-system";
+import { routeArrows, routeLayers, routePaths, stopMarks } from "./route-layers";
 
 const NODES = new Map([
   [0, { x: 0, y: 0 }],
@@ -43,5 +44,15 @@ describe("route layers", () => {
       { n: 2, x: 2, y: 2, selected: true },
     ]);
     expect(stopMarks([9], NODES, null)).toEqual([]);
+  });
+
+  it("rings the selected stop in accent, on a layer of its own", () => {
+    const accent: [number, number, number, number] = [1, 2, 3, 255];
+    const colours = { accent, free: [9, 9, 9, 255] } as unknown as MapColours;
+    const ring = routeLayers([leg([0, 1, 2])], [1, 2], NODES, 1, colours).find(
+      (l) => l.id === "route-stop-ring",
+    );
+    expect(ring?.props.data).toEqual([{ n: 2, x: 2, y: 2, selected: true }]);
+    expect((ring?.props as { getLineColor?: unknown }).getLineColor).toEqual(accent);
   });
 });

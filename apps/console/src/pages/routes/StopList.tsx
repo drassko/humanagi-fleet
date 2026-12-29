@@ -17,6 +17,7 @@ export interface StopRow {
 export function StopList({
   stops,
   disabled,
+  mapVersion = null,
   selected,
   onSelect,
   onMove,
@@ -24,6 +25,8 @@ export function StopList({
 }: {
   stops: readonly StopRow[];
   disabled: boolean;
+  /** The map version a changed leg is marked against. */
+  mapVersion?: number | null;
   selected: number | null;
   onSelect: (index: number) => void;
   onMove: (index: number, by: -1 | 1) => void;
@@ -50,7 +53,7 @@ export function StopList({
                 <span className="font-data text-data text-hf-secondary">{i + 1}.</span> {s.name}
                 {s.changed ? (
                   <span className="ml-2 text-small text-hf-secondary">
-                    Leg changed on this map version
+                    {`Leg ${i + 1} changed on version ${mapVersion ?? ""}`}
                   </span>
                 ) : null}
               </button>

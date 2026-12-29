@@ -203,6 +203,7 @@ interface PendingInsert {
   reasons: ValidityReason[];
   notes: SpeedChangedNote[];
   timeS: number;
+  durationMs: number;
 }
 
 /**
@@ -315,21 +316,12 @@ export async function routeValidities(
       await versionFacts(q, mapVersionId),
       tables.tables,
     );
-    inserts.push({ routeVersionId, mapVersionId, ...answer });
+    inserts.push({ routeVersionId, mapVersionId, ...answer, durationMs: Date.now() - started });
     out.set(key(routeVersionId, mapVersionId), {
       ...answer,
       mapVersion: f.mv_number,
       engineVersion: ENGINE_VERSION,
       checkedAt: new Date().toISOString(),
-    });
-    log?.({
-      event: "route_validity_computed",
-      route_version_id: routeVersionId,
-      map_version_id: mapVersionId,
-      engine_version: ENGINE_VERSION,
-      state: answer.state,
-      reason_codes: [...new Set(answer.reasons.map((r) => r.code))],
-      duration_ms: Date.now() - started,
     });
   }
   inserts.sort((a, b) =>
@@ -338,15 +330,29 @@ export async function routeValidities(
       : a.routeVersionId.localeCompare(b.routeVersionId),
   );
   for (const i of inserts) {
-    await q.query("SELECT app.route_validity_put($1, $2, $3, $4, $5, $6, $7) AS inserted", [
-      i.routeVersionId,
-      i.mapVersionId,
-      ENGINE_VERSION,
-      i.state,
-      JSON.stringify(i.reasons),
-      JSON.stringify(i.notes),
-      i.timeS,
-    ]);
+    const put = await q.query<{ inserted: boolean }>(
+      "SELECT app.route_validity_put($1, $2, $3, $4, $5, $6, $7) AS inserted",
+      [
+        i.routeVersionId,
+        i.mapVersionId,
+        ENGINE_VERSION,
+        i.state,
+        JSON.stringify(i.reasons),
+        JSON.stringify(i.notes),
+        i.timeS,
+      ],
+    );
+    // TP §9: `inserted` is false when a racing reader stored the same answer first.
+    log?.({
+      event: "route_validity_computed",
+      route_version_id: i.routeVersionId,
+      map_version_id: i.mapVersionId,
+      engine_version: ENGINE_VERSION,
+      state: i.state,
+      reason_codes: [...new Set(i.reasons.map((r) => r.code))],
+      inserted: put[0]?.inserted ?? false,
+      duration_ms: i.durationMs,
+    });
   }
   return out;
 }

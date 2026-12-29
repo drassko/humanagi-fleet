@@ -2,7 +2,9 @@
 /**
  * The editor canvas with real deck.gl and the editable layers (F-15a plan items
  * 29 and 34): a polygon drawn by clicking at known map points reaches
- * `onDrawn` in map metres, snapped; a click picks a node; Escape-free.
+ * `onDrawn` in map metres, snapped; a click picks a node; Escape-free. F-17a
+ * plan item 17: a read-only canvas lets a POI be picked, draws extra layers and
+ * lets nothing be drawn.
  */
 import { OrthographicViewport } from "@deck.gl/core";
 import type { MapDocument } from "@humanagi/shared/maps/editor";
@@ -167,7 +169,7 @@ describe("aim rays (F-15b TP §3)", () => {
 });
 
 describe("the route planner's use of the canvas (F-17a TP §7)", () => {
-  it("lets a POI be picked while read-only with every other layer locked, and draws extra layers", async () => {
+  it("lets a POI be picked while read-only with every other layer locked", async () => {
     const POI = "7b000000-0000-4000-8000-000000000001";
     const { ScatterplotLayer } = await import("@deck.gl/layers");
     const extra = new ScatterplotLayer<{ p: [number, number] }>({
@@ -198,5 +200,46 @@ describe("the route planner's use of the canvas (F-17a TP §7)", () => {
         onClick.mock.calls.some(([e]) => (e as { pick: { poiId?: string } }).pick.poiId === POI),
       ).toBe(true),
     );
+  });
+
+  it("draws the extra layers above the map's own", async () => {
+    const { ScatterplotLayer } = await import("@deck.gl/layers");
+    const drawn = vi.fn();
+    class SpyLayer extends ScatterplotLayer<{ p: [number, number] }> {
+      static override layerName = "SpyLayer";
+      override draw(opts: Parameters<InstanceType<typeof ScatterplotLayer>["draw"]>[0]): void {
+        drawn();
+        super.draw(opts);
+      }
+    }
+    const extra = new SpyLayer({
+      id: "route-path",
+      data: [{ p: [5, 3] }],
+      getPosition: (d) => d.p,
+      getRadius: 10,
+      radiusUnits: "pixels",
+    });
+    mount({ readOnly: true, extraLayers: [extra] });
+    await vi.waitFor(() => expect(drawn).toHaveBeenCalled());
+  });
+
+  it("lets nothing be drawn while read-only", async () => {
+    const { onDrawn, box, screen } = mount({ tool: "draw-speed", readOnly: true });
+    await tick();
+    await tick();
+    const canvas = box.querySelector("canvas") as HTMLCanvasElement;
+    // The same clicks that draw a polygon when the canvas is editable (above).
+    for (const [x, y] of [
+      [3, 2],
+      [6, 2],
+      [6, 4],
+      [3, 4],
+      [3, 2],
+    ] as const) {
+      await userEvent.click(canvas, { position: screen(x, y) });
+      await tick();
+    }
+    await tick();
+    expect(onDrawn).not.toHaveBeenCalled();
   });
 });
