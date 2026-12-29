@@ -32,11 +32,12 @@ import {
 } from "@humanagi/shared/maps/editor";
 import { ProblemError, type ProblemReason } from "../plugins/problem.js";
 import type { Query } from "./audited-tx.js";
+import * as lease from "./draft-lease.js";
 import { versionGraph } from "./maps.js";
 import { sensorPlatformTypes } from "./sensor-catalogue.js";
 
 /** The lease (design §3): renewed every 30 s by the editor, lapsing after 2 minutes. */
-export const LEASE_S = 120;
+export const LEASE_S = lease.LEASE_S;
 /** A publish job never claimed within 10 minutes expires; the sweep fails it at 15 (design §8). */
 export const PUBLISH_JOB_EXPIRE_S = 600;
 /** The id window each publish reserves (F15a-D6). */
@@ -161,6 +162,27 @@ async function requireCurrent(q: Query, siteId: string, mapId: string): Promise<
   return current;
 }
 
+/** The map draft's lease (design §3), shared with route drafts through `draft-lease.ts`. */
+const MAP_LEASE: lease.LeaseSpec<DraftRow> = {
+  table: "app.map_drafts",
+  keyColumn: "map_id",
+  takeFunction: "app.map_draft_take",
+  takenOverAction: "maps.draft.taken_over",
+  targetKind: "map",
+  readRow: (q, mapId, lock) => draftRow(q, mapId, lock),
+  closedProblem: { slug: "map-not-current", detail: "This map was replaced; its draft is closed." },
+  blockedStates: ["publishing"],
+  requireCurrent: async (q, siteId, mapId) => {
+    await requireCurrent(q, siteId, mapId);
+  },
+  notFoundDetail: "The map has no draft.",
+  auditDetails: (row, { siteId, fencing }) => ({
+    site_id: siteId,
+    previous_holder_id: row.holder_id,
+    fencing,
+  }),
+};
+
 /** A version's zones, in the document's shape (`GET …/zones`). */
 export async function readZones(q: Query, versionId: string): Promise<DocZone[]> {
   return q.query<DocZone>(
@@ -248,11 +270,7 @@ export async function getDraft(q: Query, siteId: string, mapId: string): Promise
 }
 
 async function take(q: Query, mapId: string, personId: string): Promise<number> {
-  const rows = await q.query<{ f: number }>("SELECT app.map_draft_take($1, $2) AS f", [
-    mapId,
-    personId,
-  ]);
-  return rows[0]?.f ?? 0;
+  return lease.take(MAP_LEASE, q, mapId, personId);
 }
 
 /**
@@ -310,17 +328,7 @@ export async function openDraft(
 
 /** The holder's own checks on a locked draft row (design §3), in the order a client can act on. */
 function requireHolder(row: DraftRow | null, personId: string, fencing: number): DraftRow {
-  if (row === null) throw new ProblemError("not-found", "The map has no draft.");
-  if (row.state === "closed") {
-    throw new ProblemError("map-not-current", "This map was replaced; its draft is closed.");
-  }
-  if (row.fencing !== fencing) {
-    throw new ProblemError("draft-taken-over", "Someone else took over the draft.");
-  }
-  if (row.holder_id !== personId || !row.lease_live) {
-    throw new ProblemError("lease-required", "Your hold on the draft lapsed. Take it again.");
-  }
-  return row;
+  return lease.requireHolder(MAP_LEASE, row, personId, fencing);
 }
 
 /** Renews the holder's lease; lease-required otherwise. */
@@ -330,13 +338,7 @@ export async function renewLease(
   personId: string,
   fencing: number,
 ): Promise<{ leaseExpiresAt: string }> {
-  requireHolder(await draftRow(q, mapId, true), personId, fencing);
-  const rows = await q.query<{ until: Date }>(
-    `UPDATE app.map_drafts SET lease_expires_at = now() + make_interval(secs => $2), updated_at = now()
-     WHERE map_id = $1 RETURNING lease_expires_at AS until`,
-    [mapId, LEASE_S],
-  );
-  return { leaseExpiresAt: (rows[0]?.until ?? new Date()).toISOString() };
+  return lease.renewLease(MAP_LEASE, q, mapId, personId, fencing);
 }
 
 /**
@@ -351,27 +353,7 @@ export async function takeOver(
   personId: string,
   grants: readonly Grant[],
 ): Promise<{ fencing: number; leaseExpiresAt: string }> {
-  await requireCurrent(q, siteId, mapId);
-  const row = await draftRow(q, mapId, true);
-  if (row === null) throw new ProblemError("not-found", "The map has no draft.");
-  if (row.state === "publishing") {
-    throw new ProblemError("draft-publishing", "The draft is being published.");
-  }
-  const heldByOther = row.lease_live && row.holder_id !== null && row.holder_id !== personId;
-  if (heldByOther && !grants.some((g) => g.role === "tenant_admin")) {
-    throw new ProblemError(
-      "forbidden",
-      `${row.holder_name ?? "Someone"} holds the draft. A tenant admin can take it over.`,
-    );
-  }
-  const fencing = await take(q, mapId, personId);
-  q.audit({
-    action: "maps.draft.taken_over",
-    target: { kind: "map", id: mapId },
-    details: { site_id: siteId, previous_holder_id: row.holder_id, fencing },
-  });
-  const after = await draftRow(q, mapId);
-  return { fencing, leaseExpiresAt: after?.lease_expires_at?.toISOString() ?? "" };
+  return lease.takeOver(MAP_LEASE, q, siteId, mapId, personId, grants);
 }
 
 /** Resets the draft to the current version (audited); the ids it was given are never reused. */

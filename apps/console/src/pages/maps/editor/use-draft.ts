@@ -13,11 +13,11 @@ import {
   type VersionGraphInput,
 } from "@humanagi/shared/maps/editor";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, call } from "../../people-api";
+import { leaseProblem, useLeaseTimers } from "../../../shell/use-leased-draft";
+import { call } from "../../people-api";
 import { editorApi, type DraftView } from "./editor-api";
 
-export const SAVE_MS = 2000;
-export const RENEW_MS = 30_000;
+export { RENEW_MS, SAVE_MS } from "../../../shell/use-leased-draft";
 export const ID_BLOCK = 50;
 
 export type DraftStatus = "loading" | "editing" | "readonly" | "publishing" | "error";
@@ -161,15 +161,11 @@ export function useDraft(
     } catch (err) {
       saving.current = false;
       setState((s) => ({ ...s, saving: false }));
-      const type = err instanceof ApiError ? err.type : "";
-      if (type === "draft-revision-stale") {
+      const kind = leaseProblem(err, "map-not-current");
+      if (kind === "reload") {
         await reload();
         setState((s) => ({ ...s, problem: err }));
-      } else if (
-        type === "draft-taken-over" ||
-        type === "lease-required" ||
-        type === "map-not-current"
-      ) {
+      } else if (kind === "readonly") {
         readOnly(err);
       } else {
         setState((s) => ({ ...s, problem: err }));
@@ -179,23 +175,15 @@ export function useDraft(
     saving.current = false;
   }, [siteId, mapId, reload, readOnly]);
 
-  // Saves every 2 s while there are changes.
-  useEffect(() => {
-    if (state.status !== "editing") return;
-    const timer = setInterval(() => void save(), SAVE_MS);
-    return () => clearInterval(timer);
-  }, [state.status, save]);
+  const renew = useCallback(() => {
+    const d = draftRef.current;
+    if (d === null) return Promise.resolve();
+    return editorApi.renewLease(siteId, mapId, d.fencing);
+  }, [siteId, mapId]);
+  const saveTick = useCallback(() => void save(), [save]);
 
-  // Renews the lease every 30 s.
-  useEffect(() => {
-    if (state.status !== "editing") return;
-    const timer = setInterval(() => {
-      const d = draftRef.current;
-      if (d === null) return;
-      editorApi.renewLease(siteId, mapId, d.fencing).catch((err: unknown) => readOnly(err));
-    }, RENEW_MS);
-    return () => clearInterval(timer);
-  }, [state.status, siteId, mapId, readOnly]);
+  // Saves every 2 s while there are changes; renews the lease every 30 s.
+  useLeaseTimers({ editing: state.status === "editing", save: saveTick, renew, onLost: readOnly });
 
   const actions: DraftActions = {
     apply(next) {
