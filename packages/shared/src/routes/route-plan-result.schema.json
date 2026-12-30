@@ -76,6 +76,9 @@
         "solveMs": {
           "type": "integer"
         },
+        "chains": {
+          "type": "boolean"
+        },
         "params": {
           "type": "object",
           "additionalProperties": false,
@@ -140,6 +143,17 @@
           },
           "arrivalS": {
             "type": "number"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "via": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         }
       }
@@ -332,7 +346,8 @@
               "unreachable_from_start",
               "no_way_to_end",
               "unreachable_in_order",
-              "node_not_in_version"
+              "node_not_in_version",
+              "chain_dropped"
             ]
           },
           "detail": {

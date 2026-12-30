@@ -12775,6 +12775,20 @@
           },
           {
             "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "maxItems": 8
+            },
+            "in": "query",
+            "name": "via",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string",
               "format": "uuid"
             },
@@ -13026,6 +13040,17 @@
                         "poiId": {
                           "type": "string",
                           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "locked": {
+                          "type": "boolean"
+                        },
+                        "via": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
                         }
                       }
                     }
@@ -13053,6 +13078,17 @@
                       "nodeId": {
                         "type": "integer",
                         "minimum": 0
+                      },
+                      "locked": {
+                        "type": "boolean"
+                      },
+                      "via": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
                       }
                     }
                   },

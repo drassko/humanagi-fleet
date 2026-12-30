@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -74,6 +74,15 @@ class Finish:
     result: dict[str, Any] | None = None
     reason: str | None = None
     detail: dict[str, Any] | None = None
+    stats: dict[str, int] = field(default_factory=dict)  # F-17b: for the completion log
+
+
+def has_locks(request: dict[str, Any]) -> bool:
+    """Whether a plan request carries any lock or via-point (F-17b TP §6)."""
+    end = request.get("end") or {}
+    if end.get("locked") or end.get("via"):
+        return True
+    return any(s.get("locked") or s.get("via") for s in request.get("stops", []))
 
 
 @dataclass
@@ -92,6 +101,10 @@ class Loaded:
 def load(q: TenantQuery, row: dict[str, Any]) -> Loaded:
     request = dict(row["request"])
     out = Loaded(request=request)
+    if request.get("order", {}).get("pairs") and has_locks(request):
+        # api refuses this (pairs-with-locks); a request that gets here anyway fails (TP §5).
+        out.bad_input = "pairs_with_locks"
+        return out
     current = q.query(CURRENT, (row["site_id"],))
     if not current or current[0]["version_id"] != row["version_id"]:
         out.bad_input = "version_changed"
@@ -124,7 +137,13 @@ def solve(loaded: Loaded, version: dict[str, Any]) -> Finish:
     order = request.get("order", {})
     pairs = [(poi_nodes[a.lower()], poi_nodes[b.lower()]) for a, b in order.get("pairs", [])]
     start = request.get("start", {}).get("nodeId")
-    end = request.get("end", {}).get("nodeId")
+    end_req = request.get("end", {})
+    end = end_req.get("nodeId")
+    locks = [bool(s.get("locked")) for s in request["stops"]]
+    vias = [[int(v) for v in s.get("via", [])] for s in request["stops"]]
+    end_locked = bool(end_req.get("locked"))
+    end_via = [int(v) for v in end_req.get("via", [])]
+    stop_intent = {node: (locks[i], vias[i]) for i, node in enumerate(stops)}
     rows = loaded.rows
     assert rows is not None  # noqa: S101 - load() always reads rows when the tables are usable
     names = {**rows.names, **(loaded.poi_names or {})}
@@ -140,6 +159,10 @@ def solve(loaded: Loaded, version: dict[str, Any]) -> Finish:
             end=end,
             kind=str(order.get("kind", "free")),
             pairs=pairs or None,
+            locks=locks,
+            vias=vias,
+            end_locked=end_locked,
+            end_via=end_via,
         )
     result = build_result(
         loaded.tables,
@@ -148,10 +171,18 @@ def solve(loaded: Loaded, version: dict[str, Any]) -> Finish:
         robot_model=str(request["robotModel"]),
         poi_of=poi_of,
         names=names,
+        stop_intent=stop_intent,
+        end_intent=(end_locked, end_via),
     )
+    stats = {
+        "unit_count": ordering.units,
+        "chain_count": ordering.chains,
+        "via_count": sum(len(v) for v in vias) + len(end_via),
+        "chain_dropped_count": sum(1 for d in ordering.dropped if d.reason == "chain_dropped"),
+    }
     if result["outcome"] == "infeasible":
-        return Finish("infeasible", result, ordering.reason or "no_reachable_stops")
-    return Finish(result["outcome"], result)
+        return Finish("infeasible", result, ordering.reason or "no_reachable_stops", stats=stats)
+    return Finish(result["outcome"], result, stats=stats)
 
 
 def _ms(seconds: float) -> int:
@@ -270,6 +301,7 @@ def run(job: JobContext, test_hooks: bool = False) -> None:
         engine_solve_ms=engine.get("solveMs"),
         write_ms=write_ms,
         duration_ms=_ms(time.monotonic() - started),
+        **finish.stats,
     )
 
 

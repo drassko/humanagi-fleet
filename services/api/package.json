@@ -23,7 +23,8 @@
     "test:ingest": "vitest run --config vitest.ingest.config.ts",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "test:maps": "vitest run --config vitest.maps.config.ts",
-    "measure:history": "bash ../../deploy/compose/scripts/measure-history.sh"
+    "measure:history": "bash ../../deploy/compose/scripts/measure-history.sh",
+    "bench:route-leg": "tsx scripts/bench-route-leg.ts"
   },
   "devDependencies": {
     "@humanagi/robot-link": "workspace:*",

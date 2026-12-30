@@ -355,6 +355,21 @@ export const PROBLEM_TYPES = {
     title: "An order pair names a point of interest that is not a stop",
     status: 422,
   },
+  "invalid-via": {
+    type: "urn:humanagi:problem:invalid-via",
+    title: "Invalid via-point",
+    status: 422,
+  },
+  "via-without-lock": {
+    type: "urn:humanagi:problem:via-without-lock",
+    title: "Via-points need a locked leg",
+    status: 422,
+  },
+  "pairs-with-locks": {
+    type: "urn:humanagi:problem:pairs-with-locks",
+    title: "Order pairs can't be combined with locks",
+    status: 422,
+  },
   "order-has-cycle": {
     type: "urn:humanagi:problem:order-has-cycle",
     title: "The order pairs form a cycle",

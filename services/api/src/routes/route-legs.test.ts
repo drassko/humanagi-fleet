@@ -18,7 +18,14 @@ import { encodeLiveEvent } from "@humanagi/shared/live/schema";
 import { validateRouteLeg, type RouteLeg } from "@humanagi/shared/routes";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import { decodeTables, legOf, TablesCache, walkStored, type Tables } from "../db/route-tables.js";
+import {
+  decodeTables,
+  legOf,
+  legVia,
+  TablesCache,
+  walkStored,
+  type Tables,
+} from "../db/route-tables.js";
 import { PROBLEM_TYPES } from "../plugins/problem.js";
 import { buildServer } from "../server.js";
 import { FakeDb, fakeTenantSession, TEST_AUTH } from "../testing/fakes.js";
@@ -37,6 +44,12 @@ function bin(site: string): Buffer {
 function golden(site: string): Record<string, RouteLeg> {
   const raw = readFileSync(new URL(`golden-legs-site-${site}.json`, FIXTURES), "utf8");
   return (JSON.parse(raw) as { legs: Record<string, RouteLeg> }).legs;
+}
+
+/** F-17b: the Python engine's joined legs (from, via, to). */
+function goldenJoined(site: string): { from: number; via: number[]; to: number; leg: RouteLeg }[] {
+  const raw = readFileSync(new URL(`golden-legs-site-${site}.json`, FIXTURES), "utf8");
+  return (JSON.parse(raw) as { joined: ReturnType<typeof goldenJoined> }).joined;
 }
 
 /**
@@ -132,6 +145,20 @@ describe("the leg walk", () => {
       const [a, b] = key.split(">").map(Number) as [number, number];
       const got = legOf(tables as Tables, a, b);
       expectClose(got, want, `site ${site} ${key}`);
+      expect(validateRouteLeg(got), key).toBe(true);
+    }
+  });
+
+  it.each(["a", "c"])("equals the Python engine's joined legs on site %s (F-17b)", (site) => {
+    const tables = decodeTables(bin(site)) as Tables;
+    const cases = goldenJoined(site);
+    expect(cases.length).toBeGreaterThan(40);
+    // Site A has nodes the start cannot reach, so its cases include an unreachable via.
+    if (site === "a") expect(cases.some((c) => c.leg.reason === "unreachable")).toBe(true);
+    for (const c of cases) {
+      const key = `${c.from}>${c.via.join(",")}>${c.to}`;
+      const got = legVia(tables, c.from, c.via, c.to);
+      expectClose(got, c.leg, `site ${site} ${key}`);
       expect(validateRouteLeg(got), key).toBe(true);
     }
   });
@@ -371,6 +398,32 @@ describe("GET …/map-versions/:number/route-leg", () => {
     const model = await get("from=0&to=1&robotModel=NOPE");
     expect(model.statusCode).toBe(422);
     expect(model.json<{ type: string }>().type).toBe(PROBLEM_TYPES["unknown-robot-model"].type);
+  });
+
+  it("answers a joined leg through repeated via parameters (F-17b TP §4)", async () => {
+    const { get } = await start(READY_C);
+    const c = goldenJoined("c").find((j) => j.via.length > 1 && j.leg.nodes.length > 0);
+    expect(c).toBeDefined();
+    const { from, via, to, leg } = c as NonNullable<typeof c>;
+    const res = await get(`from=${from}&to=${to}&${via.map((v) => `via=${v}`).join("&")}`);
+    expect(res.statusCode).toBe(200);
+    expectClose(res.json(), leg);
+  });
+
+  it("answers unknown-node for an unknown via, invalid-via for a bad one, 400 for nine", async () => {
+    const { get } = await start(READY_C);
+    const unknown = await get("from=0&to=1&via=99999");
+    expect(unknown.json<{ type: string }>().type).toBe(PROBLEM_TYPES["unknown-node"].type);
+    const end = await get("from=0&to=1&via=1");
+    expect(end.statusCode).toBe(422);
+    expect(end.json<{ type: string; detail: string }>()).toMatchObject({
+      type: PROBLEM_TYPES["invalid-via"].type,
+      detail: "Via-point node 1 is an end of its own leg.",
+    });
+    const nine = await get(
+      `from=0&to=1&${[2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => `via=${v}`).join("&")}`,
+    );
+    expect(nine.statusCode).toBe(400);
   });
 
   it("answers an unreachable pair with 200, no nodes and the reason", async () => {

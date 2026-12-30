@@ -324,3 +324,62 @@ def test_an_inline_build_logs_travel_tables_built() -> None:
         True,
     )
     assert isinstance(built[0]["duration_ms"], int)
+
+
+# --- F-17b: locks and via-points ----------------------------------------------------
+
+
+def _via_node(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> int:
+    """A site C node, other than the stops and home, reachable both ways from both stops."""
+    from humanagi_worker.routes.engine import path
+
+    rows = store.VersionRows(VERSION, 4, {"assumed_robot_speed_mps": 0.5}, [], nodes, edges)
+    tables = build_tables(space_of(rows))
+    for n in tables.node_ids:
+        if n in (0, 6, 9):
+            continue
+        if all(path(tables, a, b) for a, b in [(6, n), (n, 9), (9, n), (n, 6)]):
+            return int(n)
+    raise AssertionError("no via node")
+
+
+def test_a_locked_request_plans_its_chain_and_echoes_it() -> None:
+    nodes, edges = site_c()
+    via = _via_node(nodes, edges)
+    request = {
+        **REQUEST,
+        "stops": [{"poiId": POI_A}, {"poiId": POI_B, "locked": True, "via": [via]}],
+    }
+    db = RecordingDb(World(nodes, edges, stored=ready_row(nodes, edges), request=request).respond)
+    log = run(db)
+    [(_, outcome, result, _, _)] = finishes(db)
+    assert outcome in ("ok", "ok_with_warnings")
+    res = obj(result)
+    pois = [s for s in res["stops"] if s["kind"] == "poi"]
+    assert [(s["poiId"], s["locked"], s["via"]) for s in pois] == [
+        (POI_A, False, []),
+        (POI_B, True, [via]),
+    ]
+    assert via in res["legs"][1]["nodes"]
+    assert res["engine"]["chains"] is True
+    done = [json.loads(x) for x in log.splitlines() if '"plan_completed"' in x][0]
+    assert (done["unit_count"], done["chain_count"], done["via_count"]) == (1, 1, 1)
+    assert done["chain_dropped_count"] == 0
+
+
+def test_pairs_with_locks_fail_as_bad_input() -> None:
+    nodes, edges = site_c()
+    request = {
+        **REQUEST,
+        "stops": [{"poiId": POI_A}, {"poiId": POI_B, "locked": True}],
+        "order": {"kind": "partial", "pairs": [[POI_A, POI_B]]},
+    }
+    db = RecordingDb(World(nodes, edges, request=request).respond)
+    run(db)
+    [(_, outcome, result, reason, detail)] = finishes(db)
+    assert (outcome, obj(result), reason, obj(detail)) == (
+        "failed",
+        None,
+        "bad_input",
+        {"code": "pairs_with_locks"},
+    )

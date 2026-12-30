@@ -1,7 +1,15 @@
 {
-  "source": "F-16 P2's first CI push run (GitHub Actions ubuntu-latest, run 52180899896), 2026-12-27",
-  "site": "A",
-  "stops": 100,
-  "runs": 5,
-  "median_s": 40.243
+  "cases": {
+    "site_a_100": {
+      "source": "F-16 P2's first CI push run (GitHub Actions ubuntu-latest, run 52180899896), 2026-12-27",
+      "site": "A",
+      "stops": 100,
+      "runs": 5,
+      "median_s": 40.243
+    },
+    "site_a_100_chains": {
+      "source": "not yet recorded: copy the first CI run's median here",
+      "median_s": null
+    }
+  }
 }

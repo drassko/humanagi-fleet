@@ -235,6 +235,26 @@ describe("plan requests", () => {
     expect(await refusal(request(tenant(), person(), CAPS, b))).toBe("poi-not-in-version");
   });
 
+  it("check via-points against the version's nodes and the POIs' own nodes (F-17b)", async () => {
+    const withVia = (via: number[]) => ({
+      ...body(),
+      start: { nodeId: 0 },
+      stops: [{ poiId: PUMP }, { poiId: VALVE, locked: true, via }],
+    });
+    expect(await refusal(request(tenant(), person(), CAPS, withVia([99999])))).toBe("unknown-node");
+    // The valve sits on node 9: a via-point there is its own leg's end.
+    expect(await refusal(request(tenant(), person(), CAPS, withVia([9])))).toBe("invalid-via");
+    const [free] = await rows<{ node_id: number }>(
+      `SELECT n.node_id FROM app.route_nodes n JOIN app.map_versions v ON v.id = n.version_id
+        WHERE v.site_id = $1 AND v.number = $2 AND n.node_id NOT IN (0, 6, 9)
+        ORDER BY n.node_id LIMIT 1`,
+      [site.siteId, number],
+    );
+    expect(await refusal(request(tenant(), person(), CAPS, withVia([free?.node_id ?? -1])))).toBe(
+      "accepted",
+    );
+  });
+
   it("refuse at the tenant's cap, counting another tenant's jobs only for the install's", async () => {
     await parked(tenant(), 6);
     expect(await refusal(request())).toBe("too-many-pending-plans");

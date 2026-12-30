@@ -7,6 +7,7 @@ import engineVersion from "./engine-version.json" with { type: "json" };
 import type { CAVEATS, ROUTE_FINDING_RULES, VALIDITY_REASONS, VALIDITY_STATES } from "./schema.js";
 
 export * from "./schema.js";
+export * from "./via.js";
 export {
   validateRouteDraft,
   validateRouteLeg,
@@ -25,9 +26,10 @@ export type PlanState = "pending" | "ok" | "ok_with_warnings" | "infeasible" | "
 export interface RoutePlanRequest {
   mapVersion: number;
   robotModel: string;
-  stops: { poiId: string }[];
+  /** F-17b: `locked` keeps the stop right after the row before it; `via`: the leg into it. */
+  stops: { poiId: string; locked?: boolean; via?: number[] }[];
   start?: { nodeId: number };
-  end?: { nodeId: number };
+  end?: { nodeId: number; locked?: boolean; via?: number[] };
   order: { kind: "free" | "fixed" | "partial"; pairs?: [string, string][] };
   planningSpace?: "graph";
 }

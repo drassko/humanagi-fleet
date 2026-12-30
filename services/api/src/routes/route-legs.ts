@@ -7,10 +7,11 @@
  */
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { MAX_VIA, viaProblemMessage, viaProblems } from "@humanagi/shared/routes";
 import { Type } from "typebox";
 import { hashSessionId, SESSION_COOKIE } from "../auth/session.js";
 import {
-  legOf,
+  legVia,
   robotModelExists,
   TABLES_ENQUEUE_EXEMPT,
   TablesCache,
@@ -33,6 +34,8 @@ const LegQuery = Type.Object(
     from: NodeId,
     to: NodeId,
     robotModel: Type.Optional(Type.String({ minLength: 1, maxLength: 16 })),
+    // F-17b TP §4: a joined leg through these via-points, in order (repeatable).
+    via: Type.Optional(Type.Array(NodeId, { maxItems: MAX_VIA })),
   },
   { additionalProperties: false },
 );
@@ -119,7 +122,7 @@ export function routeLegRoutes({ cache = new TablesCache() }: RouteLegOptions = 
       },
       async (request, reply) => {
         const { siteId, number } = request.params;
-        const { from, to, robotModel } = request.query;
+        const { from, to, robotModel, via = [] } = request.query;
         const tenantId = request.principal?.tenantId;
         if (tenantId === undefined || tenantId === null) {
           throw new Error("route-leg without a tenant");
@@ -140,7 +143,10 @@ export function routeLegRoutes({ cache = new TablesCache() }: RouteLegOptions = 
         if (found.kind === "failed") throw new ProblemError("route-tables-failed");
         const t = found.tables;
         if (!t.index.has(from) || !t.index.has(to)) throw new ProblemError("unknown-node");
-        return legOf(t, from, to);
+        const bad = viaProblems((id) => t.index.has(id), from, via, to);
+        if (bad?.rule === "not_in_version") throw new ProblemError("unknown-node");
+        if (bad !== null) throw new ProblemError("invalid-via", viaProblemMessage(bad, via));
+        return legVia(t, from, via, to);
       },
     );
   };

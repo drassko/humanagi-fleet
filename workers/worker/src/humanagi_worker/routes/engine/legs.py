@@ -1,6 +1,7 @@
 """Legs and anchors (F-16 TP §2, §4; plan item 5).
 
-A leg follows `next` pointers from one stop's node to the next stop's; its hops
+A leg follows `next` pointers from one stop's node to the next stop's, through any
+via-points (F-17b: a joined leg); its hops
 come from the arc table. Anchors are where a `navigate` step ends: from the
 current anchor c, the farthest node of the leg up to which the legacy robot's
 own BFS route still matches the planned path (read from the `bfs` array); the
@@ -81,10 +82,33 @@ def one_way_message(label: str, a: int, b: int) -> str:
     )
 
 
+def joined_path(tables: Tables, a: int, via: list[int], b: int) -> list[int]:
+    """The least-cost path from a through each via-point in order to b, joined into one
+    node list (F-17b TP §3 step 1); [] when any piece is unreachable."""
+    out: list[int] = []
+    for x, y in zip([a, *via], [*via, b], strict=True):
+        piece = path(tables, x, y)
+        if not piece:
+            return []
+        out.extend(piece if not out else piece[1:])
+    return out
+
+
 def leg(tables: Tables, a: int, b: int, label: str | None = None) -> Leg:
     """One leg from node a to node b. `label` names it in warnings ("Leg 3 → 4"); without
     one (a leg lookup), warnings name the hop ("Hop 12 → 13")."""
-    nodes = path(tables, a, b)
+    return leg_via(tables, a, [], b, label)
+
+
+def leg_via(tables: Tables, a: int, via: list[int], b: int, label: str | None = None) -> Leg:
+    """A joined leg from a through `via` to b (F-17b TP §3): one leg, its anchors and time
+    worked out over the whole joined node list."""
+    return leg_from_nodes(tables, joined_path(tables, a, via, b), label)
+
+
+def leg_from_nodes(tables: Tables, nodes: list[int], label: str | None = None) -> Leg:
+    """Hops, warnings, anchors, length and time of a planned node list (F-17b TP §3 step 2).
+    The navigate overhead is counted once per anchor of the whole list."""
     if not nodes:
         return Leg([], [], [], 0.0, 0.0)
     hops: list[dict[str, Any]] = []

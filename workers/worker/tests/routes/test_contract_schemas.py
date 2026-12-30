@@ -64,6 +64,27 @@ def test_engine_results_match_the_result_schema(site: str) -> None:
         assert result["dropped"]
 
 
+def test_a_result_with_chains_matches_the_result_schema() -> None:
+    """F-17b: locked stops, via-points, a dropped chain and `engine.chains` validate."""
+    tables = build_tables(site_space("site-c"))
+    stops = stops_of("site-c")[:6]
+    locks = [False, True, True, False, False, True]
+    vias: list[list[int]] = [[], [], [], [], [], [999]]  # the last chain's via is not in the graph
+    ordering = plan(tables, stops, [], locks=locks, vias=vias, end_locked=False)
+    poi_of = {n: str(uuid.uuid5(uuid.NAMESPACE_OID, f"c:{n}")) for n in stops}
+    result = build_result(
+        tables,
+        ordering,
+        version={"id": str(uuid.uuid4()), "number": 4},
+        robot_model="GO2-W",
+        poi_of=poi_of,
+        stop_intent={n: (locks[i], vias[i]) for i, n in enumerate(stops)},
+    )
+    assert any(d["reason"] == "chain_dropped" for d in result["dropped"])
+    assert result["engine"]["chains"] is True
+    assert errors(RESULT, result) == []
+
+
 def test_an_infeasible_result_matches_the_result_schema() -> None:
     ordering = Ordering(None, None, [], [], [], "none", None, 0, "graph_too_large")
     result = build_result(

@@ -43,6 +43,8 @@ interface World {
   installDepth: number;
   nodes: number[];
   pois: string[];
+  /** The stored plan row's state, request and result (F-17b skew guard). */
+  plan: { state: string; reason: string | null; request: unknown; result: unknown };
 }
 
 let app: FastifyInstance | undefined;
@@ -56,8 +58,14 @@ async function start(world: Partial<World> = {}) {
     recent: 0,
     tenantDepth: 0,
     installDepth: 0,
-    nodes: [0, 1, 2],
+    nodes: [0, 1, 2, 5, 6],
     pois: [POI_A, POI_B, POI_C],
+    plan: {
+      state: "infeasible",
+      reason: "no_home",
+      request: BODY,
+      result: { outcome: "infeasible", stops: [] },
+    },
     ...world,
   };
   const db = new FakeDb();
@@ -78,7 +86,10 @@ async function start(world: Partial<World> = {}) {
         .map((n) => ({ node_id: n }));
     }
     if (text.includes("FROM app.map_pois")) {
-      return (params[1] as string[]).filter((p) => w.pois.includes(p)).map((p) => ({ poi_id: p }));
+      const node: Record<string, number> = { [POI_A]: 1, [POI_B]: 2, [POI_C]: 5 };
+      return (params[1] as string[])
+        .filter((p) => w.pois.includes(p))
+        .map((p) => ({ poi_id: p, node_id: node[p] }));
     }
     if (text.includes("UPDATE app.route_plans")) return [];
     if (text.includes("requested_at > now() - interval")) return [{ n: w.recent }];
@@ -96,11 +107,11 @@ async function start(world: Partial<World> = {}) {
           map_id: MAP,
           version_id: VERSION,
           robot_model: "GO2-W",
-          state: "infeasible",
-          reason: "no_home",
+          state: w.plan.state,
+          reason: w.plan.reason,
           detail: null,
-          request: BODY,
-          result: { outcome: "infeasible", stops: [] },
+          request: w.plan.request,
+          result: w.plan.result,
           requested_by: "8d000000-0000-4000-8000-000000000001",
           requested_by_name: "Person (synthetic)",
           requested_at: NOW,
@@ -246,6 +257,48 @@ describe("POST …/route-plans", () => {
     expect(index("app.job_enqueue")).toBe(-1);
   });
 
+  const locked = (extra: Record<string, unknown>) => ({
+    ...BODY,
+    start: { nodeId: 0 },
+    stops: [{ poiId: POI_A }, { poiId: POI_B, locked: true, ...extra }],
+  });
+
+  it.each([
+    [
+      "a via-point on an unlocked leg",
+      { ...BODY, stops: [{ poiId: POI_A, via: [5] }] },
+      "via-without-lock",
+    ],
+    [
+      "pairs together with locks",
+      { ...locked({}), order: { kind: "partial", pairs: [[POI_A, POI_B]] } },
+      "pairs-with-locks",
+    ],
+    ["a via-point not in the version", locked({ via: [9] }), "unknown-node"],
+    ["a via-point equal to its leg's end", locked({ via: [2] }), "invalid-via"],
+    ["a via-point equal to its leg's start", locked({ via: [1] }), "invalid-via"],
+    [
+      "a first-leg via-point without the start",
+      { ...BODY, stops: [{ poiId: POI_A, locked: true, via: [5] }] },
+      "invalid-via",
+    ],
+  ] as const)("refuses %s (F-17b TP §6)", async (_name, body, slug) => {
+    const { post, index } = await start();
+    const res = await post(body);
+    expect(res.statusCode).toBe(422);
+    expect(res.json<{ type: string }>().type).toBe(typeOf(slug));
+    expect(index("app.job_enqueue")).toBe(-1);
+  });
+
+  it("accepts a locked request with via-points", async () => {
+    const { post } = await start();
+    const res = await post({
+      ...locked({ via: [5, 6] }),
+      end: { nodeId: 0, locked: true, via: [6] },
+    });
+    expect(res.statusCode).toBe(202);
+  });
+
   it("refuses a request on a site with no map as map-not-current", async () => {
     const { post, headers } = await start();
     const res = await post(BODY, headers([{ role: "operator", siteId: OTHER_SITE }]), OTHER_SITE);
@@ -321,6 +374,29 @@ describe("GET …/route-plans/:planId", () => {
       requestedAt: NOW.toISOString(),
       finishedAt: NOW.toISOString(),
     });
+  });
+
+  it("answers engine_outdated for a locked plan whose result lacks engine.chains (F-17b)", async () => {
+    const request = { ...BODY, stops: [{ poiId: POI_A }, { poiId: POI_B, locked: true }] };
+    const result = { outcome: "ok", stops: [], engine: { version: 1 } };
+    const { get } = await start({ plan: { state: "ok", reason: null, request, result } });
+    expect((await get(PLAN)).json()).toMatchObject({
+      state: "failed",
+      reason: "engine_outdated",
+      result: null,
+    });
+  });
+
+  it("keeps a finished plan with engine.chains, and a failed plan's own reason", async () => {
+    const request = { ...BODY, stops: [{ poiId: POI_A }, { poiId: POI_B, locked: true }] };
+    const ok = { outcome: "ok", stops: [], engine: { version: 1, chains: true } };
+    const fresh = await start({ plan: { state: "ok", reason: null, request, result: ok } });
+    expect((await fresh.get(PLAN)).json()).toMatchObject({ state: "ok", reason: null });
+    await app?.close();
+    const failed = await start({
+      plan: { state: "failed", reason: "timeout", request, result: null },
+    });
+    expect((await failed.get(PLAN)).json()).toMatchObject({ state: "failed", reason: "timeout" });
   });
 
   it("answers 404 for a plan the site does not have and 403 for a viewer", async () => {

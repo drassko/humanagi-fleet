@@ -82,6 +82,23 @@ describe("the route contract", () => {
     expect(validateRoutePlanRequest({ ...request, stops: [] })).toBe(false);
   });
 
+  it("accepts locks and via-points and refuses bad ones (F-17b TP §6)", () => {
+    const locked = {
+      ...request,
+      stops: [
+        { poiId: "11111111-1111-4111-8111-111111111111" },
+        { poiId: "22222222-2222-4222-8222-222222222222", locked: true, via: [4, 7] },
+      ],
+      end: { nodeId: 0, locked: true, via: [9] },
+    };
+    expect(validateRoutePlanRequest(locked)).toBe(true);
+    const nine = { ...locked, end: { nodeId: 0, locked: true, via: [1, 2, 3, 4, 5, 6, 7, 8, 9] } };
+    expect(validateRoutePlanRequest(nine)).toBe(false);
+    const bad = { ...request, stops: [{ poiId: request.stops[0]?.poiId, locked: "yes" }] };
+    expect(validateRoutePlanRequest(bad)).toBe(false);
+    expect(validateRoutePlanRequest({ ...request, end: { locked: true } })).toBe(false);
+  });
+
   it("accepts an infeasible result and a leg, and refuses an unknown outcome", () => {
     const result = {
       outcome: "infeasible",

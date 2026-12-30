@@ -27,6 +27,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # F-17b (plan item 11): a joined leg's time against the committed baseline (exits 1
+      # above 2 x; prints the median while the baseline is null).
+      - run: pnpm --filter @humanagi/api bench:route-leg --baseline scripts/bench-route-leg-baseline.json
       # Browser tests: design-system stories in both themes with axe (F-01), the
       # component tests, and the console's shell project on its production build (F-02).
       - run: pnpm --filter @humanagi/design-system exec playwright install --with-deps chromium

@@ -173,88 +173,31 @@ export function caveatsOf(t: Tables): Caveat[] {
   return t.navigateOverheadS === 0 ? [...base, "navigate_turns_not_estimated"] : base;
 }
 
-/** One leg from node a to node b, as the Python engine's `leg(tables, a, b)` answers it. */
-export function legOf(t: Tables, a: number, b: number): RouteLeg {
-  const caveats = caveatsOf(t);
-  const nodes = path(t, a, b);
-  if (nodes.length === 0) {
-    return {
-      nodes: [],
-      anchors: [],
-      hops: [],
-      lengthM: 0,
-      timeS: 0,
-      anchorCount: 0,
-      warnings: [],
-      reason: "unreachable",
-      caveats,
-    };
+/**
+ * F-17b (TP §3 step 1): the least-cost path from `a` through each via-point in
+ * order to `b`, joined into one node list; [] when any piece is unreachable.
+ */
+export function joinedPath(t: Tables, a: number, via: readonly number[], b: number): number[] {
+  const ends = [a, ...via, b];
+  const out: number[] = [];
+  for (let k = 0; k + 1 < ends.length; k += 1) {
+    const piece = path(t, ends[k] as number, ends[k + 1] as number);
+    if (piece.length === 0) return [];
+    out.push(...(out.length === 0 ? piece : piece.slice(1)));
   }
-  const n = t.nodeIds.length;
-  const hops: RouteHop[] = [];
-  const warnings: RouteWarning[] = [];
-  const blind: [number, number][] = [];
-  let time = 0;
-  for (let k = 0; k + 1 < nodes.length; k += 1) {
-    const x = nodes[k] ?? -1;
-    const y = nodes[k + 1] ?? -1;
-    const arc = t.arcs.get((t.index.get(x) ?? -1) * n + (t.index.get(y) ?? -1));
-    if (arc === undefined) throw new Error(`travel tables have no arc ${x} → ${y}`);
-    hops.push({
-      a: x,
-      b: y,
-      lengthM: r3(arc.lengthM),
-      speedMps: r3(arc.speedMps),
-      speedSource: arc.speedSource,
-      blind: arc.blind,
-      timeS: r3(arc.timeS),
-    });
-    time += arc.timeS;
-    if (arc.blind) blind.push([x, y]);
-    if (arc.oneWay) {
-      warnings.push({
-        code: "one_way_guidance",
-        objects: { a: x, b: y },
-        message: oneWayMessage(`Hop ${x} → ${y}`, x, y),
-      });
-    }
-  }
-  for (const [x, y] of blind) {
-    warnings.unshift({
-      code: "blind_edges",
-      objects: { a: x, b: y },
-      message: blindHopMessage(x, y),
-    });
-  }
-  const anchors = anchorsOf(t, nodes);
-  time += t.navigateOverheadS * anchors.length;
-  const length = hops.reduce((s, h) => s + h.lengthM, 0);
-  return {
-    nodes,
-    anchors,
-    hops,
-    lengthM: r3(length),
-    timeS: r3(time),
-    anchorCount: anchors.length,
-    warnings,
-    caveats,
-  };
+  return out;
 }
 
-/** F-17a (TP §3): a stored node list walked on a version's tables, never re-planned. */
-export type StoredWalk =
+type HopWalk =
   | { ok: false; missing: { a: number; b: number } }
-  | { ok: true; hops: RouteHop[]; anchors: number[]; lengthM: number; timeS: number };
+  | { ok: true; hops: RouteHop[]; travelS: number; oneWay: [number, number][] };
 
-/**
- * Walks a stored leg's nodes on these tables: each hop must be an arc in that
- * direction. Hops, length and time are computed as `legOf` computes them,
- * including the navigate overhead per anchor the robot's own search gives.
- */
-export function walkStored(t: Tables, nodes: readonly number[]): StoredWalk {
+/** The hops of a node list from the arc table, or the first hop that is not an arc. */
+function hopsOf(t: Tables, nodes: readonly number[]): HopWalk {
   const n = t.nodeIds.length;
   const hops: RouteHop[] = [];
-  let time = 0;
+  const oneWay: [number, number][] = [];
+  let travelS = 0;
   for (let k = 0; k + 1 < nodes.length; k += 1) {
     const x = nodes[k] ?? -1;
     const y = nodes[k + 1] ?? -1;
@@ -271,15 +214,92 @@ export function walkStored(t: Tables, nodes: readonly number[]): StoredWalk {
       blind: arc.blind,
       timeS: r3(arc.timeS),
     });
-    time += arc.timeS;
+    travelS += arc.timeS;
+    if (arc.oneWay) oneWay.push([x, y]);
   }
+  return { ok: true, hops, travelS, oneWay };
+}
+
+/**
+ * F-17b (TP §3 step 2): hops, warnings, anchors, length and time of a planned
+ * node list, as the Python engine's `leg_from_nodes` gives them. The navigate
+ * overhead counts once per anchor of the whole list.
+ */
+export function legFromNodes(t: Tables, nodes: readonly number[]): RouteLeg {
+  const caveats = caveatsOf(t);
+  if (nodes.length === 0) {
+    return {
+      nodes: [],
+      anchors: [],
+      hops: [],
+      lengthM: 0,
+      timeS: 0,
+      anchorCount: 0,
+      warnings: [],
+      reason: "unreachable",
+      caveats,
+    };
+  }
+  const walk = hopsOf(t, nodes);
+  if (!walk.ok) throw new Error(`travel tables have no arc ${walk.missing.a} → ${walk.missing.b}`);
+  const warnings: RouteWarning[] = walk.oneWay.map(([x, y]) => ({
+    code: "one_way_guidance",
+    objects: { a: x, b: y },
+    message: oneWayMessage(`Hop ${x} → ${y}`, x, y),
+  }));
+  for (const h of walk.hops) {
+    if (!h.blind) continue;
+    warnings.unshift({
+      code: "blind_edges",
+      objects: { a: h.a, b: h.b },
+      message: blindHopMessage(h.a, h.b),
+    });
+  }
+  const anchors = anchorsOf(t, nodes);
+  const time = walk.travelS + t.navigateOverheadS * anchors.length;
+  const length = walk.hops.reduce((s, h) => s + h.lengthM, 0);
+  return {
+    nodes: [...nodes],
+    anchors,
+    hops: walk.hops,
+    lengthM: r3(length),
+    timeS: r3(time),
+    anchorCount: anchors.length,
+    warnings,
+    caveats,
+  };
+}
+
+/** F-17b: a joined leg from `from` through `via` to `to` (TP §3). */
+export function legVia(t: Tables, from: number, via: readonly number[], to: number): RouteLeg {
+  return legFromNodes(t, joinedPath(t, from, via, to));
+}
+
+/** One leg from node a to node b, as the Python engine's `leg(tables, a, b)` answers it. */
+export function legOf(t: Tables, a: number, b: number): RouteLeg {
+  return legVia(t, a, [], b);
+}
+
+/** F-17a (TP §3): a stored node list walked on a version's tables, never re-planned. */
+export type StoredWalk =
+  | { ok: false; missing: { a: number; b: number } }
+  | { ok: true; hops: RouteHop[]; anchors: number[]; lengthM: number; timeS: number };
+
+/**
+ * Walks a stored leg's nodes on these tables: each hop must be an arc in that
+ * direction. Hops, length and time are computed as `legFromNodes` computes them,
+ * including the navigate overhead per anchor the robot's own search gives.
+ */
+export function walkStored(t: Tables, nodes: readonly number[]): StoredWalk {
+  const walk = hopsOf(t, nodes);
+  if (!walk.ok) return walk;
   if (nodes.length === 1 && !t.index.has(nodes[0] ?? -1)) {
     return { ok: false, missing: { a: nodes[0] ?? -1, b: nodes[0] ?? -1 } };
   }
   const anchors = anchorsOf(t, nodes);
-  time += t.navigateOverheadS * anchors.length;
-  const length = hops.reduce((s, h) => s + h.lengthM, 0);
-  return { ok: true, hops, anchors, lengthM: r3(length), timeS: r3(time) };
+  const time = walk.travelS + t.navigateOverheadS * anchors.length;
+  const length = walk.hops.reduce((s, h) => s + h.lengthM, 0);
+  return { ok: true, hops: walk.hops, anchors, lengthM: r3(length), timeS: r3(time) };
 }
 
 interface CacheEntry {

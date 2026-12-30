@@ -26,6 +26,10 @@ export const ROUTE_PROBLEM_TYPES = [
   "order-has-cycle",
   "too-many-pending-plans",
   "planning-busy",
+  // F-17b TP §6.
+  "invalid-via",
+  "via-without-lock",
+  "pairs-with-locks",
 ] as const;
 
 /** Reason codes in results and rows (TP §6). */
@@ -34,6 +38,16 @@ export const DROP_REASONS = [
   "no_way_to_end",
   "unreachable_in_order",
   "node_not_in_version",
+  // F-17b TP §5: every member of a locked chain the plan left out.
+  "chain_dropped",
+] as const;
+/** F-17b TP §5 step 2: why a chain was left out (`chain_dropped` detail `cause`). */
+export const CHAIN_CAUSES = [
+  "unreachable_from_start",
+  "no_way_to_end",
+  "unreachable_in_order",
+  "node_not_in_version",
+  "via_unreachable",
 ] as const;
 export const INFEASIBLE_REASONS = ["no_home", "no_reachable_stops", "graph_too_large"] as const;
 export const FAILED_REASONS = [
@@ -46,8 +60,14 @@ export const FAILED_REASONS = [
   "busy",
   "worker_lost",
   "job_missing",
+  // F-17b TP §6: only in the plan read, never stored.
+  "engine_outdated",
 ] as const;
-export const BAD_INPUT_CODES = ["version_changed", "poi_moved"] as const;
+export const BAD_INPUT_CODES = ["version_changed", "poi_moved", "pairs_with_locks"] as const;
+
+/** F-17b TP §2: at most this many via-points on one leg. */
+export const MAX_VIA = 8;
+const via = { type: "array", maxItems: MAX_VIA, items: nodeId } as const;
 export const WARNING_CODES = ["blind_edges", "one_way_guidance", "order_pair_released"] as const;
 export const CAVEATS = [
   "travel_time_only",
@@ -100,7 +120,7 @@ export const routePlanRequestSchema = {
         type: "object",
         additionalProperties: false,
         required: ["poiId"],
-        properties: { poiId: uuid },
+        properties: { poiId: uuid, locked: { type: "boolean" }, via },
       },
     },
     start: {
@@ -113,7 +133,7 @@ export const routePlanRequestSchema = {
       type: "object",
       additionalProperties: false,
       required: ["nodeId"],
-      properties: { nodeId },
+      properties: { nodeId, locked: { type: "boolean" }, via },
     },
     order: {
       type: "object",
@@ -167,6 +187,7 @@ export const routePlanResultSchema = {
         solver: { enum: ["exact", "ortools", "fixed", "none"] },
         limitFired: { enum: ["solutions", "time", null] },
         solveMs: { type: "integer" },
+        chains: { type: "boolean" },
         params: {
           type: "object",
           additionalProperties: false,
@@ -198,6 +219,8 @@ export const routePlanResultSchema = {
           poiId: { type: ["string", "null"] },
           nodeId,
           arrivalS: num,
+          locked: { type: "boolean" },
+          via,
         },
       },
     },
@@ -253,6 +276,7 @@ export const routePlanResultSchema = {
           poiId: { type: ["string", "null"] },
           nodeId,
           reason: { enum: [...DROP_REASONS] },
+          // `chain_dropped`: { cause, node, via } (F-17b TP §5 step 2).
           detail: { type: "object" },
           message: { type: "string" },
         },

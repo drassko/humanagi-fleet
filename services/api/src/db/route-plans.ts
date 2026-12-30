@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { enqueue } from "@humanagi/db";
-import type { RoutePlanRequest } from "@humanagi/shared/routes";
+import { viaProblemMessage, viaProblems, type RoutePlanRequest } from "@humanagi/shared/routes";
 import { ProblemError } from "../plugins/problem.js";
 import type { Query } from "./index.js";
 
@@ -69,6 +69,45 @@ export function checkStops(body: RoutePlanRequest): void {
     throw new ProblemError("pair-not-in-stops");
   }
   if (hasCycle(pairs)) throw new ProblemError("order-has-cycle");
+  // F-17b TP §6: via-points only on a locked leg; pairs and locks are not combined.
+  const end = body.end;
+  if (
+    body.stops.some((s) => (s.via ?? []).length > 0 && s.locked !== true) ||
+    (end !== undefined && (end.via ?? []).length > 0 && end.locked !== true)
+  ) {
+    throw new ProblemError("via-without-lock");
+  }
+  if (pairs.length > 0 && hasLocks(body)) throw new ProblemError("pairs-with-locks");
+}
+
+/** Whether a request carries any lock or via-point (F-17b TP §6). */
+export function hasLocks(request: Pick<RoutePlanRequest, "stops" | "end">): boolean {
+  const end = request.end;
+  if (end !== undefined && (end.locked === true || (end.via ?? []).length > 0)) return true;
+  return request.stops.some((s) => s.locked === true || (s.via ?? []).length > 0);
+}
+
+/**
+ * F-17b TP §6 step 2: each leg's via-points against its ends (the version's
+ * nodes were checked above, so every via is known). A first-row via needs the
+ * start: the worker's default home is not known here.
+ */
+export function checkVias(body: RoutePlanRequest, nodeOf: Map<string, number>): void {
+  const known = (): boolean => true;
+  let prev: number | null = body.start?.nodeId ?? null;
+  body.stops.forEach((s, i) => {
+    const here = nodeOf.get(s.poiId.toLowerCase()) ?? null;
+    const via = s.via ?? [];
+    if (i === 0 && via.length > 0 && body.start === undefined) {
+      throw new ProblemError("invalid-via", "A via-point on the first leg needs the start dock.");
+    }
+    const problem = viaProblems(known, prev, via, here);
+    if (problem !== null) throw new ProblemError("invalid-via", viaProblemMessage(problem, via));
+    prev = here;
+  });
+  const endVia = body.end?.via ?? [];
+  const problem = viaProblems(known, prev, endVia, body.end?.nodeId ?? null);
+  if (problem !== null) throw new ProblemError("invalid-via", viaProblemMessage(problem, endVia));
 }
 
 export interface PlanRequestInput {
@@ -107,7 +146,10 @@ export async function requestPlan(q: Query, input: PlanRequestInput): Promise<st
   ]);
   const model = models[0];
   if (model === undefined) throw new ProblemError("unknown-robot-model");
-  const ends = [body.start?.nodeId, body.end?.nodeId].filter((n): n is number => n !== undefined);
+  const vias = [...body.stops.flatMap((s) => s.via ?? []), ...(body.end?.via ?? [])];
+  const ends = [body.start?.nodeId, body.end?.nodeId, ...vias].filter(
+    (n): n is number => n !== undefined,
+  );
   if (ends.length > 0) {
     const found = await q.query<{ node_id: number }>(
       "SELECT node_id FROM app.route_nodes WHERE version_id = $1 AND node_id = ANY($2::int[])",
@@ -118,11 +160,12 @@ export async function requestPlan(q: Query, input: PlanRequestInput): Promise<st
   }
   checkStops(body);
   const poiIds = body.stops.map((s) => s.poiId.toLowerCase());
-  const placed = await q.query<{ poi_id: string }>(
-    "SELECT poi_id FROM app.map_pois WHERE version_id = $1 AND poi_id = ANY($2::uuid[])",
+  const placed = await q.query<{ poi_id: string; node_id: number }>(
+    "SELECT poi_id, node_id FROM app.map_pois WHERE version_id = $1 AND poi_id = ANY($2::uuid[])",
     [version.version_id, poiIds],
   );
   if (placed.length !== poiIds.length) throw new ProblemError("poi-not-in-version");
+  checkVias(body, new Map(placed.map((r) => [r.poi_id.toLowerCase(), r.node_id])));
 
   // 2. The person's pending plans at the site are superseded (no live event: they asked anew).
   await q.query(
@@ -221,6 +264,21 @@ export async function planOf(q: Query, siteId: string, planId: string): Promise<
   );
   const r = rows[0];
   if (r === undefined) throw new ProblemError("not-found");
+  if (engineOutdated(r)) {
+    // F-17b TP §6: an old worker ignored the locks; the row is not changed.
+    return { ...viewOf(r), state: "failed", reason: "engine_outdated", detail: null, result: null };
+  }
+  return viewOf(r);
+}
+
+/** A finished plan whose request has locks but whose result does not say it honoured them. */
+function engineOutdated(r: PlanRow): boolean {
+  if (r.state !== "ok" && r.state !== "ok_with_warnings" && r.state !== "infeasible") return false;
+  const engine = (r.result?.["engine"] ?? {}) as { chains?: unknown };
+  return engine.chains !== true && hasLocks(r.request as unknown as RoutePlanRequest);
+}
+
+function viewOf(r: PlanRow): PlanView {
   return {
     id: r.id,
     siteId: r.site_id,
