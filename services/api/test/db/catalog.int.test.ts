@@ -1211,6 +1211,25 @@ describe("catalog and roles", () => {
     ]);
   });
 
+  // F-17b (plan item 13): the end leg's lock and via-points on a route version.
+  it("app.route_versions has end_locked and end_via, not null with defaults, end_via an array", async () => {
+    const cols = await superuser.query<{ attname: string; attnotnull: boolean; def: string }>(
+      `SELECT a.attname, a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS def
+       FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+       WHERE a.attrelid = 'app.route_versions'::regclass AND a.attname IN ('end_locked', 'end_via')
+       ORDER BY a.attname`,
+    );
+    expect(cols.rows).toEqual([
+      { attname: "end_locked", attnotnull: true, def: "false" },
+      { attname: "end_via", attnotnull: true, def: "'[]'::jsonb" },
+    ]);
+    const check = await superuser.query<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conrelid = 'app.route_versions'::regclass AND conname = 'route_versions_end_via_array'`,
+    );
+    expect(check.rows[0]?.def).toBe("CHECK ((jsonb_typeof(end_via) = 'array'::text))");
+  });
+
   it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {
     const result = await superuser.query<{
       proname: string;

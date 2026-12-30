@@ -36,6 +36,7 @@ interface Edits {
     dockNodeRemoved: { node: number };
     dockRoleRemoved: { node: number };
   };
+  viaRoute: { via: number; endLeg: number[]; edgeRemoved: { remove: [number, number] } };
 }
 
 const EDITS = JSON.parse(
@@ -395,5 +396,79 @@ describe("route validity through the stack (TP §3)", () => {
       [site, m],
     );
     expect(rows.rows[0]).toEqual({ c: 1 });
+  });
+  it("keeps a route with a via-point valid, and needs a re-plan when its via edge goes (F-17b)", async () => {
+    const { via, endLeg, edgeRemoved } = EDITS.viaRoute;
+    const { startNode, endNode, poiNode } = EDITS.route;
+    // Plan on a fresh copy of the base version, whatever earlier tests left current.
+    const fresh = await publish(() => structuredClone(base));
+    const first = await leg(fresh, startNode, poiNode); // waits for the tables
+    const mapId = (await call<{ currentMapId: string }>(t, "GET", `/v1/sites/${site}/maps`)).body
+      .currentMapId;
+    const created = await call<{ id: string }>(t, "POST", `/v1/sites/${site}/routes`, {
+      name: "Pump round via 15",
+    });
+    const id = created.body.id;
+    const draft = await call<{ revision: number; fencing: number }>(
+      t,
+      "POST",
+      `/v1/sites/${site}/routes/${id}/draft`,
+    );
+    const joined = await call<StoredLeg>(
+      t,
+      "GET",
+      `/v1/sites/${site}/map-versions/${fresh}/route-leg?from=${poiNode}&to=${endNode}&via=${via}`,
+    );
+    expect(joined.status).toBe(200);
+    expect(joined.body.nodes).toEqual(endLeg);
+    const { nodes, anchors, hops, lengthM, timeS } = joined.body;
+    const items = [first, { from: poiNode, to: endNode, nodes, anchors, hops, lengthM, timeS }];
+    const saved = await call(t, "PUT", `/v1/sites/${site}/routes/${id}/draft`, {
+      revision: draft.body.revision,
+      fencing: draft.body.fencing,
+      document: {
+        robotModel: "GO2-W",
+        startNode,
+        endNode,
+        stops: [{ poiId }],
+        endLocked: true,
+        endVia: [via],
+        viaMapId: mapId,
+        plan: null,
+        legs: { versionNumber: fresh, items },
+      },
+    });
+    expect(saved.status).toBe(200);
+    const published = await call(t, "POST", `/v1/sites/${site}/routes/${id}/draft/publish`, {
+      fencing: draft.body.fencing,
+    });
+    expect(published.status).toBe(201);
+    const on = async (n: number): Promise<RouteValidity> => {
+      for (const started = Date.now(); ;) {
+        const res = await call<RouteValidity>(
+          t,
+          "GET",
+          `/v1/sites/${site}/routes/${id}/versions/1/validity?mapVersion=${n}`,
+        );
+        if (res.body.state !== "evaluating") return res.body;
+        if (Date.now() - started > 60_000) throw new Error(`version ${n} still evaluating`);
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    };
+    expect((await on(fresh)).state).toBe("valid");
+    const away = await publish((doc) => ({
+      ...structuredClone(base),
+      edges: doc.edges.map((e) =>
+        sameEdge(e, EDITS.edits.awayFromRoute.edge) ? { ...e, speed: 0.3 } : e,
+      ),
+    }));
+    expect((await on(away)).state).toBe("valid");
+    const broken = await publish(() => ({
+      ...structuredClone(base),
+      edges: base.edges.filter((e) => !sameEdge(e, edgeRemoved.remove)),
+    }));
+    const v = await on(broken);
+    expect(v.state).toBe("needs_replan");
+    expect(codes(v)).toContain("hop_missing");
   });
 });

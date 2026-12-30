@@ -78,6 +78,24 @@ async function leg(from: number, to: number): Promise<StoredLeg> {
   }
 }
 
+/** F-17b: a joined leg through via-points, as the planner looks it up. */
+async function legVia(from: number, via: number[], to: number): Promise<StoredLeg> {
+  await leg(from, to); // waits for the tables
+  const res = await call<StoredLeg>(
+    t,
+    "GET",
+    `/v1/sites/${site}/map-versions/${number}/route-leg?from=${from}&to=${to}&${via
+      .map((v) => `via=${v}`)
+      .join("&")}`,
+  );
+  expect(res.status).toBe(200);
+  const { nodes, anchors, hops, lengthM, timeS } = res.body;
+  return { from, to, nodes, anchors, hops, lengthM, timeS };
+}
+
+const currentMapId = async (): Promise<string> =>
+  (await call<{ currentMapId: string }>(t, "GET", `/v1/sites/${site}/maps`)).body.currentMapId;
+
 async function newRoute(who: Tenant = t, name = `Route ${crypto.randomUUID().slice(0, 6)}`) {
   const res = await call<{ id: string }>(who, "POST", routesUrl(), { name });
   expect(res.status).toBe(201);
@@ -313,7 +331,7 @@ describe("routes through the stack (TP §4–§6)", () => {
       `${routesUrl()}/${id}/draft`,
     );
     expect(reopened.body.document.legs.items).toEqual([]);
-    expect(reopened.body.document.stops).toEqual([{ poiId }]);
+    expect(reopened.body.document.stops).toEqual([{ poiId, locked: false, via: [] }]);
     await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
       revision: again.revision,
       fencing: again.fencing,
@@ -349,6 +367,115 @@ describe("routes through the stack (TP §4–§6)", () => {
     ]);
   });
 
+  it("publishes via-points on a stop's leg and the end leg, reads them back and reopens with them (F-17b)", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    const mapId = await currentMapId();
+    const items = [await legVia(0, [16], POI_NODE), await legVia(POI_NODE, [15], 0)];
+    expect(items[0]?.nodes).toContain(16);
+    expect(items[1]?.nodes).toContain(15);
+    const doc = {
+      robotModel: "GO2-W",
+      startNode: 0,
+      endNode: 0,
+      stops: [{ poiId, locked: true, via: [16] }],
+      endLocked: true,
+      endVia: [15],
+      viaMapId: mapId,
+      plan: null,
+      legs: { versionNumber: number, items },
+    };
+    const saved = await call(t, "PUT", `${routesUrl()}/${id}/draft`, {
+      revision: d.revision,
+      fencing: d.fencing,
+      document: doc,
+    });
+    expect(saved.status).toBe(200);
+    const r1 = await call(t, "POST", `${routesUrl()}/${id}/draft/publish`, { fencing: d.fencing });
+    expect(r1.status).toBe(201);
+    const version = await call<{
+      stops: unknown[];
+      endLocked: boolean;
+      endVia: number[];
+      mapId: string;
+      legs: StoredLeg[];
+      validity: { state: string; reasons: unknown[] };
+    }>(t, "GET", `${routesUrl()}/${id}/versions/1`);
+    expect(version.body).toMatchObject({
+      stops: [{ poiId, nodeId: POI_NODE, locked: true, via: [16] }],
+      endLocked: true,
+      endVia: [15],
+      mapId,
+    });
+    expect(version.body.legs.map((l) => l.nodes)).toEqual(items.map((l) => l.nodes));
+    expect(version.body.validity).toMatchObject({ state: "valid", reasons: [] });
+    const audit = await s.superuser.query<{ details: Record<string, unknown> }>(
+      "SELECT details FROM app.audit_events WHERE action = 'routes.version.published' AND target_id = $1",
+      [id],
+    );
+    expect(audit.rows[0]?.details).toMatchObject({ locked_legs: 2, via_points: 2 });
+    await open(t, id);
+    const reopened = await call<{ document: Record<string, unknown> }>(
+      t,
+      "GET",
+      `${routesUrl()}/${id}/draft`,
+    );
+    expect(reopened.body.document).toMatchObject({
+      stops: [{ poiId, locked: true, via: [16] }],
+      endLocked: true,
+      endVia: [15],
+      viaMapId: mapId,
+    });
+  });
+
+  it("blocks a via-point on an unlocked leg, one not in the version, locks from another map, and legs that ignore a via (F-17b)", async () => {
+    const id = await newRoute();
+    const d = await open(t, id);
+    const mapId = await currentMapId();
+    const good = await goodDocument();
+    let revision = d.revision;
+    const findingsOf = async (document: unknown): Promise<string[]> => {
+      const saved = await call<{ revision: number }>(t, "PUT", `${routesUrl()}/${id}/draft`, {
+        revision,
+        fencing: d.fencing,
+        document,
+      });
+      expect(saved.status).toBe(200);
+      revision = saved.body.revision;
+      const res = await call<{ findings: { rule: string }[] }>(
+        t,
+        "GET",
+        `${routesUrl()}/${id}/draft/findings`,
+      );
+      return res.body.findings.map((f) => f.rule);
+    };
+    expect(await findingsOf({ ...good, stops: [{ poiId, via: [16] }], viaMapId: mapId })).toContain(
+      "route_via_invalid",
+    );
+    expect(
+      await findingsOf({
+        ...good,
+        stops: [{ poiId, locked: true, via: [99999] }],
+        viaMapId: mapId,
+      }),
+    ).toContain("route_via_missing");
+    expect(
+      await findingsOf({
+        ...good,
+        stops: [{ poiId, locked: true }],
+        viaMapId: crypto.randomUUID(),
+      }),
+    ).toContain("route_via_other_map");
+    // The document's legs are the plain ones while the end leg goes through 15.
+    expect(await findingsOf({ ...good, endLocked: true, endVia: [15], viaMapId: mapId })).toContain(
+      "route_legs_changed",
+    );
+    const mismatch = await call<{ type: string }>(t, "POST", `${routesUrl()}/${id}/draft/publish`, {
+      fencing: d.fencing,
+    });
+    expect(mismatch.body.type).toBe("urn:humanagi:problem:legs-mismatch");
+  });
+
   it("discards a published route's draft back to its latest version", async () => {
     const id = await publishedRoute();
     const d = await open(t, id);
@@ -362,7 +489,7 @@ describe("routes through the stack (TP §4–§6)", () => {
       draft?: { document: { stops: unknown[]; legs: { items: unknown[] } } };
     }>(t, "DELETE", `${routesUrl()}/${id}/draft`, { fencing: d.fencing });
     expect(reset.body.deleted).toBe(false);
-    expect(reset.body.draft?.document.stops).toEqual([{ poiId }]);
+    expect(reset.body.draft?.document.stops).toEqual([{ poiId, locked: false, via: [] }]);
     expect(reset.body.draft?.document.legs.items).toEqual([]);
     expect((await call(t, "GET", `${routesUrl()}/${id}`)).status).toBe(200);
     expect(await audits("routes.draft.discarded", id)).toBe(1);

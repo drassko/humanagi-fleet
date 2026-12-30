@@ -59,5 +59,14 @@
       "node": 7,
       "expect": ["needs_replan", "dock_not_dock"]
     }
+  },
+  "viaRoute": {
+    "why": "F-17b plan item 15: a second route whose end leg is locked through via-point 15 (5 \u2192 15 \u2192 7 instead of 5 \u2192 6 \u2192 7); removing edge 15\u20137 breaks it.",
+    "via": 15,
+    "endLeg": [5, 15, 7],
+    "edgeRemoved": {
+      "remove": [15, 7],
+      "expect": ["needs_replan", "hop_missing"]
+    }
   }
 }

@@ -12,6 +12,9 @@
     "startNode",
     "endNode",
     "stops",
+    "endLocked",
+    "endVia",
+    "mapId",
     "legs",
     "lengthM",
     "timeS",
@@ -68,9 +71,35 @@
           "nodeId": {
             "type": "integer",
             "minimum": 0
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "via": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         }
       }
+    },
+    "endLocked": {
+      "type": "boolean"
+    },
+    "endVia": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "mapId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
     "legs": {
       "type": "array",

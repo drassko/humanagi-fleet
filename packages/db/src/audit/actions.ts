@@ -813,6 +813,9 @@ export const AUDIT_ACTIONS = {
         map_version_id: Uuid,
         engine_version: Type.Integer({ minimum: 1 }),
         stop_count: Type.Integer({ minimum: 0 }),
+        // F-17b TP §11: counts of the version's locked legs and via-points.
+        locked_legs: Type.Integer({ minimum: 0 }),
+        via_points: Type.Integer({ minimum: 0 }),
       },
       { additionalProperties: false },
     ),

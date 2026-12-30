@@ -10,9 +10,15 @@
 import { randomUUID } from "node:crypto";
 import type { Grant } from "@humanagi/shared/access";
 import {
+  draftFields,
   emptyRouteDraft,
   ENGINE_VERSION,
+  hasIntentLocks,
+  intentFromVersion,
+  intentOf,
   validateRouteDraft,
+  viaProblemMessage,
+  viaProblems,
   type RouteDraftDocument,
   type RouteFinding,
   type RouteValidity,
@@ -24,7 +30,7 @@ import { ProblemError, type ProblemReason } from "../plugins/problem.js";
 import { pgCode } from "../robots/store.js";
 import type { Query } from "./audited-tx.js";
 import * as lease from "./draft-lease.js";
-import { legOf, robotModelExists, versionTables, type TablesCache } from "./route-tables.js";
+import { legVia, robotModelExists, versionTables, type TablesCache } from "./route-tables.js";
 import { checkDrivability, isDock, type VersionFacts } from "./route-validity.js";
 
 /** A GET that may store a derived validity answer (TP §3), as F-16's table enqueue. */
@@ -48,6 +54,9 @@ interface RouteRow {
   created_at: Date;
 }
 
+/** A version's stop, with its lock and via-points (F-17b TP §2). */
+type VersionStop = { poiId: string; nodeId: number; locked?: boolean; via?: number[] };
+
 interface VersionRow {
   id: string;
   route_id: string;
@@ -59,7 +68,9 @@ interface VersionRow {
   robot_model: string;
   start_node: number;
   end_node: number;
-  stops: { poiId: string; nodeId: number }[];
+  stops: VersionStop[];
+  end_locked: boolean;
+  end_via: number[];
   legs: StoredLeg[];
   length_m: number;
   time_s: number;
@@ -72,7 +83,8 @@ interface VersionRow {
 
 const VERSION_SELECT = `
   SELECT rv.id, rv.route_id, rv.number, rv.map_version_id, mv.map_id, mv.number AS map_number,
-         rv.engine_version, rv.robot_model, rv.start_node, rv.end_node, rv.stops, rv.legs,
+         rv.engine_version, rv.robot_model, rv.start_node, rv.end_node, rv.stops, rv.end_locked,
+         rv.end_via, rv.legs,
          rv.length_m, rv.time_s, rv.plan_id, rv.note, rv.published_by,
          p.out_name AS published_by_name, rv.published_at
   FROM app.route_versions rv
@@ -88,7 +100,11 @@ export interface VersionView {
   robotModel: string;
   startNode: number;
   endNode: number;
-  stops: { poiId: string; nodeId: number }[];
+  stops: VersionStop[];
+  endLocked: boolean;
+  endVia: number[];
+  /** The Map of the version's map version (F-17b TP §2). */
+  mapId: string;
   legs: StoredLeg[];
   lengthM: number;
   timeS: number;
@@ -110,6 +126,9 @@ function versionView(r: VersionRow): VersionView {
     startNode: r.start_node,
     endNode: r.end_node,
     stops: r.stops,
+    endLocked: r.end_locked,
+    endVia: r.end_via,
+    mapId: r.map_id,
     legs: r.legs,
     lengthM: r.length_m,
     timeS: r.time_s,
@@ -637,18 +656,28 @@ const ROUTE_LEASE: lease.LeaseSpec<RouteDraftRow> = {
   }),
 };
 
-/** The latest version's stops, robot model and docks, with no plan and no legs (TP §4). */
+/**
+ * The latest version's stops, robot model and docks, with no plan and no legs
+ * (F-17a TP §4). F-17b TP §2: with its locks and via-points only when the
+ * version's Map is the site's current Map.
+ */
 async function documentFromLatest(q: Query, route: RouteRow): Promise<RouteDraftDocument> {
   if (route.latest_version === null) return emptyRouteDraft();
   const v = await versionRow(q, route.id, route.latest_version);
-  return {
-    robotModel: v.robot_model,
-    startNode: v.start_node,
-    endNode: v.end_node,
-    stops: v.stops.map((s) => ({ poiId: s.poiId })),
-    plan: null,
-    legs: { versionNumber: null, items: [] },
-  };
+  const current = await currentVersion(q, route.site_id);
+  const intent = intentFromVersion(
+    {
+      robotModel: v.robot_model,
+      startNode: v.start_node,
+      endNode: v.end_node,
+      stops: v.stops,
+      endLocked: v.end_locked,
+      endVia: v.end_via,
+      mapId: v.map_id,
+    },
+    current?.mapId ?? null,
+  );
+  return { ...draftFields(intent), plan: null, legs: { versionNumber: null, items: [] } };
 }
 
 export async function getDraft(q: Query, siteId: string, routeId: string): Promise<RouteDraftView> {
@@ -805,7 +834,7 @@ export type Evaluation =
       versionNumber: number;
       findings: RouteFinding[];
       legs: StoredLeg[] | null;
-      stops: { poiId: string; nodeId: number }[];
+      stops: VersionStop[];
       mismatch: boolean;
     };
 
@@ -814,6 +843,69 @@ const blocks = (
   message: string,
   extra: Partial<RouteFinding> = {},
 ): RouteFinding => ({ rule, severity: "blocks", message, ...extra });
+
+/**
+ * F-17b TP §7: each leg's via-points (viaProblems), via-points only on locked
+ * legs, and locks chosen on the site's current Map.
+ */
+function viaFindings(
+  intent: ReturnType<typeof intentOf>,
+  facts: VersionFacts,
+  currentMapId: string,
+  versionNumber: number,
+): RouteFinding[] {
+  const out: RouteFinding[] = [];
+  if (hasIntentLocks(intent) && intent.viaMapId !== currentMapId) {
+    out.push(
+      blocks(
+        "route_via_other_map",
+        "The map was replaced: remove the locks and via-points chosen on the old map.",
+      ),
+    );
+    return out;
+  }
+  const has = (id: number): boolean => facts.nodes.has(id);
+  const legs = [
+    ...intent.stops.map((s, i) => ({
+      locked: s.locked,
+      via: s.via,
+      from: i === 0 ? intent.startNode : (facts.pois.get(intent.stops[i - 1]?.poiId ?? "") ?? null),
+      to: facts.pois.get(s.poiId) ?? null,
+      poiId: s.poiId,
+    })),
+    {
+      locked: intent.endLocked,
+      via: intent.endVia,
+      from:
+        intent.stops.length === 0
+          ? intent.startNode
+          : (facts.pois.get(intent.stops[intent.stops.length - 1]?.poiId ?? "") ?? null),
+      to: intent.endNode,
+      poiId: undefined,
+    },
+  ];
+  for (const leg of legs) {
+    if (leg.via.length === 0) continue;
+    const where = leg.poiId === undefined ? {} : { poiId: leg.poiId };
+    if (!leg.locked) {
+      out.push(blocks("route_via_invalid", "Via-points need a locked leg.", where));
+      continue;
+    }
+    const bad = viaProblems(has, leg.from, leg.via, leg.to);
+    if (bad === null) continue;
+    const node = leg.via[bad.index] as number;
+    out.push(
+      bad.rule === "not_in_version"
+        ? blocks(
+            "route_via_missing",
+            `Via-point node ${node} is not in map version ${versionNumber}.`,
+            { ...where, node },
+          )
+        : blocks("route_via_invalid", viaProblemMessage(bad, leg.via), { ...where, node }),
+    );
+  }
+  return out;
+}
 
 /** TP §5 steps 2–5 on the site's current version, for findings and for publish. */
 export async function evaluateDraft(
@@ -830,12 +922,13 @@ export async function evaluateDraft(
   if (tables.kind === "too_large") throw new ProblemError("graph-too-large");
   if (tables.kind === "failed") throw new ProblemError("route-tables-failed");
   const facts = await versionFacts(q, current.versionId);
+  const intent = intentOf(doc);
 
   const findings: RouteFinding[] = [];
   if (doc.stops.length === 0) findings.push(blocks("route_no_stops", "Add at least one POI."));
   const seen = new Set<string>();
-  const stops: { poiId: string; nodeId: number }[] = [];
-  for (const s of doc.stops) {
+  const stops: VersionStop[] = [];
+  for (const s of intent.stops) {
     if (seen.has(s.poiId)) {
       findings.push(blocks("route_poi_repeated", "A POI is listed twice.", { poiId: s.poiId }));
       continue;
@@ -849,7 +942,7 @@ export async function evaluateDraft(
         }),
       );
     } else {
-      stops.push({ poiId: s.poiId, nodeId: node });
+      stops.push({ poiId: s.poiId, nodeId: node, locked: s.locked, via: s.via });
     }
   }
   for (const [label, node] of [
@@ -869,6 +962,7 @@ export async function evaluateDraft(
   if (doc.robotModel === null || !(await robotModelExists(q, doc.robotModel))) {
     findings.push(blocks("route_robot_model_unknown", "Choose a known robot model."));
   }
+  findings.push(...viaFindings(intent, facts, current.mapId, current.number));
   if (findings.length > 0) {
     return {
       kind: "done",
@@ -888,12 +982,17 @@ export async function evaluateDraft(
   for (let k = 0; k + 1 < ends.length; k += 1) {
     const from = ends[k] as number;
     const to = ends[k + 1] as number;
-    const leg = legOf(tables.tables, from, to);
+    const via = k < intent.stops.length ? (intent.stops[k]?.via ?? []) : intent.endVia;
+    const leg = legVia(tables.tables, from, via, to);
     if (leg.nodes.length === 0) {
+      const through =
+        via.length > 0 ? ` through via-point${via.length > 1 ? "s" : ""} ${via.join(", ")}` : "";
       findings.push(
-        blocks("route_leg_unreachable", `There is no path from node ${from} to node ${to}.`, {
-          node: to,
-        }),
+        blocks(
+          "route_leg_unreachable",
+          `There is no path from node ${from} to node ${to}${through}.`,
+          { node: to },
+        ),
       );
       continue;
     }
@@ -1036,9 +1135,9 @@ export async function publish(
   await q.query(
     `INSERT INTO app.route_versions (id, tenant_id, route_id, number, map_version_id, engine_version,
        robot_model, start_node, end_node, stops, legs, length_m, time_s, plan_id, plan_result, note,
-       published_by)
+       published_by, end_locked, end_via)
      VALUES ($1, app.current_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-       $16)`,
+       $16, $17, $18)`,
     [
       versionId,
       routeId,
@@ -1056,6 +1155,8 @@ export async function publish(
       doc.plan === null ? null : JSON.stringify(doc.plan.result),
       input.note,
       personId,
+      doc.endLocked === true,
+      JSON.stringify(doc.endVia ?? []),
     ],
   );
   await q.query("UPDATE app.routes SET latest_version = $2 WHERE id = $1", [routeId, number]);
@@ -1079,6 +1180,9 @@ export async function publish(
       map_version_id: e.versionId,
       engine_version: ENGINE_VERSION,
       stop_count: e.stops.length,
+      locked_legs: e.stops.filter((st) => st.locked === true).length + (doc.endLocked ? 1 : 0),
+      via_points:
+        e.stops.reduce((n, st) => n + (st.via?.length ?? 0), 0) + (doc.endVia?.length ?? 0),
     },
   });
   return {

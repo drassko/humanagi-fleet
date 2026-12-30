@@ -13435,6 +13435,9 @@
                                   "startNode",
                                   "endNode",
                                   "stops",
+                                  "endLocked",
+                                  "endVia",
+                                  "mapId",
                                   "legs",
                                   "lengthM",
                                   "timeS",
@@ -13491,9 +13494,35 @@
                                         "nodeId": {
                                           "type": "integer",
                                           "minimum": 0
+                                        },
+                                        "locked": {
+                                          "type": "boolean"
+                                        },
+                                        "via": {
+                                          "type": "array",
+                                          "maxItems": 8,
+                                          "items": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                          }
                                         }
                                       }
                                     }
+                                  },
+                                  "endLocked": {
+                                    "type": "boolean"
+                                  },
+                                  "endVia": {
+                                    "type": "array",
+                                    "maxItems": 8,
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "mapId": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                                   },
                                   "legs": {
                                     "type": "array",
@@ -14415,6 +14444,9 @@
                     "startNode",
                     "endNode",
                     "stops",
+                    "endLocked",
+                    "endVia",
+                    "mapId",
                     "legs",
                     "lengthM",
                     "timeS",
@@ -14471,9 +14503,35 @@
                           "nodeId": {
                             "type": "integer",
                             "minimum": 0
+                          },
+                          "locked": {
+                            "type": "boolean"
+                          },
+                          "via": {
+                            "type": "array",
+                            "maxItems": 8,
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
                           }
                         }
                       }
+                    },
+                    "endLocked": {
+                      "type": "boolean"
+                    },
+                    "endVia": {
+                      "type": "array",
+                      "maxItems": 8,
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "mapId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                     },
                     "legs": {
                       "type": "array",
@@ -15152,9 +15210,42 @@
                               "poiId": {
                                 "type": "string",
                                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "locked": {
+                                "type": "boolean"
+                              },
+                              "via": {
+                                "type": "array",
+                                "maxItems": 8,
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
                               }
                             }
                           }
+                        },
+                        "endLocked": {
+                          "type": "boolean"
+                        },
+                        "endVia": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "viaMapId": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            }
+                          ]
                         },
                         "plan": {
                           "oneOf": [
@@ -15456,9 +15547,42 @@
                               "poiId": {
                                 "type": "string",
                                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "locked": {
+                                "type": "boolean"
+                              },
+                              "via": {
+                                "type": "array",
+                                "maxItems": 8,
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
                               }
                             }
                           }
+                        },
+                        "endLocked": {
+                          "type": "boolean"
+                        },
+                        "endVia": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "viaMapId": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            }
+                          ]
                         },
                         "plan": {
                           "oneOf": [
@@ -15730,9 +15854,42 @@
                               "poiId": {
                                 "type": "string",
                                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "locked": {
+                                "type": "boolean"
+                              },
+                              "via": {
+                                "type": "array",
+                                "maxItems": 8,
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
                               }
                             }
                           }
+                        },
+                        "endLocked": {
+                          "type": "boolean"
+                        },
+                        "endVia": {
+                          "type": "array",
+                          "maxItems": 8,
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "viaMapId": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            }
+                          ]
                         },
                         "plan": {
                           "oneOf": [
@@ -15946,9 +16103,42 @@
                             "poiId": {
                               "type": "string",
                               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "locked": {
+                              "type": "boolean"
+                            },
+                            "via": {
+                              "type": "array",
+                              "maxItems": 8,
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
                             }
                           }
                         }
+                      },
+                      "endLocked": {
+                        "type": "boolean"
+                      },
+                      "endVia": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "viaMapId": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          }
+                        ]
                       },
                       "plan": {
                         "oneOf": [
@@ -16325,9 +16515,42 @@
                                   "poiId": {
                                     "type": "string",
                                     "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "locked": {
+                                    "type": "boolean"
+                                  },
+                                  "via": {
+                                    "type": "array",
+                                    "maxItems": 8,
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    }
                                   }
                                 }
                               }
+                            },
+                            "endLocked": {
+                              "type": "boolean"
+                            },
+                            "endVia": {
+                              "type": "array",
+                              "maxItems": 8,
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "viaMapId": {
+                              "oneOf": [
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                }
+                              ]
                             },
                             "plan": {
                               "oneOf": [
@@ -16668,6 +16891,9 @@
                               "route_robot_model_unknown",
                               "route_leg_unreachable",
                               "route_legs_changed",
+                              "route_via_missing",
+                              "route_via_invalid",
+                              "route_via_other_map",
                               "route_blind_hops",
                               "route_one_way",
                               "route_closures_not_checked",

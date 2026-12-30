@@ -8,6 +8,7 @@ import type { CAVEATS, ROUTE_FINDING_RULES, VALIDITY_REASONS, VALIDITY_STATES } 
 
 export * from "./schema.js";
 export * from "./via.js";
+export * from "./intent.js";
 export {
   validateRouteDraft,
   validateRouteLeg,
@@ -78,7 +79,12 @@ export interface RouteDraftDocument {
   robotModel: string | null;
   startNode: number | null;
   endNode: number | null;
-  stops: { poiId: string }[];
+  /** F-17b TP §2: `locked` and `via` are the leg into the stop. */
+  stops: { poiId: string; locked?: boolean; via?: number[] }[];
+  endLocked?: boolean;
+  endVia?: number[];
+  /** The Map the via-points were chosen on (F-17b TP §2). */
+  viaMapId?: string | null;
   plan: { planId: string; result: Record<string, unknown> } | null;
   legs: { versionNumber: number | null; items: StoredLeg[] };
 }
@@ -133,6 +139,9 @@ export function emptyRouteDraft(): RouteDraftDocument {
     startNode: null,
     endNode: null,
     stops: [],
+    endLocked: false,
+    endVia: [],
+    viaMapId: null,
     plan: null,
     legs: { versionNumber: null, items: [] },
   };
