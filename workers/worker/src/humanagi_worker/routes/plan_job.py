@@ -172,7 +172,10 @@ def solve(loaded: Loaded, version: dict[str, Any]) -> Finish:
         poi_of=poi_of,
         names=names,
         stop_intent=stop_intent,
-        end_intent=(end_locked, end_via),
+        # The end-tied chain honoured only when its last stop was planned (TP §6).
+        end_intent=(end_locked, end_via)
+        if not end_locked or (stops and stops[-1] in ordering.order)
+        else None,
     )
     stats = {
         "unit_count": ordering.units,

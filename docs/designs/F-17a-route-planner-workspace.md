@@ -439,7 +439,8 @@ map version. Stop nodes and dock status are read from `app.route_nodes` for the 
 *   `stops: [{ poiId }]` in order;
 *   `plan: { planId, result } | null`, copied from F-16 when the person accepts a plan, so it
     outlives the plan's 7-day deletion. Reordering keeps it. Adding or removing a stop sets it
-    to null, because the stops are then no longer the plan's;
+    to null, because the stops are then no longer the plan's. (2026-12-30: F-17b also sets it to null on
+    any via-point change, including a reorder that unlocks a leg with via-points; F-17b TP §2.)
 *   `legs: { versionNumber, items: [leg] }`, the legs the planner last computed and the one map
     version they were computed on.
     *   Accepting a plan copies the plan result's legs.
@@ -638,7 +639,9 @@ draft. Taking a free lease on an open draft writes no audit entry, as in F-15a.
 
 *   **A new route:** the document starts empty.
 *   **A route whose draft was closed by a publish:** the document gets the latest version's
-    stops, robot model and docks, the plan set to null, and the legs empty (§2).
+    stops, robot model and docks, the plan set to null, and the legs empty (§2). (2026-12-30: F-17b also
+    copies the locks, via-points and `viaMapId` when the version's Map is the current one, in
+    reopen and discard; F-17b TP §2.)
 
 **Following the map.** There is no base version and no stale state. On `site.maps.changed`, the
 planner looks every leg up again on the new current version and marks any leg whose nodes or
@@ -680,7 +683,9 @@ anchors changed. While the new version's tables are still being built, the leg l
 
     Each POI is resolved to its node in the version (`app.map_pois`), and each dock is checked
     against `app.route_nodes`. Any blocking finding ends the publish with `findings-block` (422).
-4.  **Recomputes every leg** with `legOf` and compares node lists and anchors with the document's
+4.  **Recomputes every leg** with `legOf` (2026-12-30: F-17b: `legVia`, through each row's via-points, after
+    three new blocking findings, `route_via_missing`, `route_via_invalid` and `route_via_other_map`;
+    F-17b TP §7) and compares node lists and anchors with the document's
     legs. If any differ, it refuses with `legs-mismatch` (409); the planner then looks the legs up
     again and shows the difference. Speeds and times are never compared, because the version
     stores the server's legs either way. A leg with no path is a blocking finding
@@ -769,7 +774,8 @@ draft) and `legs-mismatch`.
 `graph-too-large` and `route-tables-failed`.
 
 Auto-plan and reordering use F-16's endpoints unchanged, both under `routes.plan`:
-`POST …/route-plans` and `GET …/map-versions/{n}/route-leg`.
+`POST …/route-plans` and `GET …/map-versions/{n}/route-leg`. (2026-12-30: F-17b sends them locks and
+via-points; F-17b TP §4, §6.)
 
 `routes.edit` is a new site-level capability for tenant admins and site managers. Operators keep
 `routes.plan`.
@@ -797,7 +803,9 @@ Auto-plan and reordering use F-16's endpoints unchanged, both under `routes.plan
     read-only view does.
 *   **The canvas.** The planner shows `EditorCanvas` with:
     *   `readOnly`, `tool="select"`;
-    *   `locked` = every `LayerId` except `"pois"`, because a locked layer cannot be picked;
+    *   `locked` = every `LayerId` except `"pois"`, because a locked layer cannot be picked (2026-12-30: F-17b
+        unlocks `"graph"` while "Add via-point" is armed, and a node click then adds a via-point;
+        F-17b TP §10);
     *   `hidden` = an empty set;
     *   `selection` = the selected stop's POI, or `null`;
     *   `held={null}`, and `measure` = the empty value the map editor starts with;
@@ -814,6 +822,8 @@ Auto-plan and reordering use F-16's endpoints unchanged, both under `routes.plan
     *   KPIs: distance, travel time, stops, and "Not estimated" for energy and capture time;
     *   the findings list;
     *   Auto-plan for everyone; Validate and Publish r{n} for `routes.edit` holders only.
+        (2026-12-30: F-17b: the button reads "Re-plan unlocked" when anything is locked, beside "Unlock
+        all"; the stop list gains drag, lock and via-point controls; F-17b G3, TP §10.)
 
     The planner reloads its route on `site.route.changed` for that `routeId`.
 *   **Operators** (Try a plan) get the same planner, with no draft and no route calls, and the
@@ -1253,7 +1263,7 @@ repository root.
     | `routes.draft.opened` | `route` | `site_id`, `reopened` |
     | `routes.draft.taken_over` | `route` | `site_id`, `previous_holder_id`, `fencing` |
     | `routes.draft.discarded` | `route` | `site_id` |
-    | `routes.version.published` | `route` | `site_id`, `number`, `map_version_id`, `engine_version`, `stop_count` |
+    | `routes.version.published` | `route` | `site_id`, `number`, `map_version_id`, `engine_version`, `stop_count` (2026-12-30: F-17b adds `locked_legs`, `via_points`) |
     | `routes.validity.flagged` | `route` | `site_id`, `route_version_id`, `map_version_id`, `engine_version`, `reason_codes` |
 
     `packages/db/src/audit/actions.json` is regenerated with
@@ -1578,7 +1588,8 @@ P1 `a9336e4` (shared lease), P2 `574e54d` (routes, validity, API and tests), P3 
 *   **New files the plan did not name:** `services/api/src/db/route-validity.ts` (the pure
     drivability check), `services/api/src/db/draft-lease.test.ts`,
     `apps/console/src/pages/routes/fixtures/synthetic/routes.ts`, and a bundle-budget override
-    for `PlannerPage.tsx` (480 KiB gzip, as the map editor's: the same canvas, lazy).
+    for `PlannerPage.tsx` (480 KiB gzip, as the map editor's: the same canvas, lazy). (2026-12-30: F-17b
+    raised it to 485 KiB gzip and 1,830 KiB raw; F-17b build notes.)
 
 **Measurements.** The reorder timing mark (item 22, `route-reorder.spec.ts`, dev machine, dev
 stack): median 41 ms over 20 reorders (min 32, max 69). F-17a sets no threshold; this is the

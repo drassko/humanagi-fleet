@@ -194,7 +194,8 @@ Three easy answers do not work:
 *   **G4. F-16's contract grows, and old requests keep their meaning.** The plan request and result
     gain chains and via-points as optional fields. For a request without them the order, drops and
     legs are identical to today's, checked by F-16's existing golden tests running unchanged (they
-    compare orders, costs, solvers and drops); the result gains only `engine.chains`. The engine version does not
+    compare orders, costs, solvers and drops); the result gains `engine.chains` and, on every `poi`
+    and `end` stop, the echoed `locked: false, via: []`. The engine version does not
     change, so no travel table is rebuilt and no validity answer is recomputed.
 *   **G5. Drag to reorder.** Stops are dragged in the stop list. Move up and move down stay, so every
     reorder is possible from the keyboard.
@@ -318,7 +319,7 @@ screen, the reason is given.
     *   The plan places Fan F-14 and re-orders the free stops.
     *   Stops 2, 3 and 4 stay together, in order, with the via-point on the leg into stop 4.
     *   If the plan had to drop the chain (for example its via node became unreachable), the chain is
-        marked "Not planned: {cause}" and stays in the draft after the planned stops, with its locks
+        marked "Not planned: {the plan's message}" and stays in the draft after the planned stops, with its locks
         and via-points. While its legs cannot be driven, publish is blocked until the site manager
         fixes the via-point, unlocks the chain or removes it.
 
@@ -477,7 +478,8 @@ the turn becomes an anchor.
     including a U-turn and an unreachable via, and requires identical nodes, anchors, hops, length
     and time. It extends F-16's existing leg parity golden file.
 
-**Via-point rules** (F17b-D5). One pure function holds them, `viaProblems(nodes, from, via, to)` in
+**Via-point rules** (F17b-D5). One pure function holds them, `viaProblems(has, from, via, to)` (`has` says whether a node is in
+the version) in
 `packages/shared/src/routes/`, which returns the first broken rule. The plan request check, findings
 and publish, the leg endpoint and the console all call it. The worker needs no copy, because `api`
 checks every request before enqueueing it. The rules:
@@ -577,17 +579,17 @@ and first-solution behaviour as it is; with no locks the input is identical.
 *   `end.locked: boolean`, `end.via: nodeId[]` (≤ 8); `end.nodeId` stays required whenever `end` is
     given, as today.
 
-New checks, all 422, in this order:
+New checks, all 422, in this order inside `requestPlan` (`services/api/src/db/route-plans.ts`):
 
-1.  In `checkStops` (`services/api/src/db/route-plans.ts`, no database):
+1.  The existing `route_nodes` check, which now includes the via ids: `unknown-node` for a start,
+    end or via not in the version.
+2.  `checkStops` (no database):
     *   `via-without-lock`: a row or `end` with via-points and `locked` not true;
     *   `pairs-with-locks`: §5 step 4.
-2.  In `requestPlan`, which today reads only the POI ids: it now selects each POI's `node_id` and
-    adds the via ids to its `route_nodes` check, then:
+3.  After reading each POI's `node_id` (today `requestPlan` reads only the POI ids):
     *   `invalid-via` when the first row has via-points but `start` is omitted (the worker's default
         home is not known in `api`, so the "equals the leg's start" rule cannot be checked);
-    *   `unknown-node` for a via not in the version, and `invalid-via` for any other
-        `viaProblems` rule (§3).
+    *   `invalid-via` for any other `viaProblems` rule (§3).
 
 `humanagi.route-plan-result.v1` gains:
 
@@ -596,8 +598,11 @@ New checks, all 422, in this order:
 *   `legs[]` built with `leg_via`;
 *   `engine.chains: true` on every result from F-17b's worker (a new optional property of the
     `engine` object, which has `additionalProperties: false`);
-*   `DROP_REASONS` += `chain_dropped`, `via_unreachable` (the latter only inside a `chain_dropped`
-    detail); `FAILED_REASONS` += `engine_outdated`.
+*   `DROP_REASONS` += `chain_dropped`; `via_unreachable` is only a `cause` inside a `chain_dropped`
+    detail, listed in its own `CHAIN_CAUSES`; the result schema describes that detail's shape
+    (`{ cause, node, via }`); `FAILED_REASONS` += `engine_outdated`.
+*   When an end-tied chain is left out, the end stop echoes no `locked` or `via` and the end leg is
+    plain: the draft keeps its own end lock, with the chain after the planned stops (§9).
 
 **Version skew guard.** On one host, `humanagi upgrade` restarts every container, so `api` and
 `worker` change together. The worker does not validate requests against the schema; it reads the
@@ -689,7 +694,7 @@ After the edit, one rule runs over the result:
 *   `acceptPlan` merges the result into the intent. The planned stops take the solver's order, with
     their locks and via-points from the result's echo. Each chain the plan dropped (`chain_dropped`)
     stays in the intent whole, with its locks and via-points, after the planned stops in its old
-    order. The "Not planned: {cause}" mark is not stored: it is worked out from `doc.plan`, as the
+    order. The "Not planned: {the plan's drop message, which names the cause}" mark is not stored: it is worked out from `doc.plan`, as the
     members listed in its result's `dropped` with `chain_dropped`, so it lasts as long as
     `doc.plan`. When the chain's legs cannot be driven (the usual case: an unreachable via-point or
     member), `route_via_missing` or `route_leg_unreachable` block publish until the person fixes the
@@ -721,8 +726,8 @@ state × edit table (Detailed Implementation Plan, item 18).
         (CLAUDE.md §20.2 `data` style) (F17b-D7).
 *   **The End row** shows the leg into the end dock with the same lock toggle and via-points.
 *   **Drag to reorder** with pointer and touch, built on Pointer Events in `StopList` with no new
-    dependency; the move-up and move-down buttons stay for the keyboard. A dragged chain shows as one
-    block.
+    dependency; the move-up and move-down buttons stay for the keyboard. Dragging a chain's head
+    moves the whole chain; the row it will land on is ringed while dragging.
 *   **Notices** from `applyEdit` appear in a polite live region above the stop list, and stay until
     the next edit.
 *   **Not planned** chains (§9) show their cause on each row and a "Remove chain" action.
@@ -769,7 +774,8 @@ state × edit table (Detailed Implementation Plan, item 18).
     version) and, when both are on the same Map, `GET …/map-versions/{k}/graph` for the version's
     node positions. Both reads need only `fleet.view`. Reading the validity may store it, as any
     first read does (F-17a §3).
-*   **Same Map:** the version is drawn dashed in `text-secondary`, the draft solid in `accent`, with
+*   **Same Map:** the version is drawn dashed in the map's neutral colour (`MapColours.neutral`, the
+    secondary text colour), the draft solid in `accent`, with
     a legend naming both.
 *   **The list:** stops added, removed and moved. Among the stops both contain, the longest common
     subsequence in order is unmoved and every other shared stop is "moved", so adding one stop at
@@ -1224,8 +1230,9 @@ Technical Plan section the item cites. Paths are from the repository root.
     end_locked boolean NOT NULL DEFAULT false, ADD COLUMN end_via jsonb NOT NULL DEFAULT '[]' CHECK
     (jsonb_typeof(end_via) = 'array');`, `RESET ROLE;` and an empty `-- migrate:down`. No grant
     change. `services/api/test/db/catalog.int.test.ts` (modify): a new test, modelled on the
-    `robot_presence` column test, checks the two columns, their defaults and NOT NULL, and that the
-    CHECK refuses a non-array.
+    `robot_presence` column test, checks the two columns, their defaults and NOT NULL, and the
+    CHECK constraint's definition (an insert would need a whole route version; the definition is
+    what PostgreSQL enforces).
 14. **Publish, findings and reads.** `services/api/src/db/routes.ts` (modify):
     *   the stop checks add `route_via_missing`, `route_via_invalid` (both from `viaProblems`) and
         `route_via_other_map` (TP §7);
@@ -1247,11 +1254,14 @@ Technical Plan section the item cites. Paths are from the repository root.
         intent; the version reads them back with `mapId`;
     *   the version's validity on its own map version is `valid` (no `leg_changed`);
     *   reopen after publish brings back locks and via-points;
-    *   `route_via_missing` after a map edit that removes the via node; `route_via_invalid` for a
-        via on an unlocked row;
+    *   `route_via_missing` for a via node not in the version, and (in
+        `route-validity.maps.test.ts`) after a map edit that removes the via node;
+        `route_via_invalid` for a via on an unlocked row; a lock-only draft with no via map
+        publishes;
     *   `legs-mismatch` when the document's leg ignores its via;
-    *   after a re-map: reopen copies no via-points or locks, and a document still carrying the old
-        `viaMapId` and a lock gets `route_via_other_map`;
+    *   a document carrying another Map's `viaMapId` and a lock gets `route_via_other_map`; that
+        reopening after a re-map copies no via-points or locks is tested on `intentFromVersion`
+        (`intent.test.ts`), which `documentFromLatest` calls;
     *   the publish audit carries `locked_legs` and `via_points`.
 
     `services/api/test/maps/route-validity.maps.test.ts` (modify): a version with a via-point reads
@@ -1307,8 +1317,8 @@ Technical Plan section the item cites. Paths are from the repository root.
         reset when `loadSeq` changes (TP §10);
     *   `apps/console/src/pages/routes/leg-cache.ts` (new): the cache keyed by (map version, from,
         via, to), generation numbers, sequential lookups, lookups only when a drag ends, the 429
-        retry (TP §10); `leg-cache.test.ts` (new) covers the key, the generation rule and the
-        retry;
+        retry (TP §10); `leg-cache.test.ts` (new) covers the key and the generation rule, and the
+        retry, which lives in the planner's lookup, is covered by `PlannerPage.test.tsx`;
     *   autosave as TP §10 says;
     *   the planning button and "Unlock all" (TP §10); the request built with locks and via-points;
     *   "Add via-point" removes `"graph"` from the canvas's unpickable layers; dock markers stay
@@ -1330,9 +1340,10 @@ Technical Plan section the item cites. Paths are from the repository root.
     `engine.chains`.
 20. **Stop list.** `apps/console/src/pages/routes/StopList.tsx` (modify): drag to reorder on
     Pointer Events (pointer and touch, a chain dragged as a block from its head), the lock toggle
-    (`aria-pressed`), via chips with remove buttons, "Add via-point", the read-only stop heading,
-    the End row, the "Not planned" cause. New props: `intent`, `onEdit(edit)`, `notPlanned`,
-    `headings`. Move up and down stay. `apps/console/src/pages/routes/NodePicker.tsx` (new): a
+    (its state in its accessible name: the design system's Button has no `aria-pressed`), via chips
+    with remove buttons, "Add via-point", the read-only stop heading, the End row, the "Not planned"
+    cause with "Remove chain". Each row carries its own `locked`, `via`, `heading`, `notPlanned` and
+    `chainHead`; new props `end`, `onEdit(edit)`, `onAddVia(target)`, `onDrop(from, to)`. Move up and down stay. `apps/console/src/pages/routes/NodePicker.tsx` (new): a
     searchable list of the version's nodes by id and name, modelled on `PoiPicker.tsx`, props
     `nodes`, `exclude`, `onPick`.
 21. **Map layers.** `apps/console/src/pages/routes/route-layers.ts` (modify): `routeLayers(...)`
@@ -1354,7 +1365,9 @@ Technical Plan section the item cites. Paths are from the repository root.
     from the list and from the map; lock and unlock; a lock-rule notice and its undo; the button
     reads "Auto-plan" with no locks, "Re-plan unlocked" with any, and is disabled when every stop is
     locked; Re-plan unlocked sends the intent and applies the echo; a chain that is not planned
-    stays in the draft and, with an unreachable via, blocks publish; a 429 retries; undo after a
+    stays in the draft, marked, and "Remove chain" removes it (publish is blocked on the server by
+    `route_via_missing` and `route_leg_unreachable`, tested in item 15); Escape disarms "Add
+    via-point"; a 429 retries; undo after a
     plan needs no lookup; a late lookup does not overwrite an undo; compare on the same Map and
     after a re-map; an operator's tools and the leave warning (CUJ 5); axe in both themes.
     `apps/console/src/pages/routes/StopList.test.tsx` (new): drag with pointer, keyboard moves, the
@@ -1448,6 +1461,16 @@ benchmarks), P2 `22079d5` (drafts, versions, publish), P3 `b78b598` (console), P
     map version, so undo after the first edit needs no lookup.
 *   **The planner chunk's budget** rose from 1,800 to 1,830 KiB raw (485 KiB gzip) for deck.gl's
     `IconLayer`, compare and the intent edits.
+
+**Drift report (2026-12-30) resolved.** The rest of that report's F-17b findings were fixed the same
+day: the end-to-end journey now runs keyboard only, locks a leg directly, adds a stop before
+"Re-plan unlocked", checks the chain's order and the lock rule's notice with undo, and runs axe in
+both themes on the planner and on compare; a dropped end-tied chain no longer echoes an end lock
+(the end leg is plain); the result schema describes the `chain_dropped` detail; the chain optimum
+test runs on sites A and C; `route_via_missing` is tested after a map edit that removes the via
+node. The remaining items were wording, corrected in the text above (G4's echo, TP §3's
+`viaProblems` signature, TP §6's check order and `CHAIN_CAUSES`, TP §10's compare colour and drag
+display, the "Not planned" text, and plan items 13, 15, 19, 20 and 23).
 
 **Drift check (2026-12-30), fixed after the build.** A fresh drift check found that a draft which
 locked a leg without a via-point could never publish: only `addVia` set `viaMapId`, and the findings

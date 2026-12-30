@@ -276,9 +276,24 @@ export const routePlanResultSchema = {
           poiId: { type: ["string", "null"] },
           nodeId,
           reason: { enum: [...DROP_REASONS] },
-          // `chain_dropped`: { cause, node, via } (F-17b TP §5 step 2).
           detail: { type: "object" },
           message: { type: "string" },
+        },
+        // F-17b TP §5 step 2: a chain left out names its cause, the node and whether it is a via.
+        if: { properties: { reason: { const: "chain_dropped" } } },
+        then: {
+          properties: {
+            detail: {
+              type: "object",
+              additionalProperties: false,
+              required: ["cause", "node", "via"],
+              properties: {
+                cause: { enum: [...CHAIN_CAUSES] },
+                node: nodeId,
+                via: { type: "boolean" },
+              },
+            },
+          },
         },
       },
     },

@@ -133,6 +133,16 @@ describe("the route contract", () => {
     };
     expect(validateRoutePlanResult(result)).toBe(true);
     expect(validateRoutePlanResult({ ...result, outcome: "maybe" })).toBe(false);
+    // F-17b: a chain_dropped entry's detail has its shape.
+    const dropped = (detail: unknown) => ({
+      ...result,
+      dropped: [{ poiId: null, nodeId: 4, reason: "chain_dropped", detail, message: "m" }],
+    });
+    expect(validateRoutePlanResult(dropped({ cause: "via_unreachable", node: 7, via: true }))).toBe(
+      true,
+    );
+    expect(validateRoutePlanResult(dropped({ cause: "nope", node: 7, via: true }))).toBe(false);
+    expect(validateRoutePlanResult(dropped({ start: 0 }))).toBe(false);
     const leg = {
       nodes: [],
       anchors: [],

@@ -471,4 +471,49 @@ describe("route validity through the stack (TP §3)", () => {
     expect(v.state).toBe("needs_replan");
     expect(codes(v)).toContain("hop_missing");
   });
+
+  it("blocks a draft whose via node a map edit removed: route_via_missing (F-17b)", async () => {
+    const { via } = EDITS.viaRoute;
+    const mapId = (await call<{ currentMapId: string }>(t, "GET", `/v1/sites/${site}/maps`)).body
+      .currentMapId;
+    const created = await call<{ id: string }>(t, "POST", `/v1/sites/${site}/routes`, {
+      name: "Pump round, via removed",
+    });
+    const id = created.body.id;
+    const draft = await call<{ revision: number; fencing: number }>(
+      t,
+      "POST",
+      `/v1/sites/${site}/routes/${id}/draft`,
+    );
+    const { startNode, endNode } = EDITS.route;
+    const saved = await call(t, "PUT", `/v1/sites/${site}/routes/${id}/draft`, {
+      revision: draft.body.revision,
+      fencing: draft.body.fencing,
+      document: {
+        robotModel: "GO2-W",
+        startNode,
+        endNode,
+        stops: [{ poiId, locked: false, via: [] }],
+        endLocked: true,
+        endVia: [via],
+        viaMapId: mapId,
+        plan: null,
+        legs: { versionNumber: null, items: [] },
+      },
+    });
+    expect(saved.status).toBe(200);
+    // A map edit takes node 15 and its edges away.
+    const without = await publish(() => ({
+      ...structuredClone(base),
+      nodes: base.nodes.filter((n) => n.id !== via),
+      edges: base.edges.filter((e) => e.a !== via && e.b !== via),
+    }));
+    await leg(without, startNode, endNode); // waits for the tables
+    const findings = await call<{ findings: { rule: string }[] }>(
+      t,
+      "GET",
+      `/v1/sites/${site}/routes/${id}/draft/findings`,
+    );
+    expect(findings.body.findings.map((f) => f.rule)).toContain("route_via_missing");
+  });
 });

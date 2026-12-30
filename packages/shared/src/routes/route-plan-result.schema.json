@@ -356,6 +356,44 @@
           "message": {
             "type": "string"
           }
+        },
+        "if": {
+          "properties": {
+            "reason": {
+              "const": "chain_dropped"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "detail": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cause",
+                "node",
+                "via"
+              ],
+              "properties": {
+                "cause": {
+                  "enum": [
+                    "unreachable_from_start",
+                    "no_way_to_end",
+                    "unreachable_in_order",
+                    "node_not_in_version",
+                    "via_unreachable"
+                  ]
+                },
+                "node": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "via": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
         }
       }
     },

@@ -6,15 +6,15 @@
  * published on the fixture's seed nodes, a route is created, auto-planned by the worker (which
  * drops none of them, as the fixture records), reordered by keyboard, validated and published as
  * r1, which is valid on its own map version; a later map edit that moves an anchor makes it need
- * a re-plan, with its reason. F-17b: a via-point on a stop's leg, Re-plan unlocked keeping it,
- * compare with r1, undo and redo by keyboard, and r2 published valid. Axe in both themes on the
- * planner. The operator journey (CUJ 4) is
+ * a re-plan, with its reason. F-17b, by keyboard: a lock and a via-point, a stop added, Re-plan
+ * unlocked keeping the chain in order, the lock rule's notice and undo, compare with r1, and r2
+ * published valid. Axe in both themes on the planner and on compare. The operator journey (CUJ 4) is
  * covered by PlannerPage.test.tsx and the API role tests: the stack has no stored operator
  * session.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { readPeople, REPO_ROOT, sql, statePath } from "../auth/stack";
 import { expect, expectAccessible, test } from "../support/me";
 import { publishEdit, registerRobots, seedPois } from "./support";
@@ -51,6 +51,20 @@ async function useTheme(page: Page, label: "Dark" | "Light") {
   await page.getByRole("menuitemradio", { name: label }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("data-theme", label.toLowerCase());
+}
+
+/** Focus and Enter: the keyboard's way to press a button or follow a link. */
+async function press(target: Locator) {
+  await target.focus();
+  await target.page().keyboard.press("Enter");
+}
+
+/** The planner's stops in order, by node: read from the move-up buttons' names. */
+async function stopOrder(page: Page): Promise<number[]> {
+  const names = await page
+    .getByRole("button", { name: /^Move POI at node \d+ up$/ })
+    .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
+  return names.map((n) => Number(/node (\d+)/.exec(n)?.[1] ?? -1));
 }
 
 async function choose(page: Page, field: string, option: RegExp | string) {
@@ -125,32 +139,52 @@ test("a site manager plans, reorders, validates and publishes a route; a map edi
   });
   await expect(page.getByText("Valid", { exact: true })).toBeVisible();
 
-  // F-17b (CUJ 1–4, 6): a via-point on the second stop's leg locks it; Re-plan unlocked keeps
-  // the chain and the via-point; compare with r1; undo and redo by keyboard; publish r2.
+  // F-17b (G11; CUJ 1–4, 6), keyboard only: a third POI; lock the second stop's leg, add a
+  // via-point to it, add the third stop, Re-plan unlocked keeps the chain in order with its
+  // via-point; removing the chain's head unlocks the leg with a notice and undo brings it back;
+  // compare with r1 under axe in both themes; publish r2.
+  await seedPois(page, siteId, [12]);
   await page.goto(`/routes/${siteId}`);
-  await page.getByRole("link", { name: "Pump round" }).click();
+  await press(page.getByRole("link", { name: "Pump round" }));
   await expect(page.getByText("0 legs locked · 0 via-points")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Add via-point" }).nth(1).click();
-  await page.getByLabel("Search nodes").fill("15");
-  await page.getByRole("button", { name: "node 15", exact: true }).click();
+  const [first, second] = (await stopOrder(page)) as [number, number];
+  await press(page.getByRole("button", { name: `Lock the leg to POI at node ${second}` }));
+  await expect(page.getByText("1 leg locked · 0 via-points")).toBeVisible();
+  await press(page.getByRole("button", { name: "Add via-point" }).nth(1));
+  await page.getByLabel("Search nodes").focus();
+  await page.keyboard.type("15");
+  await press(page.getByRole("button", { name: "node 15", exact: true }));
   await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Stop at POI at node 12" }).focus();
+  await page.keyboard.press("Space");
+  await press(page.getByRole("button", { name: "Re-plan unlocked" }));
+  await expect(page.getByRole("button", { name: "Move POI at node 12 up" })).toBeVisible({
+    timeout: 60_000,
+  });
+  const order = await stopOrder(page);
+  expect(order.indexOf(second)).toBe(order.indexOf(first) + 1);
   await expect(page.getByText("via node 15")).toBeVisible();
-  await page.getByRole("button", { name: "Re-plan unlocked" }).click();
-  await expect(page.getByText("via node 15")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
-  await page.getByRole("button", { name: "Compare with r1" }).click();
+  // CUJ 3: the chain's head goes; the leg into the second stop unlocks, and undo restores it.
+  await press(page.getByRole("button", { name: `Remove POI at node ${first}` }));
+  await expect(
+    page.getByText(
+      `Leg into POI at node ${second} unlocked; its via-point at node 15 was removed.`,
+    ),
+  ).toBeVisible();
+  await page.locator("body").focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+  await press(page.getByRole("button", { name: "Compare with r1" }));
   const compare = page.getByRole("region", { name: "Compare with r1" });
-  await expect(compare.getByText(/path changed|via-points changed/).first()).toBeVisible();
-  await expectAccessible(page);
-  await compare.getByRole("button", { name: "Close compare" }).click();
-  await page.locator("body").click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press("ControlOrMeta+z");
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+Shift+z");
-  await page.keyboard.press("ControlOrMeta+Shift+z");
-  await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
-  await page.getByRole("button", { name: "Publish r2" }).click();
+  await expect(compare.getByText("Added: POI at node 12")).toBeVisible();
+  for (const theme of ["Dark", "Light"] as const) {
+    await useTheme(page, theme);
+    await expectAccessible(page);
+  }
+  await page.keyboard.press("Escape");
+  await expect(compare).toHaveCount(0);
+  await press(page.getByRole("button", { name: "Publish r2" }));
   await expect(page.getByRole("heading", { name: "Pump round · r2" })).toBeVisible({
     timeout: 30_000,
   });

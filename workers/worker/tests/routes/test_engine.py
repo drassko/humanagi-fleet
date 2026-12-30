@@ -334,10 +334,11 @@ def _contiguous(order: list[int], chain: list[int]) -> bool:
     return order[i : i + len(chain)] == chain
 
 
-def test_chains_with_the_exact_solver_are_optimal_over_unit_orders() -> None:
+@pytest.mark.parametrize("site", ["site-a", "site-c"])
+def test_chains_with_the_exact_solver_are_optimal_over_unit_orders(site: str) -> None:
     import itertools
 
-    tables, ok = _site_reachable("site-c")
+    tables, ok = _site_reachable(site)
     stops, locks = _chain_request(random.Random(3).sample(ok, 9), [3, 2, 1, 1, 2])  # noqa: S311
     result = plan(tables, stops, [], locks=locks)
     assert result.solver == "exact" and result.units == 5 and result.chains == 3
@@ -493,3 +494,25 @@ def test_a_chain_dropped_message_names_the_cause() -> None:
     assert messages[0] == (
         "Node 1 was left out with its locked chain: via-point at Node 7 can't be reached"
     )
+
+
+def test_a_dropped_end_tied_chain_echoes_no_end_lock_and_a_plain_end_leg() -> None:
+    edges = [(0, 1, 1.0), (1, 2, 1.0), (2, 0, 1.0), (0, 3, 1.0), (7, 8, 1.0)]
+    tables = build_tables(tiny_space(edges))
+    # Stop 3 is free; [1, 2] is tied to the end and its via-point 7 cannot be reached.
+    ordering = plan(
+        tables, [3, 1, 2], [], locks=[False, False, True], vias=[[], [], [7]], end_locked=True
+    )
+    assert ordering.order == [3]
+    version = {"number": 3, "id": "11111111-1111-1111-1111-111111111111"}
+    result = build_result(
+        tables,
+        ordering,
+        version=version,
+        robot_model="A2-W",
+        poi_of={1: "p1", 2: "p2", 3: "p3"},
+        end_intent=None,
+    )
+    end = next(st for st in result["stops"] if st["kind"] == "end")
+    assert "locked" not in end and "via" not in end
+    assert result["legs"][-1]["nodes"] == [3, 0]

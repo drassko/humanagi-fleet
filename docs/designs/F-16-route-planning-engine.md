@@ -430,7 +430,8 @@ pairs). A partial order with a cycle is a request error (`422 order-has-cycle`).
 
 **Solvers.**
 
-*   **Up to 12 POI stops**: an exact dynamic program (Held–Karp) over the `cost` sub-matrix, in
+*   **Up to 12 POI stops** (2026-12-30: with F-17b's locks, up to 12 free units, a locked chain
+    counting once; F17b-D3): an exact dynamic program (Held–Karp) over the `cost` sub-matrix, in
     NumPy, honouring precedence pairs. It takes the best over all subsets of stops (each
     missing stop adds a drop penalty larger than any route cost), so a stop that no order can
     include is dropped with the reason `unreachable_in_order`. Deterministic; ties go to the
@@ -483,13 +484,14 @@ route schemas import it. Every object rejects extra properties.
 | Object | Fields (type) |
 | --- | --- |
 | Request | `mapVersion` (integer, the site's version number); `robotModel` (string, model code); `stops` (array of `{ poiId: uuid }`, 1–200); `start`, `end` (optional `{ nodeId: integer }`); `order` (`{ kind: "free" \| "fixed" \| "partial", pairs?: [[uuid, uuid]] }`); `planningSpace` (`"graph"`) (2026-12-30: F-17b adds `locked` and `via` per stop and on `end`, additively; [F-17b](F-17b-route-editing.md) TP §6) |
-| Result | `outcome`; `planningSpace`; `version` (`{ number: integer, id: uuid }`); `robotModel` (string); `engine` (`{ version: integer, solver: "exact" \| "ortools" \| "fixed" \| "none" (no solve ran: `infeasible` before solving, with empty `stops` and `legs`), limitFired: "solutions" \| "time" \| null, solveMs: integer, params: { hopOverheadS, navigateOverheadS, blindFactor, solutionLimit, timeLimitS } }`); `stops` (array of `{ kind, poiId: uuid \| null, nodeId: integer, arrivalS: number }`); `legs` (array of `{ from: integer, to: integer, nodes: integer[], anchors: integer[], hops: [{ a, b, lengthM, speedMps, speedSource, blind, timeS }], lengthM, timeS, anchorCount, warnings }`); `totals` (`{ lengthM, travelTimeS, anchorCount, energy: null, dwellS: null, caveats: string[] }`); `dropped` (array of `{ poiId: uuid \| null, nodeId: integer, reason: string, detail: object }`); `warnings` (array of `{ code, objects: object, message }`) |
+| Result | `outcome`; `planningSpace`; `version` (`{ number: integer, id: uuid }`); `robotModel` (string); `engine` (`{ version: integer, solver: "exact" \| "ortools" \| "fixed" \| "none" (no solve ran: `infeasible` before solving, with empty `stops` and `legs`), limitFired: "solutions" \| "time" \| null, solveMs: integer, params: { hopOverheadS, navigateOverheadS, blindFactor, solutionLimit, timeLimitS } }`); `stops` (array of `{ kind, poiId: uuid \| null, nodeId: integer, arrivalS: number }`); `legs` (array of `{ from: integer, to: integer, nodes: integer[], anchors: integer[], hops: [{ a, b, lengthM, speedMps, speedSource, blind, timeS }], lengthM, timeS, anchorCount, warnings }`); `totals` (`{ lengthM, travelTimeS, anchorCount, energy: null, dwellS: null, caveats: string[] }`); `dropped` (array of `{ poiId: uuid \| null, nodeId: integer, reason: string, detail: object }`); `warnings` (array of `{ code, objects: object, message }`) (2026-12-30: F-17b adds `engine.chains`, `locked` and `via` on every `poi` and `end` stop, legs joined through via-points, and the drop reason `chain_dropped` with `{ cause, node, via }`; [F-17b](F-17b-route-editing.md) TP §6) |
 | Leg (lookup) | `nodes`, `anchors` (integer[]); `hops`; `lengthM`, `timeS`; `anchorCount`; `warnings`; `reason` (`"unreachable"` or absent); `caveats` (as totals) |
 | Plan row (GET) | `id`, `siteId`, `mapId`, `versionId` (uuid); `robotModel` (string); `state`; `reason` (string \| null); `detail` (`{ code }` for `bad_input`, else null); `request`; `result` (object \| null); `requestedBy` (`{ personId, name }`); `requestedAt`, `finishedAt` (timestamps \| null) |
 
 `bad_input` detail codes (from the plan handler, for input `api` could not check): `version_changed`
 (the version is no longer current when the job runs), `poi_moved` (a POI's node is gone from
-the version).
+the version). (2026-12-30: F-17b adds `pairs_with_locks`, for a request with order pairs and locks
+that reached the worker; F-17b TP §5 step 4.)
 
 **Reason codes** appear in results and rows: in `dropped[]` (`unreachable_from_start`,
 `no_way_to_end`, `unreachable_in_order`, `node_not_in_version`); in the row's `reason` for an
@@ -598,15 +600,17 @@ is deleted (F-17 copies a plan into a route version). Every plan therefore reads
 within about 30 s of its claim, or about 10 s after its deadline if it was never claimed.
 
 **Reading.** `GET /v1/sites/{siteId}/route-plans/{planId}` returns the row: state, reason,
-request, result, requester, timestamps. The console reads it on the live event, and repeats the read
+request, result, requester, timestamps. (2026-12-30: F-17b reads a finished plan whose request has
+locks but whose result lacks `engine.chains` as `failed`, `engine_outdated`, `result: null`, without
+changing the row; F-17b TP §6.) The console reads it on the live event, and repeats the read
 every 10 s until the plan is final (live events are best-effort).
 
 **Endpoints.**
 
 | Method and path | Capability | Body or query | Success | Errors |
 | --- | --- | --- | --- | --- |
-| `GET /v1/sites/{siteId}/map-versions/{n}/route-leg` | `routes.plan` at the site | `from`, `to`, optional `robotModel`; 120 per minute per person | `200` leg | `400 validation`; `403`; `404` site or version; `409 route-tables-pending` (`Retry-After: 5`); `422 graph-too-large`, `route-tables-failed`, `unknown-node`, `unknown-robot-model`; `429` rate limit |
-| `POST /v1/sites/{siteId}/route-plans` | `routes.plan` at the site | request above; 5 per 10 s per person | `202 { planId }` | `400 validation` (schema, empty `stops`); `403`; `404` site; `409 map-not-current`; `422 poi-not-in-version`, `duplicate-stop`, `pair-not-in-stops`, `order-has-cycle`, `unknown-node`, `unknown-robot-model`; `429 too-many-pending-plans` or `planning-busy` (`Retry-After: 10`), or the rate limit |
+| `GET /v1/sites/{siteId}/map-versions/{n}/route-leg` | `routes.plan` at the site | `from`, `to`, optional `robotModel`; 120 per minute per person | `200` leg | `400 validation`; `403`; `404` site or version; `409 route-tables-pending` (`Retry-After: 5`); `422 graph-too-large`, `route-tables-failed`, `unknown-node`, `unknown-robot-model`; `429` rate limit (2026-12-30: F-17b adds a repeatable `via`, at most 8, and `422 invalid-via`; F-17b TP §4) |
+| `POST /v1/sites/{siteId}/route-plans` | `routes.plan` at the site | request above; 5 per 10 s per person | `202 { planId }` | `400 validation` (schema, empty `stops`); `403`; `404` site; `409 map-not-current`; `422 poi-not-in-version`, `duplicate-stop`, `pair-not-in-stops`, `order-has-cycle`, `unknown-node`, `unknown-robot-model`; `429 too-many-pending-plans` or `planning-busy` (`Retry-After: 10`), or the rate limit (2026-12-30: F-17b adds `422 via-without-lock`, `pairs-with-locks` and `invalid-via`; F-17b TP §6) |
 | `GET /v1/sites/{siteId}/route-plans/{planId}` | `routes.plan` at the site | — | `200` row | `403`; `404` plan |
 
 ### 9. The plan slot (F16-D2, D3)

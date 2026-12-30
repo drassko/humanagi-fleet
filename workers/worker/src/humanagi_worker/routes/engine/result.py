@@ -77,11 +77,13 @@ def build_result(
     names: Mapping[int, str] | None = None,
     time_limit_s: float | None = 2.5,
     stop_intent: Mapping[int, tuple[bool, list[int]]] | None = None,
-    end_intent: tuple[bool, list[int]] = (False, []),
+    end_intent: tuple[bool, list[int]] | None = (False, []),
 ) -> dict[str, Any]:
     """`poi_of` maps a stop node to its POI id; `names` maps nodes to display names. F-17b:
     `stop_intent` maps a stop node to its (locked, via-points) and `end_intent` is the end leg's;
-    legs are joined through the via-points and the stops echo them (TP §6)."""
+    legs are joined through the via-points and the stops echo them (TP §6). `end_intent=None`: the
+    end-tied chain was left out, so the end leg is plain and the end stop echoes nothing (the draft
+    keeps its own end lock)."""
     names = names or {}
     stop_intent = stop_intent or {}
     params = tables.params if tables is not None else None
@@ -148,7 +150,7 @@ def build_result(
     intents = [
         (False, []),
         *[stop_intent.get(n, (False, [])) for n in ordering.order],
-        end_intent,
+        end_intent if end_intent is not None else (False, []),
     ]
     for k, node in enumerate(sequence):
         locked, via = intents[k]
@@ -176,7 +178,7 @@ def build_result(
             "nodeId": node,
             "arrivalS": round(elapsed, 3),
         }
-        if kinds[k] != "start":
+        if kinds[k] != "start" and not (kinds[k] == "end" and end_intent is None):
             stop["locked"] = locked
             stop["via"] = list(via)
         stops.append(stop)
