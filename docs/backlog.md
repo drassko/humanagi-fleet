@@ -343,8 +343,8 @@ Depends on: F-15a, F-15b, F-16. Inputs: 5.
 - Energy, capture time and battery shown as not estimated or not checked; closures not checked until F-15c.
 - A person reviews both themes against `docs/screens/04-*` for the parts built, and records the review in the commit.
 
-### F-17b Route editing — Full — todo
-Implements: Route planner (adjusting a route); screen 04 (the rest); D-24.
+### F-17b Route editing — Full — approved
+Implements: Route planner (adjusting a route); screen 04 (the rest); D-24, refined by ADR-0060. Design: [`docs/designs/F-17b-route-editing.md`](designs/F-17b-route-editing.md) (approved 2026-12-30).
 Depends on: F-17a. Inputs: 5.
 - Via-points, locked legs and partial re-plan on edit, with the F-16 plan contract and engine change they need (additive; the request schema rejects unknown fields today, and `partial` order has no adjacency).
 - Undo/redo; version compare; the 1 s leg-edit target (NFR-22, measured with F-16's deferred measurement).
