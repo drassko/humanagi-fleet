@@ -1,4 +1,7 @@
 {
-  "source": "not yet recorded: copy the first CI run's median here",
-  "median_ms": null
+  "source": "F-17b P1's first CI push run (GitHub Actions ubuntu-latest, run 52718507942), 2026-12-30",
+  "site": "A",
+  "via": 8,
+  "legsPerBatch": 1000,
+  "median_ms": 5.639
 }

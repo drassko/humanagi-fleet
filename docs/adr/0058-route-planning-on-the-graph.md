@@ -88,6 +88,10 @@ Plan only on the published route graph of the site's current map version, with t
 
 `anchorsOf`, the anchor walk over the stored legacy BFS parents, is also used to decide whether a published route version is still driven the same way on a later map version ([ADR-0059](0059-route-versions-and-validity.md)): it runs over the stored node list, never a re-planned one. A new helper, `walkStored`, reads the stored hops' arcs, speeds and times from the tables as `legOf` does.
 
+## Note from F-17b (2026-12-30)
+
+A joined leg ([ADR-0060](0060-via-points-and-locked-legs.md)) is the least-cost pieces through its via-points, joined; its anchors come from the same `anchorsOf` over the whole list, and its time counts the navigate overhead once per anchor. `legFromNodes` (TypeScript) and `leg_from_nodes` (Python) are factored out of `legOf`, `walkStored` and `leg`. The plan request gains `locked` and `via` per stop and on `end`, additively; the engine version is unchanged.
+
 ## References
 
 - [F-16 design](../designs/F-16-route-planning-engine.md), Technical Plan §1–§11

@@ -8,8 +8,13 @@
       "median_s": 40.243
     },
     "site_a_100_chains": {
-      "source": "not yet recorded: copy the first CI run's median here",
-      "median_s": null
+      "source": "F-17b P1's first CI push run (GitHub Actions ubuntu-latest, run 52718507942), 2026-12-30",
+      "site": "A",
+      "stops": 100,
+      "units": 40,
+      "via": 10,
+      "runs": 3,
+      "median_s": 3.71
     }
   }
 }

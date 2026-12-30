@@ -2,7 +2,9 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2026-12-30, after a seven-lens Goldfish brainstorm and
-    `/egm:egm-review` Stages 5–9, with every Stage 7 and Stage 9 fix applied.
+    `/egm:egm-review` Stages 5–9, with every Stage 7 and Stage 9 fix applied. Built in P1–P4 on
+    2026-12-30 (see "Build notes"); ADR-0060 accepted. The screen 04 review in both themes by the
+    author is pending.
 *   **Date:** 2026-12-30
 *   **Backlog item:** F-17b Route editing (Full), [`docs/backlog.md`](../backlog.md).
 *   **Implements:**
@@ -1406,3 +1408,41 @@ Technical Plan section the item cites. Paths are from the repository root.
     builds, with the departures in "Screen 04", and records the review in the commit.
 *   **Before the first pilot:** measure the 1 s leg-edit target on the minimum server, together with
     F-16's deferred measurement.
+
+--------------------------------------------------------------------------------
+
+## Build notes
+
+Built on 2026-12-30 in four commits: P1 `9be22b0` (contract, joined legs, chains, leg endpoint,
+benchmarks), P2 `22079d5` (drafts, versions, publish), P3 `b78b598` (console), P4 (documents).
+
+**Measured.**
+
+*   Reorder (`route-reorder.spec.ts`, fixture C, 20 runs): median 17 ms (min 15, max 66). Via-point
+    edit (same spec, 20 runs, `route-edit-start` → `route-edit-end`): median 17 ms (min 13, max 36).
+*   Joined leg with 8 via-points on site A (`bench:route-leg`): 5.639 ms per 1,000 legs on the CI
+    runner, the committed baseline (3.2 ms locally).
+*   Plan benchmark (`bench_plan.py`): `site_a_100` unchanged; `site_a_100_chains` (100 stops in 40
+    units, 10 via-points) 3.71 s on the CI runner, the committed baseline (1.8 s locally).
+*   The 1 s leg-edit target on the minimum server stays with F-16's deferred measurement.
+
+**Differences from the plan, each kept.**
+
+*   **OR-Tools' impossible-arc price** is `DROP_PENALTY × 10 × the heaviest unit's weight`, not × the
+    total weight (TP §5): it is still above any unit's drop penalty, and with no locks it equals
+    F-16's price exactly, so old requests see the same model.
+*   **`viaMapId`** is `{ type: ["string", "null"], pattern }`, not `oneOf` null or uuid: `api`'s Ajv
+    coerces types, and with `oneOf` it refused every draft save carrying `viaMapId: null` (found by
+    the stack e2e; P2's CI failed on it, P3 fixed it). The stack tests now send the console's full
+    draft shape.
+*   **The leg benchmark** times batches of 1,000 legs after a warm-up batch: one leg takes
+    microseconds, too little to time alone on a shared runner.
+*   **The lock toggle** says its state in its accessible name ("Lock the leg to …" / "Unlock the leg
+    to …"): the design system's Button has no `aria-pressed`.
+*   **The end-to-end journey** runs on fixture C, like F-17a's stack test it extends, not site A;
+    the via node is node 15.
+*   **The planner seeds its leg cache** with the document's own legs when they are on the current
+    map version, so undo after the first edit needs no lookup.
+*   **The planner chunk's budget** rose from 1,800 to 1,830 KiB raw (485 KiB gzip) for deck.gl's
+    `IconLayer`, compare and the intent edits.
+

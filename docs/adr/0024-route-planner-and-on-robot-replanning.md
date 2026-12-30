@@ -99,6 +99,10 @@ pg-boss was replaced by the platform's own job tables ([ADR-0050](0050-job-queue
 
 [ADR-0059](0059-route-versions-and-validity.md) adds route versions and their validity across map versions. A route version is planned on one map version and is valid on others as recorded per (route version, map version, engine version), computed in `api` by walking the stored legs (drivability). Tenant admins and site managers publish route versions; operators plan only. Via-points, locked legs, the time window and dispatch are F-17b's and F-18's.
 
+## Note from F-17b (2026-12-30)
+
+[ADR-0060](0060-via-points-and-locked-legs.md) adds via-points and locked legs to the route planner: a via-point is built into the leg's joined node list, a lock keeps a stop right after the one before it, and "Re-plan unlocked" orders the free stops with each chain merged into one unit. Undo and redo, compare with any published version and the read-only stop heading are in the F-17b design.
+
 ## References
 
 - Architecture Design Document: Route planner; Map editor; Robot edge agent and robot link; NFR-22, NFR-23; Risks R18, R19; UC-33 to UC-35

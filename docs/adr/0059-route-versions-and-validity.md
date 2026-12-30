@@ -65,6 +65,10 @@ F-16 plans routes but keeps nothing: a plan is a proposal on the site's current 
 - The first read after a map publish becomes slow at real scale: precompute answers.
 - Signed map bundles (F-15c) replace handovers: F-18's check moves to the bundle the robot acknowledged.
 
+## Note from F-17b (2026-12-30)
+
+Via-points add no validity rule ([ADR-0060](0060-via-points-and-locked-legs.md)): a route version stores the joined node lists, and validity walks them as any leg, so a via node that is gone shows as `hop_missing`. Route versions also store each stop's `locked` and `via`, and `end_locked`/`end_via`.
+
 ## References
 
 - Architecture Design Document: Route planner; Map editor; UC-33

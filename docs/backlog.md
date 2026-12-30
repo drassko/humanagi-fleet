@@ -343,12 +343,13 @@ Depends on: F-15a, F-15b, F-16. Inputs: 5.
 - Energy, capture time and battery shown as not estimated or not checked; closures not checked until F-15c.
 - A person reviews both themes against `docs/screens/04-*` for the parts built, and records the review in the commit.
 
-### F-17b Route editing — Full — approved
-Implements: Route planner (adjusting a route); screen 04 (the rest); D-24, refined by ADR-0060. Design: [`docs/designs/F-17b-route-editing.md`](designs/F-17b-route-editing.md) (approved 2026-12-30).
+### F-17b Route editing — Full — building
+Implements: Route planner (adjusting a route); screen 04 (the rest); D-24, refined by ADR-0060. Design: [`docs/designs/F-17b-route-editing.md`](designs/F-17b-route-editing.md) (approved 2026-12-30). Built 2026-12-30 (P1–P4); ADR-0060 accepted; the screen 04 review in both themes by the author is pending.
 Depends on: F-17a. Inputs: 5.
-- Via-points, locked legs and partial re-plan on edit, with the F-16 plan contract and engine change they need (additive; the request schema rejects unknown fields today, and `partial` order has no adjacency).
-- Undo/redo; version compare; the 1 s leg-edit target (NFR-22, measured with F-16's deferred measurement).
-- Archiving routes, if data shows a need; operator plan mode changes, if any.
+- Via-points built into the leg's joined node list (no new navigate target; validity unchanged); locks as flags on each stop and the end leg; "Re-plan unlocked" through an additive F-16 contract change, each chain merged into one weighted unit before the solver; a chain that cannot be driven left out whole and kept in the draft; pairs with locks refused; no engine version bump.
+- One lock rule for edits; drag to reorder; undo and redo over intent; compare with any published version; the stop heading read-only; via-points tied to their Map.
+- Operators get every tool in "Try a plan" and keep nothing. Archiving routes removed: no data shows a need.
+- The 1 s leg-edit target (NFR-22) is measured with F-16's deferred measurement before the first pilot; CI benchmarks guard joined legs and locked plans.
 
 ### F-15d POI tasks — Full — todo
 Implements: Inspection task (sensor action and parameters); D-15. Split from F-17 by the F-17a design.

@@ -243,7 +243,7 @@ always be answered.
 | Closures in route validation | F-15c not built | F-15c |
 | Meet & Greet routes | Meet & Greet input missing | F-27 |
 | Battery and energy estimates | Input 4 missing | With input 4 |
-| Approach heading | Not controllable on a graph-only engine: the robot reaches a node along an edge, and aims are relative to the node heading (ADR-0057) | Not planned |
+| Approach heading | Not controllable on a graph-only engine: the robot reaches a node along an edge, and aims are relative to the node heading (ADR-0057) | Not planned (2026-12-30: F-17b shows the stop heading read-only, F17b-D7) |
 | Archiving routes | Obsolete routes cost nothing until read; a route with no published version can be deleted | F-17b, if data shows a need |
 | Keeping or sharing an operator's plan | Operator mode kept minimal | Not planned |
 | Automatic re-planning after a map publish | A person re-plans | Not planned |
@@ -447,7 +447,7 @@ map version. Stop nodes and dock status are read from `app.route_nodes` for the 
     *   A draft that is opened, reopened or discarded comes back from the server with
         `legs: { versionNumber: null, items: [] }`, and the planner looks every leg up.
 
-Nothing is stored for corridor width, deviation policy, via-points or locks.
+Nothing is stored for corridor width, deviation policy, via-points or locks. (2026-12-30: F-17b stores locks and via-points per stop and on the end leg; see [F-17b](F-17b-route-editing.md) TP §2.)
 
 ### §3 Validity: is a route version still driven the same way on a map version?
 
