@@ -3,8 +3,8 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2026-12-30, after a seven-lens Goldfish brainstorm and
     `/egm:egm-review` Stages 5–9, with every Stage 7 and Stage 9 fix applied. Built in P1–P4 on
-    2026-12-30 (see "Build notes"); ADR-0060 accepted. The screen 04 review in both themes by the
-    author is pending.
+    2026-12-30 (see "Build notes"); ADR-0060 accepted; both themes reviewed against screen 04 by the
+    author on 2026-12-30. Done.
 *   **Date:** 2026-12-30
 *   **Backlog item:** F-17b Route editing (Full), [`docs/backlog.md`](../backlog.md).
 *   **Implements:**
@@ -1478,4 +1478,7 @@ treated a null `viaMapId` with any lock as "map replaced". `setLock(on)` now set
 `viaMapId` blocks only when the draft has via-points (TP §2). The same check found two parts of TP §10
 not built, now added: Escape disarms "Add via-point", and a not-planned chain has "Remove chain"
 (`removeChain`). Tests cover all three.
+
+**Screen 04:** the author compared both themes against `docs/screens/04-*` for the parts F-17b builds,
+with the departures listed in "Screen 04", on 2026-12-30.
 
