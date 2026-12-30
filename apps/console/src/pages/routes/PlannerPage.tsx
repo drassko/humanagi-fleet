@@ -527,6 +527,16 @@ function Planner({
     return () => window.removeEventListener("keydown", key);
   });
 
+  // Escape disarms "Add via-point" (TP §10).
+  useEffect(() => {
+    if (arming === null) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setArming(null);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [arming]);
+
   const togglePoi = (poiId: string) => {
     const at = doc.stops.findIndex((s) => s.poiId === poiId);
     edit(at >= 0 ? { kind: "removeStop", index: at } : { kind: "addStop", poiId });

@@ -138,6 +138,18 @@ describe("the lock rule (F-17b TP §9)", () => {
     expect(plain.notices).toEqual([]);
   });
 
+  it("a lock, like a via-point, records the map it was chosen on", () => {
+    const r = apply({ ...intent(), viaMapId: null }, { kind: "setLock", target: 1, on: true });
+    expect(r.intent.viaMapId).toBe(MAP);
+  });
+
+  it("removes a whole chain from any of its rows", () => {
+    const r = apply(chain(), { kind: "removeChain", index: 3 });
+    expect(order(r.intent)).toBe("aef");
+    expect(r.planCleared).toBe(true);
+    expect(r.notices).toEqual([]);
+  });
+
   it("unlock all clears everything with one notice", () => {
     const r = apply(chain(), { kind: "unlockAll" });
     expect(locked(r.intent)).toBe("");

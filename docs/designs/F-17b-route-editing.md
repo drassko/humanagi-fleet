@@ -428,15 +428,16 @@ leg.
     `viaMapId` to the version's Map.
 *   **Via-points belong to a Map.** Node ids do not carry across a re-map, and `endVia` is not tied
     to a POI, so its ids could exist in a new Map and point at unrelated nodes. The draft records
-    `viaMapId` (a uuid, or null), the Map its via-points were chosen on. `addVia` sets it to the
-    current Map when it is null; reopen and discard set it to the version's Map. When the site's
+    `viaMapId` (a uuid, or null), the Map its via-points were chosen on. `addVia` and `setLock(on)`
+    set it to the current Map when it is null; reopen and discard set it to the version's Map. When the site's
     current Map differs:
     *   reopen and discard copy no via-points and no locks;
     *   the planner runs the edit `syncMap()` when it loads the current version, which clears them
         with one undoable notice, "The map was replaced: locks and via-points were removed";
     *   publish and findings report the blocking finding `route_via_other_map` while the document
-        still has any lock or via-point and `viaMapId` is not the current Map (null with locks
-        counts as not the current Map) (§7).
+        still has any lock or via-point and `viaMapId` is not the current Map; a null `viaMapId`
+        counts only when the draft has via-points, so a lock-only draft saved before its first
+        via-point publishes (§7).
 
     The version view gains `mapId` (the Map of its map version), so an operator's document seeded
     from a version gets the right `viaMapId`.
@@ -647,7 +648,7 @@ Target = number | "end"                       // a stop row, or the leg into the
 Edit   = addStop(poiId, at?) | removeStop(index) | moveStop(from, to) | moveChain(head, to)
        | setLock(target, on) | addVia(target, nodeId, at?) | moveVia(target, from, to)
        | removeVia(target, index) | setStart(node) | setEnd(node) | setRobotModel(code)
-       | unlockAll() | acceptPlan(result) | syncMap()
+       | unlockAll() | removeChain(index) | acceptPlan(result) | syncMap()
 Notice = { kind: "leg_unlocked", stop: poiId | "end", removedVia: number[] }
        | { kind: "all_unlocked" } | { kind: "map_replaced" }
 ApplyContext = { currentMapId: string }
@@ -663,7 +664,9 @@ applyEdit(intent, edit, ctx) → { intent, notices: Notice[], planCleared: boole
     chain head moves the block above the whole previous unit (a chain or a single stop), and move
     down below the whole next unit, so neither chain breaks.
 *   `syncMap()` clears every lock and via-point with the `map_replaced` notice when `viaMapId` is set
-    and differs from `ctx.currentMapId`; `addVia` sets `viaMapId` to `ctx.currentMapId` when null.
+    and differs from `ctx.currentMapId`; `addVia` and `setLock(on)` set `viaMapId` to
+    `ctx.currentMapId` when null. `removeChain(index)` removes the whole unit row `index` belongs to
+    ("Remove chain" on a not-planned chain), as one undo step.
 
 After the edit, one rule runs over the result:
 
@@ -1445,4 +1448,11 @@ benchmarks), P2 `22079d5` (drafts, versions, publish), P3 `b78b598` (console), P
     map version, so undo after the first edit needs no lookup.
 *   **The planner chunk's budget** rose from 1,800 to 1,830 KiB raw (485 KiB gzip) for deck.gl's
     `IconLayer`, compare and the intent edits.
+
+**Drift check (2026-12-30), fixed after the build.** A fresh drift check found that a draft which
+locked a leg without a via-point could never publish: only `addVia` set `viaMapId`, and the findings
+treated a null `viaMapId` with any lock as "map replaced". `setLock(on)` now sets it too, and a null
+`viaMapId` blocks only when the draft has via-points (TP §2). The same check found two parts of TP §10
+not built, now added: Escape disarms "Add via-point", and a not-planned chain has "Remove chain"
+(`removeChain`). Tests cover all three.
 

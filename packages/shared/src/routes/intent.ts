@@ -157,6 +157,8 @@ export type Edit =
   | { kind: "setEnd"; node: number }
   | { kind: "setRobotModel"; code: string }
   | { kind: "unlockAll" }
+  /** Removes the whole unit (chain or single stop) that row `index` belongs to. */
+  | { kind: "removeChain"; index: number }
   | { kind: "acceptPlan"; result: AcceptedPlan }
   | { kind: "syncMap" };
 
@@ -319,6 +321,8 @@ export function applyEdit(before: Intent, edit: Edit, ctx: ApplyContext): ApplyR
       break;
     }
     case "setLock":
+      // A lock, like a via-point, is chosen on the current Map (TP §2).
+      if (edit.on && next.viaMapId === null) next.viaMapId = ctx.currentMapId;
       withLeg(next, edit.target, (leg) => {
         if (edit.on) return { locked: true, via: leg.via };
         if (leg.via.length > 0) {
@@ -358,6 +362,13 @@ export function applyEdit(before: Intent, edit: Edit, ctx: ApplyContext): ApplyR
       }));
       planCleared = true;
       break;
+    case "removeChain": {
+      if (next.stops[edit.index] === undefined) break;
+      const [head, tail] = unitBounds(next, edit.index);
+      next.stops.splice(head, tail - head + 1);
+      planCleared = true;
+      break;
+    }
     case "setStart":
       next.startNode = edit.node;
       break;

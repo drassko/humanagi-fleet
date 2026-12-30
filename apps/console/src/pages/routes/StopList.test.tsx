@@ -91,6 +91,8 @@ describe("the stop list (F-17b)", () => {
     expect(calls.edit).toHaveBeenLastCalledWith({ kind: "removeVia", target: 1, index: 0 });
     await page.getByRole("button", { name: "Add via-point" }).last().click();
     expect(calls.addVia).toHaveBeenLastCalledWith("end");
+    await page.getByRole("button", { name: "Remove chain" }).click();
+    expect(calls.edit).toHaveBeenLastCalledWith({ kind: "removeChain", index: 2 });
   });
 
   it("moves by keyboard and drags on the grip with the pointer", async () => {

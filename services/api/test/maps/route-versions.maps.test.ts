@@ -470,6 +470,10 @@ describe("routes through the stack (TP §4–§6)", () => {
         viaMapId: crypto.randomUUID(),
       }),
     ).toContain("route_via_other_map");
+    // A lock with no via-point and no via map yet (a draft saved before F-17b's first via) publishes.
+    expect(
+      await findingsOf({ ...good, stops: [{ poiId, locked: true, via: [] }], viaMapId: null }),
+    ).not.toContain("route_via_other_map");
     // The document's legs are the plain ones while the end leg goes through 15.
     expect(await findingsOf({ ...good, endLocked: true, endVia: [15], viaMapId: mapId })).toContain(
       "route_legs_changed",

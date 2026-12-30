@@ -211,7 +211,19 @@ export function StopList({
                   </span>
                 )}
                 {s.notPlanned === undefined || s.notPlanned === null ? null : (
-                  <span className="text-small text-hf-secondary">{s.notPlanned}</span>
+                  <>
+                    <span className="text-small text-hf-secondary">{s.notPlanned}</span>
+                    {disabled ? null : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={X}
+                        onClick={() => onEdit?.({ kind: "removeChain", index: i })}
+                      >
+                        Remove chain
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             </li>

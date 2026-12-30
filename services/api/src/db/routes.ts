@@ -855,7 +855,12 @@ function viaFindings(
   versionNumber: number,
 ): RouteFinding[] {
   const out: RouteFinding[] = [];
-  if (hasIntentLocks(intent) && intent.viaMapId !== currentMapId) {
+  // Locks and via-points chosen on another Map. A draft from before F-17b, or a lock-only draft
+  // saved before its first via-point, has no via map: only its via-points need one.
+  const hasVia = intent.endVia.length > 0 || intent.stops.some((st) => st.via.length > 0);
+  const otherMap =
+    intent.viaMapId === null ? hasVia : hasIntentLocks(intent) && intent.viaMapId !== currentMapId;
+  if (otherMap) {
     out.push(
       blocks(
         "route_via_other_map",

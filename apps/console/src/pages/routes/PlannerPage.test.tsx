@@ -479,6 +479,17 @@ describe("route editing (F-17b)", () => {
     expect((canvas.props as EditorCanvasProps).locked.has("graph")).toBe(true);
   });
 
+  it("Escape disarms Add via-point", async () => {
+    await open();
+    await page.getByRole("button", { name: "Add via-point" }).first().click();
+    expect((canvas.props as EditorCanvasProps).locked.has("graph")).toBe(false);
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("region", { name: /Add a via-point/ }))
+      .not.toBeInTheDocument();
+    expect((canvas.props as EditorCanvasProps).locked.has("graph")).toBe(true);
+  });
+
   it("unlocks a locked leg when the stop before it is removed, says so, and undo brings it back", async () => {
     await open();
     await page.getByRole("button", { name: "Lock the leg to Valve V-2" }).click();
@@ -550,6 +561,8 @@ describe("route editing (F-17b)", () => {
       .element(page.getByText(/Not planned: Valve V-2 was left out with its locked chain/))
       .toBeVisible();
     await expect.element(page.getByText("1 leg locked · 0 via-points")).toBeVisible();
+    await page.getByRole("button", { name: "Remove chain" }).first().click();
+    await expect.element(page.getByText("Pick POIs on the map or from the list.")).toBeVisible();
   });
 
   it("says an out-of-date planner service apart from other failures", async () => {
