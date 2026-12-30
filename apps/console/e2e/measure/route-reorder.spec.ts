@@ -3,8 +3,8 @@
 /**
  * The planner's reorder time (F-17a plan item 22), against the dev stack: a route of four POIs
  * on fixture C, reordered 20 times by its move-down buttons; each time is read from the page's
- * `route-reorder-start` and `route-reorder-end` marks. F-17a sets no threshold: the median is
- * logged, and a person records it in the design's "Build notes" as a regression baseline. Run
+ * `route-reorder-start` and `route-reorder-end` marks; F-17b adds a via-point edit, timed with
+ * `route-edit-start` and `route-edit-end`. Neither sets a threshold: each median is logged, and a person records it in the design's "Build notes" as a regression baseline. Run
  * with `pnpm --filter @humanagi/console test:measure`.
  */
 import { join } from "node:path";
@@ -85,4 +85,38 @@ test("logs the median time from a reorder to the redrawn route", async ({ page }
     `route reorder: median ${median.toFixed(0)} ms over ${RUNS} (min ${times[0]?.toFixed(0)}, max ${times.at(-1)?.toFixed(0)})`,
   );
   expect(times).toHaveLength(RUNS);
+
+  // F-17b (plan item 24): a via-point edit, from the click to the redrawn route, read from the
+  // `route-edit-start` and `route-edit-end` marks: add node 15 to the first leg, then remove it.
+  const edits: number[] = [];
+  const timed = async (action: () => Promise<void>) => {
+    await page.evaluate(() => performance.clearMarks());
+    await action();
+    await page.waitForFunction(() => performance.getEntriesByName("route-edit-end").length > 0, {
+      timeout: 30_000,
+    });
+    edits.push(
+      await page.evaluate(() => {
+        const start = performance.getEntriesByName("route-edit-start")[0]?.startTime ?? 0;
+        const end = performance.getEntriesByName("route-edit-end")[0]?.startTime ?? 0;
+        return end - start;
+      }),
+    );
+  };
+  for (let i = 0; i < RUNS / 2; i += 1) {
+    await timed(async () => {
+      await page.getByRole("button", { name: "Add via-point" }).first().click();
+      await page.getByLabel("Search nodes").fill("15");
+      await page.getByRole("button", { name: "node 15", exact: true }).click();
+    });
+    await timed(async () => {
+      await page.getByRole("button", { name: /^Remove via-point node 15/ }).click();
+    });
+  }
+  edits.sort((a, b) => a - b);
+  const editMedian = edits[Math.floor(edits.length / 2)] ?? 0;
+  console.log(
+    `via-point edit: median ${editMedian.toFixed(0)} ms over ${edits.length} (min ${edits[0]?.toFixed(0)}, max ${edits.at(-1)?.toFixed(0)})`,
+  );
+  expect(edits).toHaveLength(RUNS);
 });

@@ -19,6 +19,11 @@ export interface RouteDraftState {
   doc: RouteDraftDocument;
   dirty: boolean;
   problem: unknown;
+  /**
+   * Bumped on every load, reload, take-over, stale-revision reload, publish and
+   * discard (F-17b TP §10): the planner resets its undo history when it changes.
+   */
+  loadSeq: number;
 }
 
 export interface RouteDraftActions {
@@ -42,6 +47,7 @@ export function useRouteDraft(
     doc: emptyRouteDraft(),
     dirty: false,
     problem: null,
+    loadSeq: 0,
   });
   const draftRef = useRef<RouteDraftView | null>(null);
   const docRef = useRef<RouteDraftDocument>(emptyRouteDraft());
@@ -54,13 +60,14 @@ export function useRouteDraft(
       docRef.current = draft.document;
       dirty.current = false;
       const mine = draft.holder?.personId === personId && draft.state === "editing";
-      setState({
+      setState((s) => ({
         status: mine ? "editing" : "readonly",
         draft,
         doc: draft.document,
         dirty: false,
         problem: null,
-      });
+        loadSeq: s.loadSeq + 1,
+      }));
     },
     [personId],
   );

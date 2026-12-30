@@ -113,11 +113,15 @@ async function open(who: Tenant, id: string) {
 }
 
 async function goodDocument() {
+  // The console's full shape (F-17b): an unlocked stop, no end lock, and no via map yet.
   return {
     robotModel: "GO2-W",
     startNode: 0,
     endNode: 0,
-    stops: [{ poiId }],
+    stops: [{ poiId, locked: false, via: [] as number[] }],
+    endLocked: false,
+    endVia: [] as number[],
+    viaMapId: null as string | null,
     plan: null,
     legs: { versionNumber: number, items: [await leg(0, POI_NODE), await leg(POI_NODE, 0)] },
   };

@@ -192,16 +192,19 @@ export function setSettings(
   return { ...doc, settings: { ...doc.settings, ...settings } };
 }
 
-/** The editor's undo and redo: document snapshots (design §3). */
-export class History {
-  private past: MapDocument[] = [];
-  private future: MapDocument[] = [];
+/**
+ * The editor's undo and redo: document snapshots (design §3). F-17b: generic,
+ * so the route planner keeps its intent snapshots the same way.
+ */
+export class History<T = MapDocument> {
+  private past: T[] = [];
+  private future: T[] = [];
   constructor(
-    private present: MapDocument,
+    private present: T,
     private readonly limit = 200,
   ) {}
 
-  get current(): MapDocument {
+  get current(): T {
     return this.present;
   }
 
@@ -213,7 +216,7 @@ export class History {
     return this.future.length > 0;
   }
 
-  apply(next: MapDocument): MapDocument {
+  apply(next: T): T {
     this.past.push(this.present);
     if (this.past.length > this.limit) this.past.shift();
     this.future = [];
@@ -221,7 +224,7 @@ export class History {
     return next;
   }
 
-  undo(): MapDocument {
+  undo(): T {
     const previous = this.past.pop();
     if (previous !== undefined) {
       this.future.push(this.present);
@@ -230,7 +233,7 @@ export class History {
     return this.present;
   }
 
-  redo(): MapDocument {
+  redo(): T {
     const next = this.future.pop();
     if (next !== undefined) {
       this.past.push(this.present);
@@ -240,7 +243,7 @@ export class History {
   }
 
   /** Replaces the present without an undo step (a reload after a stale revision). */
-  reset(doc: MapDocument): void {
+  reset(doc: T): void {
     this.past = [];
     this.future = [];
     this.present = doc;

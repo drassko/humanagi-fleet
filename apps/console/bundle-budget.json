@@ -23,9 +23,9 @@
       "reason": "deck.gl (F14a-D1) with the community editable layers and their turf, h3 and geo-layer peers, which declare no sideEffects and export only their index; lazy, the map editor only (F-15a plan item 29, build note P4)"
     },
     "src/pages/routes/PlannerPage.tsx": {
-      "gzipKiB": 480,
-      "rawKiB": 1800,
-      "reason": "the map editor's canvas (deck.gl and the editable layers, as EditorPage.tsx), reused read-only by the route planner; lazy, the planner only (F-17a TP §7)"
+      "gzipKiB": 485,
+      "rawKiB": 1830,
+      "reason": "the map editor's canvas (deck.gl and the editable layers, as EditorPage.tsx), reused read-only by the route planner; lazy, the planner only (F-17a TP §7); F-17b adds deck.gl's IconLayer (the lock glyph), compare and the intent edits"
     }
   }
 }

@@ -21,7 +21,11 @@ export interface RouteVersionView {
   robotModel: string;
   startNode: number;
   endNode: number;
-  stops?: { poiId: string; nodeId: number }[];
+  stops?: { poiId: string; nodeId: number; locked?: boolean; via?: number[] }[];
+  /** F-17b TP §2: the end leg's lock and via-points, and the version's Map. */
+  endLocked?: boolean;
+  endVia?: number[];
+  mapId?: string;
   legs?: StoredLeg[];
   lengthM: number;
   timeS: number;
@@ -62,6 +66,7 @@ export interface RouteDraftView {
 export interface PlanRow {
   id: string;
   state: "pending" | "ok" | "ok_with_warnings" | "infeasible" | "failed";
+  /** F-17b: `engine_outdated` when an old worker ignored the locks (TP §6). */
   reason: string | null;
   result: PlanResult | null;
 }
@@ -69,10 +74,25 @@ export interface PlanRow {
 /** The parts of an F-16 plan result the planner reads. */
 export interface PlanResult {
   version: { number: number; id: string };
-  stops: { kind: "start" | "poi" | "end"; poiId: string | null; nodeId: number }[];
+  stops: {
+    kind: "start" | "poi" | "end";
+    poiId: string | null;
+    nodeId: number;
+    /** F-17b: the intent the engine honoured, echoed (TP §6). */
+    locked?: boolean;
+    via?: number[];
+  }[];
   legs: (RouteLeg & { from: number; to: number })[];
   totals: { lengthM: number; travelTimeS: number };
-  dropped: { poiId: string | null; nodeId: number; reason: string; message: string }[];
+  dropped: {
+    poiId: string | null;
+    nodeId: number;
+    reason: string;
+    message: string;
+    /** `chain_dropped`: { cause, node, via } (F-17b TP §5). */
+    detail?: Record<string, unknown>;
+  }[];
+  engine?: { chains?: boolean };
 }
 
 const base = (siteId: string) => `/v1/sites/${siteId}/routes`;
@@ -123,10 +143,12 @@ export const routesApi = {
       method: "POST",
       ...json({ fencing, note }),
     }),
-  // F-16 (ADR-0058), unchanged.
-  leg: (siteId: string, mapVersion: number, from: number, to: number) =>
+  // F-16 (ADR-0058); F-17b: a joined leg through repeated `via` parameters (TP §4).
+  leg: (siteId: string, mapVersion: number, from: number, to: number, via: number[] = []) =>
     call<RouteLeg>(
-      `/v1/sites/${siteId}/map-versions/${mapVersion}/route-leg?from=${from}&to=${to}`,
+      `/v1/sites/${siteId}/map-versions/${mapVersion}/route-leg?from=${from}&to=${to}${via
+        .map((v) => `&via=${v}`)
+        .join("")}`,
     ),
   requestPlan: (siteId: string, request: RoutePlanRequest) =>
     call<{ planId: string }>(`/v1/sites/${siteId}/route-plans`, {

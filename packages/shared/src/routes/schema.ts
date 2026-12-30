@@ -434,7 +434,8 @@ export const routeDraftSchema = {
     // F-17b TP §2: the leg into the end dock, and the Map the via-points were chosen on.
     endLocked: { type: "boolean" },
     endVia: via,
-    viaMapId: { oneOf: [{ type: "null" }, uuid] },
+    // A type list, not oneOf: api's Ajv coerces types, and null would be coerced into the uuid branch.
+    viaMapId: { type: ["string", "null"], pattern: uuid.pattern },
     plan: {
       oneOf: [
         { type: "null" },

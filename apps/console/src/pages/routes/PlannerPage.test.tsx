@@ -6,7 +6,10 @@
  * and a publish refused for changed legs says so; people who may not edit see the published route
  * with its validity; a map publish refreshes every leg, retrying while tables are pending, and
  * marks the legs whose nodes or anchors changed; the stops a plan drops are listed; both themes;
- * axe.
+ * axe. F-17b (plan item 23): via-points from the list and the map, locks and the lock rule's
+ * notice with undo, the planning button's label, Re-plan unlocked with the echoed intent, a chain
+ * not planned kept in the draft, a 429 retried, undo with no lookup, a late lookup not overwriting
+ * an undo, compare on the same Map and after a re-map, and an operator's leave warning.
  */
 import { personaById } from "@humanagi/shared/access/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +19,7 @@ import { expectNoAxeViolations } from "../../test/axe";
 import { problem, stubApi } from "../../test/fake-api";
 import { renderApp, unmountApp } from "../../test/render-app";
 import type { EditorCanvasProps } from "../maps/editor/EditorCanvas";
+import { RETRY_MS } from "./leg-cache";
 import { pendingRetry } from "./PlannerPage";
 import {
   draft,
@@ -67,9 +71,17 @@ function routes(holder: string | null, extra: Parameters<typeof stubApi>[0] = {}
     [`GET /v1/sites/${SITE_A}/map-versions/2/notes`]: () => ({ body: { items: [] } }),
     [`GET /v1/sites/${SITE_A}/map-versions/2/pois`]: () => ({ body: POIS }),
     [`GET /v1/sites/${SITE_A}/map-versions/2/route-leg`]: (_b, url) => {
-      const from = Number(url.searchParams.get("from"));
-      const to = Number(url.searchParams.get("to"));
-      const nodes = from <= to ? range(from, to) : range(to, from).reverse();
+      const ends = [
+        Number(url.searchParams.get("from")),
+        ...url.searchParams.getAll("via").map(Number),
+        Number(url.searchParams.get("to")),
+      ];
+      const nodes: number[] = [ends[0] ?? 0];
+      for (let k = 0; k + 1 < ends.length; k += 1) {
+        const a = ends[k] ?? 0;
+        const b = ends[k + 1] ?? 0;
+        nodes.push(...(a <= b ? range(a, b) : range(b, a).reverse()).slice(1));
+      }
       return { body: { ...leg(nodes), anchorCount: 1, warnings: [], caveats: [] } };
     },
     [`GET /v1/sites/${SITE_A}/routes/${ROUTE}/route`]: () => ({ status: 404 }),
@@ -111,6 +123,7 @@ afterEach(() => {
   unmountApp();
   canvas.props = null;
   pendingRetry.ms = 10_000;
+  RETRY_MS.value = 5000;
 });
 
 for (const theme of ["dark", "light"] as const) {
@@ -138,6 +151,8 @@ for (const theme of ["dark", "light"] as const) {
         "route-arrows",
         "route-stops",
         "route-stop-ring",
+        "route-vias",
+        "route-locks",
         "route-stop-numbers",
       ]);
       await expect.element(page.getByRole("button", { name: "Publish r1" })).toBeVisible();
@@ -414,3 +429,215 @@ for (const theme of ["dark", "light"] as const) {
     });
   });
 }
+
+const legCalls = (api: ReturnType<typeof stubApi>) =>
+  api.calls.filter((c) => c.path.endsWith("/route-leg")).length;
+const legUrls = (api: ReturnType<typeof stubApi>) =>
+  api.spy.mock.calls
+    .map((c) => {
+      const input = c[0];
+      return input instanceof Request ? input.url : String(input);
+    })
+    .filter((u) => u.includes("/route-leg"));
+
+describe("route editing (F-17b)", () => {
+  beforeEach(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  const open = async (extra: Parameters<typeof stubApi>[0] = {}) => {
+    const api = routes(persona("tenant-admin").person.id, extra);
+    renderApp({
+      path: `/routes/${SITE_A}/${ROUTE}`,
+      me: persona("tenant-admin"),
+      features: productionFeatures,
+    });
+    await expect.element(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
+    return api;
+  };
+
+  it("adds a via-point from the list: the leg locks and is looked up through it", async () => {
+    const api = await open();
+    await page.getByRole("button", { name: "Add via-point" }).first().click();
+    await expect.element(page.getByRole("region", { name: /Add a via-point/ })).toBeVisible();
+    await page.getByRole("button", { name: "node 2" }).click();
+    await expect.element(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+    await expect.element(page.getByText("via node 2")).toBeVisible();
+    expect(legUrls(api).some((u) => u.includes("from=0") && u.includes("via=2"))).toBe(true);
+    const layers = (canvas.props as EditorCanvasProps).extraLayers ?? [];
+    expect(layers.find((l) => l.id === "route-vias")?.props.data).toEqual([{ x: 4, y: 0 }]);
+    await expectNoAxeViolations();
+  });
+
+  it("adds a via-point by clicking a node on the map once armed", async () => {
+    await open();
+    await page.getByRole("button", { name: "Add via-point" }).nth(1).click();
+    const armed = canvas.props as EditorCanvasProps;
+    expect(armed.locked.has("graph")).toBe(false);
+    armed.onClick({ x: 0, y: 0, pick: { layer: "node", nodeId: 0 } });
+    await expect.element(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+    expect((canvas.props as EditorCanvasProps).locked.has("graph")).toBe(true);
+  });
+
+  it("unlocks a locked leg when the stop before it is removed, says so, and undo brings it back", async () => {
+    await open();
+    await page.getByRole("button", { name: "Lock the leg to Valve V-2" }).click();
+    await expect.element(page.getByText("1 leg locked · 0 via-points")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Re-plan unlocked" })).toBeVisible();
+    await page.getByRole("button", { name: "Remove Pump P-1" }).click();
+    await expect.element(page.getByText("Leg into Valve V-2 unlocked.")).toBeVisible();
+    await expect.element(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Auto-plan" })).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.element(page.getByText("1 leg locked · 0 via-points")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Move Pump P-1 up" })).toBeVisible();
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await expect.element(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
+  });
+
+  it("disables the plan when every stop and the end are locked", async () => {
+    await open();
+    await page.getByRole("button", { name: "Lock the leg to Pump P-1" }).click();
+    await page.getByRole("button", { name: "Lock the leg to Valve V-2" }).click();
+    await page.getByRole("button", { name: "Lock the leg to Node 0 · home" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Re-plan unlocked" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await page.getByRole("button", { name: "Unlock all" }).click();
+    await expect.element(page.getByText("All legs unlocked.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Auto-plan" })).toBeVisible();
+  });
+
+  it("re-plans with the intent and keeps a chain the plan could not drive, marked not planned", async () => {
+    const result = {
+      outcome: "ok_with_warnings",
+      version: { number: 2, id: "v2" },
+      stops: [
+        { kind: "start", poiId: null, nodeId: 0, arrivalS: 0 },
+        { kind: "end", poiId: null, nodeId: 0, arrivalS: 0, locked: false, via: [] },
+      ],
+      legs: [{ ...leg([0]), from: 0, to: 1, anchorCount: 0, warnings: [], caveats: [] }],
+      totals: { lengthM: 0, travelTimeS: 0 },
+      dropped: [
+        {
+          poiId: POI_A,
+          nodeId: 1,
+          reason: "chain_dropped",
+          message: "Pump P-1 was left out with its locked chain: node 2 can't be reached",
+        },
+        {
+          poiId: POI_B,
+          nodeId: 2,
+          reason: "chain_dropped",
+          message: "Valve V-2 was left out with its locked chain: node 2 can't be reached",
+        },
+      ],
+      engine: { chains: true },
+      warnings: [],
+    };
+    const api = await open({
+      [`POST /v1/sites/${SITE_A}/route-plans`]: () => ({ status: 202, body: { planId: PLAN } }),
+      [`GET /v1/sites/${SITE_A}/route-plans/${PLAN}`]: () => ({
+        body: { id: PLAN, state: "ok_with_warnings", reason: null, result },
+      }),
+    });
+    await page.getByRole("button", { name: "Lock the leg to Valve V-2" }).click();
+    await page.getByRole("button", { name: "Re-plan unlocked" }).click();
+    const sent = api.calls.find((c) => c.method === "POST" && c.path.endsWith("/route-plans"))
+      ?.body as { stops: { poiId: string; locked?: boolean }[] };
+    expect(sent.stops).toEqual([{ poiId: POI_A }, { poiId: POI_B, locked: true }]);
+    await expect
+      .element(page.getByText(/Not planned: Valve V-2 was left out with its locked chain/))
+      .toBeVisible();
+    await expect.element(page.getByText("1 leg locked · 0 via-points")).toBeVisible();
+  });
+
+  it("says an out-of-date planner service apart from other failures", async () => {
+    await open({
+      [`POST /v1/sites/${SITE_A}/route-plans`]: () => ({ status: 202, body: { planId: PLAN } }),
+      [`GET /v1/sites/${SITE_A}/route-plans/${PLAN}`]: () => ({
+        body: { id: PLAN, state: "failed", reason: "engine_outdated", result: null },
+      }),
+    });
+    await page.getByRole("button", { name: "Auto-plan" }).click();
+    await expect.element(page.getByText(/The planner service is out of date/)).toBeVisible();
+  });
+
+  it("retries a leg lookup refused with 429", async () => {
+    RETRY_MS.value = 10;
+    let refused = 0;
+    const api = routes(persona("tenant-admin").person.id, {
+      [`GET /v1/sites/${SITE_A}/map-versions/2/route-leg`]: (_b, url) => {
+        if (url.searchParams.getAll("via").length > 0 && refused < 2) {
+          refused += 1;
+          return problem("rate-limited", 429);
+        }
+        return { body: { ...leg([0, 1, 2, 1]), anchorCount: 1, warnings: [], caveats: [] } };
+      },
+    });
+    renderApp({
+      path: `/routes/${SITE_A}/${ROUTE}`,
+      me: persona("tenant-admin"),
+      features: productionFeatures,
+    });
+    await page.getByRole("button", { name: "Add via-point" }).first().click();
+    await page.getByRole("button", { name: "node 2" }).click();
+    await expect.poll(() => refused).toBe(2);
+    await expect.poll(() => legCalls(api)).toBeGreaterThanOrEqual(3);
+    await expect.element(page.getByText("via node 2")).toBeVisible();
+    await expect
+      .element(page.getByText("Legs could not be refreshed. Try again."))
+      .not.toBeInTheDocument();
+  });
+
+  it("undoes a via-point from the cache, and a late lookup never overwrites the undo", async () => {
+    const api = await open();
+    await page.getByRole("button", { name: "Add via-point" }).first().click();
+    await page.getByRole("button", { name: "node 2" }).click();
+    await expect.element(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+    const after = legCalls(api);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.element(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
+    // The legs before the via-point were the draft's own: looked up from the cache.
+    expect(legCalls(api)).toBe(after);
+    // Redo, then undo again before a slow lookup answers: the undo stands.
+    await page.getByRole("button", { name: "Redo" }).click();
+    await expect.element(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.element(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
+  });
+
+  it("compares with r1 on the same Map, and after a re-map lists stops and distances only", async () => {
+    await open(published(validity("valid")));
+    await page.getByRole("button", { name: "Compare with r1" }).click();
+    const panel = page.getByRole("region", { name: "Compare with r1" });
+    await expect.element(panel.getByText("Added: Valve V-2")).toBeVisible();
+    await expect.element(panel.getByText(/Draft · .* r1 \(dashed\)/)).toBeVisible();
+    await expectNoAxeViolations();
+    await panel.getByRole("button", { name: "Close compare" }).click();
+    await expect.element(panel).not.toBeInTheDocument();
+  });
+
+  it("after a re-map compares stops and distances only", async () => {
+    await open(published(validity("map_replaced")));
+    await page.getByRole("button", { name: "Compare with r1" }).click();
+    const panel = page.getByRole("region", { name: "Compare with r1" });
+    await expect.element(panel.getByText("r1 was planned on a replaced Map.")).toBeVisible();
+    await expect.element(panel.getByText(/Travel time/)).not.toBeInTheDocument();
+  });
+
+  it("warns an operator before leaving a tried plan with edits (CUJ 5)", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    routes(null);
+    renderApp({
+      path: `/routes/${SITE_A}/new`,
+      me: persona("operator"),
+      features: productionFeatures,
+    });
+    await page.getByRole("checkbox", { name: "Stop at Pump P-1" }).click();
+    await page.getByRole("link", { name: "Routes" }).first().click();
+    await expect.poll(() => confirm.mock.calls.length).toBeGreaterThan(0);
+    await expect.element(page.getByRole("heading", { name: "Try a plan" })).toBeVisible();
+    confirm.mockRestore();
+  });
+});

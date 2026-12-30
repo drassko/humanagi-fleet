@@ -1,11 +1,15 @@
 /**
  * The planner's route on the shared map canvas (F-17a TP §7; plan item 18): the
  * path in the accent colour, 2 px, with direction arrows; numbered stop circles;
- * and the selected stop's ring. Colours come from the theme (`readMapColours`),
- * never raw values. The geometry is built by pure functions the tests read.
+ * and the selected stop's ring. F-17b (TP §10): via-points as hollow accent
+ * circles, a lock glyph at the middle of each locked leg, and in compare the
+ * version's route dashed in the neutral colour. Colours come from the theme
+ * (`readMapColours`), never raw values. The geometry is built by pure functions
+ * the tests read.
  */
 import type { Layer } from "@deck.gl/core";
-import { PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
+import { PathStyleExtension, type PathStyleExtensionProps } from "@deck.gl/extensions";
+import { IconLayer, PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import type { MapColours, Rgba } from "@humanagi/design-system";
 import type { StoredLeg } from "@humanagi/shared/routes";
 
@@ -70,16 +74,76 @@ export function stopMarks(
 
 const alpha = (c: Rgba, a: number): Rgba => [c[0], c[1], c[2], a];
 
+/** F-17b: the via-points to mark, by node id. */
+export function viaMarks(via: readonly number[], nodes: ReadonlyMap<number, NodeXY>): NodeXY[] {
+  return via.flatMap((id) => {
+    const p = nodes.get(id);
+    return p === undefined ? [] : [p];
+  });
+}
+
+/** F-17b: a lock glyph at the middle of each locked leg's drawn path. */
+export function lockMarks(
+  paths: readonly [number, number][][],
+  lockedLegs: readonly number[],
+): NodeXY[] {
+  return lockedLegs.flatMap((k) => {
+    const path = paths[k];
+    if (path === undefined || path.length === 0) return [];
+    const mid = path[Math.floor((path.length - 1) / 2)] as [number, number];
+    const next = path[Math.min(path.length - 1, Math.floor((path.length - 1) / 2) + 1)] as [
+      number,
+      number,
+    ];
+    return [{ x: (mid[0] + next[0]) / 2, y: (mid[1] + next[1]) / 2 }];
+  });
+}
+
+/** Lucide's `lock`, as an icon the canvas can draw (masked, so it takes the accent colour). */
+const LOCK_ICON =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  );
+const DASH = new PathStyleExtension({ dash: true });
+
+export interface RouteLayerExtras {
+  /** Every via-point node of the route. */
+  vias?: readonly number[];
+  /** The indices of the locked legs (`legs[k]` is the leg into stop k, or the end). */
+  lockedLegs?: readonly number[];
+  /** Compare (TP §10): the version's legs and its own map version's node positions. */
+  compare?: { legs: readonly StoredLeg[]; nodes: ReadonlyMap<number, NodeXY> } | null;
+}
+
 export function routeLayers(
   legs: readonly StoredLeg[],
   stopNodes: readonly number[],
   nodes: ReadonlyMap<number, NodeXY>,
   selected: number | null,
   colours: MapColours,
+  extras: RouteLayerExtras = {},
 ): Layer[] {
   const paths = routePaths(legs, nodes);
   const marks = stopMarks(stopNodes, nodes, selected);
+  const compare = extras.compare ?? null;
   return [
+    ...(compare === null
+      ? []
+      : [
+          new PathLayer<[number, number][], PathStyleExtensionProps<[number, number][]>>({
+            id: "route-compare",
+            data: routePaths(compare.legs, compare.nodes),
+            getPath: (p) => p,
+            getColor: colours.neutral,
+            getWidth: 2,
+            widthUnits: "pixels",
+            getDashArray: [4, 3],
+            dashJustified: true,
+            extensions: [DASH],
+            pickable: false,
+          }),
+        ]),
     new PathLayer<[number, number][]>({
       id: "route-path",
       data: paths,
@@ -121,6 +185,30 @@ export function routeLayers(
       getLineColor: colours.accent,
       lineWidthUnits: "pixels",
       getLineWidth: 2,
+      pickable: false,
+    }),
+    new ScatterplotLayer<NodeXY>({
+      id: "route-vias",
+      data: viaMarks(extras.vias ?? [], nodes),
+      getPosition: (m) => [m.x, m.y],
+      getRadius: 6,
+      radiusUnits: "pixels",
+      filled: false,
+      stroked: true,
+      getLineColor: colours.accent,
+      lineWidthUnits: "pixels",
+      getLineWidth: 2,
+      pickable: false,
+    }),
+    // Decorative: the stop list carries the lock state in words (TP §10).
+    new IconLayer<NodeXY>({
+      id: "route-locks",
+      data: lockMarks(paths, extras.lockedLegs ?? []),
+      getPosition: (m) => [m.x, m.y],
+      getIcon: () => ({ url: LOCK_ICON, width: 24, height: 24, mask: true, id: "lock" }),
+      getSize: 14,
+      sizeUnits: "pixels",
+      getColor: colours.accent,
       pickable: false,
     }),
     new TextLayer<StopMark>({

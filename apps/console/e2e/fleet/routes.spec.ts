@@ -6,7 +6,9 @@
  * published on the fixture's seed nodes, a route is created, auto-planned by the worker (which
  * drops none of them, as the fixture records), reordered by keyboard, validated and published as
  * r1, which is valid on its own map version; a later map edit that moves an anchor makes it need
- * a re-plan, with its reason. Axe in both themes on the planner. The operator journey (CUJ 4) is
+ * a re-plan, with its reason. F-17b: a via-point on a stop's leg, Re-plan unlocked keeping it,
+ * compare with r1, undo and redo by keyboard, and r2 published valid. Axe in both themes on the
+ * planner. The operator journey (CUJ 4) is
  * covered by PlannerPage.test.tsx and the API role tests: the stack has no stored operator
  * session.
  */
@@ -123,6 +125,37 @@ test("a site manager plans, reorders, validates and publishes a route; a map edi
   });
   await expect(page.getByText("Valid", { exact: true })).toBeVisible();
 
+  // F-17b (CUJ 1–4, 6): a via-point on the second stop's leg locks it; Re-plan unlocked keeps
+  // the chain and the via-point; compare with r1; undo and redo by keyboard; publish r2.
+  await page.goto(`/routes/${siteId}`);
+  await page.getByRole("link", { name: "Pump round" }).click();
+  await expect(page.getByText("0 legs locked · 0 via-points")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Add via-point" }).nth(1).click();
+  await page.getByLabel("Search nodes").fill("15");
+  await page.getByRole("button", { name: "node 15", exact: true }).click();
+  await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+  await expect(page.getByText("via node 15")).toBeVisible();
+  await page.getByRole("button", { name: "Re-plan unlocked" }).click();
+  await expect(page.getByText("via node 15")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+  await page.getByRole("button", { name: "Compare with r1" }).click();
+  const compare = page.getByRole("region", { name: "Compare with r1" });
+  await expect(compare.getByText(/path changed|via-points changed/).first()).toBeVisible();
+  await expectAccessible(page);
+  await compare.getByRole("button", { name: "Close compare" }).click();
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByText("0 legs locked · 0 via-points")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(page.getByText("1 leg locked · 1 via-point")).toBeVisible();
+  await page.getByRole("button", { name: "Publish r2" }).click();
+  await expect(page.getByRole("heading", { name: "Pump round · r2" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText("Valid", { exact: true })).toBeVisible();
+
   // CUJ 2, B: an edge from home straight to node 3 changes the robot's own search on leg 1.
   await publishEdit(page, siteId, (doc) => ({
     ...doc,
@@ -135,7 +168,8 @@ test("a site manager plans, reorders, validates and publishes a route; a map edi
   await expect(page.getByText("Needs re-plan")).toBeVisible({ timeout: 120_000 });
   // The reason, on the version page.
   await page.getByRole("link", { name: "Pump round" }).click();
-  await page.getByRole("link", { name: "Published r1" }).click();
+  // The latest version is r2 (F-17b's via-point publish above); its leg 1 is unchanged from r1.
+  await page.getByRole("link", { name: "Published r2" }).click();
   await expect(
     page.getByText(/^Leg 1: the robot.s own search would leave the path/).first(),
   ).toBeVisible();

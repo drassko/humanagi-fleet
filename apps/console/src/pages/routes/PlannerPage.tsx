@@ -10,18 +10,41 @@ import {
 import { canAtSite } from "@humanagi/shared/access";
 import {
   fromVersion,
+  History,
+  nodeYaw,
   type MapDocument,
   type VersionGraphInput,
 } from "@humanagi/shared/maps/editor";
 import {
+  applyEdit,
+  draftFields,
   emptyRouteDraft,
+  hasIntentLocks,
+  intentOf,
+  isChainHead,
+  moveEdit,
+  requestFields,
+  unitBounds,
+  type Edit,
+  type Intent,
+  type Notice as IntentNotice,
   type RouteDraftDocument,
   type RouteFinding,
   type StoredLeg,
+  type Target,
 } from "@humanagi/shared/routes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { CheckCheck, Route as RouteIcon, Send, Sparkles } from "lucide-react";
+import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  CheckCheck,
+  GitCompare,
+  LockOpen,
+  Redo2,
+  Route as RouteIcon,
+  Send,
+  Sparkles,
+  Undo2,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchGrid, type GridCodes } from "../../map/grid-image";
 import type { MapGridImage } from "../../map/MapView";
@@ -34,7 +57,11 @@ import { editorApi } from "../maps/editor/editor-api";
 import { mapsApi } from "../maps/maps-api";
 import { ApiError, call } from "../people-api";
 import { robotsApi } from "../robots/robots-api";
+import { compareRoutes } from "./compare";
+import { ComparePanel } from "./ComparePanel";
 import { FindingsList } from "./FindingsList";
+import { LegCache, RETRIES, RETRY_MS } from "./leg-cache";
+import { NodePicker } from "./NodePicker";
 import { PoiPicker, type PickablePoi } from "./PoiPicker";
 import { routeLayers } from "./route-layers";
 import { lengthText, routesApi, timeText, type PlanRow, type RouteVersionView } from "./routes-api";
@@ -50,6 +77,14 @@ export const pendingRetry = { ms: PENDING_RETRY_MS };
 /** Every layer but the POIs is locked: a locked layer cannot be picked (TP §7). */
 const LOCKED: ReadonlySet<LayerId> = new Set<LayerId>([
   "graph",
+  "walls",
+  "no_go",
+  "speed",
+  "docks",
+  "notes",
+]);
+/** While "Add via-point" is armed, route-graph nodes can be picked (F-17b TP §10). */
+const LOCKED_ARMED: ReadonlySet<LayerId> = new Set<LayerId>([
   "walls",
   "no_go",
   "speed",
@@ -81,16 +116,39 @@ export function PlannerPage() {
   );
 }
 
-/** A published version as a document the planner shows (its stored stops and legs). */
+/** A published version as a document the planner shows (its stored stops, locks and legs). */
 export function documentOf(v: RouteVersionView): RouteDraftDocument {
   return {
     ...emptyRouteDraft(),
     robotModel: v.robotModel,
     startNode: v.startNode,
     endNode: v.endNode,
-    stops: (v.stops ?? []).map((s) => ({ poiId: s.poiId })),
+    stops: (v.stops ?? []).map((s) => ({
+      poiId: s.poiId,
+      locked: s.locked === true,
+      via: [...(s.via ?? [])],
+    })),
+    endLocked: v.endLocked === true,
+    endVia: [...(v.endVia ?? [])],
+    viaMapId: v.mapId ?? null,
     legs: { versionNumber: v.mapVersion, items: v.legs ?? [] },
   };
+}
+
+/** The leg into stop k (or the end, k = n) and its via-points. */
+export function legVias(intent: Intent): number[][] {
+  return [...intent.stops.map((s) => s.via), intent.endVia];
+}
+
+/** A snapshot the planner's undo keeps: intent and the accepted plan (F-17b TP §9). */
+interface Snap {
+  intent: Intent;
+  plan: RouteDraftDocument["plan"];
+}
+
+/** Every row locked to the one before and the end leg too: nothing for a plan to order. */
+function everyStopLocked(intent: Intent): boolean {
+  return intent.stops.length > 0 && intent.stops.every((s) => s.locked) && intent.endLocked;
 }
 
 /** Whether a leg looked up again differs from the one kept: its nodes or its anchors (TP §4). */
@@ -146,6 +204,7 @@ function Planner({
   useWatchSites([siteId]);
   const [state, act] = useRouteDraft(siteId, routeId, personId);
   const doc = state.doc;
+  const intent = useMemo(() => intentOf(doc), [doc]);
   const editor = routeId !== null;
   /** Without `routes.edit` or `routes.plan` the route is shown, never changed (G5). */
   const viewOnly = !editor && !canPlan;
@@ -153,6 +212,7 @@ function Planner({
 
   const maps = useQuery({ queryKey: mapsKey(siteId), queryFn: () => mapsApi.listMaps(siteId) });
   const currentMap = maps.data?.maps.find((m) => m.id === maps.data?.currentMapId) ?? null;
+  const currentMapId = maps.data?.currentMapId ?? null;
   const number = currentMap?.currentVersion ?? null;
   const mapDoc = useQuery({
     queryKey: ["routes", siteId, "map-doc", number ?? 0],
@@ -191,13 +251,37 @@ function Planner({
     queryFn: () => routesApi.version(siteId, viewedRouteId ?? "", latest),
     enabled: viewedRouteId !== null && latest > 0,
   });
+
+  // ─── Undo and redo of intent (F-17b TP §10) ───
+  const history = useRef<History<Snap> | null>(null);
+  const [historyTick, setHistoryTick] = useState(0);
+  const snapOf = (d: RouteDraftDocument): Snap => ({ intent: intentOf(d), plan: d.plan });
+  useEffect(() => {
+    // A load, reload, take-over, stale-revision reload, publish or discard starts it again.
+    history.current = new History<Snap>(snapOf(doc));
+    setHistoryTick((t) => t + 1);
+  }, [state.loadSeq]);
+
   // People who may not edit see the route as published; those who may plan start from it.
   const seeded = useRef(false);
+  const seededIntent = useRef<string>(JSON.stringify(intentOf(emptyRouteDraft())));
   useEffect(() => {
     if (editor || seeded.current || published.data === undefined) return;
     seeded.current = true;
-    act.setDoc(documentOf(published.data));
+    const d = documentOf(published.data);
+    seededIntent.current = JSON.stringify(intentOf(d));
+    history.current = new History<Snap>(snapOf(d));
+    act.setDoc(d);
   }, [editor, published.data]);
+
+  // Operators keep nothing: leaving with edits asks first (F-17b TP §10).
+  const localDirty =
+    state.status === "local" && !viewOnly && JSON.stringify(intent) !== seededIntent.current;
+  useBlocker({
+    shouldBlockFn: () =>
+      localDirty && !window.confirm("Leave the planner? Your changes are not kept."),
+    enableBeforeUnload: () => localDirty,
+  });
 
   const { theme } = useTheme();
   const colours: MapColours = useMemo(() => {
@@ -209,6 +293,20 @@ function Planner({
     () => new Map((mapDoc.data?.nodes ?? []).map((n) => [n.id, { x: n.x, y: n.y }])),
     [mapDoc.data],
   );
+  const nodeName = useMemo(
+    () => new Map((mapDoc.data?.nodes ?? []).map((n) => [n.id, n.name])),
+    [mapDoc.data],
+  );
+  const headingOf = useMemo(
+    () =>
+      new Map(
+        (mapDoc.data?.nodes ?? []).map((n) => {
+          const deg = Math.round((nodeYaw(n) * 180) / Math.PI);
+          return [n.id, ((deg % 360) + 360) % 360];
+        }),
+      ),
+    [mapDoc.data],
+  );
   const docks = useMemo(
     () => (mapDoc.data?.nodes ?? []).filter((n) => n.id === 0 || n.dock).map((n) => n.id),
     [mapDoc.data],
@@ -218,6 +316,10 @@ function Planner({
     [mapDoc.data],
   );
   const poiById = useMemo(() => new Map(pois.map((p) => [p.id, p])), [pois]);
+  const nodeLabel = (id: number): string => {
+    const name = nodeName.get(id);
+    return name ? `${name} (node ${id})` : `node ${id}`;
+  };
 
   const [selected, setSelected] = useState<number | null>(null);
   const [changedLegs, setChangedLegs] = useState<ReadonlySet<number>>(new Set());
@@ -226,27 +328,49 @@ function Planner({
   const [findings, setFindings] = useState<RouteFinding[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dropped, setDropped] = useState<string[]>([]);
+  const [notices, setNotices] = useState<string[]>([]);
+  const [arming, setArming] = useState<Target | null>(null);
+  const [compareWith, setCompareWith] = useState<number | null>(null);
+  const cache = useRef(new LegCache());
 
   const stopNodes = (d: RouteDraftDocument): number[] =>
     d.stops.map((s) => poiById.get(s.poiId)?.nodeId ?? -1);
   const ends = (d: RouteDraftDocument): number[] | null =>
     d.startNode === null || d.endNode === null ? null : [d.startNode, ...stopNodes(d), d.endNode];
 
-  /** A leg on the current version, retrying while its tables are built. */
+  /** A leg on the current version, through its via-points; retries while tables are built and on 429. */
   const lookUp = useCallback(
-    async (from: number, to: number): Promise<StoredLeg | null> => {
+    async (from: number, via: number[], to: number): Promise<StoredLeg | null> => {
       if (number === null) return null;
+      const hit = cache.current.get(number, from, via, to);
+      if (hit !== undefined) return hit;
+      let limited = 0;
       for (;;) {
         try {
-          const l = await routesApi.leg(siteId, number, from, to);
-          if (l.nodes.length === 0) return null;
+          const l = await routesApi.leg(siteId, number, from, to, via);
+          if (l.nodes.length === 0) {
+            cache.current.putUnreachable(number, from, via, to);
+            return null;
+          }
           const { nodes: ns, anchors, hops, lengthM, timeS } = l;
-          return { from, to, nodes: ns, anchors, hops, lengthM, timeS };
+          const leg = { from, to, nodes: ns, anchors, hops, lengthM, timeS };
+          cache.current.put(number, via, leg);
+          return leg;
         } catch (err) {
           if (err instanceof ApiError && err.type === "route-tables-pending") {
             setRefreshing(true);
             await sleep(pendingRetry.ms);
             continue;
+          }
+          if (err instanceof ApiError && err.status === 429 && limited < RETRIES) {
+            limited += 1;
+            setMessage("Refreshing legs…");
+            await sleep(RETRY_MS.value);
+            continue;
+          }
+          if (err instanceof ApiError && err.status === 429) {
+            setMessage("Legs could not be refreshed. Try again.");
+            return null;
           }
           throw err;
         }
@@ -255,36 +379,56 @@ function Planner({
     [siteId, number],
   );
 
-  /** Looks up the legs whose ends changed (all of them with `all`), keeping the rest. */
+  /**
+   * The legs of a document from the cache, looking up only the missing ones (F-17b
+   * TP §10). With `all`, every leg is looked up again and changes are marked (CUJ 5).
+   * An answer for an older edit only fills the cache.
+   */
   const relegs = useCallback(
     async (next: RouteDraftDocument, previous: RouteDraftDocument | null, all = false) => {
+      const gen = cache.current.next();
       const e = ends(next);
       if (e === null || number === null || e.includes(-1)) {
         act.setDoc({ ...next, legs: { versionNumber: number, items: [] } });
         return;
       }
+      if (all) cache.current = new LegCache();
+      // The document's own legs, when on this version, are known already.
+      if (!all && previous !== null && previous.legs.versionNumber === number) {
+        const pv = legVias(intentOf(previous));
+        previous.legs.items.forEach((l, k) => cache.current.put(number, pv[k] ?? [], l));
+      }
+      const vias = legVias(intentOf(next));
       const old = previous?.legs.items ?? [];
       const items: StoredLeg[] = [];
       const changed = new Set<number>();
+      let missing = false;
       for (let k = 0; k + 1 < e.length; k += 1) {
         const from = e[k] as number;
         const to = e[k + 1] as number;
-        const kept = old[k];
-        if (!all && kept !== undefined && kept.from === from && kept.to === to) {
-          items.push(kept);
-          continue;
-        }
-        const l = await lookUp(from, to);
+        const via = vias[k] ?? [];
+        const l = await lookUp(from, via, to);
+        if (!cache.current.current(gen) && !all) return;
         if (l === null) {
-          setMessage(`There is no path from node ${from} to node ${to}.`);
+          setMessage(
+            via.length > 0
+              ? `There is no path from node ${from} to node ${to} through via-point${via.length > 1 ? "s" : ""} ${via.join(", ")}.`
+              : `There is no path from node ${from} to node ${to}.`,
+          );
+          missing = true;
           continue;
         }
+        const kept = old[k];
         if (all && kept !== undefined && legChanged(kept, l)) changed.add(k);
         items.push(l);
       }
       setRefreshing(false);
       if (all) setChangedLegs(changed);
-      act.setDoc({ ...next, legs: { versionNumber: number, items } });
+      // Autosave keeps legs only when every one is known (TP §10).
+      act.setDoc({
+        ...next,
+        legs: missing ? { versionNumber: null, items: [] } : { versionNumber: number, items },
+      });
     },
     [number, lookUp, poiById],
   );
@@ -295,6 +439,17 @@ function Planner({
     if (number === null || mapDoc.data === undefined) return;
     const before = seenNumber.current;
     seenNumber.current = number;
+    // Locks and via-points chosen on a replaced Map are cleared (TP §2).
+    if (editing && currentMapId !== null) {
+      const r = applyEdit(intentOf(doc), { kind: "syncMap" }, { currentMapId });
+      if (r.notices.length > 0) {
+        commit(
+          { ...doc, ...draftFields(r.intent), plan: r.planCleared ? null : doc.plan },
+          r.notices,
+        );
+        return;
+      }
+    }
     if (
       editing &&
       doc.legs.items.length > 0 &&
@@ -311,31 +466,99 @@ function Planner({
     ) {
       void relegs(doc, null, true);
     }
-  }, [number, mapDoc.data, state.status]);
+  }, [number, mapDoc.data, state.status, currentMapId]);
 
-  const update = (next: RouteDraftDocument) => {
-    if (editing) void relegs(next, doc);
+  const noticeText = (n: IntentNotice): string => {
+    if (n.kind === "all_unlocked") return "All legs unlocked.";
+    if (n.kind === "map_replaced")
+      return "The map was replaced: locks and via-points were removed.";
+    const stop = n.stop === "end" ? "the end dock" : (poiById.get(n.stop)?.name ?? "a stop");
+    const via =
+      n.removedVia.length === 0
+        ? ""
+        : n.removedVia.length === 1
+          ? `; its via-point at ${nodeLabel(n.removedVia[0] as number)} was removed`
+          : `; its ${n.removedVia.length} via-points were removed`;
+    return `Leg into ${stop} unlocked${via}.`;
   };
 
+  /** Records an undo step, shows the notices and looks the legs up. */
+  function commit(next: RouteDraftDocument, ns: IntentNotice[]) {
+    history.current?.apply(snapOf(next));
+    setHistoryTick((t) => t + 1);
+    setNotices(ns.map(noticeText));
+    void relegs(next, doc);
+  }
+
+  /** Every intent edit goes through `applyEdit` (TP §9). */
+  const edit = (e: Edit) => {
+    if (!editing) return;
+    const timed = e.kind === "setLock" || e.kind.endsWith("Via");
+    if (timed) performance.mark("route-edit-start");
+    const r = applyEdit(intent, e, { currentMapId });
+    const next = { ...doc, ...draftFields(r.intent), plan: r.planCleared ? null : doc.plan };
+    commit(next, r.notices);
+    if (timed) requestAnimationFrame(() => performance.mark("route-edit-end"));
+  };
+
+  const restore = (snap: Snap | undefined) => {
+    if (snap === undefined) return;
+    const next = { ...doc, ...draftFields(snap.intent), plan: snap.plan };
+    setHistoryTick((t) => t + 1);
+    setNotices([]);
+    void relegs(next, doc);
+  };
+  const undo = () => {
+    if (editing && history.current?.canUndo) restore(history.current.undo());
+  };
+  const redo = () => {
+    if (editing && history.current?.canRedo) restore(history.current.redo());
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t !== null && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
   const togglePoi = (poiId: string) => {
-    const has = doc.stops.some((s) => s.poiId === poiId);
-    update({
-      ...doc,
-      plan: null,
-      stops: has ? doc.stops.filter((s) => s.poiId !== poiId) : [...doc.stops, { poiId }],
-    });
+    const at = doc.stops.findIndex((s) => s.poiId === poiId);
+    edit(at >= 0 ? { kind: "removeStop", index: at } : { kind: "addStop", poiId });
   };
 
   const move = (i: number, by: -1 | 1) => {
-    const j = i + by;
-    if (j < 0 || j >= doc.stops.length) return;
-    const stops = [...doc.stops];
-    [stops[i], stops[j]] = [stops[j] as { poiId: string }, stops[i] as { poiId: string }];
+    const e = moveEdit(intent, i, by);
+    if (e === null) return;
     performance.mark("route-reorder-start");
-    void relegs({ ...doc, stops }, doc).then(() => {
+    const r = applyEdit(intent, e, { currentMapId });
+    const next = { ...doc, ...draftFields(r.intent), plan: r.planCleared ? null : doc.plan };
+    history.current?.apply(snapOf(next));
+    setHistoryTick((t) => t + 1);
+    setNotices(r.notices.map(noticeText));
+    void relegs(next, doc).then(() => {
       requestAnimationFrame(() => performance.mark("route-reorder-end"));
     });
-    setSelected(j);
+    const [head, tail] = unitBounds(intent, i);
+    setSelected(e.kind === "moveChain" ? e.to + (i - head) : (e as { to: number }).to);
+    void tail;
+  };
+
+  /** A drag ended on row `to`: a chain's head drags its block, any other row moves alone. */
+  const drop = (from: number, to: number) => {
+    if (isChainHead(intent, from)) {
+      const [head, tail] = unitBounds(intent, from);
+      const size = tail - head + 1;
+      const target = to > tail ? to - size + 1 : to;
+      edit({ kind: "moveChain", head, to: Math.max(0, target) });
+    } else {
+      edit({ kind: "moveStop", from, to });
+    }
   };
 
   const autoPlan = async () => {
@@ -346,9 +569,7 @@ function Planner({
       const { planId } = await routesApi.requestPlan(siteId, {
         mapVersion: number,
         robotModel: doc.robotModel,
-        stops: doc.stops,
-        ...(doc.startNode === null ? {} : { start: { nodeId: doc.startNode } }),
-        ...(doc.endNode === null ? {} : { end: { nodeId: doc.endNode } }),
+        ...requestFields(intent),
         order: { kind: "free" },
       });
       let row: PlanRow = await routesApi.plan(siteId, planId);
@@ -358,6 +579,10 @@ function Planner({
         row = await routesApi.plan(siteId, planId);
       }
       const result = row.result;
+      if (row.reason === "engine_outdated") {
+        setMessage("The planner service is out of date. Plan again when the upgrade has finished.");
+        return;
+      }
       if (result === null || row.state === "failed" || row.state === "pending") {
         setMessage("The plan didn't finish. Try again.");
         return;
@@ -367,29 +592,32 @@ function Planner({
         return;
       }
       setDropped(result.dropped.map((d) => d.message));
-      const stops = result.stops.filter((s) => s.kind === "poi" && s.poiId !== null);
-      const nodeOf = (k: number) => result.stops[k]?.nodeId ?? -1;
-      const first = result.stops[0];
-      const last = result.stops.at(-1);
-      act.setDoc({
-        ...doc,
-        startNode: first?.nodeId ?? doc.startNode,
-        endNode: last?.nodeId ?? doc.endNode,
-        stops: stops.map((s) => ({ poiId: s.poiId as string })),
-        plan: { planId, result: result as unknown as Record<string, unknown> },
-        legs: {
-          versionNumber: number,
-          items: result.legs.map((l) => ({
-            from: nodeOf(l.from),
-            to: nodeOf(l.to),
-            nodes: l.nodes,
-            anchors: l.anchors,
-            hops: l.hops,
-            lengthM: l.lengthM,
-            timeS: l.timeS,
-          })),
-        },
+      // The plan's legs go into the cache, so accepting it looks nothing up.
+      result.legs.forEach((l) => {
+        const a = result.stops[l.from];
+        const b = result.stops[l.to];
+        if (a === undefined || b === undefined) return;
+        cache.current.put(number, b.via ?? [], {
+          from: a.nodeId,
+          to: b.nodeId,
+          nodes: l.nodes,
+          anchors: l.anchors,
+          hops: l.hops,
+          lengthM: l.lengthM,
+          timeS: l.timeS,
+        });
       });
+      const r = applyEdit(
+        intent,
+        { kind: "acceptPlan", result: { stops: result.stops, dropped: result.dropped } },
+        { currentMapId },
+      );
+      const next = {
+        ...doc,
+        ...draftFields(r.intent),
+        plan: { planId, result: result as unknown as Record<string, unknown> },
+      };
+      commit(next, r.notices);
     } catch {
       setMessage("The plan could not be requested. Try again.");
     } finally {
@@ -436,24 +664,115 @@ function Planner({
     }
   };
 
-  const onClick = (e: CanvasEvent) => {
-    if (e.pick.layer === "poi" && e.pick.poiId !== undefined && editing) togglePoi(e.pick.poiId);
+  const legEnds = (target: Target): [number | null, number | null] => {
+    const e = ends(doc);
+    if (e === null) return [null, null];
+    const k = target === "end" ? doc.stops.length : target;
+    return [e[k] ?? null, e[k + 1] ?? null];
   };
 
-  const layers = useMemo(
-    () => routeLayers(doc.legs.items, stopNodes(doc), nodes, selected, colours),
-    [doc, nodes, selected, colours, poiById],
+  const onClick = (e: CanvasEvent) => {
+    if (!editing) return;
+    if (arming !== null && e.pick.layer === "node" && e.pick.nodeId !== undefined) {
+      const [from, to] = legEnds(arming);
+      if (e.pick.nodeId === from || e.pick.nodeId === to) return;
+      edit({ kind: "addVia", target: arming, nodeId: e.pick.nodeId });
+      setArming(null);
+      return;
+    }
+    if (e.pick.layer === "poi" && e.pick.poiId !== undefined) togglePoi(e.pick.poiId);
+  };
+
+  // ─── Compare (F-17b TP §10) ───
+  const compareVersion = useQuery({
+    queryKey: ["routes", siteId, viewedRouteId ?? "new", "version", compareWith ?? 0],
+    queryFn: () => routesApi.version(siteId, viewedRouteId ?? "", compareWith ?? 0),
+    enabled: viewedRouteId !== null && compareWith !== null,
+  });
+  const cv = compareVersion.data;
+  const sameMap = cv !== undefined && cv.validity?.state !== "map_replaced";
+  const compareMap = useQuery({
+    queryKey: ["routes", siteId, "map-doc", cv?.mapVersion ?? 0],
+    queryFn: () => versionDocument(siteId, cv?.mapVersion ?? 0),
+    enabled: cv !== undefined && sameMap,
+  });
+  const comparison = useMemo(() => {
+    if (cv === undefined) return null;
+    return compareRoutes(
+      { stops: intent.stops, endVia: intent.endVia, legs: doc.legs.items },
+      { stops: cv.stops ?? [], endVia: cv.endVia ?? [], legs: cv.legs ?? [] },
+      cv.validity ?? null,
+    );
+  }, [cv, intent, doc.legs.items]);
+  const compareNodes = useMemo(
+    () => new Map((compareMap.data?.nodes ?? []).map((n) => [n.id, { x: n.x, y: n.y }])),
+    [compareMap.data],
   );
-  const stopRows: StopRow[] = doc.stops.map((s, i) => ({
-    poiId: s.poiId,
-    name: poiById.get(s.poiId)?.name ?? "A POI not on this map version",
-    nodeId: poiById.get(s.poiId)?.nodeId ?? null,
-    changed: changedLegs.has(i),
-  }));
+
+  const lockedLegs = [
+    ...intent.stops.flatMap((s, k) => (s.locked ? [k] : [])),
+    ...(intent.endLocked ? [intent.stops.length] : []),
+  ];
+  const allVias = legVias(intent).flat();
+  const layers = useMemo(
+    () =>
+      routeLayers(doc.legs.items, stopNodes(doc), nodes, selected, colours, {
+        vias: allVias,
+        lockedLegs,
+        compare:
+          cv !== undefined && sameMap && compareMap.data !== undefined
+            ? { legs: cv.legs ?? [], nodes: compareNodes }
+            : null,
+      }),
+    [doc, nodes, selected, colours, poiById, cv, sameMap, compareMap.data, compareNodes],
+  );
+  const notPlanned = useMemo(() => {
+    const result = doc.plan?.result as
+      { dropped?: { poiId: string | null; reason: string; message: string }[] } | undefined;
+    return new Map(
+      (result?.dropped ?? [])
+        .filter((d) => d.reason === "chain_dropped" && d.poiId !== null)
+        .map((d) => [d.poiId as string, `Not planned: ${d.message}`]),
+    );
+  }, [doc.plan]);
+  const stopRows: StopRow[] = doc.stops.map((s, i) => {
+    const node = poiById.get(s.poiId)?.nodeId ?? null;
+    return {
+      poiId: s.poiId,
+      name: poiById.get(s.poiId)?.name ?? "A POI not on this map version",
+      nodeId: node,
+      changed: changedLegs.has(i),
+      locked: intent.stops[i]?.locked ?? false,
+      via: (intent.stops[i]?.via ?? []).map((v) => ({ nodeId: v, label: nodeLabel(v) })),
+      heading: node === null ? null : (headingOf.get(node) ?? null),
+      notPlanned: notPlanned.get(s.poiId) ?? null,
+      chainHead: isChainHead(intent, i),
+    };
+  });
+  const endRow =
+    doc.endNode === null
+      ? null
+      : {
+          name: doc.endNode === 0 ? "Node 0 · home" : `Node ${doc.endNode}`,
+          locked: intent.endLocked,
+          via: intent.endVia.map((v) => ({ nodeId: v, label: nodeLabel(v) })),
+        };
   const changedList = [...changedLegs].sort((a, b) => a - b);
   const lengthM = doc.legs.items.reduce((sum, l) => sum + l.lengthM, 0);
   const timeS = doc.legs.items.reduce((sum, l) => sum + l.timeS, 0);
   const title = route.data?.name ?? (viewedRouteId === null ? "Try a plan" : "Route");
+  const anyLock = hasIntentLocks(intent);
+  const lockedCount = lockedLegs.length;
+  const viaCount = allVias.length;
+  void historyTick;
+  const armedName =
+    arming === null
+      ? ""
+      : arming === "end"
+        ? "the end dock"
+        : (poiById.get(doc.stops[arming]?.poiId ?? "")?.name ?? "a stop");
+  const armedExclude = new Set(legEnds(arming ?? 0).filter((n): n is number => n !== null));
+  const versions = route.data?.versions ?? [];
 
   return (
     <ShellPage title={title}>
@@ -508,6 +827,13 @@ function Planner({
         <Notice tone="info" title={`Map version ${number ?? ""} was published. Refreshing legs.`} />
       ) : null}
       {message !== null ? <Notice tone="info" title={message} /> : null}
+      <div role="status" aria-live="polite" className="flex flex-col gap-1">
+        {notices.map((n) => (
+          <p key={n} className="text-small text-hf-primary">
+            {n}
+          </p>
+        ))}
+      </div>
       {changedList.length > 0 ? (
         <Notice tone="info" title="Check these legs before publishing">
           <ul>
@@ -533,6 +859,9 @@ function Planner({
         <KpiTile label="Energy" value="Not estimated" />
         <KpiTile label="Capture time" value="Not estimated" />
       </div>
+      <p className="text-small text-hf-secondary">
+        {`${lockedCount} ${lockedCount === 1 ? "leg" : "legs"} locked · ${viaCount} ${viaCount === 1 ? "via-point" : "via-points"}`}
+      </p>
       <div className="flex min-h-[32rem] flex-wrap gap-4">
         <div className="flex min-w-80 flex-1">
           {mapDoc.data !== undefined ? (
@@ -547,7 +876,7 @@ function Planner({
                   : { kind: "poi", id: doc.stops[selected].poiId }
               }
               hidden={NOTHING}
-              locked={LOCKED}
+              locked={arming === null ? LOCKED : LOCKED_ARMED}
               held={null}
               measure={NO_MEASURE}
               readOnly
@@ -571,7 +900,7 @@ function Planner({
               }))}
               value={doc.robotModel}
               onValueChange={(code) => {
-                if (editing) act.setDoc({ ...doc, robotModel: code });
+                if (editing && code !== null) edit({ kind: "setRobotModel", code });
               }}
               placeholder="Choose a robot model"
             />
@@ -583,7 +912,7 @@ function Planner({
                 label: d === 0 ? "Node 0 · home" : `Node ${d}`,
               }))}
               value={doc.startNode === null ? null : String(doc.startNode)}
-              onValueChange={(v) => update({ ...doc, startNode: Number(v) })}
+              onValueChange={(v) => edit({ kind: "setStart", node: Number(v) })}
               placeholder="Choose a dock"
             />
           </Field>
@@ -594,7 +923,7 @@ function Planner({
                 label: d === 0 ? "Node 0 · home" : `Node ${d}`,
               }))}
               value={doc.endNode === null ? null : String(doc.endNode)}
-              onValueChange={(v) => update({ ...doc, endNode: Number(v) })}
+              onValueChange={(v) => edit({ kind: "setEnd", node: Number(v) })}
               placeholder="Choose a dock"
             />
           </Field>
@@ -604,17 +933,53 @@ function Planner({
             disabled={!editing}
             onToggle={togglePoi}
           />
+          {arming !== null && editing ? (
+            <NodePicker
+              nodes={(mapDoc.data?.nodes ?? []).map((n) => ({ id: n.id, name: n.name }))}
+              exclude={armedExclude}
+              legName={armedName}
+              onPick={(nodeId) => {
+                edit({ kind: "addVia", target: arming, nodeId });
+                setArming(null);
+              }}
+              onClose={() => setArming(null)}
+            />
+          ) : null}
           <StopList
             stops={stopRows}
+            end={endRow}
             disabled={!editing}
             mapVersion={number}
             selected={selected}
             onSelect={setSelected}
             onMove={move}
-            onRemove={(i) =>
-              update({ ...doc, plan: null, stops: doc.stops.filter((_, k) => k !== i) })
-            }
+            onRemove={(i) => edit({ kind: "removeStop", index: i })}
+            onEdit={edit}
+            onAddVia={setArming}
+            onDrop={drop}
           />
+          {editing ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="ghost"
+                icon={Undo2}
+                aria-label="Undo"
+                onClick={undo}
+                {...(history.current?.canUndo === true
+                  ? {}
+                  : { disabledReason: "Nothing to undo" })}
+              />
+              <Button
+                variant="ghost"
+                icon={Redo2}
+                aria-label="Redo"
+                onClick={redo}
+                {...(history.current?.canRedo === true
+                  ? {}
+                  : { disabledReason: "Nothing to redo" })}
+              />
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {canPlan ? (
               <Button
@@ -625,9 +990,16 @@ function Planner({
                   ? { disabledReason: "Choose a robot model and at least one POI" }
                   : !editing
                     ? { disabledReason: "Take over the draft first" }
-                    : {})}
+                    : everyStopLocked(intent)
+                      ? { disabledReason: "Every stop is locked" }
+                      : {})}
               >
-                Auto-plan
+                {anyLock ? "Re-plan unlocked" : "Auto-plan"}
+              </Button>
+            ) : null}
+            {canPlan && anyLock && editing ? (
+              <Button icon={LockOpen} onClick={() => edit({ kind: "unlockAll" })}>
+                Unlock all
               </Button>
             ) : null}
             {editor ? (
@@ -653,6 +1025,41 @@ function Planner({
               </>
             ) : null}
           </div>
+          {versions.length > 0 ? (
+            <div className="flex flex-wrap items-end gap-2">
+              <Button icon={GitCompare} onClick={() => setCompareWith(latest)}>
+                {`Compare with r${latest}`}
+              </Button>
+              {versions.length > 1 ? (
+                <Field label="Compare with version">
+                  <Select
+                    options={versions.map((v) => ({
+                      value: String(v.number),
+                      label: `r${v.number}`,
+                    }))}
+                    value={compareWith === null ? null : String(compareWith)}
+                    onValueChange={(v) => setCompareWith(Number(v))}
+                    placeholder="Choose a version"
+                  />
+                </Field>
+              ) : null}
+            </div>
+          ) : null}
+          {comparison !== null && compareWith !== null ? (
+            <ComparePanel
+              comparison={comparison}
+              versionNumber={compareWith}
+              mapVersion={number}
+              name={(id) =>
+                id === "start"
+                  ? "the start"
+                  : id === "end"
+                    ? "the end"
+                    : (poiById.get(id)?.name ?? "a POI not on this map version")
+              }
+              onClose={() => setCompareWith(null)}
+            />
+          ) : null}
           <FindingsList findings={findings} />
           {findings === null && editor ? (
             <p className="text-small text-hf-muted">

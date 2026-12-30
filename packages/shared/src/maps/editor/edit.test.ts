@@ -54,4 +54,20 @@ describe("edits", () => {
     expect(history.undo()).toBe(base);
     expect(history.redo()).toBe(one);
   });
+
+  it("keeps snapshots of any type, drops the oldest past 200, and resets (F-17b)", () => {
+    const history = new History<number>(0);
+    for (let i = 1; i <= 205; i += 1) history.apply(i);
+    let undone = 0;
+    while (history.canUndo) {
+      history.undo();
+      undone += 1;
+    }
+    expect(undone).toBe(200);
+    expect(history.current).toBe(5);
+    history.apply(99);
+    expect(history.canRedo).toBe(false);
+    history.reset(7);
+    expect([history.current, history.canUndo, history.canRedo]).toEqual([7, false, false]);
+  });
 });
