@@ -340,3 +340,29 @@ export function seedPois(page: Page, siteId: string, nodeIds: readonly number[])
     ],
   }));
 }
+
+/**
+ * F-15d: publishes a POI typed with the A2-W kit that captures with `thermal` on
+ * `nodeId` of the site's current version; answers the new version.
+ */
+export function seedTypedPoi(
+  page: Page,
+  siteId: string,
+  nodeId: number,
+  name: string,
+): Promise<number> {
+  return publishEdit(page, siteId, (doc) => ({
+    ...doc,
+    pois: [
+      ...doc.pois,
+      {
+        id: crypto.randomUUID(),
+        nodeId,
+        name,
+        sensorPlatformType: { id: "humanagi.a2w-inspection-kit", major: 1 },
+        aim: [{ capture: ["thermal"] }],
+        tasks: {},
+      },
+    ],
+  }));
+}

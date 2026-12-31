@@ -6,6 +6,7 @@ import type {
   SensorPlatformTypeView,
 } from "@humanagi/shared/maps/editor";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { CaptureSettings, type TaskEdit } from "./CaptureSettings";
 
 export interface PoiPanelProps {
   poi: DocPoi;
@@ -19,6 +20,8 @@ export interface PoiPanelProps {
   onMove: (nodeId: number) => void;
   onAim: (type: { id: string; major: number } | null, steps: AimStep[]) => void;
   onDelete: () => void;
+  /** F-15d: a change to the POI's capture settings. */
+  onTask: (edit: TaskEdit) => void;
 }
 
 /** The panel's closing sentence (F-15b TP §5): aims act only through missions sent from the platform. */
@@ -44,7 +47,7 @@ const num = (s: string): number | null => {
  * field they concern; the rays on the map are labelled "Field of view unknown".
  */
 export function PoiPanel(props: PoiPanelProps) {
-  const { poi, nodes, types, findings, editing, onRename, onMove, onAim, onDelete } = props;
+  const { poi, nodes, types, findings, editing, onRename, onMove, onAim, onDelete, onTask } = props;
   const type =
     poi.sensorPlatformType === null
       ? null
@@ -53,7 +56,8 @@ export function PoiPanel(props: PoiPanelProps) {
     poi.sensorPlatformType ?? (types[0] ? { id: types[0].id, major: types[0].major } : null);
   const slots = type?.slots.map((s) => s.slot) ?? types[0]?.slots.map((s) => s.slot) ?? [];
   const stepFindings = (i: number) => findings.filter((f) => f.id.endsWith(`:${i + 1}`));
-  const poiFindings = findings.filter((f) => !/:\d+$/.test(f.id));
+  // Task findings (F-15d) sit on their capture settings fields, not here.
+  const poiFindings = findings.filter((f) => !/:\d+$/.test(f.id) && !f.id.includes(":task:"));
   const setSteps = (steps: AimStep[]) => onAim(steps.length === 0 ? null : chosen, steps);
   const change = (i: number, step: AimStep) =>
     setSteps(poi.aim.map((s, j) => (j === i ? step : s)));
@@ -227,6 +231,15 @@ export function PoiPanel(props: PoiPanelProps) {
         >
           Add step
         </Button>
+      ) : null}
+      {type !== null ? (
+        <CaptureSettings
+          poi={poi}
+          type={type}
+          findings={findings.filter((f) => f.id.includes(":task:"))}
+          editing={editing}
+          onTask={onTask}
+        />
       ) : null}
       <p className="text-small text-hf-secondary">{AIM_SCOPE}</p>
       {editing ? (

@@ -6,15 +6,16 @@
  * speed zone over the canvas, publishes (the worker's map.publish job), and
  * gives the published version to a robot at the site: the downloaded file
  * carries the platform's stamp and the robot's own next_node_id. F-15b (CUJ 1):
- * a POI added from a named node is published with the version. Axe in both
- * themes on the editor.
+ * a POI added from a named node is published with the version. F-15d (CUJ 1–3):
+ * capture settings set from the keyboard, a clamp warning, publish, and the
+ * removal notice with undo. Axe in both themes on the editor.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { REPO_ROOT, statePath } from "../auth/stack";
 import { expect, expectAccessible, test } from "../support/me";
-import { registerRobots } from "./support";
+import { registerRobots, seedTypedPoi } from "./support";
 
 test.use({ storageState: statePath("tenantAdmin") });
 
@@ -125,4 +126,73 @@ test("a tenant admin draws a speed zone, publishes, and gives the version to a r
   expect(graph.next_node_id).toBeGreaterThanOrEqual(1000);
   await expect(page.getByRole("heading", { name: "Version given to each robot" })).toBeVisible();
   await expectAccessible(page);
+});
+
+test("a tenant admin sets capture settings by keyboard, publishes, and undoes their removal (F-15d)", async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  const site = `Settings e2e ${Date.now().toString(36)}`;
+  const [robot] = registerRobots(1, "CST", { site, kits: true });
+  if (robot === undefined) throw new Error("no robot registered");
+
+  await page.goto("/maps");
+  await page.getByRole("combobox", { name: "Site" }).click();
+  await page.getByRole("option", { name: site, exact: true }).click();
+  await page.getByRole("button", { name: "Import map" }).click();
+  const dialog = page.getByRole("dialog", { name: `Import a map at ${site}` });
+  await dialog.getByLabel("Point cloud").setInputFiles(CLOUD);
+  await dialog.getByLabel("Pose graph").setInputFiles(GRAPH);
+  await dialog.getByRole("button", { name: "Import map" }).click();
+  await expect(dialog.getByText("Map imported as version 1")).toBeVisible({ timeout: 120_000 });
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("img", { name: /Display grid of version 1/ })).toBeVisible({
+    timeout: 120_000,
+  });
+  // Node 6 of fixture C is the robot's named node asset-01.
+  await seedTypedPoi(page, robot.siteId, 6, "Burner pipe");
+
+  await page.goto(`/maps/${robot.siteId}/edit`);
+  await expect(page.getByText("You hold the draft", { exact: false })).toBeVisible();
+  await page.getByRole("tab", { name: /POIs/ }).click();
+  await page.getByRole("button", { name: "Select POI" }).click();
+  await expect(page.getByRole("heading", { name: "Capture settings" })).toBeVisible();
+
+  const emissivity = page.getByLabel("Emissivity", { exact: true });
+  await emissivity.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("0.85");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Changed from default (0.95)")).toBeVisible();
+  const frames = page.getByLabel("Frames", { exact: true });
+  await frames.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("25");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/the robot will use 20/).first()).toBeVisible();
+  await expect(page.getByText("· saved", { exact: false })).toBeVisible({ timeout: 10_000 });
+  await expectAccessible(page);
+  await useTheme(page, "Light");
+  await expectAccessible(page);
+  await useTheme(page, "Dark");
+
+  // The base is the published version 2, so the editor offers "Publish" (not "to hand over").
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const publish = page.getByRole("dialog", { name: "Publish the draft" });
+  await publish.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("Published as version 3.", { exact: false })).toBeVisible({
+    timeout: 120_000,
+  });
+
+  await page.getByRole("tab", { name: /POIs/ }).click();
+  await page.getByRole("button", { name: "Select POI" }).click();
+  const thermal = page.getByRole("checkbox", { name: "Step 1 captures with thermal" });
+  await thermal.focus();
+  await page.keyboard.press("Space");
+  const notice = page.getByText("Thermal capture settings removed. Undo brings them back.");
+  await expect(notice).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByText("Changed from default (0.95)")).toBeVisible();
 });

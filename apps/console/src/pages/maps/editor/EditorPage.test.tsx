@@ -395,6 +395,30 @@ describe("the map editor's safeguards and findings", () => {
     );
   });
 
+  it("says when unticking a capture removes its settings, and undo brings them back (F-15d CUJ 3)", async () => {
+    const poi = {
+      id: "7a000000-0000-4000-8000-000000000001",
+      nodeId: 1,
+      name: "Burner pipe",
+      sensorPlatformType: { id: A2W_KIT.id, major: 1 },
+      aim: [{ capture: ["thermal"] }],
+      tasks: { thermal: { action: "capture", params: { emissivity: 0.85 } } },
+    };
+    routes(
+      documentOf({ nodes: [node(0, 0, "home"), node(1, 2, "asset-01"), node(2, 4)], pois: [poi] }),
+    );
+    await open();
+    await page.getByRole("tab", { name: /POIs/ }).click();
+    await page.getByRole("button", { name: "Select POI" }).click();
+    await expect.element(page.getByText("Changed from default (0.95)")).toBeVisible();
+    await page.getByRole("checkbox", { name: "Step 1 captures with thermal" }).click();
+    const notice = page.getByText("Thermal capture settings removed. Undo brings them back.");
+    await expect.element(notice).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.element(page.getByText("Changed from default (0.95)")).toBeVisible();
+    expect(notice.elements()).toHaveLength(0);
+  });
+
   it("reaches every tool by keyboard, and marks the one in use", async () => {
     routes(documentOf());
     await open();

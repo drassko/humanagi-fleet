@@ -58,6 +58,7 @@ function mount(over: Partial<PoiPanelProps> = {}) {
           onRename={() => undefined}
           onMove={() => undefined}
           onAim={onAim}
+          onTask={() => undefined}
           onDelete={onDelete}
           {...over}
         />
@@ -108,6 +109,26 @@ describe("the POI panel's edits", () => {
     ]);
     await page.getByRole("button", { name: "Remove step 1" }).click();
     expect(onAim).toHaveBeenLastCalledWith(null, []);
+  });
+
+  it("shows capture settings for a typed POI, with task findings only on their fields (F-15d)", async () => {
+    const stray: Finding = {
+      rule: "task_param_range",
+      id: `poi:${ID}:task:thermal:frames`,
+      severity: "warning",
+      detail: "Frames 25 is above 20: the robot will use 20",
+    };
+    mount({
+      poi: { ...POI, tasks: { thermal: { action: "capture", params: { frames: 25 } } } },
+      findings: [LIMIT, stray],
+    });
+    await expect.element(page.getByRole("heading", { name: "Capture settings" })).toBeVisible();
+    expect(page.getByText(stray.detail, { exact: false }).elements()).toHaveLength(1);
+  });
+
+  it("has no capture settings for a POI without a kit", () => {
+    mount({ poi: { ...POI, sensorPlatformType: null, aim: [] }, findings: [] });
+    expect(page.getByRole("heading", { name: "Capture settings" }).elements()).toHaveLength(0);
   });
 
   it("is read-only without the lease", () => {

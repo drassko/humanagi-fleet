@@ -1,4 +1,11 @@
 import { DataTable, Field, Notice, Select, type Column } from "@humanagi/design-system";
+import {
+  paramLabel,
+  slotLabel,
+  taskChanges,
+  type DocPoi,
+  type TaskValue,
+} from "@humanagi/shared/maps/editor";
 import { useQuery } from "@tanstack/react-query";
 import { GitCompare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -18,6 +25,21 @@ const KIND_WORD: Record<Change["kind"], string> = {
   moved: "Moved",
   changed: "Changed",
 };
+
+const shown = (v: TaskValue | undefined) =>
+  v === undefined ? "default" : v === null ? "not set" : String(v);
+
+/** A changed POI's capture settings, one line per parameter (F-15d TP §7). */
+export function settingLines(c: Change): string[] {
+  if (!c.key.startsWith("poi:") || c.kind !== "changed") return [];
+  const before = c.before as DocPoi | null;
+  const after = c.after as DocPoi | null;
+  if (before?.tasks === undefined || after?.tasks === undefined) return [];
+  return taskChanges(before, after).map(
+    (t) =>
+      `${slotLabel(t.slot)} ${paramLabel(t.param, {}).toLowerCase()} ${shown(t.before)} → ${shown(t.after)}`,
+  );
+}
 
 /**
  * Compares two versions of the Map (F-15a design Technical Plan §13; plan item
@@ -49,6 +71,22 @@ export function ComparePanel({ siteId, versions, onOutline }: ComparePanelProps)
   const columns: Column<Change>[] = [
     { key: "what", header: "What", cell: (c) => changeLabel(c.key) },
     { key: "kind", header: "Change", cell: (c) => KIND_WORD[c.kind] },
+    {
+      key: "settings",
+      header: "Capture settings",
+      cell: (c) => {
+        const lines = settingLines(c);
+        return lines.length === 0 ? null : (
+          <ul className="flex flex-col">
+            {lines.map((l) => (
+              <li key={l} className="font-data text-data">
+                {l}
+              </li>
+            ))}
+          </ul>
+        );
+      },
+    },
   ];
   return (
     <section

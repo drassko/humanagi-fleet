@@ -196,11 +196,16 @@ describe("the route planner's use of the canvas (F-17a TP §7)", () => {
     // The POI's diamond sits 10 px off its node, away from the zoom buttons in the top right.
     const view = fitView([0, 0, 10, 6], box.clientWidth, box.clientHeight);
     const px = 1 / 2 ** (view.zoom as number);
-    await userEvent.click(canvas, { position: screen(10 * px, 10 * px) });
-    await vi.waitFor(() =>
-      expect(
-        onClick.mock.calls.some(([e]) => (e as { pick: { poiId?: string } }).pick.poiId === POI),
-      ).toBe(true),
+    // deck.gl picks only once the layer is drawn, which can lag under a loaded test run: click
+    // again until the pick lands (the assertion is unchanged).
+    await vi.waitFor(
+      async () => {
+        await userEvent.click(canvas, { position: screen(10 * px, 10 * px) });
+        expect(
+          onClick.mock.calls.some(([e]) => (e as { pick: { poiId?: string } }).pick.poiId === POI),
+        ).toBe(true);
+      },
+      { timeout: 10_000, interval: 250 },
     );
   });
 

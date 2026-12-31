@@ -43,7 +43,11 @@ import {
   movePoi,
   poiCandidates,
   renamePoi,
+  removedSlots,
+  resetTaskParam,
   setAim,
+  setTaskParam,
+  slotLabel,
   islands,
   type DocEdge,
   type DocNode,
@@ -212,6 +216,9 @@ function Editor({
   const [held, setHeld] = useState<number | null>(null);
   const [measure, setMeasure] = useState<Measure>({ from: null, to: null });
   const [message, setMessage] = useState<string | null>(null);
+  // F-15d (TP §7): set when an aim edit removes capture settings; cleared by the next edit,
+  // an undo or redo, or another selection.
+  const [removedNotice, setRemovedNotice] = useState<string | null>(null);
   const [pickLevel, setPickLevel] = useState<{
     candidates: number[];
     apply: (z: number) => void;
@@ -277,10 +284,20 @@ function Editor({
   const apply = useCallback(
     (next: MapDocument) => {
       setMessage(null);
+      setRemovedNotice(null);
       act.apply(next);
     },
     [act],
   );
+  const undo = useCallback(() => {
+    setRemovedNotice(null);
+    act.undo();
+  }, [act]);
+  const redo = useCallback(() => {
+    setRemovedNotice(null);
+    act.redo();
+  }, [act]);
+  useEffect(() => setRemovedNotice(null), [selection]);
   const attempt = (fn: () => void) => {
     try {
       fn();
@@ -296,8 +313,8 @@ function Editor({
       if (target !== null && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        if (e.shiftKey) act.redo();
-        else act.undo();
+        if (e.shiftKey) redo();
+        else undo();
       } else if (e.key === "Escape") {
         setSelection(null);
         setHeld(null);
@@ -306,7 +323,7 @@ function Editor({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [act]);
+  }, [undo, redo]);
 
   if (status === "loading" || doc === null || draft === null) {
     return status === "error" ? (
@@ -652,14 +669,14 @@ function Editor({
             icon={Undo2}
             aria-label="Undo"
             variant="secondary"
-            onClick={() => act.undo()}
+            onClick={undo}
             {...(state.canUndo ? {} : { disabledReason: "Nothing to undo" })}
           />
           <Button
             icon={Redo2}
             aria-label="Redo"
             variant="secondary"
-            onClick={() => act.redo()}
+            onClick={redo}
             {...(state.canRedo ? {} : { disabledReason: "Nothing to redo" })}
           />
           {canTakeOver ? <Button onClick={() => void act.takeOver()}>Take over</Button> : null}
@@ -712,6 +729,7 @@ function Editor({
           {message}
         </p>
       )}
+      {removedNotice === null ? null : <Notice tone="info" title={removedNotice} />}
       <div className="flex flex-wrap gap-4">
         <section
           aria-label="Layers"
@@ -853,7 +871,32 @@ function Editor({
               onRename={(name) => attempt(() => apply(renamePoi(doc, selectedPoi.id, name)))}
               onMove={(nodeId) => attempt(() => apply(movePoi(doc, selectedPoi.id, nodeId)))}
               onAim={(type, steps) =>
-                attempt(() => apply(setAim(doc, selectedPoi.id, type, steps)))
+                attempt(() => {
+                  const next = setAim(doc, selectedPoi.id, type, steps);
+                  apply(next);
+                  const gone = removedSlots(
+                    selectedPoi,
+                    next.pois.find((p) => p.id === selectedPoi.id),
+                  );
+                  if (gone.length > 0) setRemovedNotice(removalText(gone));
+                })
+              }
+              onTask={(edit) =>
+                attempt(() => {
+                  if (edit.kind === "reset") {
+                    apply(resetTaskParam(doc, selectedPoi.id, edit.slot, edit.param));
+                    return;
+                  }
+                  const view = typeList
+                    .find(
+                      (t) =>
+                        t.id === selectedPoi.sensorPlatformType?.id &&
+                        t.major === selectedPoi.sensorPlatformType.major,
+                    )
+                    ?.slots.find((x) => x.slot === edit.slot);
+                  if (view === undefined) return;
+                  apply(setTaskParam(doc, selectedPoi.id, edit.slot, edit.param, edit.value, view));
+                })
               }
               onDelete={() =>
                 attempt(() => {
@@ -1309,4 +1352,11 @@ function ZonePanel({
       ) : null}
     </div>
   );
+}
+
+/** The notice when an aim edit removes capture settings (F-15d TP §7). */
+export function removalText(slots: string[]): string {
+  return slots.length === 1
+    ? `${slotLabel(slots[0] ?? "")} capture settings removed. Undo brings them back.`
+    : `Capture settings for ${slots.length} sensors removed. Undo brings them back.`;
 }

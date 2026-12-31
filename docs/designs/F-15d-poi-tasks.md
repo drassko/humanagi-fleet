@@ -1103,3 +1103,19 @@ Built as planned (items 1–30), with these differences:
 Checks before the push: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db` (888),
 `pnpm test:maps` (59), `pnpm test:worker`, `pnpm test:e2e`, `pnpm check:docs`,
 `pnpm check:migrations`, `pnpm check:audit-migrations`, console build and budget.
+
+### P2 (2026-12-31)
+
+Built as planned (items 31–39), with these differences:
+
+*   **No `units.ts`.** The labels and units come from shared (P1 note), so item 31's file was not
+    needed; `CaptureSettings.tsx` imports `paramLabel`, `unitText` and `valueText`.
+*   **Reset buttons name their parameter** ("Reset emissivity"). The design system's `Button`
+    takes either text or an `aria-label`, never both, and several "Reset" buttons in one panel would
+    share one accessible name.
+*   **The compare panel's lines show "default"** for a value that was not changed, since the
+    compare reads the draft's changed values, not the descriptor defaults ("Thermal frames default →
+    5").
+*   **The end-to-end flow** (`apps/console/e2e/fleet/map-editor.spec.ts`) publishes over the
+    already published version 2, where the editor offers "Publish" and "Publish the draft", not
+    "Publish to hand over".
