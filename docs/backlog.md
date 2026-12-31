@@ -351,8 +351,8 @@ Depends on: F-17a. Inputs: 5.
 - Operators get every tool in "Try a plan" and keep nothing. Archiving routes removed: no data shows a need.
 - The 1 s leg-edit target (NFR-22) is measured with F-16's deferred measurement before the first pilot; CI benchmarks guard joined legs and locked plans.
 
-### F-15d POI tasks — Full — building
-Implements: Inspection task (sensor action and parameters); D-15, D-23, refined by ADR-0061. Split from F-17 by the F-17a design. Design: [`docs/designs/F-15d-poi-tasks.md`](designs/F-15d-poi-tasks.md) (approved 2026-12-31). Built 2026-12-31 (P1–P3); ADR-0061 accepted; the POI panel's review in both themes by the author is pending.
+### F-15d POI tasks — Full — done
+Implements: Inspection task (sensor action and parameters); D-15, D-23, refined by ADR-0061. Split from F-17 by the F-17a design. Design: [`docs/designs/F-15d-poi-tasks.md`](designs/F-15d-poi-tasks.md) (approved 2026-12-31). Built 2026-12-31 (P1–P3); ADR-0061 accepted; the POI panel reviewed in both themes by the author on 2026-12-31; done.
 Depends on: F-11, F-15b. Inputs: 3.
 - Every capturing slot has an implicit default task: its sensor type's single POI action with the descriptor's defaults; a descriptor minor may not add a second POI action (a new major is needed). A task is identified by (POI id, slot).
 - Capture settings per slot per POI in the map draft (`DocPoi.tasks`, changed values only, required on every POI; an older editor's save is refused); each published version stores, per capturing slot, the action, the changed values, the effective values and the descriptor version (`app.map_pois.tasks`, `map_publish_commit`). Versions published before F-15d have none, meaning the robot's own defaults.

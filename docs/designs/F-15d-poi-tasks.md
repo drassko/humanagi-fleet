@@ -1125,4 +1125,4 @@ Built as planned (items 31–39), with these differences:
 Built as planned (items 40–46): ADR-0061 accepted, with notes in ADR-0015 and ADR-0057 and its row in
 the ADR index; the architecture document and its Claude Doc original (rev 213) and CLAUDE.md §6, §8,
 §9, §11, §15, §17, the glossary and the reference list; the backlog's F-15d, F-18 and F-22 entries.
-The POI panel's review in both themes by the author is the remaining acceptance step.
+The POI panel was reviewed in both themes by the author on 2026-12-31; F-15d is done.
