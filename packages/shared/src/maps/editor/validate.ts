@@ -37,11 +37,25 @@ export type Rule =
   | "aim_gimbal_mount"
   | "aim_body_pitch"
   | "poi_no_aim"
-  | "poi_node_pose_changed";
+  | "poi_node_pose_changed"
+  // F-15d (TP §5): capture settings; never inheritable.
+  | "task_slot_stray"
+  | "task_sensor_unknown"
+  | "task_no_action"
+  | "task_action_unknown"
+  | "task_param_unknown"
+  | "task_param_type"
+  | "task_param_fixed"
+  | "task_param_required"
+  | "task_param_range"
+  | "task_param_unconfirmed";
 
 export interface Finding {
   rule: Rule;
-  /** One element: `node:12`, `edge:3-9`, `zone:<uuid>`, `poi:<uuid>` or `poi:<uuid>:<step>`. */
+  /**
+   * One element: `node:12`, `edge:3-9`, `zone:<uuid>`, `poi:<uuid>`, `poi:<uuid>:<step>`, or
+   * `poi:<uuid>:task:<slot>[:<param>]` (F-15d).
+   */
   id: string;
   severity: Severity;
   detail: string;

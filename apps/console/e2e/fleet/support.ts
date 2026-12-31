@@ -335,6 +335,7 @@ export function seedPois(page: Page, siteId: string, nodeIds: readonly number[])
         name: `POI at node ${n}`,
         sensorPlatformType: null,
         aim: [],
+        tasks: {},
       })),
     ],
   }));

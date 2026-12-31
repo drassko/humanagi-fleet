@@ -14,7 +14,6 @@ import {
   type DocZone,
   type MapDocument,
 } from "./document.js";
-import type { SensorPlatformTypeView } from "./poi.js";
 import { addNode, connect, deleteNode, disconnect, setEdge } from "./edit.js";
 
 const ROOT = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
@@ -150,21 +149,5 @@ export function sitePois(site: Site): DocPoi[] {
   ).pois;
 }
 
-/** The A2-W inspection kit as `GET …/sensor-platform-types` serves it today: mounts unconfirmed. */
-export const A2W_KIT: SensorPlatformTypeView = {
-  id: "humanagi.a2w-inspection-kit",
-  major: 1,
-  version: "1.0",
-  held: true,
-  slots: ["thermal", "acoustic", "ultrasonic", "visual"].map((slot) => ({
-    slot,
-    mountParent: null,
-    mountConfirmed: false,
-  })),
-  gimbal: {
-    id: "iqr.ptu-2",
-    pan: { minDeg: -60, maxDeg: 60, confirmed: true },
-    tilt: { minDeg: -60, maxDeg: 60, confirmed: true },
-  },
-  robotModels: ["A2-W"],
-};
+/** The A2-W inspection kit, moved to the exported fixture (F-15d plan item 14). */
+export { A2W_KIT } from "./fixtures/synthetic/sensor-types.js";

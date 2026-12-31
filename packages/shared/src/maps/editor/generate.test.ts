@@ -115,7 +115,16 @@ describe("toRows (Technical Plan §8 step 4)", () => {
         ...doc.edges.slice(1),
       ],
     };
-    const rows = toRows(turned);
+    const tasks = {
+      acoustic: {
+        action: "leak_detection",
+        params: {},
+        effective: {},
+        sensorType: { id: "sorama.l642v-plus", version: "1.0" },
+      },
+    };
+    const rows = toRows(turned, [], new Map(turned.pois.map((p) => [p.id, tasks])));
+    expect(rows.pois.every((p) => p.tasks === tasks)).toBe(true);
     expect(rows.edges.every((e) => e.node_a < e.node_b)).toBe(true);
     const edge = rows.edges.find((e) => e.node_a === first.a && e.node_b === first.b);
     expect(edge?.direction).toBe("b_to_a");

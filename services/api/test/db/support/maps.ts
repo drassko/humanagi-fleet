@@ -17,6 +17,7 @@ import {
   generateGraphFile,
   toRows,
   type MapDocument,
+  type VersionTask,
 } from "@humanagi/shared/maps/editor";
 import type pg from "pg";
 import type { Db } from "../../../src/db/index.js";
@@ -133,6 +134,8 @@ export async function publishSeedVersion(
   personId: string,
   siteId: string,
   edit: (doc: MapDocument) => MapDocument = (d) => d,
+  /** F-15d: the POIs' stored capture settings, as `poiRowTasks` builds them; none by default. */
+  taskRows: ReadonlyMap<string, Record<string, VersionTask>> = new Map(),
 ): Promise<number> {
   const ctx = () => ({
     tenantId,
@@ -180,7 +183,7 @@ export async function publishSeedVersion(
         current.map.versionId,
         versionId,
         windowStart,
-        JSON.stringify(toRows(current.doc, edgeSettings)),
+        JSON.stringify(toRows(current.doc, edgeSettings, taskRows)),
         JSON.stringify(current.doc),
         Buffer.from(bytes),
         createHash("sha256").update(bytes).digest(),
@@ -251,7 +254,14 @@ export async function seedRoutableSite(
     ...doc,
     pois: [
       ...doc.pois,
-      { id: poiId, nodeId: ROUTABLE_POI_NODE, name: "Seed POI", sensorPlatformType: null, aim: [] },
+      {
+        id: poiId,
+        nodeId: ROUTABLE_POI_NODE,
+        name: "Seed POI",
+        sensorPlatformType: null,
+        aim: [],
+        tasks: {},
+      },
     ],
   }));
   await seedRouteTables(superuser, tenantId, siteId, number);

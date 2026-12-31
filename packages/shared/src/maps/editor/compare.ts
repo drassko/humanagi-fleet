@@ -5,7 +5,8 @@
  * `note:<uuid>`, `key:<name>` (an unknown top-level key). A node counts as
  * moved when x or y changes by more than 1 cm.
  */
-import type { DocEdge, DocNode, MapDocument } from "./document.js";
+import { canonicalJson } from "../../canonical-json.js";
+import type { DocEdge, DocNode, DocPoi, MapDocument, TaskValue } from "./document.js";
 import { nodeYaw, POI_NODE_MOVE_M, POI_NODE_TURN_DEG } from "./poi.js";
 
 export const MOVE_TOLERANCE_M = 0.01;
@@ -20,7 +21,8 @@ export interface Change {
 }
 
 const edgeKey = (e: Pick<DocEdge, "a" | "b">) => `${Math.min(e.a, e.b)}-${Math.max(e.a, e.b)}`;
-const same = (p: unknown, q: unknown) => JSON.stringify(p) === JSON.stringify(q);
+// F-15d (TP §7): canonical JSON, so key order (which jsonb does not keep) never makes a change.
+const same = (p: unknown, q: unknown) => canonicalJson(p) === canonicalJson(q);
 
 interface CompareOptions {
   /**
@@ -277,4 +279,26 @@ export function threeWay(
   result.collisions.published.sort((a, b) => a - b);
   result.outsideWindow.sort((a, b) => a - b);
   return result;
+}
+
+/** One changed capture setting between two placements of a POI (F-15d TP §7). */
+export interface TaskChange {
+  slot: string;
+  param: string;
+  before: TaskValue | undefined;
+  after: TaskValue | undefined;
+}
+
+/** The capture settings that differ between two placements of a POI, by slot and parameter. */
+export function taskChanges(before: DocPoi, after: DocPoi): TaskChange[] {
+  const out: TaskChange[] = [];
+  const slots = [...new Set([...Object.keys(before.tasks), ...Object.keys(after.tasks)])].sort();
+  for (const slot of slots) {
+    const b = before.tasks[slot]?.params ?? {};
+    const a = after.tasks[slot]?.params ?? {};
+    for (const param of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
+      if (b[param] !== a[param]) out.push({ slot, param, before: b[param], after: a[param] });
+    }
+  }
+  return out;
 }

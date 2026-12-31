@@ -31,6 +31,7 @@ const poi = (nodeId: number, name: string, id: string): DocPoi => ({
   name,
   sensorPlatformType: null,
   aim: [],
+  tasks: {},
 });
 
 beforeAll(async () => {

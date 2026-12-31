@@ -64,6 +64,7 @@ describe("the generated document validator", () => {
       name: "Pump P-101",
       sensorPlatformType: null,
       aim: [],
+      tasks: {},
     };
     expect(validateDocument({ ...empty, pois: [poi] })).toBe(true);
     expect(
@@ -82,5 +83,49 @@ describe("the generated document validator", () => {
     expect(validateDocument({ ...empty, pois: [{ ...typed, name: "" }] })).toBe(false);
     expect(validateDocument({ ...empty, extra: 1 })).toBe(false);
     expect(validateDocument({ ...empty, settings: { assumedRobotSpeedMps: 2 } })).toBe(false);
+  });
+
+  it("checks capture settings (F-15d TP §2)", () => {
+    const empty = {
+      nodes: [],
+      edges: [],
+      zones: [],
+      notes: [],
+      pois: [],
+      settings: { assumedRobotSpeedMps: 0.5 },
+      extraKeys: [],
+      header: { mapId: null, mapName: null, graphId: null, graphName: null },
+    };
+    const poi = {
+      id: "7a000000-0000-4000-8000-000000000001",
+      nodeId: 3,
+      name: "Pump P-101",
+      sensorPlatformType: { id: "humanagi.a2w-inspection-kit", major: 1 },
+      aim: [{ capture: ["thermal", "visual"] }],
+      tasks: {
+        thermal: { action: "capture", params: { emissivity: 0.85, frames: 5 } },
+        visual: { action: "capture", params: { roi: "0,0,10,10" } },
+      },
+    };
+    const doc = (p: unknown) => validateDocument({ ...empty, pois: [p] });
+    expect(doc(poi)).toBe(true);
+    const withoutTasks: Partial<typeof poi> = { ...poi };
+    delete withoutTasks.tasks;
+    expect(doc(withoutTasks)).toBe(false);
+    expect(
+      doc({ ...poi, tasks: { visual: { action: "capture", params: { roi: "x".repeat(257) } } } }),
+    ).toBe(false);
+    expect(
+      doc({ ...poi, tasks: { visual: { action: "capture", params: { roi: "tab\there" } } } }),
+    ).toBe(false);
+    expect(doc({ ...poi, tasks: { Thermal: { action: "capture", params: {} } } })).toBe(false);
+    expect(doc({ ...poi, tasks: { thermal: { action: "capture", params: { e: [1] } } } })).toBe(
+      false,
+    );
+    expect(doc({ ...poi, tasks: { thermal: { action: "capture" } } })).toBe(false);
+    const many = Object.fromEntries(
+      Array.from({ length: 17 }, (_, i) => [`s${i}`, { action: "capture", params: {} }]),
+    );
+    expect(doc({ ...poi, tasks: many })).toBe(false);
   });
 });

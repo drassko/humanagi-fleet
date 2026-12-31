@@ -104,6 +104,7 @@ function routes(opts: { remappedHoursAgo?: number; noMap?: boolean; layers?: boo
                   name: "Pump P-101",
                   sensorPlatformType: null,
                   aim: [],
+                  tasks: {},
                 },
               ],
             },

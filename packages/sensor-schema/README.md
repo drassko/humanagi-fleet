@@ -24,7 +24,7 @@ A stored version never changes; it is identified by ID, `MAJOR.MINOR` version an
 
 - widen bounds;
 - add optional parameters with defaults;
-- add outputs, actions, analysers or robot models;
+- add outputs, actions, analysers or robot models, except a second `scope: poi` action: a sensor type has at most one POI action per major, so a POI's default capture action never changes under it (F-15d, F15d-D10);
 - change `source`, `controlUnit`, an action's `durationS`, or an output's `viewer` or `format` (only at those places: a parameter with one of these names follows the other rules);
 - change a value under an `unconfirmed` pointer; removing the pointer confirms it. Nothing under an unconfirmed pointer may be removed.
 - mark as unconfirmed an element it adds itself, such as a new output (F-12, RD9); an element that already existed can't become unconfirmed. Keyed arrays are matched on their key, so reordering doesn't count as adding.

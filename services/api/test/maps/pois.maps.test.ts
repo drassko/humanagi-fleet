@@ -56,6 +56,7 @@ const pump = (id: string, panDeg = -20): DocPoi => ({
   name: "Pump P-101",
   sensorPlatformType: KIT,
   aim: [{ gimbal: { panDeg, tiltDeg: 0 }, capture: ["thermal"] }],
+  tasks: {},
 });
 const valve = (id: string): DocPoi => ({
   id,
@@ -63,6 +64,7 @@ const valve = (id: string): DocPoi => ({
   name: "Valve V-7",
   sensorPlatformType: null,
   aim: [],
+  tasks: {},
 });
 
 /** Fixture C imported at site 1 with its grid, a kit assigned to the tenant, the draft open. */
@@ -206,6 +208,122 @@ describe("points of interest through the stack (CUJ 1, CUJ 2)", () => {
       `/v1/sites/${site}/sensor-platform-types`,
     );
     expect(types.body.items).toEqual([]);
+  });
+});
+
+describe("capture settings through the stack (F-15d CUJ 1, CUJ 2)", () => {
+  const settings = { thermal: { action: "capture", params: { emissivity: 0.85 } } };
+
+  it("publishes changed settings with their effective values, and reopens only the changes", async () => {
+    const t = await tenant(s);
+    const { site, mapId, draft } = await opened(t);
+    const id = randomUUID();
+    expect(
+      (await save(t, site, draft, { ...draft.document, pois: [{ ...pump(id), tasks: settings }] }))
+        .status,
+    ).toBe(200);
+    expect((await findings(t, site, mapId)).blocking).toEqual([]);
+    const n = await publish(t, site, mapId);
+
+    const placed = await call<{ items: { poiId: string; tasks: Record<string, unknown> }[] }>(
+      t,
+      "GET",
+      `/v1/sites/${site}/map-versions/${n}/pois`,
+    );
+    expect(placed.body.items.find((p) => p.poiId === id)?.tasks).toEqual({
+      thermal: {
+        action: "capture",
+        params: { emissivity: 0.85 },
+        effective: {
+          emissivity: 0.85,
+          frames: 1,
+          interval_ms: 6000,
+          reflected_temp_c: null,
+          transmissivity: 1,
+        },
+        sensorType: { id: "optris.pi-thermal", version: "1.0" },
+      },
+    });
+    const audit = await s.superuser.query<{ details: Record<string, unknown> }>(
+      `SELECT details FROM app.audit_events
+       WHERE action = 'maps.publish.requested' AND stage = 'requested' AND details ->> 'map_id' = $1
+       ORDER BY seq`,
+      [mapId],
+    );
+    expect(audit.rows[0]?.details).toMatchObject({ pois_added: 1, poi_settings_changed: 0 });
+
+    // Discarding the draft reopens it from the version: only the changed value comes back.
+    const held = await reread(t, site, mapId);
+    const reopened = await call<Draft>(t, "DELETE", draftUrl(site, mapId), {
+      fencing: held.fencing,
+    });
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.document.pois.find((p) => p.id === id)?.tasks).toEqual(settings);
+
+    // A settings-only change counts in the next publish's audit.
+    const changed = {
+      thermal: { action: "capture", params: { emissivity: 0.85, frames: 5 } },
+    };
+    expect(
+      (
+        await save(t, site, reopened.body, {
+          ...reopened.body.document,
+          pois: reopened.body.document.pois.map((p) =>
+            p.id === id ? { ...p, tasks: changed } : p,
+          ),
+        })
+      ).status,
+    ).toBe(200);
+    await publish(t, site, mapId);
+    const second = await s.superuser.query<{ details: Record<string, unknown> }>(
+      `SELECT details FROM app.audit_events
+       WHERE action = 'maps.publish.requested' AND stage = 'requested' AND details ->> 'map_id' = $1
+       ORDER BY seq DESC LIMIT 1`,
+      [mapId],
+    );
+    expect(second.rows[0]?.details).toMatchObject({ pois_changed: 1, poi_settings_changed: 1 });
+  });
+
+  it("refuses a save without tasks, or with settings for a slot nothing captures", async () => {
+    const t = await tenant(s);
+    const { site, draft } = await opened(t);
+    const bare: Partial<DocPoi> = pump(randomUUID());
+    delete bare.tasks;
+    const old = await save(t, site, draft, { ...draft.document, pois: [bare] });
+    expect(old.status).toBe(409);
+    expect(old.body.type).toBe("urn:humanagi:problem:draft-outdated-editor");
+    const stray = await save(t, site, draft, {
+      ...draft.document,
+      pois: [{ ...pump(randomUUID()), tasks: { visual: { action: "capture", params: {} } } }],
+    });
+    expect(stray.status).toBe(409);
+    expect(stray.body.type).toBe("urn:humanagi:problem:draft-outdated-editor");
+  });
+
+  it("refuses to publish a blocking capture-settings finding", async () => {
+    const t = await tenant(s);
+    const { site, mapId, draft } = await opened(t);
+    await save(t, site, draft, {
+      ...draft.document,
+      pois: [
+        {
+          ...pump(randomUUID()),
+          tasks: { thermal: { action: "capture", params: { interval_ms: -5 } } },
+        },
+      ],
+    });
+    const f = await findings(t, site, mapId);
+    expect(rules(f.blocking)).toEqual(["task_param_range"]);
+    const d = await reread(t, site, mapId);
+    const res = await call<{ type: string; reasons: { code: string }[] }>(
+      t,
+      "POST",
+      `${draftUrl(site, mapId)}/publish`,
+      { fencing: d.fencing, revision: d.revision, acknowledged: [] },
+    );
+    expect(res.status).toBe(422);
+    expect(res.body.type).toBe("urn:humanagi:problem:findings-block");
+    expect(res.body.reasons.map((r) => r.code)).toEqual(["task_param_range"]);
   });
 });
 

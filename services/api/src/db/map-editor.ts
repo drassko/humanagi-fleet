@@ -10,13 +10,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { enqueue } from "@humanagi/db";
 import type { Grant } from "@humanagi/shared/access";
 import { checkPoseGraph } from "@humanagi/shared/maps";
+import { canonicalJson } from "@humanagi/shared/canonical-json";
 import {
   canonicalHash,
+  capturingSlots,
   compare,
   compileEdgeSettings,
   fromVersion,
   generateGraphFile,
   identityOf,
+  poiRowTasks,
   ratchet,
   toRows,
   upgradeDocument,
@@ -29,6 +32,7 @@ import {
   type EdgeSettingsEntry,
   type Finding,
   type MapDocument,
+  type SensorPlatformTypeView,
 } from "@humanagi/shared/maps/editor";
 import { ProblemError, type ProblemReason } from "../plugins/problem.js";
 import type { Query } from "./audited-tx.js";
@@ -211,9 +215,10 @@ export async function readPois(q: Query, versionId: string): Promise<VersionPoi[
     type_id: string | null;
     type_major: number | null;
     aim: VersionPoi["aim"];
+    tasks: VersionPoi["tasks"];
   }>(
     `SELECT poi_id, node_id, name, sensor_platform_type_id AS type_id,
-       sensor_platform_type_major AS type_major, aim
+       sensor_platform_type_major AS type_major, aim, tasks
      FROM app.map_pois WHERE version_id = $1 ORDER BY node_id`,
     [versionId],
   );
@@ -224,6 +229,7 @@ export async function readPois(q: Query, versionId: string): Promise<VersionPoi[
     sensorPlatformType:
       r.type_id === null || r.type_major === null ? null : { id: r.type_id, major: r.type_major },
     aim: r.aim,
+    tasks: r.tasks,
   }));
 }
 
@@ -428,6 +434,23 @@ export async function rollback(
   return view((await draftRow(q, mapId)) as DraftRow);
 }
 
+/** A document an editor older than POIs (F-15b) or capture settings (F-15d) would send. */
+function outdated(document: object): boolean {
+  if (!("pois" in document)) return true;
+  const pois = document.pois;
+  return (
+    Array.isArray(pois) &&
+    pois.some(
+      (p) =>
+        typeof p === "object" &&
+        p !== null &&
+        (!("tasks" in p) ||
+          typeof (p as { tasks: unknown }).tasks !== "object" ||
+          (p as { tasks: unknown }).tasks === null),
+    )
+  );
+}
+
 /**
  * Saves the whole document (design §3): one UPDATE guarded by revision and
  * fencing. The checks: the schema; node 0 kept; and every node id new in this
@@ -440,12 +463,10 @@ export async function saveDraft(
   personId: string,
   input: { revision: number; fencing: number; document: unknown },
 ): Promise<{ revision: number }> {
-  // F-15b (plan item 9): an editor older than POIs would erase them on save.
-  if (
-    typeof input.document === "object" &&
-    input.document !== null &&
-    !("pois" in input.document)
-  ) {
+  // F-15b (plan item 9): an editor older than POIs would erase them on save. F-15d (TP §2):
+  // likewise an editor older than capture settings, whose POIs carry no `tasks`. Both are
+  // checked on the raw input, before the schema (which requires both) would answer `validation`.
+  if (typeof input.document === "object" && input.document !== null && outdated(input.document)) {
     throw new ProblemError(
       "draft-outdated-editor",
       "This editor is older than the draft. Reload the page.",
@@ -460,6 +481,16 @@ export async function saveDraft(
     );
   }
   const document = input.document as MapDocument;
+  // F-15d (TP §2): settings for a slot no aim step captures come only from an outdated editor.
+  for (const p of document.pois) {
+    const capturing = capturingSlots(p);
+    if (Object.keys(p.tasks).some((slot) => !capturing.includes(slot))) {
+      throw new ProblemError(
+        "draft-outdated-editor",
+        "This editor is older than the draft. Reload the page.",
+      );
+    }
+  }
   await requireCurrent(q, siteId, mapId);
   const row = requireHolder(await draftRow(q, mapId, true), personId, input.fencing);
   if (row.state === "publishing") {
@@ -549,7 +580,7 @@ async function findingsOf(
   q: Query,
   siteId: string,
   row: DraftRow,
-): Promise<{ findings: FindingsView; base: MapDocument }> {
+): Promise<{ findings: FindingsView; base: MapDocument; types: SensorPlatformTypeView[] }> {
   const base = await versionDocument(q, siteId, row.base_number);
   // F-15b (TP §4): the kits the tenant holds plus every kit the draft's or the base's POIs name.
   const refs = [...row.document.pois, ...base.pois].flatMap((p) =>
@@ -559,6 +590,7 @@ async function findingsOf(
   return {
     findings: ratchet(validate(row.document, { base, types }), validate(base)),
     base,
+    types,
   };
 }
 
@@ -584,13 +616,23 @@ export interface PublishRequest {
 
 const sha256 = (b: Uint8Array): Buffer => createHash("sha256").update(b).digest();
 
-/** POIs added, changed and removed against the draft's base (F-15b plan item 9, the audit details). */
+/**
+ * POIs added, changed and removed against the draft's base (F-15b plan item 9,
+ * the audit details), and the POIs in both whose capture settings differ
+ * (F-15d TP §8).
+ */
 function poiCounts(base: MapDocument, doc: MapDocument) {
   const changes = compare(base, doc).filter((c) => c.key.startsWith("poi:"));
+  const before = new Map(base.pois.map((p) => [p.id, p]));
+  const settingsChanged = doc.pois.filter((p) => {
+    const was = before.get(p.id);
+    return was !== undefined && canonicalJson(was.tasks) !== canonicalJson(p.tasks);
+  }).length;
   return {
     pois_added: changes.filter((c) => c.kind === "added").length,
     pois_changed: changes.filter((c) => c.kind === "changed" || c.kind === "moved").length,
     pois_removed: changes.filter((c) => c.kind === "removed").length,
+    poi_settings_changed: settingsChanged,
   };
 }
 
@@ -623,7 +665,7 @@ export async function requestPublish(
     );
   }
   const doc = row.document;
-  const { findings, base } = await findingsOf(q, siteId, row);
+  const { findings, base, types } = await findingsOf(q, siteId, row);
   const acknowledged = new Set(input.acknowledged);
   const unacknowledged = findings.inheritable.filter((f) => !acknowledged.has(identityOf(f)));
   if (findings.blocking.length > 0 || unacknowledged.length > 0) {
@@ -730,7 +772,7 @@ export async function requestPublish(
         versionIdNew,
         windowStart,
         Buffer.from(bytes),
-        JSON.stringify(toRows(doc, edgeSettings)),
+        JSON.stringify(toRows(doc, edgeSettings, poiRowTasks(doc, types))),
         JSON.stringify(doc),
         sha256(bytes),
         canonical,

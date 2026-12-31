@@ -681,6 +681,8 @@ export const AUDIT_ACTIONS = {
         pois_added: Type.Optional(ZoneCount),
         pois_changed: Type.Optional(ZoneCount),
         pois_removed: Type.Optional(ZoneCount),
+        // F-15d (TP §8): POIs in both versions whose capture settings differ.
+        poi_settings_changed: Type.Optional(ZoneCount),
       },
       { additionalProperties: false },
     ),

@@ -38,6 +38,7 @@ const poi = (nodeId: number, name: string, id: string): DocPoi => ({
   name,
   sensorPlatformType: null,
   aim: [],
+  tasks: {},
 });
 const body = (): RoutePlanRequest => ({
   mapVersion: number,

@@ -47,8 +47,8 @@ export const GRAPH = {
 
 export const POIS = {
   items: [
-    { poiId: POI_A, nodeId: 1, name: "Pump P-1", sensorPlatformType: null, aim: [] },
-    { poiId: POI_B, nodeId: 2, name: "Valve V-2", sensorPlatformType: null, aim: [] },
+    { poiId: POI_A, nodeId: 1, name: "Pump P-1", sensorPlatformType: null, aim: [], tasks: {} },
+    { poiId: POI_B, nodeId: 2, name: "Valve V-2", sensorPlatformType: null, aim: [], tasks: {} },
   ],
 };
 

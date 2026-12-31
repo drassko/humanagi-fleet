@@ -4,7 +4,7 @@
  * message, the candidates, the rays, the edits, comparison and the robot-review conflicts.
  */
 import { describe, expect, it } from "vitest";
-import type { AimStep, MapDocument } from "./document.js";
+import type { AimStep, DocPoi, MapDocument } from "./document.js";
 import { upgradeDocument } from "./document.js";
 import { EditRefused, deleteNode, moveNode } from "./edit.js";
 import { compare, threeWay } from "./compare.js";
@@ -194,6 +194,7 @@ describe("candidates, rays and edits (TP §3, §5)", () => {
     const doc = withPois("site-c");
     const id = "7a000000-0000-4000-8000-0000000000aa";
     const made = makePoi(doc, 10, id);
+    expect(made.pois.at(-1)?.tasks).toEqual({});
     expect(made.pois.find((p) => p.id === id)).toMatchObject({ nodeId: 10, name: "asset-03" });
     expect(() => makePoi(doc, 6, id)).toThrow(EditRefused);
     expect(() => movePoi(made, id, 6)).toThrow(/already has POI/);
@@ -258,5 +259,20 @@ describe("comparison and robot reviews (TP §6)", () => {
     const old: Partial<MapDocument> = { ...withPois("site-c") };
     delete old.pois;
     expect(upgradeDocument(old as Omit<MapDocument, "pois">).pois).toEqual([]);
+  });
+
+  it("a document stored before F-15d gets empty capture settings on every POI", () => {
+    const doc = withPois("site-c");
+    const old = {
+      ...doc,
+      pois: doc.pois.map((p) => {
+        const copy: Partial<DocPoi> = { ...p };
+        delete copy.tasks;
+        return copy as Omit<DocPoi, "tasks">;
+      }),
+    };
+    const upgraded = upgradeDocument(old);
+    expect(upgraded.pois.map((p) => p.tasks)).toEqual(doc.pois.map(() => ({})));
+    expect(upgradeDocument(doc)).toBe(doc);
   });
 });

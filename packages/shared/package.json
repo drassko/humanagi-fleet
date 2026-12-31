@@ -24,7 +24,9 @@
     "./history": "./src/history/index.ts",
     "./history/fixtures": "./src/history/fixtures/synthetic/walk.ts",
     "./jobs": "./src/jobs/queues.ts",
-    "./routes": "./src/routes/index.ts"
+    "./routes": "./src/routes/index.ts",
+    "./sensors": "./src/sensors/index.ts",
+    "./maps/editor/fixtures": "./src/maps/editor/fixtures/synthetic/sensor-types.ts"
   },
   "files": [
     "src",

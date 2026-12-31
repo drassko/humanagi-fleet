@@ -5,10 +5,22 @@
  * pick, mount and limit confirmation from `unconfirmed`, held types plus the extra ones a
  * draft names.
  */
-import type { SensorPlatformType } from "@humanagi/sensor-schema";
+import { parseDescriptor, type Descriptor, type SensorPlatformType } from "@humanagi/sensor-schema";
+import { LAUNCH_DESCRIPTORS_DIR, loadDescriptorDir } from "@humanagi/sensor-schema/node";
+import { A2W_KIT } from "@humanagi/shared/maps/editor/fixtures";
 import { describe, expect, it } from "vitest";
 import type { Query } from "./index.js";
 import { platformTypeView, sensorPlatformTypes } from "./sensor-catalogue.js";
+
+/** The launch descriptors (real, from packages/sensor-schema/descriptors/), keyed `id@major`. */
+async function launchCatalogue(): Promise<Map<string, { version: string; body: Descriptor }>> {
+  const out = new Map<string, { version: string; body: Descriptor }>();
+  for (const { text } of await loadDescriptorDir(LAUNCH_DESCRIPTORS_DIR)) {
+    const body = parseDescriptor(text) as Descriptor;
+    out.set(`${body.id}@${body.version.split(".")[0] ?? "0"}`, { version: body.version, body });
+  }
+  return out;
+}
 
 const KIT: SensorPlatformType = {
   kind: "SensorPlatformType",
@@ -56,8 +68,14 @@ describe("platformTypeView", () => {
       tilt: { minDeg: -60, maxDeg: 60, confirmed: false },
     });
     expect(view.slots).toEqual([
-      { slot: "thermal", mountParent: null, mountConfirmed: false },
-      { slot: "visual", mountParent: "iqr.ptu-2", mountConfirmed: true },
+      { slot: "thermal", mountParent: null, mountConfirmed: false, sensorType: null, action: null },
+      {
+        slot: "visual",
+        mountParent: "iqr.ptu-2",
+        mountConfirmed: true,
+        sensorType: null,
+        action: null,
+      },
     ]);
     expect(view).toMatchObject({
       id: KIT.id,
@@ -73,14 +91,45 @@ describe("platformTypeView", () => {
   });
 });
 
+describe("platformTypeView with sensor types (F-15d TP §4, §6)", () => {
+  it("serves the real launch kit exactly as the shared A2W_KIT fixture", async () => {
+    const catalogue = await launchCatalogue();
+    const kit = catalogue.get("humanagi.a2w-inspection-kit@1")?.body as SensorPlatformType;
+    expect(platformTypeView(kit, 1, true, catalogue)).toEqual(A2W_KIT);
+  });
+
+  it("marks the camera region unconfirmed, keeps the thermal range out, names a nameless sensor", async () => {
+    const catalogue = await launchCatalogue();
+    const kit = catalogue.get("humanagi.a2w-inspection-kit@1")?.body as SensorPlatformType;
+    const slots = new Map(platformTypeView(kit, 1, true, catalogue).slots.map((s) => [s.slot, s]));
+    expect(slots.get("visual")?.action?.params["roi"]?.confirmed).toBe(false);
+    expect(slots.get("thermal")?.action?.params).not.toHaveProperty("thermal_range");
+    expect(slots.get("thermal")?.action?.runLevel).toEqual(["thermal_range"]);
+    expect(slots.get("ultrasonic")?.sensorType?.name).toBe("Ultrasonic");
+    expect(slots.get("acoustic")?.action).toEqual({
+      id: "leak_detection",
+      params: {},
+      runLevel: [],
+    });
+  });
+
+  it("gives a slot whose sensor type is missing no sensor type and no action", () => {
+    const view = platformTypeView(KIT, 1, true, new Map());
+    expect(view.slots.every((s) => s.sensorType === null && s.action === null)).toBe(true);
+  });
+});
+
 describe("sensorPlatformTypes", () => {
   it("returns held types and the extra ones named, marking which are held", async () => {
     const calls: string[] = [];
     const q = {
-      query: (sql: string) => {
+      query: (sql: string, params?: unknown[]) => {
         calls.push(sql);
         if (sql.includes("sensor_platform_assignments"))
           return Promise.resolve([{ id: KIT.id, major: 1 }]);
+        const ids = (params?.[0] ?? []) as string[];
+        // F-15d: the second catalogue call asks for the slots' sensor types.
+        if (ids.includes("optris.pi-thermal")) return Promise.resolve([]);
         return Promise.resolve([
           { id: KIT.id, major: 1, version: "1.0", body: KIT },
           {
@@ -97,6 +146,6 @@ describe("sensorPlatformTypes", () => {
       ["acme.old-kit", 2, false],
       [KIT.id, 1, true],
     ]);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 });

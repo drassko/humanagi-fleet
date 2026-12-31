@@ -1,7 +1,8 @@
 // Comparison and the robot review's three-way merge (F-15a design §10, CUJ 2;
 // plan item 18): site C's real graph with synthetic robot edits.
 import { describe, expect, it } from "vitest";
-import { compare, threeWay } from "./compare.js";
+import { compare, taskChanges, threeWay } from "./compare.js";
+import type { DocPoi } from "./document.js";
 import { addNode, connect, moveNode } from "./edit.js";
 import { robotDocument, siteDocument } from "./test-support.js";
 
@@ -95,6 +96,45 @@ describe("threeWay", () => {
     const stale = threeWay(accepted, connected, base, { window: null, publishedIds: none });
     expect(stale.conflicts.map((c) => `${c.key}:${c.reason}`)).toEqual([
       "node:1000:deleted_but_connected",
+    ]);
+  });
+});
+
+describe("capture settings in compare (F-15d TP §7)", () => {
+  const poi: DocPoi = {
+    id: "7a000000-0000-4000-8000-000000000001",
+    nodeId: 3,
+    name: "Burner pipe",
+    sensorPlatformType: { id: "humanagi.a2w-inspection-kit", major: 1 },
+    aim: [{ capture: ["thermal", "visual"] }],
+    tasks: {
+      thermal: { action: "capture", params: { emissivity: 0.85, frames: 5 } },
+      visual: { action: "capture", params: { roi: null } },
+    },
+  };
+  const withPoi = (p: DocPoi) => ({ ...siteDocument("site-c"), pois: [p] });
+
+  it("ignores key order, which jsonb does not keep", () => {
+    const reordered: DocPoi = {
+      ...poi,
+      tasks: {
+        visual: { params: { roi: null }, action: "capture" },
+        thermal: { action: "capture", params: { frames: 5, emissivity: 0.85 } },
+      },
+    };
+    expect(compare(withPoi(poi), withPoi(reordered))).toEqual([]);
+  });
+
+  it("lists each changed setting", () => {
+    const after: DocPoi = {
+      ...poi,
+      tasks: { thermal: { action: "capture", params: { emissivity: 0.9 } } },
+    };
+    expect(compare(withPoi(poi), withPoi(after)).map((c) => c.kind)).toEqual(["changed"]);
+    expect(taskChanges(poi, after)).toEqual([
+      { slot: "thermal", param: "emissivity", before: 0.85, after: 0.9 },
+      { slot: "thermal", param: "frames", before: 5, after: undefined },
+      { slot: "visual", param: "roi", before: null, after: undefined },
     ]);
   });
 });

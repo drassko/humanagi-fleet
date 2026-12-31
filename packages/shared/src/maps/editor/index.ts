@@ -13,4 +13,5 @@ export * from "./compile.js";
 export * from "./generate.js";
 export * from "./compare.js";
 export * from "./poi.js";
+export * from "./tasks.js";
 export { validateDocument } from "./validators.gen.js";

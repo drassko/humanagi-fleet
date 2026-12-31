@@ -2,12 +2,13 @@
 // @ts-nocheck
 "use strict";
 export const validateDocument = validate20;
-const schema31 = {"$id":"https://humanagi.dev/schemas/map-document.json","type":"object","additionalProperties":false,"required":["nodes","edges","zones","notes","pois","settings","extraKeys","header"],"properties":{"nodes":{"type":"array","maxItems":10000,"items":{"type":"object","additionalProperties":false,"required":["id","name","x","y","z","zSource","qW","qX","qY","qZ","dock"],"properties":{"id":{"type":"integer","minimum":0,"maximum":2147483647},"name":{"type":["string","null"],"maxLength":200},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"zSource":{"enum":["robot","ground_index"]},"qW":{"type":"number"},"qX":{"type":"number"},"qY":{"type":"number"},"qZ":{"type":"number"},"dock":{"type":"boolean"}}}},"edges":{"type":"array","maxItems":50000,"items":{"type":"object","additionalProperties":false,"required":["a","b","speed","blind","direction","costFactor"],"properties":{"a":{"type":"integer","minimum":0},"b":{"type":"integer","minimum":0},"speed":{"type":["number","null"],"minimum":0.1,"maximum":1},"blind":{"type":"boolean"},"direction":{"enum":["both","a_to_b","b_to_a"]},"costFactor":{"type":["number","null"],"minimum":1}}}},"zones":{"type":"array","maxItems":2000,"items":{"type":"object","additionalProperties":false,"required":["id","kind","geometry","speedLimitMps","zMin","zMax","name"],"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"kind":{"enum":["wall","no_go","speed"]},"geometry":{"oneOf":[{"type":"object","additionalProperties":false,"required":["type","coordinates"],"properties":{"type":{"const":"LineString"},"coordinates":{"type":"array","minItems":2,"maxItems":1000,"items":{"$ref":"#/$defs/point"}}}},{"type":"object","additionalProperties":false,"required":["type","coordinates"],"properties":{"type":{"const":"Polygon"},"coordinates":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"array","minItems":4,"maxItems":1000,"items":{"$ref":"#/$defs/point"}}}}}]},"speedLimitMps":{"type":["number","null"],"exclusiveMinimum":0,"maximum":10},"zMin":{"type":["number","null"]},"zMax":{"type":["number","null"]},"name":{"type":["string","null"],"maxLength":200}}}},"notes":{"type":"array","maxItems":2000,"items":{"type":"object","additionalProperties":false,"required":["id","x","y","text"],"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"x":{"type":"number"},"y":{"type":"number"},"text":{"type":"string","minLength":1,"maxLength":2000}}}},"pois":{"type":"array","maxItems":10000,"items":{"type":"object","additionalProperties":false,"required":["id","nodeId","name","sensorPlatformType","aim"],"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"nodeId":{"type":"integer","minimum":0,"maximum":2147483647},"name":{"type":"string","minLength":1,"maxLength":200},"sensorPlatformType":{"oneOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["id","major"],"properties":{"id":{"type":"string","minLength":1,"maxLength":128},"major":{"type":"integer","minimum":0}}}]},"aim":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["capture"],"properties":{"bodyPitchDeg":{"type":"number","minimum":-180,"maximum":180},"gimbal":{"type":"object","additionalProperties":false,"required":["panDeg","tiltDeg"],"properties":{"panDeg":{"type":"number","minimum":-180,"maximum":180},"tiltDeg":{"type":"number","minimum":-180,"maximum":180}}},"capture":{"type":"array","maxItems":16,"items":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,63}$"}}}}}},"if":{"type":"object","properties":{"sensorPlatformType":{"type":"null"}}},"then":{"properties":{"aim":{"type":"array","maxItems":0}}}}},"settings":{"type":"object","additionalProperties":false,"required":["assumedRobotSpeedMps"],"properties":{"assumedRobotSpeedMps":{"type":"number","minimum":0.1,"maximum":1}}},"extraKeys":{"type":"array","maxItems":100,"items":{"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"string"},true]}},"header":{"type":"object","additionalProperties":false,"required":["mapId","mapName","graphId","graphName"],"properties":{"mapId":{"type":["string","null"]},"mapName":{"type":["string","null"],"maxLength":200},"graphId":{"type":["string","null"]},"graphName":{"type":["string","null"],"maxLength":200}}}},"$defs":{"point":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}};
+const schema31 = {"$id":"https://humanagi.dev/schemas/map-document.json","type":"object","additionalProperties":false,"required":["nodes","edges","zones","notes","pois","settings","extraKeys","header"],"properties":{"nodes":{"type":"array","maxItems":10000,"items":{"type":"object","additionalProperties":false,"required":["id","name","x","y","z","zSource","qW","qX","qY","qZ","dock"],"properties":{"id":{"type":"integer","minimum":0,"maximum":2147483647},"name":{"type":["string","null"],"maxLength":200},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"zSource":{"enum":["robot","ground_index"]},"qW":{"type":"number"},"qX":{"type":"number"},"qY":{"type":"number"},"qZ":{"type":"number"},"dock":{"type":"boolean"}}}},"edges":{"type":"array","maxItems":50000,"items":{"type":"object","additionalProperties":false,"required":["a","b","speed","blind","direction","costFactor"],"properties":{"a":{"type":"integer","minimum":0},"b":{"type":"integer","minimum":0},"speed":{"type":["number","null"],"minimum":0.1,"maximum":1},"blind":{"type":"boolean"},"direction":{"enum":["both","a_to_b","b_to_a"]},"costFactor":{"type":["number","null"],"minimum":1}}}},"zones":{"type":"array","maxItems":2000,"items":{"type":"object","additionalProperties":false,"required":["id","kind","geometry","speedLimitMps","zMin","zMax","name"],"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"kind":{"enum":["wall","no_go","speed"]},"geometry":{"oneOf":[{"type":"object","additionalProperties":false,"required":["type","coordinates"],"properties":{"type":{"const":"LineString"},"coordinates":{"type":"array","minItems":2,"maxItems":1000,"items":{"$ref":"#/$defs/point"}}}},{"type":"object","additionalProperties":false,"required":["type","coordinates"],"properties":{"type":{"const":"Polygon"},"coordinates":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"array","minItems":4,"maxItems":1000,"items":{"$ref":"#/$defs/point"}}}}}]},"speedLimitMps":{"type":["number","null"],"exclusiveMinimum":0,"maximum":10},"zMin":{"type":["number","null"]},"zMax":{"type":["number","null"]},"name":{"type":["string","null"],"maxLength":200}}}},"notes":{"type":"array","maxItems":2000,"items":{"type":"object","additionalProperties":false,"required":["id","x","y","text"],"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"x":{"type":"number"},"y":{"type":"number"},"text":{"type":"string","minLength":1,"maxLength":2000}}}},"pois":{"type":"array","maxItems":10000,"items":{"type":"object","additionalProperties":false,"required":["id","nodeId","name","sensorPlatformType","aim","tasks"],"properties":{"id":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},"nodeId":{"type":"integer","minimum":0,"maximum":2147483647},"name":{"type":"string","minLength":1,"maxLength":200},"sensorPlatformType":{"oneOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["id","major"],"properties":{"id":{"type":"string","minLength":1,"maxLength":128},"major":{"type":"integer","minimum":0}}}]},"aim":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["capture"],"properties":{"bodyPitchDeg":{"type":"number","minimum":-180,"maximum":180},"gimbal":{"type":"object","additionalProperties":false,"required":["panDeg","tiltDeg"],"properties":{"panDeg":{"type":"number","minimum":-180,"maximum":180},"tiltDeg":{"type":"number","minimum":-180,"maximum":180}}},"capture":{"type":"array","maxItems":16,"items":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,63}$"}}}}},"tasks":{"type":"object","maxProperties":16,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$"},"additionalProperties":{"type":"object","additionalProperties":false,"required":["action","params"],"properties":{"action":{"type":"string","minLength":1,"maxLength":64},"params":{"type":"object","maxProperties":32,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$"},"additionalProperties":{"oneOf":[{"type":"number"},{"type":"boolean"},{"type":"null"},{"type":"string","maxLength":256,"pattern":"^[\\x20-\\x7E]*$"}]}}}}}},"if":{"type":"object","properties":{"sensorPlatformType":{"type":"null"}}},"then":{"properties":{"aim":{"type":"array","maxItems":0}}}}},"settings":{"type":"object","additionalProperties":false,"required":["assumedRobotSpeedMps"],"properties":{"assumedRobotSpeedMps":{"type":"number","minimum":0.1,"maximum":1}}},"extraKeys":{"type":"array","maxItems":100,"items":{"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"string"},true]}},"header":{"type":"object","additionalProperties":false,"required":["mapId","mapName","graphId","graphName"],"properties":{"mapId":{"type":["string","null"]},"mapName":{"type":["string","null"],"maxLength":200},"graphId":{"type":["string","null"]},"graphName":{"type":["string","null"],"maxLength":200}}}},"$defs":{"point":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}};
 const schema32 = {"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}};
 const func1 = Object.prototype.hasOwnProperty;
 const func2 = (s) => [...s].length;
 const pattern4 = new RegExp("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "u");
 const pattern7 = new RegExp("^[a-z][a-z0-9_]{0,63}$", "u");
+const pattern10 = new RegExp("^[\\x20-\\x7E]*$", "u");
 
 function validate20(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 /*# sourceURL="https://humanagi.dev/schemas/map-document.json" */;
@@ -1306,14 +1307,14 @@ return false;
 if(errors === _errs101){
 if(data46 && typeof data46 == "object" && !Array.isArray(data46)){
 let missing7;
-if((((((data46.id === undefined) && (missing7 = "id")) || ((data46.nodeId === undefined) && (missing7 = "nodeId"))) || ((data46.name === undefined) && (missing7 = "name"))) || ((data46.sensorPlatformType === undefined) && (missing7 = "sensorPlatformType"))) || ((data46.aim === undefined) && (missing7 = "aim"))){
+if(((((((data46.id === undefined) && (missing7 = "id")) || ((data46.nodeId === undefined) && (missing7 = "nodeId"))) || ((data46.name === undefined) && (missing7 = "name"))) || ((data46.sensorPlatformType === undefined) && (missing7 = "sensorPlatformType"))) || ((data46.aim === undefined) && (missing7 = "aim"))) || ((data46.tasks === undefined) && (missing7 = "tasks"))){
 validate20.errors = [{instancePath:instancePath+"/pois/" + i9,schemaPath:"#/properties/pois/items/required",keyword:"required",params:{missingProperty: missing7},message:"must have required property '"+missing7+"'"}];
 return false;
 }
 else {
 const _errs111 = errors;
 for(const key7 in data46){
-if(!(((((key7 === "id") || (key7 === "nodeId")) || (key7 === "name")) || (key7 === "sensorPlatformType")) || (key7 === "aim"))){
+if(!((((((key7 === "id") || (key7 === "nodeId")) || (key7 === "name")) || (key7 === "sensorPlatformType")) || (key7 === "aim")) || (key7 === "tasks"))){
 validate20.errors = [{instancePath:instancePath+"/pois/" + i9,schemaPath:"#/properties/pois/items/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key7},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -1797,6 +1798,317 @@ var valid23 = _errs129 === errors;
 else {
 var valid23 = true;
 }
+if(valid23){
+if(data46.tasks !== undefined){
+let data63 = data46.tasks;
+const _errs147 = errors;
+if(errors === _errs147){
+if(data63 && typeof data63 == "object" && !Array.isArray(data63)){
+if(Object.keys(data63).length > 16){
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks",schemaPath:"#/properties/pois/items/properties/tasks/maxProperties",keyword:"maxProperties",params:{limit: 16},message:"must NOT have more than 16 properties"}];
+return false;
+}
+else {
+for(const key11 in data63){
+const _errs149 = errors;
+if(typeof key11 === "string"){
+if(!pattern7.test(key11)){
+const err39 = {instancePath:instancePath+"/pois/" + i9+"/tasks",schemaPath:"#/properties/pois/items/properties/tasks/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9_]{0,63}$"},message:"must match pattern \""+"^[a-z][a-z0-9_]{0,63}$"+"\"",propertyName:key11};
+if(vErrors === null){
+vErrors = [err39];
+}
+else {
+vErrors.push(err39);
+}
+errors++;
+}
+}
+var valid30 = _errs149 === errors;
+if(!valid30){
+const err40 = {instancePath:instancePath+"/pois/" + i9+"/tasks",schemaPath:"#/properties/pois/items/properties/tasks/propertyNames",keyword:"propertyNames",params:{propertyName: key11},message:"property name must be valid"};
+if(vErrors === null){
+vErrors = [err40];
+}
+else {
+vErrors.push(err40);
+}
+errors++;
+validate20.errors = vErrors;
+return false;
+break;
+}
+}
+if(valid30){
+for(const key12 in data63){
+let data64 = data63[key12];
+const _errs151 = errors;
+if(errors === _errs151){
+if(data64 && typeof data64 == "object" && !Array.isArray(data64)){
+let missing11;
+if(((data64.action === undefined) && (missing11 = "action")) || ((data64.params === undefined) && (missing11 = "params"))){
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/required",keyword:"required",params:{missingProperty: missing11},message:"must have required property '"+missing11+"'"}];
+return false;
+}
+else {
+const _errs153 = errors;
+for(const key13 in data64){
+if(!((key13 === "action") || (key13 === "params"))){
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key13},message:"must NOT have additional properties"}];
+return false;
+break;
+}
+}
+if(_errs153 === errors){
+if(data64.action !== undefined){
+let data65 = data64.action;
+const _errs154 = errors;
+if(errors === _errs154){
+if(typeof data65 === "string"){
+if(func2(data65) > 64){
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/action",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/action/maxLength",keyword:"maxLength",params:{limit: 64},message:"must NOT have more than 64 characters"}];
+return false;
+}
+else {
+if(func2(data65) < 1){
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/action",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/action/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
+return false;
+}
+}
+}
+else {
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/action",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/action/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid32 = _errs154 === errors;
+}
+else {
+var valid32 = true;
+}
+if(valid32){
+if(data64.params !== undefined){
+let data66 = data64.params;
+const _errs156 = errors;
+if(errors === _errs156){
+if(data66 && typeof data66 == "object" && !Array.isArray(data66)){
+if(Object.keys(data66).length > 32){
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/maxProperties",keyword:"maxProperties",params:{limit: 32},message:"must NOT have more than 32 properties"}];
+return false;
+}
+else {
+for(const key14 in data66){
+const _errs158 = errors;
+if(typeof key14 === "string"){
+if(!pattern7.test(key14)){
+const err41 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/propertyNames/pattern",keyword:"pattern",params:{pattern: "^[a-z][a-z0-9_]{0,63}$"},message:"must match pattern \""+"^[a-z][a-z0-9_]{0,63}$"+"\"",propertyName:key14};
+if(vErrors === null){
+vErrors = [err41];
+}
+else {
+vErrors.push(err41);
+}
+errors++;
+}
+}
+var valid33 = _errs158 === errors;
+if(!valid33){
+const err42 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/propertyNames",keyword:"propertyNames",params:{propertyName: key14},message:"property name must be valid"};
+if(vErrors === null){
+vErrors = [err42];
+}
+else {
+vErrors.push(err42);
+}
+errors++;
+validate20.errors = vErrors;
+return false;
+break;
+}
+}
+if(valid33){
+for(const key15 in data66){
+let data67 = data66[key15];
+const _errs160 = errors;
+const _errs161 = errors;
+let valid35 = false;
+let passing2 = null;
+const _errs162 = errors;
+if(!((typeof data67 == "number") && (isFinite(data67)))){
+const err43 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf/0/type",keyword:"type",params:{type: "number"},message:"must be number"};
+if(vErrors === null){
+vErrors = [err43];
+}
+else {
+vErrors.push(err43);
+}
+errors++;
+}
+var _valid3 = _errs162 === errors;
+if(_valid3){
+valid35 = true;
+passing2 = 0;
+}
+const _errs164 = errors;
+if(typeof data67 !== "boolean"){
+const err44 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf/1/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"};
+if(vErrors === null){
+vErrors = [err44];
+}
+else {
+vErrors.push(err44);
+}
+errors++;
+}
+var _valid3 = _errs164 === errors;
+if(_valid3 && valid35){
+valid35 = false;
+passing2 = [passing2, 1];
+}
+else {
+if(_valid3){
+valid35 = true;
+passing2 = 1;
+}
+const _errs166 = errors;
+if(data67 !== null){
+const err45 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf/2/type",keyword:"type",params:{type: "null"},message:"must be null"};
+if(vErrors === null){
+vErrors = [err45];
+}
+else {
+vErrors.push(err45);
+}
+errors++;
+}
+var _valid3 = _errs166 === errors;
+if(_valid3 && valid35){
+valid35 = false;
+passing2 = [passing2, 2];
+}
+else {
+if(_valid3){
+valid35 = true;
+passing2 = 2;
+}
+const _errs168 = errors;
+if(errors === _errs168){
+if(typeof data67 === "string"){
+if(func2(data67) > 256){
+const err46 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf/3/maxLength",keyword:"maxLength",params:{limit: 256},message:"must NOT have more than 256 characters"};
+if(vErrors === null){
+vErrors = [err46];
+}
+else {
+vErrors.push(err46);
+}
+errors++;
+}
+else {
+if(!pattern10.test(data67)){
+const err47 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf/3/pattern",keyword:"pattern",params:{pattern: "^[\\x20-\\x7E]*$"},message:"must match pattern \""+"^[\\x20-\\x7E]*$"+"\""};
+if(vErrors === null){
+vErrors = [err47];
+}
+else {
+vErrors.push(err47);
+}
+errors++;
+}
+}
+}
+else {
+const err48 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf/3/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(vErrors === null){
+vErrors = [err48];
+}
+else {
+vErrors.push(err48);
+}
+errors++;
+}
+}
+var _valid3 = _errs168 === errors;
+if(_valid3 && valid35){
+valid35 = false;
+passing2 = [passing2, 3];
+}
+else {
+if(_valid3){
+valid35 = true;
+passing2 = 3;
+}
+}
+}
+}
+if(!valid35){
+const err49 = {instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params/" + key15.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/additionalProperties/oneOf",keyword:"oneOf",params:{passingSchemas: passing2},message:"must match exactly one schema in oneOf"};
+if(vErrors === null){
+vErrors = [err49];
+}
+else {
+vErrors.push(err49);
+}
+errors++;
+validate20.errors = vErrors;
+return false;
+}
+else {
+errors = _errs161;
+if(vErrors !== null){
+if(_errs161){
+vErrors.length = _errs161;
+}
+else {
+vErrors = null;
+}
+}
+}
+var valid34 = _errs160 === errors;
+if(!valid34){
+break;
+}
+}
+}
+}
+}
+else {
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1")+"/params",schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/properties/params/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+}
+var valid32 = _errs156 === errors;
+}
+else {
+var valid32 = true;
+}
+}
+}
+}
+}
+else {
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks/" + key12.replace(/~/g, "~0").replace(/\//g, "~1"),schemaPath:"#/properties/pois/items/properties/tasks/additionalProperties/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+}
+var valid31 = _errs151 === errors;
+if(!valid31){
+break;
+}
+}
+}
+}
+}
+else {
+validate20.errors = [{instancePath:instancePath+"/pois/" + i9+"/tasks",schemaPath:"#/properties/pois/items/properties/tasks/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+}
+var valid23 = _errs147 === errors;
+}
+else {
+var valid23 = true;
+}
+}
 }
 }
 }
@@ -1828,36 +2140,36 @@ var valid0 = true;
 }
 if(valid0){
 if(data.settings !== undefined){
-let data63 = data.settings;
-const _errs147 = errors;
-if(errors === _errs147){
-if(data63 && typeof data63 == "object" && !Array.isArray(data63)){
-let missing11;
-if((data63.assumedRobotSpeedMps === undefined) && (missing11 = "assumedRobotSpeedMps")){
-validate20.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/properties/settings/required",keyword:"required",params:{missingProperty: missing11},message:"must have required property '"+missing11+"'"}];
+let data68 = data.settings;
+const _errs170 = errors;
+if(errors === _errs170){
+if(data68 && typeof data68 == "object" && !Array.isArray(data68)){
+let missing12;
+if((data68.assumedRobotSpeedMps === undefined) && (missing12 = "assumedRobotSpeedMps")){
+validate20.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/properties/settings/required",keyword:"required",params:{missingProperty: missing12},message:"must have required property '"+missing12+"'"}];
 return false;
 }
 else {
-const _errs149 = errors;
-for(const key11 in data63){
-if(!(key11 === "assumedRobotSpeedMps")){
-validate20.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/properties/settings/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key11},message:"must NOT have additional properties"}];
+const _errs172 = errors;
+for(const key16 in data68){
+if(!(key16 === "assumedRobotSpeedMps")){
+validate20.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/properties/settings/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key16},message:"must NOT have additional properties"}];
 return false;
 break;
 }
 }
-if(_errs149 === errors){
-if(data63.assumedRobotSpeedMps !== undefined){
-let data64 = data63.assumedRobotSpeedMps;
-const _errs150 = errors;
-if(errors === _errs150){
-if((typeof data64 == "number") && (isFinite(data64))){
-if(data64 > 1 || isNaN(data64)){
+if(_errs172 === errors){
+if(data68.assumedRobotSpeedMps !== undefined){
+let data69 = data68.assumedRobotSpeedMps;
+const _errs173 = errors;
+if(errors === _errs173){
+if((typeof data69 == "number") && (isFinite(data69))){
+if(data69 > 1 || isNaN(data69)){
 validate20.errors = [{instancePath:instancePath+"/settings/assumedRobotSpeedMps",schemaPath:"#/properties/settings/properties/assumedRobotSpeedMps/maximum",keyword:"maximum",params:{comparison: "<=", limit: 1},message:"must be <= 1"}];
 return false;
 }
 else {
-if(data64 < 0.1 || isNaN(data64)){
+if(data69 < 0.1 || isNaN(data69)){
 validate20.errors = [{instancePath:instancePath+"/settings/assumedRobotSpeedMps",schemaPath:"#/properties/settings/properties/assumedRobotSpeedMps/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0.1},message:"must be >= 0.1"}];
 return false;
 }
@@ -1877,42 +2189,42 @@ validate20.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs147 === errors;
+var valid0 = _errs170 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.extraKeys !== undefined){
-let data65 = data.extraKeys;
-const _errs152 = errors;
-if(errors === _errs152){
-if(Array.isArray(data65)){
-if(data65.length > 100){
+let data70 = data.extraKeys;
+const _errs175 = errors;
+if(errors === _errs175){
+if(Array.isArray(data70)){
+if(data70.length > 100){
 validate20.errors = [{instancePath:instancePath+"/extraKeys",schemaPath:"#/properties/extraKeys/maxItems",keyword:"maxItems",params:{limit: 100},message:"must NOT have more than 100 items"}];
 return false;
 }
 else {
-var valid31 = true;
-const len12 = data65.length;
+var valid37 = true;
+const len12 = data70.length;
 for(let i12=0; i12<len12; i12++){
-let data66 = data65[i12];
-const _errs154 = errors;
-if(errors === _errs154){
-if(Array.isArray(data66)){
-if(data66.length > 2){
+let data71 = data70[i12];
+const _errs177 = errors;
+if(errors === _errs177){
+if(Array.isArray(data71)){
+if(data71.length > 2){
 validate20.errors = [{instancePath:instancePath+"/extraKeys/" + i12,schemaPath:"#/properties/extraKeys/items/maxItems",keyword:"maxItems",params:{limit: 2},message:"must NOT have more than 2 items"}];
 return false;
 }
 else {
-if(data66.length < 2){
+if(data71.length < 2){
 validate20.errors = [{instancePath:instancePath+"/extraKeys/" + i12,schemaPath:"#/properties/extraKeys/items/minItems",keyword:"minItems",params:{limit: 2},message:"must NOT have fewer than 2 items"}];
 return false;
 }
 else {
-const len13 = data66.length;
+const len13 = data71.length;
 if(len13 > 0){
-if(typeof data66[0] !== "string"){
+if(typeof data71[0] !== "string"){
 validate20.errors = [{instancePath:instancePath+"/extraKeys/" + i12+"/0",schemaPath:"#/properties/extraKeys/items/prefixItems/0/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
@@ -1925,8 +2237,8 @@ validate20.errors = [{instancePath:instancePath+"/extraKeys/" + i12,schemaPath:"
 return false;
 }
 }
-var valid31 = _errs154 === errors;
-if(!valid31){
+var valid37 = _errs177 === errors;
+if(!valid37){
 break;
 }
 }
@@ -1937,98 +2249,98 @@ validate20.errors = [{instancePath:instancePath+"/extraKeys",schemaPath:"#/prope
 return false;
 }
 }
-var valid0 = _errs152 === errors;
+var valid0 = _errs175 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.header !== undefined){
-let data68 = data.header;
-const _errs158 = errors;
-if(errors === _errs158){
-if(data68 && typeof data68 == "object" && !Array.isArray(data68)){
-let missing12;
-if(((((data68.mapId === undefined) && (missing12 = "mapId")) || ((data68.mapName === undefined) && (missing12 = "mapName"))) || ((data68.graphId === undefined) && (missing12 = "graphId"))) || ((data68.graphName === undefined) && (missing12 = "graphName"))){
-validate20.errors = [{instancePath:instancePath+"/header",schemaPath:"#/properties/header/required",keyword:"required",params:{missingProperty: missing12},message:"must have required property '"+missing12+"'"}];
+let data73 = data.header;
+const _errs181 = errors;
+if(errors === _errs181){
+if(data73 && typeof data73 == "object" && !Array.isArray(data73)){
+let missing13;
+if(((((data73.mapId === undefined) && (missing13 = "mapId")) || ((data73.mapName === undefined) && (missing13 = "mapName"))) || ((data73.graphId === undefined) && (missing13 = "graphId"))) || ((data73.graphName === undefined) && (missing13 = "graphName"))){
+validate20.errors = [{instancePath:instancePath+"/header",schemaPath:"#/properties/header/required",keyword:"required",params:{missingProperty: missing13},message:"must have required property '"+missing13+"'"}];
 return false;
 }
 else {
-const _errs160 = errors;
-for(const key12 in data68){
-if(!((((key12 === "mapId") || (key12 === "mapName")) || (key12 === "graphId")) || (key12 === "graphName"))){
-validate20.errors = [{instancePath:instancePath+"/header",schemaPath:"#/properties/header/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key12},message:"must NOT have additional properties"}];
+const _errs183 = errors;
+for(const key17 in data73){
+if(!((((key17 === "mapId") || (key17 === "mapName")) || (key17 === "graphId")) || (key17 === "graphName"))){
+validate20.errors = [{instancePath:instancePath+"/header",schemaPath:"#/properties/header/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key17},message:"must NOT have additional properties"}];
 return false;
 break;
 }
 }
-if(_errs160 === errors){
-if(data68.mapId !== undefined){
-let data69 = data68.mapId;
-const _errs161 = errors;
-if((typeof data69 !== "string") && (data69 !== null)){
+if(_errs183 === errors){
+if(data73.mapId !== undefined){
+let data74 = data73.mapId;
+const _errs184 = errors;
+if((typeof data74 !== "string") && (data74 !== null)){
 validate20.errors = [{instancePath:instancePath+"/header/mapId",schemaPath:"#/properties/header/properties/mapId/type",keyword:"type",params:{type: schema31.properties.header.properties.mapId.type},message:"must be string,null"}];
 return false;
 }
-var valid33 = _errs161 === errors;
+var valid39 = _errs184 === errors;
 }
 else {
-var valid33 = true;
+var valid39 = true;
 }
-if(valid33){
-if(data68.mapName !== undefined){
-let data70 = data68.mapName;
-const _errs163 = errors;
-if((typeof data70 !== "string") && (data70 !== null)){
+if(valid39){
+if(data73.mapName !== undefined){
+let data75 = data73.mapName;
+const _errs186 = errors;
+if((typeof data75 !== "string") && (data75 !== null)){
 validate20.errors = [{instancePath:instancePath+"/header/mapName",schemaPath:"#/properties/header/properties/mapName/type",keyword:"type",params:{type: schema31.properties.header.properties.mapName.type},message:"must be string,null"}];
 return false;
 }
-if(errors === _errs163){
-if(typeof data70 === "string"){
-if(func2(data70) > 200){
+if(errors === _errs186){
+if(typeof data75 === "string"){
+if(func2(data75) > 200){
 validate20.errors = [{instancePath:instancePath+"/header/mapName",schemaPath:"#/properties/header/properties/mapName/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"}];
 return false;
 }
 }
 }
-var valid33 = _errs163 === errors;
+var valid39 = _errs186 === errors;
 }
 else {
-var valid33 = true;
+var valid39 = true;
 }
-if(valid33){
-if(data68.graphId !== undefined){
-let data71 = data68.graphId;
-const _errs165 = errors;
-if((typeof data71 !== "string") && (data71 !== null)){
+if(valid39){
+if(data73.graphId !== undefined){
+let data76 = data73.graphId;
+const _errs188 = errors;
+if((typeof data76 !== "string") && (data76 !== null)){
 validate20.errors = [{instancePath:instancePath+"/header/graphId",schemaPath:"#/properties/header/properties/graphId/type",keyword:"type",params:{type: schema31.properties.header.properties.graphId.type},message:"must be string,null"}];
 return false;
 }
-var valid33 = _errs165 === errors;
+var valid39 = _errs188 === errors;
 }
 else {
-var valid33 = true;
+var valid39 = true;
 }
-if(valid33){
-if(data68.graphName !== undefined){
-let data72 = data68.graphName;
-const _errs167 = errors;
-if((typeof data72 !== "string") && (data72 !== null)){
+if(valid39){
+if(data73.graphName !== undefined){
+let data77 = data73.graphName;
+const _errs190 = errors;
+if((typeof data77 !== "string") && (data77 !== null)){
 validate20.errors = [{instancePath:instancePath+"/header/graphName",schemaPath:"#/properties/header/properties/graphName/type",keyword:"type",params:{type: schema31.properties.header.properties.graphName.type},message:"must be string,null"}];
 return false;
 }
-if(errors === _errs167){
-if(typeof data72 === "string"){
-if(func2(data72) > 200){
+if(errors === _errs190){
+if(typeof data77 === "string"){
+if(func2(data77) > 200){
 validate20.errors = [{instancePath:instancePath+"/header/graphName",schemaPath:"#/properties/header/properties/graphName/maxLength",keyword:"maxLength",params:{limit: 200},message:"must NOT have more than 200 characters"}];
 return false;
 }
 }
 }
-var valid33 = _errs167 === errors;
+var valid39 = _errs190 === errors;
 }
 else {
-var valid33 = true;
+var valid39 = true;
 }
 }
 }
@@ -2041,7 +2353,7 @@ validate20.errors = [{instancePath:instancePath+"/header",schemaPath:"#/properti
 return false;
 }
 }
-var valid0 = _errs158 === errors;
+var valid0 = _errs181 === errors;
 }
 else {
 var valid0 = true;

@@ -1072,3 +1072,34 @@ adds only console code that uses them, and P3 only documents.
     *   that clamp warnings and reject blocks show the badge word or the error text, never colour
         alone.
 *   `/egm:egm-drift-report` on `docs/designs/` run and its findings resolved.
+
+--------------------------------------------------------------------------------
+
+## Build notes
+
+### P1 (2026-12-31)
+
+Built as planned (items 1–30), with these differences:
+
+*   **Label and unit helpers live in shared.** The check messages need the labels ("Frames 25 is
+    above 20", "Duration is fixed at 15 s"), so `paramLabel`, `unitText`, `valueText` and
+    `UNIT_TEXT` are in `packages/shared/src/maps/editor/tasks.ts`, not in a console `units.ts` (item
+    31). P2 uses them from shared. `paramLabel` upper-cases a one-word id of up to three letters
+    ("ROI"), so the camera's `roi` reads as an abbreviation.
+*   **Test homes.** The commit writing parked `tasks`, `map_pois_tasks_need_type` refusing settings
+    without a platform type, and `readPois` on a row inserted without `tasks` are in
+    `services/api/test/db/pois.int.test.ts`, beside the F-15b placement tests, not in
+    `map-editor.int.test.ts` (item 26). `publishSeedVersion` (`test/db/support/maps.ts`) gained an
+    optional `taskRows` argument for them.
+*   **One literal, checked.** `A2W_KIT` built by the api from the real descriptors equals the shared
+    fixture exactly (`sensor-catalogue.test.ts`), and `GET …/sensor-platform-types` serves it
+    unchanged through the response serializer (`src/routes/pois.test.ts`).
+*   **OpenAPI.** oasdiff against the previous commit flags the new required response properties
+    (`tasks`, `sensorType`, `action`) as `response-required-property-added`, because the response
+    objects are declared with `additionalProperties: false`; earlier items added response properties
+    the same way. CI's breaking-change step compares against `main`, which has no snapshot yet, so it
+    does not run. Raised as an open point for the contract rules (rule 18), not changed here.
+
+Checks before the push: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db` (888),
+`pnpm test:maps` (59), `pnpm test:worker`, `pnpm test:e2e`, `pnpm check:docs`,
+`pnpm check:migrations`, `pnpm check:audit-migrations`, console build and budget.

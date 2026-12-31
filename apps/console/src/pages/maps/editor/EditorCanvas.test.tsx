@@ -139,6 +139,7 @@ describe("aim rays (F-15b TP §3)", () => {
           { gimbal: { panDeg: 90, tiltDeg: 0 }, capture: ["thermal"] },
           { gimbal: { panDeg: 45, tiltDeg: 0 }, capture: [] },
         ],
+        tasks: {},
       },
       {
         id: "p2",
@@ -146,6 +147,7 @@ describe("aim rays (F-15b TP §3)", () => {
         name: "No node",
         sensorPlatformType: null,
         aim: [{ capture: ["x"] }],
+        tasks: {},
       },
     ],
   };
@@ -182,7 +184,7 @@ describe("the route planner's use of the canvas (F-17a TP §7)", () => {
     const { onClick, box, screen } = mount({
       doc: {
         ...DOC,
-        pois: [{ id: POI, nodeId: 0, name: "Pump", sensorPlatformType: null, aim: [] }],
+        pois: [{ id: POI, nodeId: 0, name: "Pump", sensorPlatformType: null, aim: [], tasks: {} }],
       },
       readOnly: true,
       locked: new Set(["graph", "walls", "no_go", "speed", "docks", "notes"]),

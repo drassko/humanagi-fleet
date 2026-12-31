@@ -49,7 +49,14 @@ beforeAll(async () => {
     ...doc,
     pois: [
       ...doc.pois,
-      { id: poiId, nodeId: POI_NODE, name: "Pump P-5", sensorPlatformType: null, aim: [] },
+      {
+        id: poiId,
+        nodeId: POI_NODE,
+        name: "Pump P-5",
+        sensorPlatformType: null,
+        aim: [],
+        tasks: {},
+      },
     ],
   }));
 }, 180_000);

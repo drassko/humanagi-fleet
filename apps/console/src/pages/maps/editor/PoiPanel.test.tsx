@@ -30,6 +30,7 @@ const POI: DocPoi = {
     { gimbal: { panDeg: -20, tiltDeg: 0 }, capture: ["thermal"] },
     { gimbal: { panDeg: 70, tiltDeg: 0 }, capture: ["visual"] },
   ],
+  tasks: {},
 };
 const LIMIT: Finding = {
   rule: "aim_gimbal_limit",

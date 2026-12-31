@@ -8,7 +8,11 @@ import descriptorSchema from "../schema/descriptor.schema.json" with { type: "js
 import platformSchema from "../schema/sensor-platform-type.schema.json" with { type: "json" };
 import sensorSchema from "../schema/sensor-type.schema.json" with { type: "json" };
 import snapshotSchema from "../schema/assignment-snapshot.schema.json" with { type: "json" };
+import { acceptable, covered, escape } from "@humanagi/shared/sensors";
 import type { Descriptor, Param, SensorPlatformType, SensorType } from "./types.js";
+
+// Moved to @humanagi/shared/sensors (F-15d); re-exported for compat.ts and the package index.
+export { covered, escape };
 
 export interface Issue {
   pointer: string;
@@ -151,28 +155,6 @@ function paramChecks(p: Param, at: string): Issue[] {
   return errors;
 }
 
-function acceptable(p: Param, value: unknown): boolean {
-  if (value === null) return p.nullable === true;
-  switch (p.type) {
-    case "boolean":
-      return typeof value === "boolean";
-    case "string":
-      return typeof value === "string";
-    case "enum":
-      return typeof value === "string" && (p.values ?? []).includes(value);
-    case "integer":
-    case "number": {
-      if (typeof value !== "number") return false;
-      if (p.type === "integer" && !Number.isInteger(value)) return false;
-      if (p.min !== undefined && value < p.min) return false;
-      if (p.max !== undefined && value > p.max) return false;
-      if (p.exclusiveMin !== undefined && value <= p.exclusiveMin) return false;
-      if (p.exclusiveMax !== undefined && value >= p.exclusiveMax) return false;
-      return true;
-    }
-  }
-}
-
 /** The two mount checks of §2.3. */
 function platformTypeChecks(d: SensorPlatformType): Issue[] {
   const errors: Issue[] = [];
@@ -194,11 +176,6 @@ function platformTypeChecks(d: SensorPlatformType): Issue[] {
   return errors;
 }
 
-/** True when `pointer` or one of its ancestors is listed. */
-export function covered(unconfirmed: readonly string[], pointer: string): boolean {
-  return unconfirmed.some((u) => pointer === u || pointer.startsWith(`${u}/`));
-}
-
 function resolves(doc: unknown, pointer: string): boolean {
   let node: unknown = doc;
   for (const raw of pointer.split("/").slice(1)) {
@@ -207,8 +184,4 @@ function resolves(doc: unknown, pointer: string): boolean {
     node = (node as Record<string, unknown>)[key];
   }
   return true;
-}
-
-export function escape(key: string): string {
-  return key.replace(/~/g, "~0").replace(/\//g, "~1");
 }

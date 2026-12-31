@@ -18,13 +18,14 @@ afterEach(() => {
 
 const A = "7a000000-0000-4000-8000-000000000001";
 const POIS: DocPoi[] = [
-  { id: A, nodeId: 6, name: "Pump P-101", sensorPlatformType: null, aim: [] },
+  { id: A, nodeId: 6, name: "Pump P-101", sensorPlatformType: null, aim: [], tasks: {} },
   {
     id: "7a000000-0000-4000-8000-000000000002",
     nodeId: 9,
     name: "Valve V-7",
     sensorPlatformType: { id: "humanagi.a2w-inspection-kit", major: 1 },
     aim: [{ capture: ["acoustic"] }],
+    tasks: {},
   },
 ];
 const FINDINGS: Finding[] = [

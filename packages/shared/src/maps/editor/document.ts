@@ -86,6 +86,30 @@ export interface DocPoi {
   name: string;
   sensorPlatformType: { id: string; major: number } | null;
   aim: AimStep[];
+  /** F-15d: changed capture settings per capturing slot (only slots with a changed value). */
+  tasks: Record<string, DocTask>;
+}
+
+/** A capture setting value (F-15d TP §2). */
+export type TaskValue = string | number | boolean | null;
+
+/** One capturing slot's changed capture settings (F-15d TP §2). */
+export interface DocTask {
+  /** The slot's sensor type's POI action. */
+  action: string;
+  /** Changed values only; a value equal to the descriptor default is never stored. */
+  params: Record<string, TaskValue>;
+}
+
+/** One capturing slot's entry in a published version (F-15d TP §3). */
+export interface VersionTask {
+  action: string;
+  /** The draft's changed values. */
+  params: Record<string, TaskValue>;
+  /** Every parameter of the action (without run-level ones), defaults where unchanged. */
+  effective: Record<string, TaskValue>;
+  /** The descriptor version the effective values were built from (`major.minor`). */
+  sensorType: { id: string; version: string };
 }
 
 export interface DocHeader {
@@ -151,6 +175,8 @@ export interface VersionPoi {
   name: string;
   sensorPlatformType: { id: string; major: number } | null;
   aim: AimStep[];
+  /** F-15d: one entry per capturing slot (none for versions published before F-15d). */
+  tasks: Record<string, VersionTask>;
 }
 
 const poiFromVersion = (p: VersionPoi): DocPoi => ({
@@ -159,11 +185,29 @@ const poiFromVersion = (p: VersionPoi): DocPoi => ({
   name: p.name,
   sensorPlatformType: p.sensorPlatformType === null ? null : { ...p.sensorPlatformType },
   aim: p.aim.map((step) => structuredClone(step)),
+  // F-15d (TP §3): the draft keeps intent only, the changed values.
+  tasks: Object.fromEntries(
+    Object.entries(p.tasks ?? {})
+      .filter(([, t]) => Object.keys(t.params).length > 0)
+      .map(([slot, t]) => [slot, { action: t.action, params: { ...t.params } }]),
+  ),
 });
 
-/** A document stored before F-15b (no `pois`) upgraded to the current shape (F-15b plan item 3). */
-export function upgradeDocument(doc: MapDocument | Omit<MapDocument, "pois">): MapDocument {
-  return "pois" in doc && Array.isArray(doc.pois) ? doc : { ...doc, pois: [] };
+/** A document as stored before F-15b (no `pois`) or F-15d (POIs without `tasks`). */
+export type StoredDocument = Omit<MapDocument, "pois"> & {
+  pois?: (Omit<DocPoi, "tasks"> & { tasks?: DocPoi["tasks"] })[];
+};
+
+/**
+ * A stored document upgraded to the current shape: `pois` added (F-15b plan
+ * item 3) and `tasks: {}` added to every POI without one (F-15d TP §2).
+ */
+export function upgradeDocument(doc: StoredDocument | MapDocument): MapDocument {
+  const pois = Array.isArray(doc.pois) ? doc.pois : [];
+  if (Array.isArray(doc.pois) && pois.every((p) => p.tasks !== undefined)) {
+    return doc as MapDocument;
+  }
+  return { ...doc, pois: pois.map((p) => ({ ...p, tasks: p.tasks ?? {} })) };
 }
 
 export const DEFAULT_SETTINGS = { assumedRobotSpeedMps: 0.5 } as const;
@@ -300,6 +344,8 @@ export interface PublishRows {
     sensor_platform_type_id: string | null;
     sensor_platform_type_major: number | null;
     aim: AimStep[];
+    /** F-15d (TP §3): one entry per capturing slot; `{}` without a type. */
+    tasks: Record<string, VersionTask>;
   }[];
   header: {
     map_id: string | null;
@@ -334,7 +380,9 @@ export function neighboursOf(doc: Pick<MapDocument, "nodes" | "edges">): Map<num
  */
 export function toRows(
   doc: MapDocument,
-  edgeSettings: PublishRows["edge_settings"] = [],
+  edgeSettings: PublishRows["edge_settings"],
+  /** F-15d (TP §3): each POI's stored tasks, from `poiRowTasks`. */
+  taskRows: ReadonlyMap<string, Record<string, VersionTask>>,
 ): PublishRows {
   const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
   const neighbours = neighboursOf(doc);
@@ -389,6 +437,7 @@ export function toRows(
       sensor_platform_type_id: p.sensorPlatformType?.id ?? null,
       sensor_platform_type_major: p.sensorPlatformType?.major ?? null,
       aim: p.aim,
+      tasks: taskRows.get(p.id) ?? {},
     })),
     header: {
       map_id: doc.header.mapId,
@@ -530,7 +579,7 @@ export const documentSchema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["id", "nodeId", "name", "sensorPlatformType", "aim"],
+        required: ["id", "nodeId", "name", "sensorPlatformType", "aim", "tasks"],
         properties: {
           id: {
             type: "string",
@@ -574,6 +623,33 @@ export const documentSchema = {
                   type: "array",
                   maxItems: 16,
                   items: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+                },
+              },
+            },
+          },
+          // F-15d (TP §2): changed capture settings per capturing slot.
+          tasks: {
+            type: "object",
+            maxProperties: 16,
+            propertyNames: { pattern: "^[a-z][a-z0-9_]{0,63}$" },
+            additionalProperties: {
+              type: "object",
+              additionalProperties: false,
+              required: ["action", "params"],
+              properties: {
+                action: { type: "string", minLength: 1, maxLength: 64 },
+                params: {
+                  type: "object",
+                  maxProperties: 32,
+                  propertyNames: { pattern: "^[a-z][a-z0-9_]{0,63}$" },
+                  additionalProperties: {
+                    oneOf: [
+                      { type: "number" },
+                      { type: "boolean" },
+                      { type: "null" },
+                      { type: "string", maxLength: 256, pattern: "^[\\x20-\\x7E]*$" },
+                    ],
+                  },
                 },
               },
             },

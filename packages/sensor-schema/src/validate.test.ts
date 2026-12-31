@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import type { ParamSpec } from "@humanagi/shared/sensors";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { Param } from "./types.js";
 import { parseDescriptor } from "./parse.js";
 import { validateDescriptor, validateSnapshot } from "./validate.js";
 
@@ -79,5 +81,11 @@ describe("validateSnapshot", () => {
     };
     expect(validateSnapshot(snapshot).ok).toBe(true);
     expect(validateSnapshot({ ...snapshot, model: "x" }).ok).toBe(false);
+  });
+});
+
+describe("Param and the shared ParamSpec (F-15d)", () => {
+  it("a descriptor parameter is a ParamSpec, so the shared checks read it", () => {
+    expectTypeOf<Param>().toExtend<ParamSpec>();
   });
 });

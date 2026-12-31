@@ -81,6 +81,7 @@ beforeAll(async () => {
         name: "Pump P-5",
         sensorPlatformType: null,
         aim: [],
+        tasks: {},
       },
     ],
   }));

@@ -6,8 +6,9 @@
  * heading; pan positive turns clockwise seen from above, tilt positive looks
  * up, body pitch positive is nose-down.
  */
-import type { DocNode, DocPoi, AimStep, MapDocument } from "./document.js";
+import type { DocNode, DocPoi, AimStep, MapDocument, TaskValue } from "./document.js";
 import { EditRefused } from "./edit.js";
+import { pruneTasks, taskFindings } from "./tasks.js";
 import { islands, type Finding } from "./validate.js";
 
 /** A node moved more than this, or turned more than POI_NODE_TURN_DEG, re-points its POI's aim (TP §4, §6). */
@@ -29,10 +30,44 @@ export interface SensorPlatformTypeView {
   version: string;
   /** Whether the tenant holds a kit of this type now. */
   held: boolean;
-  slots: { slot: string; mountParent: string | null; mountConfirmed: boolean }[];
+  slots: SlotView[];
   /** The first actuator with pan and tilt axes, or null (TP §4). */
   gimbal: { id: string; pan: AxisLimit; tilt: AxisLimit } | null;
   robotModels: string[];
+}
+
+/** One parameter of a slot's POI action, as the view serves it (F-15d TP §4). */
+export interface ParamView {
+  type: "number" | "integer" | "boolean" | "enum" | "string";
+  values?: string[];
+  min?: number;
+  max?: number;
+  exclusiveMin?: number;
+  exclusiveMax?: number;
+  default?: TaskValue;
+  unit?: "degC" | "deg" | "s" | "ms" | "m" | "Hz" | "dB" | "ratio";
+  nullable?: boolean;
+  /** Absent in the descriptor means `reject`. */
+  outOfRange: "clamp" | "reject";
+  fixed?: TaskValue;
+  /** False when the descriptor's `unconfirmed` list covers the parameter. */
+  confirmed: boolean;
+}
+
+/** A slot of a sensor platform type (F-15b TP §8; F-15d TP §4 adds the sensor type and action). */
+export interface SlotView {
+  slot: string;
+  mountParent: string | null;
+  mountConfirmed: boolean;
+  /** null: the slot's sensor type is not in the catalogue. */
+  sensorType: { id: string; major: number; version: string; name: string } | null;
+  /** The sensor type's POI action, or null when it has none. */
+  action: {
+    id: string;
+    params: Record<string, ParamView>;
+    /** Parameters set once per run, left out of `params` until F-18 (TP §6). */
+    runLevel: string[];
+  } | null;
 }
 
 /**
@@ -143,6 +178,7 @@ export function poiFindings(
     const type = byType.get(typeKey(p.sensorPlatformType));
     p.aim.forEach((s, i) => out.push(...stepFindings(p, s, i + 1, type)));
   }
+  out.push(...taskFindings(doc, types));
   return out;
 }
 
@@ -267,7 +303,7 @@ export function makePoi(doc: MapDocument, nodeId: number, id: string): MapDocume
       : `Node ${nodeId}`;
   return {
     ...doc,
-    pois: [...doc.pois, { id, nodeId, name, sensorPlatformType: null, aim: [] }],
+    pois: [...doc.pois, { id, nodeId, name, sensorPlatformType: null, aim: [], tasks: {} }],
   };
 }
 
@@ -302,9 +338,15 @@ export function setAim(
   if (steps.length > MAX_AIM_STEPS)
     throw new EditRefused(`An aim has at most ${MAX_AIM_STEPS} steps`);
   if (steps.length > 0 && type === null) throw new EditRefused("Choose the kit the aim is for");
-  return withPoi(doc, id, (p) => ({
-    ...p,
-    sensorPlatformType: steps.length === 0 ? null : type,
-    aim: steps.map((s) => structuredClone(s)),
-  }));
+  return withPoi(doc, id, (p) =>
+    // F-15d (TP §7): settings of slots no longer capturing, or of another kit, go in the same step.
+    pruneTasks(
+      {
+        ...p,
+        sensorPlatformType: steps.length === 0 ? null : type,
+        aim: steps.map((s) => structuredClone(s)),
+      },
+      p.sensorPlatformType,
+    ),
+  );
 }

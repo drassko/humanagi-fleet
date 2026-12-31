@@ -9,6 +9,7 @@
         "id": "humanagi.a2w-inspection-kit",
         "major": 1
       },
+      "tasks": {},
       "aim": [
         {
           "gimbal": {
@@ -34,6 +35,7 @@
         "id": "humanagi.a2w-inspection-kit",
         "major": 1
       },
+      "tasks": {},
       "aim": [
         {
           "bodyPitchDeg": 15,
@@ -46,6 +48,7 @@
       "nodeId": 24,
       "name": "Kiln 1",
       "sensorPlatformType": null,
+      "tasks": {},
       "aim": []
     }
   ]

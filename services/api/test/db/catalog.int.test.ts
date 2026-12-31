@@ -1230,6 +1230,29 @@ describe("catalog and roles", () => {
     expect(check.rows[0]?.def).toBe("CHECK ((jsonb_typeof(end_via) = 'array'::text))");
   });
 
+  // F-15d (plan item 26): a published POI's capture settings.
+  it("app.map_pois has tasks, not null with an empty-object default, and its two checks", async () => {
+    const cols = await superuser.query<{ attnotnull: boolean; def: string }>(
+      `SELECT a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS def
+       FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+       WHERE a.attrelid = 'app.map_pois'::regclass AND a.attname = 'tasks'`,
+    );
+    expect(cols.rows).toEqual([{ attnotnull: true, def: "'{}'::jsonb" }]);
+    const checks = await superuser.query<{ conname: string; def: string }>(
+      `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conrelid = 'app.map_pois'::regclass
+         AND conname IN ('map_pois_tasks_object', 'map_pois_tasks_need_type')
+       ORDER BY conname`,
+    );
+    expect(checks.rows).toEqual([
+      {
+        conname: "map_pois_tasks_need_type",
+        def: "CHECK (((sensor_platform_type_id IS NOT NULL) OR (tasks = '{}'::jsonb)))",
+      },
+      { conname: "map_pois_tasks_object", def: "CHECK ((jsonb_typeof(tasks) = 'object'::text))" },
+    ]);
+  });
+
   it("the F-13 functions are invokers with a fixed search_path and their designed grants", async () => {
     const result = await superuser.query<{
       proname: string;

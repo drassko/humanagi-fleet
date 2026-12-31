@@ -130,6 +130,7 @@ describe("travel tables through the stack", () => {
           name: "Valve V-7",
           sensorPlatformType: null,
           aim: [],
+          tasks: {},
         },
       ],
     };
