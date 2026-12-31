@@ -351,8 +351,8 @@ Depends on: F-17a. Inputs: 5.
 - Operators get every tool in "Try a plan" and keep nothing. Archiving routes removed: no data shows a need.
 - The 1 s leg-edit target (NFR-22) is measured with F-16's deferred measurement before the first pilot; CI benchmarks guard joined legs and locked plans.
 
-### F-15d POI tasks — Full — todo
-Implements: Inspection task (sensor action and parameters); D-15. Split from F-17 by the F-17a design.
+### F-15d POI tasks — Full — approved
+Implements: Inspection task (sensor action and parameters); D-15, D-23. Split from F-17 by the F-17a design. Design: [`docs/designs/F-15d-poi-tasks.md`](designs/F-15d-poi-tasks.md) (approved 2026-12-31; the entry is rewritten to the shipped scope when built).
 Depends on: F-11, F-15b. Inputs: 3.
 - A list of tasks per POI, keyed by aim slot: the slot's sensor action and parameters from its sensor-type descriptor; versioned with the map (the map document, `map_publish_commit`, `app.map_pois`).
 - The platform-type view gains each slot's sensor type, actions and parameters; validation against the aim's capturing slots (a capturing slot without a task warns; a task on a slot no step captures blocks), with the confirmed and unconfirmed limits rule (ADR-0057); "required" defined for descriptor parameters.
