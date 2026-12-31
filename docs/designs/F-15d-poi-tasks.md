@@ -1119,3 +1119,10 @@ Built as planned (items 31–39), with these differences:
 *   **The end-to-end flow** (`apps/console/e2e/fleet/map-editor.spec.ts`) publishes over the
     already published version 2, where the editor offers "Publish" and "Publish the draft", not
     "Publish to hand over".
+
+### P3 (2026-12-31)
+
+Built as planned (items 40–46): ADR-0061 accepted, with notes in ADR-0015 and ADR-0057 and its row in
+the ADR index; the architecture document and its Claude Doc original (rev 213) and CLAUDE.md §6, §8,
+§9, §11, §15, §17, the glossary and the reference list; the backlog's F-15d, F-18 and F-22 entries.
+The POI panel's review in both themes by the author is the remaining acceptance step.

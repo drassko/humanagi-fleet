@@ -59,6 +59,10 @@ The architecture describes a POI as a point with an inspection pose (position, h
 - A stop must inspect two assets (drop the one-POI-per-node index).
 - The robot specs confirm body pitch ranges.
 
+## Note from F-15d (2026-12-31)
+
+[ADR-0061](0061-poi-tasks.md) gives each slot an aim step captures with a task: the sensor type's POI action, with capture settings changed per POI in the map draft and stored per published version. Values under an unconfirmed descriptor field only warn, as this record's limits rule does. Nothing above is rewritten.
+
 ## References
 
 - [F-15b design](../designs/F-15b-points-of-interest.md), Technical Plan §2–§4

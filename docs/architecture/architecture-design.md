@@ -275,7 +275,7 @@ Every record belongs to a tenant, and each user sees only the robots of the site
 | Users, sites, integrations | Support access | Yes | Own sites; operator, analyst and viewer only | – | – | – |
 | Register robots, attach sensor platforms | Support access | Yes | Own sites | – | – | – |
 | Issue robot enrollment tokens (with a second factor) | – | Yes | – | – | – | – |
-| Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds only | – |
+| Maps, POIs, routes, places, thresholds | – | Yes | Yes | – | Thresholds and radiometric corrections (F-22) | – |
 | Request route plans | – | Yes | Yes | Yes | – | – |
 | Create and publish routes | – | Yes | Yes | – | – | – |
 | Dispatch, pause, stop; edit guide routes live | – | Yes | Yes | Yes | – | – |
@@ -438,7 +438,7 @@ Site managers edit maps directly in the console. They draw virtual walls, no-go 
 | No-go zones (including ATEX and restricted areas) | Polygons, optionally active on a schedule | Site manager | Enforced: part of the keep-out mask |
 | Speed zones | Polygons with a maximum speed | Site manager | Enforced: speed mask |
 | Waypoints and route graph | Points and edges (direction, cost, stop or pass-through) | Site manager | Followed when navigating |
-| POIs | A route node (its position and stop heading) with an asset name and an aim: ordered steps of body pitch, gimbal pan and tilt, and the sensor slots that capture (ADR-0057); tasks from F-17 | Site manager; analysts edit tasks and thresholds only | Robot stops at the node and captures |
+| POIs | A route node (its position and stop heading) with an asset name and an aim: ordered steps of body pitch, gimbal pan and tilt, and the sensor slots that capture (ADR-0057); capture settings per capturing slot (F-15d, ADR-0061) | Site managers and tenant admins; analysts set thresholds and radiometric corrections (F-22), outside map versions | Robot stops at the node and captures |
 | Docks and home positions | Point with orientation | Site manager | Used for charging and returning |
 | Meet & Greet places | Point or area, with aliases | Site manager | Destinations for guiding |
 | Temporary closures | An edge or area with an expiry time | Operator | Enforced immediately, without a new version |
@@ -554,8 +554,8 @@ An inspection is a route of waypoints with points of interest (POIs), each with 
 **Building blocks**
 
 - **Route**: ordered waypoints with POIs attached, planned on one map version and valid on later versions as recorded (ADR-0059); planned and versioned in the route planner.
-- **POI**: an asset or location ("Pump P-101 bearing"), the pose to inspect it from, and one or more **inspection tasks**.
-- **Inspection task**: a sensor action with parameters (from the descriptor), where analysis runs (robot, platform worker, GPU worker or external worker), and thresholds per output.
+- **POI**: an asset or location ("Pump P-101 bearing") at one route node, its aim (ADR-0057), and one **inspection task** per sensor slot its aim captures with.
+- **Inspection task** (F-15d, ADR-0061): implicit for every capturing slot: the slot's sensor type's single POI action with the descriptor's defaults. Site managers and tenant admins change its parameters (capture settings, for example emissivity) per slot per POI in the map draft; the draft keeps only changed values, and each published version stores the changed values, the full effective values and the descriptor version. Parameters the robot sets once per run (the thermal range) are not POI settings; F-18 makes them route or run settings. Where analysis runs (robot, platform worker, GPU worker or external worker) and the thresholds per output are analysts' settings outside map versions (F-22), as are radiometric corrections of captures already taken.
 - **Mission run**: status `Planned → Dispatched → Running ⇄ Paused → Completed | Aborted | Failed`. Each POI moves `Pending → Captured → Uploaded → Analysed → Reviewed`, or `Skipped` with a reason such as "path blocked".
 
 **Data lifecycle**
@@ -766,7 +766,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | RouteValidity | F-17a: a route version's validity on a map version (`route_validity`): engine version, state (valid, needs replan), reasons, notes, travel time; computed on first read and stored once; written only through `app.route_validity_put` | RouteVersion |
 | RouteTravelTables | F-16: a published version's travel tables (`route_travel_tables`): engine version, status (ready, too large, failed), node count, the tables (least cost, travel time, next hop, the robot's BFS parent, arcs) or the error code; built by a job, rebuilt when stale | MapVersion |
 | RoutePlan | F-16: a plan request and its result (`route_plans`): site, Map, version, robot model, requester, request, state (pending, ok, ok with warnings, infeasible, failed), reason, result, job; deleted 7 days after it finishes | Site |
-| InspectionTask | sensor action, parameters, analysis location, analyzer | POI |
+| InspectionTask | implicit per capturing slot, identified by (POI id, slot) (F-15d, ADR-0061): sensor action and parameters, map-versioned on MapPoi; analysis location and analyzer (F-22) | POI |
 | ThresholdRule | output, warning, alarm, hysteresis, rate, baseline | InspectionTask |
 | MissionRun | route version, robot, schedule, status, revision, data status | Site |
 | Capture | object keys, manifest entry, pose, time, status | MissionRun + POI + task |
@@ -791,7 +791,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | MapPublish | F-15a: a publish request: the parked file and rows, the site's version when requested, acknowledgements, state, failure reason | Map |
 | MapHandover | F-15a: a version given to a robot (export or accepted review) with its node-id window; the latest is the robot's base; append-only | Map + Robot |
 | RobotReview | F-15a: a robot's changed graph file, its base version and source, state (proposed, accepted, dismissed, superseded, expired); bytes cleared when resolved | Map + Robot |
-| MapPoi | F-15b: a POI's placement in a published version (`map_pois`): stable POI id, route node (one POI per node), site, name, sensor platform type and major, aim steps; append-only | MapVersion |
+| MapPoi | F-15b: a POI's placement in a published version (`map_pois`): stable POI id, route node (one POI per node), site, name, sensor platform type and major, aim steps; F-15d: capture settings per capturing slot (`tasks`: action, changed values, effective values, descriptor version; ADR-0061); append-only | MapVersion |
 | PoiLink | F-15b: a verified capture's link to a POI (`poi_links`): POI and version, or none; method (POI id, node in the version given, node in the version current then); reason when unmatched; written once by a worker sweep | Capture |
 | IntegrationCredential | type (API key or OAuth client), name, prefix, secret hash, scopes, sites, robots, data types, expiry, IP allowlist, status, created by, last used | Tenant |
 | ExportProfile | destination type, bucket or container, prefix, credential reference (encrypted), scope, trigger, format, privacy options | Tenant |
@@ -972,7 +972,7 @@ This design is based on 39 decisions (D-25 and D-30 were decided in backlog item
 | D-12 | Object storage through the S3 API; bundled store is RustFS 1.0 (Apache 2.0), version-pinned and validated in the pilot | 1 |
 | D-13 | Identity: Keycloak (OIDC, SSO, MFA) with roles from day one | 1 |
 | D-14 | Multi-tenant: tenant and site on every record, enforced by row-level security | 1 |
-| D-15 | New sensors added by descriptor, without platform code changes | 1 |
+| D-15 | New sensors added by descriptor, without platform code changes (POI capture settings per sensor slot: ADR-0061) | 1 |
 | D-16 | Inspection review lives in the console; Grafana only for operations (phase 2) and engineering (phase 3) | 1–3 |
 | D-17 | Heavy vision analysis runs on an optional GPU worker | 1 |
 | D-18 | No fixed limit on robots per site; retention and storage set per license tier | 1 |

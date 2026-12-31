@@ -75,6 +75,7 @@ The **Architecture Design Document** (`docs/architecture/`) is the single source
 | [0058](0058-route-planning-on-the-graph.md) | — | Route planning on the published graph: travel tables, anchors, leg lookups in `api`, plan jobs never retried, plan contract; refines D-24 | 1 | Accepted |
 | [0059](0059-route-versions-and-validity.md) | — | Route versions and validity across map versions: computed in `api` on first read by drivability and stored once; publish recomputes legs; operators plan only; tasks move to F-15d; refines D-24 | 1 | Accepted |
 | [0060](0060-via-points-and-locked-legs.md) | — | Via-points and locked legs: via-points in the joined node list (no new navigate target, no validity rule); locks as flags on each stop; chains merged into weighted units before solving; one lock rule; refines D-24 | 1 | Accepted |
+| [0061](0061-poi-tasks.md) | — | POI tasks: an implicit default task per capturing slot (one POI action per sensor type per major); changed capture settings in the draft, effective values and the descriptor version per published version; the thermal range kept out until F-18; site managers set, analysts correct in F-22; refines D-15 and D-23 | 1 | Accepted |
 
 Proposed records are added to the design document's decision log and CLAUDE.md §17 when they are accepted. Reserved records hold a number for a decision taken in a published RFC; the owning backlog item writes them up.
 

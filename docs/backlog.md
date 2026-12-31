@@ -352,11 +352,13 @@ Depends on: F-17a. Inputs: 5.
 - The 1 s leg-edit target (NFR-22) is measured with F-16's deferred measurement before the first pilot; CI benchmarks guard joined legs and locked plans.
 
 ### F-15d POI tasks — Full — building
-Implements: Inspection task (sensor action and parameters); D-15, D-23. Split from F-17 by the F-17a design. Design: [`docs/designs/F-15d-poi-tasks.md`](designs/F-15d-poi-tasks.md) (approved 2026-12-31; the entry is rewritten to the shipped scope when built).
+Implements: Inspection task (sensor action and parameters); D-15, D-23, refined by ADR-0061. Split from F-17 by the F-17a design. Design: [`docs/designs/F-15d-poi-tasks.md`](designs/F-15d-poi-tasks.md) (approved 2026-12-31). Built 2026-12-31 (P1–P3); ADR-0061 accepted; the POI panel's review in both themes by the author is pending.
 Depends on: F-11, F-15b. Inputs: 3.
-- A list of tasks per POI, keyed by aim slot: the slot's sensor action and parameters from its sensor-type descriptor; versioned with the map (the map document, `map_publish_commit`, `app.map_pois`).
-- The platform-type view gains each slot's sensor type, actions and parameters; validation against the aim's capturing slots (a capturing slot without a task warns; a task on a slot no step captures blocks), with the confirmed and unconfirmed limits rule (ADR-0057); "required" defined for descriptor parameters.
-- The POI panel's Task group in the map editor.
+- Every capturing slot has an implicit default task: its sensor type's single POI action with the descriptor's defaults; a descriptor minor may not add a second POI action (a new major is needed). A task is identified by (POI id, slot).
+- Capture settings per slot per POI in the map draft (`DocPoi.tasks`, changed values only, required on every POI; an older editor's save is refused); each published version stores, per capturing slot, the action, the changed values, the effective values and the descriptor version (`app.map_pois.tasks`, `map_publish_commit`). Versions published before F-15d have none, meaning the robot's own defaults.
+- The platform-type view gains each slot's sensor type and POI action with its parameters; the thermal range is a run-level parameter left out until F-18.
+- One check set in console and api: unknown, mistyped and fixed parameters, unset parameters without a default, `reject` bounds and settings for a slot nothing captures block; `clamp` bounds and values under unconfirmed fields warn; nothing is inheritable.
+- The POI panel's "Capture settings" group (existing design-system components; commit on blur or Enter; a removal notice with undo); setting changes listed in compare; the publish audit counts POIs whose settings changed.
 - Thresholds and the analysis location stay outside map versions (F-22).
 
 ### F-18 Mission dispatch and execution — Full — todo
@@ -385,6 +387,11 @@ Depends on: F-08, F-12, F-15b, F-15c, F-15d, F-17a. Inputs: 1.
   - the check that a mission targets no node missing from its pinned version.
 - From F-16 (ADR-0058): compiling each leg into one `navigate` per anchor; checking the plan's version against the robot's handover ("Version given").
 - From F-17a (design, "Backlog and architecture changes"): dispatch a route version only when `api`'s validity function answers `valid` for the robot's handover version; the time window, "dispatch now or schedule", the live-map route layer and pass-through stops; record the tasks (F-15d) a run used.
+- From F-15d (ADR-0061; design TP §9), open items to settle in the design:
+  - which version supplies a POI's settings, aim and stop at dispatch (the route version's, the robot's handover version or the current one; the graph hash ignores POIs and aims), and how F-15c's bundles change that;
+  - whether to send `effective` (the platform owns the defaults and overrides a robot's local configuration) or only `params` (the robot's own defaults stay; the run record reads applied values back from the thermal sidecar); versions published before F-15d have no entries;
+  - the thermal range as a route or run setting, removing `thermal_range` from `RUN_LEVEL_PARAMS` and correcting the thermal descriptor (a new major);
+  - the visual camera's run session (`start` and `stop`).
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.
@@ -422,6 +429,7 @@ Depends on: F-04, F-20. Inputs: none.
 Implements: Thresholds; Alarm lifecycle; UC-10, UC-16; D-10, D-16.
 Depends on: F-15b, F-15d, F-17a, F-20 (F-15b and F-17 added by F-15b: thresholds attach to POIs' inspection tasks; decide whether an aim change starts a new baseline, ADR-0057; F-17 became F-17a, and tasks moved to F-15d). Inputs: 8.
 - From F-17a: the judging record, thresholds and analysis location per POI task, kept outside map versions so analysts edit it without map rights.
+- From F-15d (ADR-0061): thresholds and the analysis location keyed by (POI id, slot), the task's identity; a slot that stops capturing leaves its thresholds unused. Analysts' radiometric corrections of captures already taken (emissivity, transmissivity, reflected temperature), outside map versions, recorded beside the values the robot applied.
 - Warning/alarm levels with hysteresis, rate of change, baseline deviation.
 - Lifecycle Raised → Acknowledged → Assigned → Resolved → Closed; in-app and email notifications with escalation. Emails are `exporter` jobs sent through the configured SMTP relay (ADR-0028).
 - Fleet overview (F-10) shows the open alarms panel from real alarms; replaces F-10's empty states for the open alarms tile and panel.
