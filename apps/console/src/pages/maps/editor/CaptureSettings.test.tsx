@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { ThemeProvider } from "../../../shell/ThemeProvider";
 import { expectNoAxeViolations } from "../../../test/axe";
+import { SYNTHETIC_KIT } from "@humanagi/shared/maps/editor/fixtures";
 import { A2W_KIT } from "../fixtures/synthetic/maps";
 import { CaptureSettings, type CaptureSettingsProps } from "./CaptureSettings";
 
@@ -180,10 +181,33 @@ describe("capture settings edits", () => {
     });
   });
 
-  it("is read-only without the lease", () => {
-    mount({ editing: false });
+  it("is read-only without the lease, every control included", () => {
+    mount({
+      editing: false,
+      poi: { ...POI, tasks: { thermal: { action: "capture", params: { frames: 5 } } } },
+    });
     expect(page.getByRole("button", { name: /^Reset/ }).elements()).toHaveLength(0);
-    expect((page.getByLabelText("Emissivity").element() as HTMLInputElement).readOnly).toBe(true);
+    expect(page.getByRole("checkbox").elements()).toHaveLength(0);
+    for (const label of ["Emissivity", "Frames", "Reflected temp · °C", "ROI"]) {
+      expect((page.getByLabelText(label).element() as HTMLInputElement).readOnly, label).toBe(true);
+    }
+  });
+
+  it("shows an enum and a boolean as read-only text without the lease (synthetic kit)", () => {
+    mount({
+      editing: false,
+      type: SYNTHETIC_KIT,
+      poi: {
+        ...POI,
+        sensorPlatformType: { id: SYNTHETIC_KIT.id, major: 1 },
+        aim: [{ capture: ["probe"] }],
+      },
+      findings: [],
+    });
+    expect(page.getByRole("checkbox").elements()).toHaveLength(0);
+    expect(page.getByRole("combobox").elements()).toHaveLength(0);
+    expect((page.getByLabelText("Mode").element() as HTMLInputElement).value).toBe("fast");
+    expect((page.getByLabelText("ON").element() as HTMLInputElement).value).toBe("true");
   });
 
   it("shows nothing for a POI that captures with no slot of the kit", () => {

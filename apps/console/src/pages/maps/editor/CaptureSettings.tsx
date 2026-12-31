@@ -145,13 +145,13 @@ function Setting({ param, p, stored, findings, editing, onSet, onReset }: Settin
         {warnings.length > 0 ? <SeverityBadge severity="warning" /> : null}
       </div>
       <div className="flex items-center gap-3">
-        {p.nullable === true ? (
+        {p.nullable === true && editing ? (
           <label className="flex items-center gap-2 text-small text-hf-primary">
             <Checkbox
               aria-label={`${label} not set`}
               checked={value === null}
               onCheckedChange={(on) => {
-                if (editing && on) onSet(null);
+                if (on) onSet(null);
               }}
             />
             Not set
@@ -177,13 +177,21 @@ interface ControlProps {
 }
 
 function Control({ p, value, editing, fieldProps, onSet, onReset }: ControlProps) {
+  // Without the lease every setting reads as text in a read-only input (TP §7).
+  if (!editing && p.type !== "number" && p.type !== "integer" && p.type !== "string") {
+    return (
+      <Field {...fieldProps}>
+        <TextInput value={value === null ? "" : String(value)} placeholder="Not set" />
+      </Field>
+    );
+  }
   if (p.type === "enum") {
     return (
       <Field {...fieldProps}>
         <Select
           options={(p.values ?? []).map((v) => ({ value: v, label: v }))}
           value={typeof value === "string" ? value : null}
-          onValueChange={(v) => editing && onSet(v)}
+          onValueChange={onSet}
           placeholder="Not set"
         />
       </Field>
@@ -192,7 +200,7 @@ function Control({ p, value, editing, fieldProps, onSet, onReset }: ControlProps
   if (p.type === "boolean") {
     return (
       <Field {...fieldProps}>
-        <Checkbox checked={value === true} onCheckedChange={(on) => editing && onSet(on)} />
+        <Checkbox checked={value === true} onCheckedChange={onSet} />
       </Field>
     );
   }
@@ -245,7 +253,10 @@ function TextSetting({ p, value, editing, fieldProps, onSet, onReset }: ControlP
   return (
     <div onBlur={commit} onKeyDown={onKeyDown}>
       <Field {...props}>
-        <TextInput value={text} {...(editing ? { onValueChange: setText } : {})} />
+        <TextInput
+          value={text}
+          {...(editing ? { onValueChange: setText } : { placeholder: "Not set" })}
+        />
       </Field>
     </div>
   );

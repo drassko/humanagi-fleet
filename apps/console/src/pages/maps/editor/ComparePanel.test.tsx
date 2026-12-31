@@ -69,6 +69,12 @@ describe("capture settings in the compare panel (F-15d TP §7)", () => {
               before: poi({ emissivity: 0.9 }),
               after: poi({ emissivity: 0.85, frames: 5 }),
             },
+            {
+              key: "poi:7a000000-0000-4000-8000-000000000002",
+              kind: "moved",
+              before: poi({}),
+              after: poi({ interval_ms: 3000 }),
+            },
           ],
         },
       }),
@@ -85,5 +91,7 @@ describe("capture settings in the compare panel (F-15d TP §7)", () => {
     });
     await expect.element(page.getByText("Thermal emissivity 0.9 → 0.85")).toBeVisible();
     await expect.element(page.getByText("Thermal frames default → 5")).toBeVisible();
+    // A moved POI lists its setting changes too, with the unit word dropped from the label.
+    await expect.element(page.getByText("Thermal interval default → 3000")).toBeVisible();
   });
 });

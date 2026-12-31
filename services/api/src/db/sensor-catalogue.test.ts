@@ -61,6 +61,7 @@ describe("platformTypeView", () => {
       { ...KIT, unconfirmed: [...KIT.unconfirmed, "/actuators/0/axes/tilt"] },
       1,
       true,
+      new Map(),
     );
     expect(view.gimbal).toEqual({
       id: "iqr.ptu-2",
@@ -87,7 +88,7 @@ describe("platformTypeView", () => {
   });
 
   it("has no gimbal without a pan-tilt actuator", () => {
-    expect(platformTypeView({ ...KIT, actuators: [] }, 1, false).gimbal).toBeNull();
+    expect(platformTypeView({ ...KIT, actuators: [] }, 1, false, new Map()).gimbal).toBeNull();
   });
 });
 

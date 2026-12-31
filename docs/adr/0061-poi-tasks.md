@@ -94,6 +94,10 @@ dispatch, and whether F-18 sends the effective values or only the changes, is F-
 - A minor would add a parameter today's robots act on.
 - F-18 settles the dispatch rule.
 
+## Amendment from the 2026-12-31 drift report
+
+Item 1's limit is enforced by descriptor validation, not by the minor-version rule: a sensor type has at most one `scope: poi` action in any version, so `validateDescriptor` refuses a second one whatever the version (a minor-version check could never see a valid descriptor with two). A sensor that needs two POI actions waits for a later item that adds the choice between them. Nothing above is rewritten.
+
 ## References
 
 - [F-15d design](../designs/F-15d-poi-tasks.md), Technical Plan §2–§6

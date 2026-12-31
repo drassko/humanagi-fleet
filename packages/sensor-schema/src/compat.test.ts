@@ -53,13 +53,6 @@ describe("compareVersions", () => {
     }
   });
 
-  it("names a second POI action as needing a new major (F-15d, F15d-D10)", async () => {
-    const before = [await stored(load("second-poi-action.stored.yaml"))];
-    const incoming = load("second-poi-action.incoming.yaml");
-    const { reasons } = compareVersions(before, incoming, await descriptorSha256(incoming));
-    expect(reasons).toEqual(["/actions/1: a second POI action needs a new major"]);
-  });
-
   it("refuses marking an existing output unconfirmed, even when reordered (F-12, RD9)", async () => {
     for (const name of ["newly-unconfirmed-existing", "reordered-unconfirmed-existing"]) {
       const before = [await stored(load(`${name}.stored.yaml`))];

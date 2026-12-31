@@ -133,6 +133,14 @@ function sensorTypeChecks(d: SensorType): Issue[] {
       errors.push(...paramChecks(p, `${at}/params/${escape(name)}`));
     }
   });
+  // F-15d (F15d-D10, ADR-0061): a sensor type has at most one POI action, its POI's default task.
+  const poi = d.actions.flatMap((a, ai) => (a.scope === "poi" ? [ai] : []));
+  for (const ai of poi.slice(1)) {
+    errors.push({
+      pointer: `/actions/${ai}/scope`,
+      message: "a sensor type has at most one POI action",
+    });
+  }
   return errors;
 }
 

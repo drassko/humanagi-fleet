@@ -436,6 +436,8 @@ A minor version may:
 
 > **Note from F-12 (2026-12-19, review decision RD9; [ADR-0015](../adr/0015-sensor-descriptors.md), "Amendment from F-12"):** a minor version may also mark as unconfirmed an element it adds itself, such as a new output. An element that already existed can't become unconfirmed. Keyed arrays are matched on their key, so reordering doesn't count as adding. The rule above is otherwise unchanged; [`packages/sensor-schema/README.md`](../../packages/sensor-schema/README.md) states the current list.
 
+> **Note from F-15d (2026-12-31; [ADR-0061](../adr/0061-poi-tasks.md)):** "add … actions" has one limit: a sensor type has at most one `scope: poi` action, in any version. `validateDescriptor` refuses a second one, so a POI's default capture action never changes under it.
+
 **Which version is used.** Sensor units, kits and assignments pin a major version. Capabilities are read from the highest stored minor of that major.
 
 **Batches and ownership.**

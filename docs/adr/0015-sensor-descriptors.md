@@ -85,6 +85,8 @@ A minor version may also mark as unconfirmed an element it adds itself (for exam
 
 [ADR-0061](0061-poi-tasks.md) adds one rule to the minor-version list: a minor version may not add a `scope: poi` action to a sensor type that already has one; a second POI action needs a new major. A POI's default capture action, its sensor type's single POI action, then never changes under it. Nothing above is rewritten.
 
+The 2026-12-31 drift report moved that limit from the minor-version list into validation: a sensor type has at most one `scope: poi` action in any version (ADR-0061, amendment).
+
 ## References
 
 - Architecture Design Document: Sensor and sensor-platform registry; UC-18, UC-20

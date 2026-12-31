@@ -1640,7 +1640,9 @@ Gate: `pnpm --filter @humanagi/shared test`,
     (`assumedRobotSpeedMps`), `extraKeys`, `header` (`mapId`, `mapName`,
     `graphId`, `graphName`); `fromVersion(graph, zones, notes)` (from
     `versionGraph`'s output, item 6, and the version's zones and notes) and
-    `toRows(document)`, which returns the publish's `rows` in the shape
+    `toRows(document)` (F-15d, 2026-12-31: now `toRows(document, edgeSettings,
+    taskRows)`, all required; the rows carry each POI's capture settings), which
+    returns the publish's `rows` in the shape
     Technical Plan §8 defines, computing each node's `neighbors` (sorted ids
     of every node it shares an edge with, whatever the direction) and each
     edge's `length_m` (the 3D distance, as the parser computes it), with

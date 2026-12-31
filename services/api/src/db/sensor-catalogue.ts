@@ -100,7 +100,7 @@ export function platformTypeView(
   body: SensorPlatformType,
   major: number,
   held: boolean,
-  sensorTypes: ReadonlyMap<string, { version: string; body: Descriptor }> = new Map(),
+  sensorTypes: ReadonlyMap<string, { version: string; body: Descriptor }>,
 ): SensorPlatformTypeView {
   const index = (body.actuators ?? []).findIndex(
     (a) => a.axes?.pan !== undefined && a.axes?.tilt !== undefined,

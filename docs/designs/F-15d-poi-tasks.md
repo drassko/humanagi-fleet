@@ -30,7 +30,7 @@
     *   **Draft (2026-12-31):** reconciled with the brainstorm brief; the author kept `tasks` required
         on every POI (F15d-D7).
     *   **Review (2026-12-31):** `/egm:egm-review` Stages 5–9. The author chose F15d-D10 to D14, and
-        the review's fixes were applied: a Risks section, a minor-version rule for POI actions, the
+        the review's fixes were applied: a Risks section, a one-POI-action rule, the
         dispatch rule moved to F-18, a smaller run-level list, existing components only, and a
         corrected implementation plan.
 
@@ -146,7 +146,7 @@ audited and the same for every run of a map version.
 
 *   **G1. A default task per capturing slot.** For every capturing slot, the platform knows the
     task without anyone adding it: the slot's sensor type's single POI action with the descriptor's
-    defaults. A descriptor minor may not add a second POI action (F15d-D10), so the default action of
+    defaults. No sensor type may have a second POI action in any version (F15d-D10), so the default action of
     an existing POI never changes under it. The action is also stored with each published entry.
 *   **G2. Capture settings per slot per POI.** A site manager or tenant admin changes parameter
     values for a slot at a POI in the map editor's POI panel. Two captures of the same slot at one
@@ -206,9 +206,9 @@ This is the full list of documents F-15d changes.
 | Architecture document | Inspection task as a record; roles "analysts edit tasks and thresholds only"; the POI and InspectionTask data-model rows; D-15 | Implicit tasks with capture settings per slot, map-versioned; analysts edit thresholds and radiometric corrections, site managers and tenant admins set capture settings; the two rows; D-15 names ADR-0061 |
 | Its Claude Doc original | Same | Same changes |
 | CLAUDE.md §6, §8, §9, §11, §15, §17 | Tasks on POIs (F-17 / F-15d); analysts "thresholds only" | Capture settings per slot, implicit default tasks; the POI and InspectionTask rows; D-15 names ADR-0061; the reference list |
-| ADR-0015 | — | A note: ADR-0061, including the one-POI-action rule for minors |
+| ADR-0015 | — | A note: ADR-0061, including the one-POI-action rule |
 | ADR-0057 | — | A note pointing to ADR-0061 |
-| `packages/sensor-schema/README.md` | Minor-version rules | The one-POI-action rule |
+| `packages/sensor-schema/README.md` | Minor-version rules | The one-POI-action rule (checked by validation) |
 
 ## Decisions
 
@@ -223,7 +223,7 @@ This is the full list of documents F-15d changes.
 | F15d-D7 | `tasks` required on every POI; older editors refused with `draft-outdated-editor` | Draft |
 | F15d-D8 | Published entries store both `params` (changed values) and `effective` | Draft |
 | F15d-D9 | No backfill: versions published before F-15d have no entries, meaning the robot's own defaults | Draft |
-| F15d-D10 | A descriptor minor may not add a POI action to a sensor type that has one; a second POI action needs a new major | Review (A1) |
+| F15d-D10 | A sensor type has at most one POI action, in any version (descriptor validation refuses a second; first written as a minor-version rule, moved by the 2026-12-31 drift report) | Review (A1) |
 | F15d-D11 | The dispatch rule (which version supplies settings; `params` or `effective`) is F-18's | Review (A2) |
 | F15d-D12 | The POI panel uses existing design-system components only | Review (A3) |
 | F15d-D13 | Run-level parameters are a constant in the api listing only `thermal_range`; no legacy notes file | Review (A4) |
@@ -300,7 +300,7 @@ No new table, endpoint, job or container. The changes:
 *   one database column and one replaced database function;
 *   one widened read and one widened view;
 *   two new shared modules (`sensors/params.ts`, `maps/editor/tasks.ts`);
-*   one minor-version rule in sensor-schema;
+*   one descriptor validation rule in sensor-schema;
 *   one console panel group.
 
 ### TP §2. The draft document
@@ -324,7 +324,7 @@ interface DocTask {
 *   **Changed values only.** A value equal to the descriptor's default is dropped by the edit
     function; an entry whose `params` becomes empty is dropped. The draft records intent
     ("emissivity 0.85 here"), not a copy of the defaults.
-*   **The action.** Each sensor type has at most one POI action per major (F15d-D10). A `DocTask`
+*   **The action.** Each sensor type has at most one POI action (F15d-D10). A `DocTask`
     names it, so the server can check it.
 *   **Key order.** Compare uses `canonicalJson` (TP §7), so key order in `tasks` and `params` never
     matters, even though PostgreSQL's `jsonb` reorders keys in both the draft and the version.
@@ -484,10 +484,7 @@ imports these; shared cannot import sensor-schema, because that dependency would
 *   `poiRowTasks(doc, types)`: the stored entries of TP §3 for every capturing slot.
 *   The edits of TP §7.
 
-**`packages/sensor-schema/src/compat.ts`**: `allowedInMinor` refuses a new action with
-`scope: poi` when the previous version already has one (F15d-D10); `minorViolations` reports it
-with the reason "a second POI action needs a new major" instead of the generic "is added". The
-file's header comment, which lists the minor-version rules, gains the rule.
+**`packages/sensor-schema/src/validate.ts`**: `validateDescriptor` refuses a sensor type with more than one `scope: poi` action, whatever its version (F15d-D10; moved here from a minor-version check in `compat.ts` by the 2026-12-31 drift report, since a valid descriptor can never hold two).
 
 ### TP §5. Checks
 
@@ -508,7 +505,7 @@ parameter, so the panel can place it on the field. Every task rule is `blocks` o
 | `task_param_range` | A number outside its limits, `reject` | blocks | "Interval −5 ms is below 0 ms: the descriptor rejects it" |
 | `task_param_range` | A number outside its limits, `clamp`, inclusive bound | warning | "Frames 25 is above 20: the robot will use 20" |
 | `task_param_range` | A number outside its limits, `clamp`, exclusive bound | warning | "Emissivity 0.005 is outside 0.01 (not included) to 1: the robot clamps it" |
-| `task_param_unconfirmed` | A value set under an unconfirmed parameter | warning | "The format of region of interest is unconfirmed" |
+| `task_param_unconfirmed` | A value set under an unconfirmed parameter | warning | "The format of ROI is unconfirmed" |
 
 *   **Scope.** A POI without a platform type, or whose type is not among the loaded views, gets no
     task findings (F-15b's own findings apply). A capturing slot that is not in the kit gets none
@@ -634,8 +631,8 @@ version, not the audit log.
 
 *   **ADR-0061 "POI tasks: implicit per slot, map-versioned settings"** refines D-15 and D-23 and
     records three decisions:
-    *   every capturing slot has a default task (the sensor type's single POI action; a second POI
-        action needs a new major);
+    *   every capturing slot has a default task (the sensor type's single POI action; validation
+        refuses a second);
     *   capture settings are versioned with the map: changed values in the draft; changed values,
         effective settings and the descriptor version per published version; run-level parameters
         left out until F-18;
@@ -654,7 +651,7 @@ version, not the audit log.
     *   every task rule's severity is `blocks` or `warning`;
     *   compare ignoring key order.
 *   **sensor-schema**: the existing descriptor tests pass with `acceptable` and `covered` imported
-    from shared; `compat.test.ts` refuses a minor that adds a second POI action and accepts one that
+    from shared; validation refuses a second POI action, and `compat.test.ts` accepts a minor that
     adds a run action.
 *   **api unit**: the view carries sensor types, the POI action, `confirmed` and `runLevel`, and
     leaves `thermal_range` out of `params`; the view built from the real descriptors equals the
@@ -676,7 +673,7 @@ version, not the audit log.
 | Risk | Mitigation |
 | --- | --- |
 | A browser tab opened before the upgrade saves a draft and erases settings | `tasks` is required; a save without it, or with stray slot keys, is refused with `draft-outdated-editor` (TP §2) |
-| A new descriptor minor changes what a robot is sent at the next publish, even a publish that only moves geometry (F15d-D14) | `compat.ts` limits minors to adding defaulted parameters, widening bounds and changing unconfirmed values; no POI action can be added (F15d-D10). Each entry stores `sensorType.version`, so every version identifies the defaults it used. The thermal descriptor has no unconfirmed fields. Revisit if a minor adds a parameter today's robots would act on |
+| A new descriptor minor changes what a robot is sent at the next publish, even a publish that only moves geometry (F15d-D14) | `compat.ts` limits minors to adding defaulted parameters, widening bounds and changing unconfirmed values; validation allows one POI action per sensor type (F15d-D10). Each entry stores `sensorType.version`, so every version identifies the defaults it used. The thermal descriptor has no unconfirmed fields. Revisit if a minor adds a parameter today's robots would act on |
 | Free text reaches the robot | String values are at most 256 printable ASCII characters (TP §2). The camera's `roi` is unconfirmed and warns; it is sent unchanged until F-18 confirms its format |
 | Document size | Realistically 4 slots × at most 6 changed values per POI; the schema caps 16 slots × 32 values. The 1,000-POI validation benchmark covers the task checks |
 | Tenant isolation | The column is on `map_pois`, which has row-level security; the cross-tenant check covers it |
@@ -746,7 +743,7 @@ Every option below was rejected by the author, during the brainstorm, the draft 
 *   **Choosing the default action as the first POI action, with action switching in the panel.**
     Rejected (F15d-D10): a minor may reorder or add actions, so untouched slots would switch silently.
     Storing the action for every capturing slot in the draft, or blocking at publish when the default
-    changed, were also weighed; the minor-version rule removes the case at its source.
+    changed, were also weighed; the one-POI-action rule (validation) removes the case at its source.
 *   **Settling the dispatch rule here.** The current version's settings while its graph hash matches
     the handover version's. Rejected (F15d-D11): the hash ignores POIs and aims, and F-15c's bundles
     may replace handovers; F-18 owns it.
@@ -797,21 +794,14 @@ adds only console code that uses them, and P3 only documents.
     **`packages/sensor-schema/src/validate.test.ts`**: a type-level check that `Param` is assignable
     to `ParamSpec`. The existing cases in `validate.test.ts` and
     `packages/sensor-schema/src/descriptors.test.ts` pass unchanged.
-5.  **`packages/sensor-schema/src/compat.ts`**:
-    *   `allowedInMinor` refuses a new `actions` element with `scope: "poi"` when the previous version
-        has a POI action (F15d-D10);
-    *   `minorViolations` reports that case as "a second POI action needs a new major";
-    *   the header comment's list of minor-version rules gains the rule.
-
-    Tests in **`packages/sensor-schema/src/compat.test.ts`**, driven by new fixtures in
-    **`packages/sensor-schema/fixtures/synthetic/`** (each pair with an expected result, synthetic
-    header):
-    *   `second-poi-action.stored.yaml`, `.incoming.yaml` and `.expected.json`: refused with that
-        reason;
-    *   `run-action-added.stored.yaml`, `.incoming.yaml` and `.expected.json`: accepted.
-
-    Both are rows in **`packages/sensor-schema/fixtures/synthetic/README.md`**.
-    **`packages/sensor-schema/README.md`**: the rule in the minor-version list.
+5.  **`packages/sensor-schema/src/validate.ts`**: `validateDescriptor` refuses a sensor type with
+    more than one `scope: poi` action (F15d-D10), at `/actions/<i>/scope`, tested by the synthetic
+    fixture **`packages/sensor-schema/fixtures/synthetic/two-poi-actions.yaml`** with its
+    `.expected.json`. **`packages/sensor-schema/src/compat.ts`**: its header comment notes the limit.
+    A new compat fixture, `run-action-added.stored.yaml`, `.incoming.yaml` and `.expected.json`,
+    checks that a minor may add a run action. Both are rows in
+    **`packages/sensor-schema/fixtures/synthetic/README.md`**; **`packages/sensor-schema/README.md`**
+    states the rule beside the minor-version list.
 
 **Shared: the map document and tasks**
 
@@ -1126,3 +1116,20 @@ Built as planned (items 40–46): ADR-0061 accepted, with notes in ADR-0015 and 
 the ADR index; the architecture document and its Claude Doc original (rev 213) and CLAUDE.md §6, §8,
 §9, §11, §15, §17, the glossary and the reference list; the backlog's F-15d, F-18 and F-22 entries.
 The POI panel was reviewed in both themes by the author on 2026-12-31; F-15d is done.
+
+### Drift fixes (2026-12-31)
+
+The 2026-12-31 drift report's findings, resolved:
+
+*   **One POI action, enforced by validation.** `validateDescriptor` refuses a second `scope: poi`
+    action in any version (fixture `two-poi-actions`). The minor-version check in `compat.ts` and
+    its `second-poi-action` fixture are removed: no valid descriptor could reach them. ADR-0061 and
+    ADR-0015 carry dated amendments; F15d-D10, G1, TP §4 and the plan's item 5 are corrected here.
+*   **Compare lines** list the setting changes of a POI reported as "moved" too, and drop a trailing
+    unit word from the label ("Thermal interval default → 3000").
+*   **Read-only controls.** Without the lease, enum and boolean settings show as read-only text and
+    the "Not set" box is hidden.
+*   **`platformTypeView`'s `sensorTypes` is required.**
+*   **The end-to-end flow** reaches the POIs tab, the POI and publish by keyboard too; only the site
+    choice and the import, F-15a's flows, use the mouse.
+*   **TP §5** shows the shipped message "The format of ROI is unconfirmed".

@@ -29,15 +29,23 @@ const KIND_WORD: Record<Change["kind"], string> = {
 const shown = (v: TaskValue | undefined) =>
   v === undefined ? "default" : v === null ? "not set" : String(v);
 
-/** A changed POI's capture settings, one line per parameter (F-15d TP §7). */
+/** A parameter id without a trailing unit word, for compare lines (no view here; TP §7). */
+const bareLabel = (param: string) => {
+  const words = param.split("_");
+  if (words.length > 1 && ["c", "deg", "s", "ms", "m", "hz", "db"].includes(words.at(-1) ?? "")) {
+    words.pop();
+  }
+  return paramLabel(words.join("_"), {}).toLowerCase();
+};
+
+/** A changed or moved POI's capture settings, one line per parameter (F-15d TP §7). */
 export function settingLines(c: Change): string[] {
-  if (!c.key.startsWith("poi:") || c.kind !== "changed") return [];
+  if (!c.key.startsWith("poi:") || (c.kind !== "changed" && c.kind !== "moved")) return [];
   const before = c.before as DocPoi | null;
   const after = c.after as DocPoi | null;
   if (before?.tasks === undefined || after?.tasks === undefined) return [];
   return taskChanges(before, after).map(
-    (t) =>
-      `${slotLabel(t.slot)} ${paramLabel(t.param, {}).toLowerCase()} ${shown(t.before)} → ${shown(t.after)}`,
+    (t) => `${slotLabel(t.slot)} ${bareLabel(t.param)} ${shown(t.before)} → ${shown(t.after)}`,
   );
 }
 

@@ -152,10 +152,15 @@ test("a tenant admin sets capture settings by keyboard, publishes, and undoes th
   // Node 6 of fixture C is the robot's named node asset-01.
   await seedTypedPoi(page, robot.siteId, 6, "Burner pipe");
 
+  // From here on, keyboard only: each control is focused and pressed (F-15d G8).
+  const press = async (target: ReturnType<Page["getByRole"]>, key = "Enter") => {
+    await target.focus();
+    await page.keyboard.press(key);
+  };
   await page.goto(`/maps/${robot.siteId}/edit`);
   await expect(page.getByText("You hold the draft", { exact: false })).toBeVisible();
-  await page.getByRole("tab", { name: /POIs/ }).click();
-  await page.getByRole("button", { name: "Select POI" }).click();
+  await press(page.getByRole("tab", { name: /POIs/ }));
+  await press(page.getByRole("button", { name: "Select POI" }));
   await expect(page.getByRole("heading", { name: "Capture settings" })).toBeVisible();
 
   const emissivity = page.getByLabel("Emissivity", { exact: true });
@@ -177,15 +182,15 @@ test("a tenant admin sets capture settings by keyboard, publishes, and undoes th
   await useTheme(page, "Dark");
 
   // The base is the published version 2, so the editor offers "Publish" (not "to hand over").
-  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await press(page.getByRole("button", { name: "Publish", exact: true }));
   const publish = page.getByRole("dialog", { name: "Publish the draft" });
-  await publish.getByRole("button", { name: "Publish", exact: true }).click();
+  await press(publish.getByRole("button", { name: "Publish", exact: true }));
   await expect(page.getByText("Published as version 3.", { exact: false })).toBeVisible({
     timeout: 120_000,
   });
 
-  await page.getByRole("tab", { name: /POIs/ }).click();
-  await page.getByRole("button", { name: "Select POI" }).click();
+  await press(page.getByRole("tab", { name: /POIs/ }));
+  await press(page.getByRole("button", { name: "Select POI" }));
   const thermal = page.getByRole("checkbox", { name: "Step 1 captures with thermal" });
   await thermal.focus();
   await page.keyboard.press("Space");

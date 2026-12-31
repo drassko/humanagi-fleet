@@ -237,6 +237,8 @@ sensor catalogue (F-11), for every sensor platform type the tenant holds a kit o
 
 ### 2. Data model
 
+> **Note from F-15d (2026-12-31; [ADR-0061](../adr/0061-poi-tasks.md), [F-15d design](F-15d-poi-tasks.md)):** POIs gained capture settings. `DocPoi` has a required `tasks` field (changed capture settings per capturing slot); `upgradeDocument` adds `tasks: {}` to a POI without it; `toRows` sends `tasks`; `app.map_pois` has a `tasks` column with `map_pois_tasks_need_type`, and `map_publish_commit` was replaced again to write it (migration `20270120100000_map_poi_tasks.sql`). `saveDraft` also refuses a POI without `tasks`, and settings for a slot no aim step captures, with `draft-outdated-editor`. `setAim` drops settings that no longer apply (a slot that stopped capturing, or another kit). Each slot of the platform-type view also carries `sensorType` and `action`, and `covered` now lives in `@humanagi/shared/sensors`. Compare counts a POI whose settings changed as "changed" and lists the settings; the publish audit gains `poi_settings_changed`; finding ids gain `poi:<uuid>:task:<slot>[:<param>]`; the POI panel gains a "Capture settings" group. The text below describes F-15b as built; it is otherwise unchanged.
+
 **The draft document** (F15a-D24) gains a required `pois: DocPoi[]`:
 `{ id, nodeId, name, sensorPlatformType: { id, major } | null, aim: AimStep[] }`. A stored draft,
 a parked publish (a publish request waiting for its worker job) or a version without `pois` is

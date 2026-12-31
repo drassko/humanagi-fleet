@@ -354,7 +354,7 @@ Depends on: F-17a. Inputs: 5.
 ### F-15d POI tasks — Full — done
 Implements: Inspection task (sensor action and parameters); D-15, D-23, refined by ADR-0061. Split from F-17 by the F-17a design. Design: [`docs/designs/F-15d-poi-tasks.md`](designs/F-15d-poi-tasks.md) (approved 2026-12-31). Built 2026-12-31 (P1–P3); ADR-0061 accepted; the POI panel reviewed in both themes by the author on 2026-12-31; done.
 Depends on: F-11, F-15b. Inputs: 3.
-- Every capturing slot has an implicit default task: its sensor type's single POI action with the descriptor's defaults; a descriptor minor may not add a second POI action (a new major is needed). A task is identified by (POI id, slot).
+- Every capturing slot has an implicit default task: its sensor type's single POI action with the descriptor's defaults; descriptor validation refuses a sensor type with a second POI action, in any version. A task is identified by (POI id, slot).
 - Capture settings per slot per POI in the map draft (`DocPoi.tasks`, changed values only, required on every POI; an older editor's save is refused); each published version stores, per capturing slot, the action, the changed values, the effective values and the descriptor version (`app.map_pois.tasks`, `map_publish_commit`). Versions published before F-15d have none, meaning the robot's own defaults.
 - The platform-type view gains each slot's sensor type and POI action with its parameters; the thermal range is a run-level parameter left out until F-18.
 - One check set in console and api: unknown, mistyped and fixed parameters, unset parameters without a default, `reject` bounds and settings for a slot nothing captures block; `clamp` bounds and values under unconfirmed fields warn; nothing is inheritable.

@@ -8,10 +8,9 @@
  * `format` (each at its own place in the descriptor, never a parameter that
  * happens to share the name), and change a value under an `unconfirmed`
  * pointer (removing the pointer confirms it). Nothing under an unconfirmed
- * pointer may be removed. A minor may not add a `scope: poi` action to a sensor
- * type that already has one: a second POI action needs a new major (F-15d,
- * F15d-D10), so a slot's default action never changes under a stored POI. A
- * release that adds a schema field extends this list in the same change.
+ * pointer may be removed. (A sensor type has at most one `scope: poi` action in
+ * any version, checked by `validateDescriptor`: F-15d, F15d-D10.) A release
+ * that adds a schema field extends this list in the same change.
  */
 import { descriptorSha256 } from "./hash.js";
 import type { CompatResult, Descriptor, ImportRefusal, Origin, StoredDescriptor } from "./types.js";
@@ -195,11 +194,7 @@ function minorViolations(before: Descriptor, after: Descriptor): string[] {
   const changes: Change[] = [];
   diff(before, after, "", "", [], changes);
   for (const c of changes) {
-    if (secondPoiAction(c, before)) {
-      reasons.push(`${c.newPath}: a second POI action needs a new major`);
-    } else if (!allowedInMinor(c, before)) {
-      reasons.push(describe(c));
-    }
+    if (!allowedInMinor(c, before)) reasons.push(describe(c));
   }
   return reasons;
 }
@@ -234,14 +229,6 @@ function addedBy(before: Descriptor, after: Descriptor, pointer: string): boolea
     parent = segment;
   }
   return false;
-}
-
-/** A new `scope: poi` action on a sensor type that already has one (F15d-D10). */
-function secondPoiAction(c: Change, before: Descriptor): boolean {
-  if (c.kind !== "added" || c.names.length !== 1 || c.names[0] !== "actions") return false;
-  if (!isObject(c.after) || c.after.scope !== "poi") return false;
-  const existing = (before as { actions?: readonly { scope?: string }[] }).actions ?? [];
-  return existing.some((a) => a.scope === "poi");
 }
 
 function allowedInMinor(c: Change, before: Descriptor): boolean {

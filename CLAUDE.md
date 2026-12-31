@@ -336,7 +336,7 @@ outputs:
 analysers: []
 ```
 
-A capturing slot's task is its sensor type's single POI action (a minor version may not add a second one); capture settings change its parameters per POI and are versioned with the map (ADR-0061; F-15d).
+A capturing slot's task is its sensor type's single POI action (descriptor validation refuses a second one); capture settings change its parameters per POI and are versioned with the map (ADR-0061; F-15d).
 
 Existing data kinds: `image`, `thermal_image`, `audio`, `spectrum`, `acoustic_map`, `scalar`, `time_series`, `point_cloud`, `detections`, and `file` (download only, F-11). A new sensor using these needs only a descriptor and a driver container. A new data kind needs a console viewer and, if analysed on the platform, an analyzer.
 

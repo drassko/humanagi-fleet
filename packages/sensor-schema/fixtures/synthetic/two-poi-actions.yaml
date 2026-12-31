@@ -1,7 +1,7 @@
-# Synthetic fixture (not real hardware): second-poi-action (incoming)
+# Synthetic fixture (not real hardware): two POI actions (F-15d)
 kind: SensorType
 id: synthetic.camera
-version: "1.1"
+version: "1.0"
 vendor: Synthetic
 model: Cam 1
 unconfirmed: []
@@ -20,7 +20,6 @@ actions:
         outOfRange: clamp
   - id: burst
     scope: poi
-
 outputs:
   - id: frame
     dataKind: image
