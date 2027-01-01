@@ -105,6 +105,24 @@
       "done"
     ]
   },
+  "missions.run.delivery_written": {
+    "targetKind": "mission_run",
+    "stages": [
+      "done"
+    ]
+  },
+  "missions.run.dispatched": {
+    "targetKind": "mission_run",
+    "stages": [
+      "done"
+    ]
+  },
+  "missions.run.failed": {
+    "targetKind": "mission_run",
+    "stages": [
+      "done"
+    ]
+  },
   "platform.credentials.reset": {
     "targetKind": "person",
     "stages": [

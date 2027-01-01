@@ -7,7 +7,12 @@ import {
   AgentKind,
   CommandEffect,
   CommandVerb,
+  DeliveryFileRole,
+  DeliveryManifest,
+  DeliveryRejectReason,
+  DeliveryState,
   Envelope,
+  Feature,
   ErrorReason,
   EventType,
   LinkType,
@@ -55,6 +60,8 @@ const bodies: Record<string, Partial<Envelope>> = {
         verb: CommandVerb.COMMAND_VERB_STOP_REQUEST,
         effect: CommandEffect.COMMAND_EFFECT_HALTS_AND_LATCHES_ERROR,
       })),
+      features: Array.from({ length: 16 }, () => Feature.FEATURE_DELIVERY_V1),
+      signingKeyIds: [text(16), text(16)],
     },
   },
   state: {
@@ -133,7 +140,51 @@ const bodies: Record<string, Partial<Envelope>> = {
     },
   },
   clockSample: { clockSample: { echoT0Ms: MAX_UINT64, issuedAt: AT } },
+  // F-18a bodies.
+  mapRegistry: {
+    mapRegistry: {
+      entries: Array.from({ length: 64 }, () => ({
+        mapId: text(256),
+        pcdFile: text(256),
+        pcdDir: text(256),
+      })),
+      truncated: true,
+    },
+  },
+  deliveryOffer: {
+    deliveryOffer: { manifest: maxManifest(), signature: new Uint8Array(64), keyId: text(16) },
+  },
+  deliveryAck: {
+    deliveryAck: {
+      deliveryId: id(),
+      state: DeliveryState.DELIVERY_STATE_REJECTED,
+      rejectReason: DeliveryRejectReason.DELIVERY_REJECT_REASON_TOO_LARGE,
+    },
+  },
 };
+
+/** The largest DeliveryManifest the bounds allow: 4 files, 128-byte names. */
+function maxManifest(): Uint8Array {
+  return DeliveryManifest.encode({
+    deliveryId: id(),
+    runId: id(),
+    robotId: id(),
+    files: Array.from({ length: 4 }, () => ({
+      role: DeliveryFileRole.DELIVERY_FILE_ROLE_GRAPH,
+      name: text(128),
+      size: MAX_UINT64,
+      sha256: sha(),
+    })),
+  }).finish();
+}
+
+describe("F-18a bounds", () => {
+  it("the largest manifest stays within 2 KiB, so a stored offer stays under 4 KiB", () => {
+    expect(maxManifest().length).toBeLessThanOrEqual(2048);
+    const offer = Envelope.encode(Envelope.fromPartial(bodies["deliveryOffer"] ?? {})).finish();
+    expect(offer.length).toBeLessThan(4096);
+  });
+});
 
 describe("Envelope size bounds", () => {
   it.each(Object.entries(bodies))("%s at its bounds stays under 64 KiB", (_name, body) => {

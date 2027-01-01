@@ -1,0 +1,385 @@
+{
+    "mission_id": "site-c-mission",
+    "mission_steps": [
+        {
+            "action": "stand_up",
+            "required": true
+        },
+        {
+            "action": "relocate",
+            "required": true,
+            "map_file": "/home/unitree/map/site-c.pcd",
+            "graph_file": "/home/unitree/poses/site-c.json",
+            "init_node_id": 0
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 0
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "luxonis_camera",
+                    "action": "start"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 6
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": -20,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                }
+            ]
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 10,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 35
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 9
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -25
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                }
+            ]
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 20,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 10
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                }
+            ]
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 20,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 17
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 20,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -35
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 36
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 20
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -25
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 20,
+                        "tilt": -15
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 24
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": -30,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": -60,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 37
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "thermal_camera"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 0
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "luxonis_camera",
+                    "action": "stop"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 0
+        },
+        {
+            "action": "stand_down",
+            "required": true
+        }
+    ]
+}

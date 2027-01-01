@@ -276,17 +276,13 @@ describe("answers (robot-link)", () => {
     expect(await stateOf(id)).toBe("queued");
   });
 
-  it("robot-link's tenant role cannot queue a command", async () => {
+  // F-18a: robot-link may insert the dispatch command of a written delivery
+  // (catalog test), but commands are history: it can never delete one.
+  it("robot-link's tenant role cannot delete a command", async () => {
     await expectSqlState(
       link.tx(
         { tenantId: seed.A.tenantId, requestId: newRequestId(), actor: { kind: "system" } },
-        (q) =>
-          q.query(
-            `INSERT INTO app.commands (tenant_id, id, robot_id, verb, payload, issued_at, ttl_ms,
-               expires_at, requested_seq, request_hash, issued_by, correlation_id)
-             VALUES ($1, $2, $3, 'pause', $4, now(), 1000, now() + interval '1 second', 1, $5, $6, 'x')`,
-            [seed.A.tenantId, randomUUID(), seed.A.robotId, PAYLOAD, HASH, seed.persons.p1],
-          ),
+        (q) => q.query("DELETE FROM app.commands WHERE robot_id = $1", [seed.A.robotId]),
       ),
       "42501",
     );

@@ -18,6 +18,8 @@
       { "verb": "COMMAND_VERB_END_MISSION", "effect": "COMMAND_EFFECT_RETURNS_TO_MISSION_HOME" },
       { "verb": "COMMAND_VERB_STOP_REQUEST", "effect": "COMMAND_EFFECT_HALTS_AND_LATCHES_ERROR" },
       { "verb": "COMMAND_VERB_RESET", "effect": "COMMAND_EFFECT_CLEARS_ERROR" }
-    ]
+    ],
+    "features": ["FEATURE_DELIVERY_V1"],
+    "signingKeyIds": ["0123456789abcdef"]
   }
 }

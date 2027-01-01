@@ -40,6 +40,7 @@ const Digits = Type.String({ pattern: "^[0-9]+$" });
 const Uuid = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
 });
+const Sha256Hex = Type.String({ pattern: "^[0-9a-f]{64}$" });
 const Alias = Type.String({ pattern: "^[a-z0-9][a-z0-9-]{0,62}$" });
 /**
  * What wrote a platform row: a bootstrap command (F-04, Technical Plan §8) or
@@ -471,6 +472,45 @@ export const AUDIT_ACTIONS = {
         // time of the error it names, read from presence in the same transaction.
         error_reason: Type.Optional(ErrorReasonName),
         error_since: Type.Optional(IsoTime),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  // F-18a (design §5, §10): a route dispatch (actor the person), the robot's
+  // confirmed write of the offered files and a dispatched run's failure (actor
+  // system, from robot-link). Target: the run (app.mission_runs).
+  "missions.run.dispatched": {
+    targetKind: "mission_run",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        site_id: Uuid,
+        robot_id: Uuid,
+        route_version_id: Uuid,
+        map_version_id: Uuid,
+        delivery_id: Uuid,
+        command_id: Uuid,
+        thermal_range: Type.Optional(Type.String({ minLength: 1, maxLength: 32 })),
+        mission_sha256: Sha256Hex,
+        graph_sha256: Sha256Hex,
+        key_id: Type.String({ pattern: "^[0-9a-f]{16}$" }),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  "missions.run.delivery_written": {
+    targetKind: "mission_run",
+    stages: ["done"],
+    details: Type.Object({ robot_id: Uuid, delivery_id: Uuid }, { additionalProperties: false }),
+  },
+  "missions.run.failed": {
+    targetKind: "mission_run",
+    stages: ["done"],
+    details: Type.Object(
+      {
+        robot_id: Uuid,
+        reason: Type.String({ pattern: "^[a-z_]{1,48}$" }),
+        delivery_id: Type.Optional(Uuid),
       },
       { additionalProperties: false },
     ),

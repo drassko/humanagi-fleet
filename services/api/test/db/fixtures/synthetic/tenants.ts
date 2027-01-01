@@ -1,5 +1,5 @@
 // Synthetic test data (CLAUDE.md §5.2): two tenants with sites, people, memberships, grants and robots; not real data.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Db, Query } from "../../../../src/db/index.js";
 import { AUDIT_TABLES, resetAudit } from "../../support/connections.js";
@@ -357,6 +357,31 @@ export const rowBuilders: Record<
     sql: `INSERT INTO app.mission_runs (tenant_id, site_id, robot_id, robot_run_id, assignment_id)
           VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid()) RETURNING id`,
     params: [tenantId, tenantOf(seed, tenantId).siteIds[0], tenantOf(seed, tenantId).robotId],
+  }),
+  // F-18a: api inserts deliveries and file bytes (refused here only by the
+  // tenant check); robot-link writes registries, so api's INSERT is refused
+  // outright (42501). Foreign keys are checked after row security.
+  deliveries: (seed, tenantId) => ({
+    sql: `INSERT INTO app.deliveries (id, tenant_id, site_id, robot_id, run_id, request_id,
+            request_body_hash, files, offer, command_id, command_request_hash, correlation_id,
+            requested_seq, dispatched_seq, dispatched_by, deadline)
+          VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), gen_random_uuid(), ${RANDOM_32},
+            '[{"role":"mission"}]', '\\x0a00', gen_random_uuid(), ${RANDOM_32}, 'c', 1, 1, $4,
+            now() + interval '2 minutes') RETURNING id`,
+    params: [
+      tenantId,
+      tenantOf(seed, tenantId).siteIds[0],
+      tenantOf(seed, tenantId).robotId,
+      seed.persons.p1,
+    ],
+  }),
+  delivery_files: (_seed, tenantId) => ({
+    sql: `INSERT INTO app.delivery_files (tenant_id, sha256, size, bytes) VALUES ($1, ${RANDOM_32}, 2, '\\x7b7d')`,
+    params: [tenantId],
+  }),
+  robot_map_registries: (seed, tenantId) => ({
+    sql: `INSERT INTO app.robot_map_registries (tenant_id, robot_id, entries) VALUES ($1, $2, '[]')`,
+    params: [tenantId, tenantOf(seed, tenantId).robotId],
   }),
   run_manifests: (_seed, tenantId) => ({
     sql: `INSERT INTO app.run_manifests (tenant_id, run_id, seq, file_id, sha256, size, object_key,
@@ -809,6 +834,35 @@ export async function seedUploads(
       `INSERT INTO app.analysis_ready (tenant_id, capture_id, run_id, correlation_id)
        VALUES ($1, $2, $3, 'seed')`,
       [t.tenantId, captureId, runId],
+    );
+    // F-18a: a delivery (on the upload run; the FK only needs a run), its file
+    // bytes and the robot's map registry. Synthetic.
+    const sha = randomBytes(32);
+    await superuser.query(
+      `INSERT INTO app.delivery_files (tenant_id, sha256, size, bytes) VALUES ($1, $2, 2, '\\x7b7d')`,
+      [t.tenantId, sha],
+    );
+    await superuser.query(
+      `INSERT INTO app.deliveries (id, tenant_id, site_id, robot_id, run_id, request_id,
+         request_body_hash, files, offer, command_id, command_request_hash, correlation_id,
+         requested_seq, dispatched_seq, dispatched_by, deadline)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), ${RANDOM_32}, $5, '\\x0a00',
+         gen_random_uuid(), ${RANDOM_32}, 'seed', 1, 1, $6, now() + interval '2 minutes')`,
+      [
+        t.tenantId,
+        t.siteIds[0],
+        t.robotId,
+        runId,
+        JSON.stringify([
+          { role: "mission", name: "humanagi-m-x.json", size: 2, sha256: sha.toString("hex") },
+        ]),
+        seed.persons.p1,
+      ],
+    );
+    await superuser.query(
+      `INSERT INTO app.robot_map_registries (tenant_id, robot_id, entries)
+       VALUES ($1, $2, '[{"mapId":"m1","pcdFile":"cloud.pcd","pcdDir":"/home/unitree/map"}]')`,
+      [t.tenantId, t.robotId],
     );
   }
 }

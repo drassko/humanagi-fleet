@@ -1,0 +1,107 @@
+// Mission delivery behind the shim (F-18a, ADR-0062): the robot's map registry,
+// the signed delivery offer and its answer. File contents never travel on the
+// control stream (CLAUDE.md §2 rule 20): the robot pulls them by hash with
+// Ingest.Fetch (ingest.proto).
+syntax = "proto3";
+
+package humanagi.robot.v1;
+
+// The robot's own point clouds (/home/unitree/map_registry/maps.json). Sent
+// after MissionInventory on every connection (R2), and again when the
+// registry file changes. The platform writes the point cloud's path into the
+// relocate step of a compiled mission from it.
+message MapRegistry {
+  // At most 64 entries. With more, the robot sends the first 64 and sets
+  // truncated; a dispatch whose Map is not among them is refused.
+  repeated MapRegistryEntry entries = 1;
+  bool truncated = 2;
+}
+
+// One point cloud on the robot.
+message MapRegistryEntry {
+  // The robot's map ID (the graph header's map_id). At most 256 bytes.
+  string map_id = 1;
+  // The .pcd file name, a basename. At most 256 bytes.
+  string pcd_file = 2;
+  // Its folder on PC2, an absolute path. At most 256 bytes.
+  string pcd_dir = 3;
+}
+
+// A signed offer of files for one run (platform → robot). The robot verifies
+// signature over the manifest bytes exactly as received, then parses them as
+// a DeliveryManifest; it never verifies a re-encoding (R12).
+message DeliveryOffer {
+  // An encoded DeliveryManifest. At most 2 KiB.
+  bytes manifest = 1;
+  // Ed25519 over manifest, 64 bytes.
+  bytes signature = 2;
+  // The signing key: 16 lowercase hex characters, the first 8 bytes of the
+  // SHA-256 of the raw 32-byte Ed25519 public key.
+  string key_id = 3;
+}
+
+// What a DeliveryOffer offers. Carried as bytes inside the offer.
+message DeliveryManifest {
+  // UUID text, at most 64 bytes.
+  string delivery_id = 1;
+  // The run the files are for: UUID text, at most 64 bytes.
+  string run_id = 2;
+  // The robot the offer is for: UUID text, at most 64 bytes. A robot refuses
+  // an offer naming another robot (WRONG_ROBOT).
+  string robot_id = 3;
+  // At most 4 files: headroom for F-15c's bundles, which reuse the offer. The
+  // limit freezes with the body at F-42.
+  repeated DeliveryFile files = 4;
+}
+
+// One file of an offer.
+message DeliveryFile {
+  DeliveryFileRole role = 1;
+  // The file name on the robot, a basename; the same rules as
+  // RobotMissionFile.name. At most 128 bytes.
+  string name = 2;
+  // At most 4 MiB (4,194,304 bytes).
+  uint64 size = 3;
+  // SHA-256 of the file contents, 32 bytes.
+  bytes sha256 = 4;
+}
+
+enum DeliveryFileRole {
+  DELIVERY_FILE_ROLE_UNSPECIFIED = 0;
+  // A compiled mission file, written to the agent's mission folder.
+  DELIVERY_FILE_ROLE_MISSION = 1;
+  // A map version's graph file, written to the shim's graph folder.
+  DELIVERY_FILE_ROLE_GRAPH = 2;
+}
+
+// The robot's answer to a DeliveryOffer (robot → platform), once per delivery
+// ID; a repeated offer gets the same answer (R12).
+message DeliveryAck {
+  // UUID text, at most 64 bytes.
+  string delivery_id = 1;
+  DeliveryState state = 2;
+  // Set when state is REJECTED.
+  DeliveryRejectReason reject_reason = 3;
+}
+
+enum DeliveryState {
+  DELIVERY_STATE_UNSPECIFIED = 0;
+  // Every file verified, written and listed in the inventory.
+  DELIVERY_STATE_WRITTEN = 1;
+  DELIVERY_STATE_REJECTED = 2;
+}
+
+enum DeliveryRejectReason {
+  DELIVERY_REJECT_REASON_UNSPECIFIED = 0;
+  DELIVERY_REJECT_REASON_BAD_SIGNATURE = 1;
+  // The offer names a key the robot does not hold.
+  DELIVERY_REJECT_REASON_UNKNOWN_KEY = 2;
+  DELIVERY_REJECT_REASON_WRONG_ROBOT = 3;
+  // A fetched file's size or SHA-256 differs from the offer.
+  DELIVERY_REJECT_REASON_HASH_MISMATCH = 4;
+  DELIVERY_REJECT_REASON_FETCH_FAILED = 5;
+  DELIVERY_REJECT_REASON_WRITE_FAILED = 6;
+  DELIVERY_REJECT_REASON_NO_SPACE = 7;
+  // A file is larger than 4 MiB, or the offer breaks a size bound.
+  DELIVERY_REJECT_REASON_TOO_LARGE = 8;
+}

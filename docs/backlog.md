@@ -361,7 +361,7 @@ Depends on: F-11, F-15b. Inputs: 3.
 - The POI panel's "Capture settings" group (existing design-system components; commit on blur or Enter; a removal notice with undo); setting changes listed in compare; the publish audit counts POIs whose settings changed.
 - Thresholds and the analysis location stay outside map versions (F-22).
 
-### F-18 Mission dispatch and execution — Full — approved (F-18a)
+### F-18 Mission dispatch and execution — Full — building (F-18a)
 Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24. Design: [`docs/designs/F-18a-mission-dispatch.md`](designs/F-18a-mission-dispatch.md) (F-18a approved 2027-01-01, with the Stage 9 re-audit's findings listed open in the design). It splits this item into F-18a and F-18b (the split table is in the design) and adds a "Thermal descriptor 2.0" item after F-18b; the entries are rewritten to the shipped scope when built.
 Depends on: F-08, F-12, F-15b, F-15c, F-15d, F-17a. Inputs: 1.
 **Forward:** F-15c now comes after F-33 (moved 2026-12-27). Resolve before designing F-18: dispatch checks F-15a's handover ("Version given") in place of a bundle acknowledgement, as a stated stub, or F-18 waits for F-15c.

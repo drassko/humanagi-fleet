@@ -129,6 +129,23 @@ def navigate_targets(mission: dict) -> list[int]:
     return out
 
 
+def reduce_mission(mission: dict, label: str) -> dict:
+    """The mission with its names replaced (F-18a P1): the mission ID and the map and graph
+    paths carry the site name; steps, node ids and sensor entries are kept as they are."""
+    steps = []
+    for step in mission.get("mission_steps", []):
+        step = dict(step)
+        if step.get("action") == "relocate":
+            step["map_file"] = f"/home/unitree/map/{label}.pcd"
+            step["graph_file"] = f"/home/unitree/poses/{label}.json"
+        steps.append(step)
+    out = {"mission_id": f"{label}-mission", "mission_steps": steps}
+    unknown = sorted(set(mission) - {"mission_id", "mission_steps"})
+    if unknown:
+        raise SystemExit(f"unexpected mission keys (may carry names): {unknown}")
+    return out
+
+
 def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=4) + "\n", encoding="utf-8")
 
@@ -145,7 +162,28 @@ def main() -> None:
     ap.add_argument(
         "--stops-consent", default="2026-12-27", help="date of the owner's consent to the stop list"
     )
+    ap.add_argument(
+        "--mission-only",
+        action="store_true",
+        help="write only mission.json (the reduced mission) into --out, beside an existing fixture",
+    )
+    ap.add_argument(
+        "--mission-consent", default="2027-01-01", help="date of the owner's consent to the mission"
+    )
     args = ap.parse_args()
+
+    if args.mission_only:
+        if not args.mission:
+            raise SystemExit("--mission-only needs --mission")
+        mission = json.loads(args.mission.read_text(encoding="utf-8"))
+        write_json(args.out / "mission.json", reduce_mission(mission, args.label))
+        with (args.out / "SOURCE.md").open("a", encoding="utf-8") as f:
+            f.write(
+                "- Mission: `mission.json` is the legacy mission with its names replaced (mission ID,\n"
+                "  map and graph paths); steps, node ids and sensor entries unchanged. Committed with\n"
+                f"  the owner's consent ({args.mission_consent}) for F-18a's compiler tests.\n"
+            )
+        return
 
     _, points = read_pcd(args.source / "pcd_maps" / f"{args.site}.pcd")
     reduced = downsample(points, args.voxel)

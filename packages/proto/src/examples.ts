@@ -1,5 +1,6 @@
 // One filled example of every humanagi.robot.v1 message, for the round-trip
 // and size tests (F-06). All values are synthetic (CLAUDE.md §5.2).
+import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   Activity,
@@ -18,16 +19,27 @@ import {
   CommandCapability,
   CommandEffect,
   CommandVerb,
+  DeliveryAck,
+  DeliveryFile,
+  DeliveryFileRole,
+  DeliveryManifest,
+  DeliveryOffer,
+  DeliveryRejectReason,
+  DeliveryState,
   DispatchCommand,
   EndMissionCommand,
   Envelope,
   ErrorInfo,
   ErrorReason,
+  FetchChunk,
+  FetchRequest,
   Event,
   EventType,
   GeoPosition,
   Hello,
   MapFramePosition,
+  MapRegistry,
+  MapRegistryEntry,
   MissionInventory,
   MissionProgress,
   MissionRef,
@@ -172,6 +184,31 @@ const ack: CommandAck = {
   runId: RUN_ID,
   missionResult: MissionResult.MISSION_RESULT_DONE_CHARGING,
 };
+const registryEntry: MapRegistryEntry = {
+  mapId: "map-7f3a",
+  pcdFile: "site-north.pcd",
+  pcdDir: "/home/unitree/map",
+};
+const deliveryFile: DeliveryFile = {
+  role: DeliveryFileRole.DELIVERY_FILE_ROLE_MISSION,
+  name: `humanagi-m-${RUN_ID}.json`,
+  size: 2048n,
+  sha256: SHA256,
+};
+const deliveryManifest: DeliveryManifest = {
+  deliveryId: "7c6b5a49-3827-4615-8a04-f3e2d1c0b9a8",
+  runId: RUN_ID,
+  robotId: "0b8e7d6c-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+  files: [
+    deliveryFile,
+    {
+      role: DeliveryFileRole.DELIVERY_FILE_ROLE_GRAPH,
+      name: "humanagi-g-7f3a0c1d-v9-000102030405.json",
+      size: 62_293n,
+      sha256: SHA256,
+    },
+  ],
+};
 const clockProbe: ClockProbe = { probeT0Ms: 1_000n };
 const clockSample: ClockSample = { echoT0Ms: 1_000n, issuedAt: AT };
 
@@ -227,6 +264,31 @@ export const EXAMPLES: Record<string, Example> = {
     fileSha256: SHA256,
     fileSize: 4_194_308n,
   }),
+  MapRegistry: example(MapRegistry, { entries: [registryEntry], truncated: false }),
+  MapRegistryEntry: example(MapRegistryEntry, registryEntry),
+  DeliveryOffer: example(DeliveryOffer, {
+    manifest: DeliveryManifest.encode(deliveryManifest).finish(),
+    signature: new Uint8Array(64).fill(7),
+    keyId: "0123456789abcdef",
+  }),
+  DeliveryManifest: example(DeliveryManifest, deliveryManifest),
+  DeliveryFile: example(DeliveryFile, deliveryFile),
+  DeliveryAck: example(DeliveryAck, {
+    deliveryId: deliveryManifest.deliveryId,
+    state: DeliveryState.DELIVERY_STATE_REJECTED,
+    rejectReason: DeliveryRejectReason.DELIVERY_REJECT_REASON_HASH_MISMATCH,
+  }),
+  FetchRequest: example(FetchRequest, {
+    deliveryId: deliveryManifest.deliveryId,
+    sha256: SHA256,
+    fromIndex: 0,
+  }),
+  FetchChunk: example(FetchChunk, {
+    index: 0,
+    data: new Uint8Array([1, 2, 3, 4]),
+    sha256: SHA256,
+    last: true,
+  }),
   ChunkAck: example(ChunkAck, {
     fileId: "file-1",
     index: 4,
@@ -259,3 +321,36 @@ export const CHUNK_ACK_REASON_EXAMPLES: readonly {
     rejectReason: number as ChunkRejectReason,
   },
 }));
+
+/**
+ * A synthetic Ed25519 test key (CLAUDE.md §5.2): the 32-byte seed 0x42 … 0x42.
+ * Never used outside tests. Its raw public key and key ID are in
+ * fixtures/synthetic/README.md for the shim's Python tests.
+ */
+const TEST_SEED = new Uint8Array(32).fill(0x42);
+const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const TEST_PRIVATE_KEY: KeyObject = createPrivateKey({
+  key: Buffer.concat([PKCS8_ED25519_PREFIX, TEST_SEED]),
+  format: "der",
+  type: "pkcs8",
+});
+export const TEST_PUBLIC_KEY: KeyObject = createPublicKey(TEST_PRIVATE_KEY);
+/** The raw 32-byte public key: the last 32 bytes of its SPKI DER. */
+export const TEST_PUBLIC_KEY_RAW: Uint8Array = new Uint8Array(
+  TEST_PUBLIC_KEY.export({ format: "der", type: "spki" }).subarray(-32),
+);
+/** The key ID rule of DeliveryOffer.key_id. */
+export const TEST_KEY_ID = createHash("sha256")
+  .update(TEST_PUBLIC_KEY_RAW)
+  .digest("hex")
+  .slice(0, 16);
+
+/** The DeliveryManifest example, encoded once and signed with the test key. */
+export function signedTestOffer(): DeliveryOffer {
+  const manifest = DeliveryManifest.encode(deliveryManifest).finish();
+  return {
+    manifest,
+    signature: new Uint8Array(sign(null, manifest, TEST_PRIVATE_KEY)),
+    keyId: TEST_KEY_ID,
+  };
+}

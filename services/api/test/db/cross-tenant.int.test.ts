@@ -92,6 +92,9 @@ const KEY: Record<string, string> = {
   // F-17a: one draft per route; validity keyed by its route version.
   route_drafts: "route_id",
   route_validity: "route_version_id",
+  // F-18a: file bytes keyed by their hash; one registry per robot.
+  delivery_files: "encode(sha256, 'hex')",
+  robot_map_registries: "robot_id",
 };
 const keyOf = (table: string): string => KEY[table] ?? "id";
 
@@ -171,6 +174,11 @@ const NO_DELETE = new Set([
   "sensor_attachments",
   // F-12: ingest writes the upload tables; api only reads them.
   ...UPLOAD_TABLES,
+  // F-18a: deliveries are history; file bytes go only by robot-link's cleanup
+  // (a definer); registries are robot-link's.
+  "deliveries",
+  "delivery_files",
+  "robot_map_registries",
   // F-13: maps are history; nothing deletes them.
   ...MAP_TABLES,
 ]);
@@ -193,6 +201,10 @@ const NO_UPDATE = new Set([
   "sensor_attachments",
   // F-12: ingest writes them.
   ...UPLOAD_TABLES,
+  // F-18a: robot-link moves deliveries and writes registries; file bytes never change.
+  "deliveries",
+  "delivery_files",
+  "robot_map_registries",
   // F-13: append-only, or written by the worker.
   "map_bases",
   "map_versions",

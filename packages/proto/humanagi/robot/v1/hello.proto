@@ -25,6 +25,23 @@ message Hello {
   // One entry per verb this robot supports, with what it does here. At most 32
   // entries. A command for a verb not listed is rejected as UNSUPPORTED (R7).
   repeated CommandCapability supported_commands = 6;
+  // What this robot's software can do beyond the verbs (F-18a). At most 16
+  // entries. The platform sends a DeliveryOffer only to a robot that lists
+  // FEATURE_DELIVERY_V1.
+  repeated Feature features = 7;
+  // The IDs of the platform signing keys the robot holds (F-18a): at most 2,
+  // each 16 lowercase hex characters (DeliveryOffer.key_id). Keys change only
+  // by re-enrollment, which restarts the robot's link, so they are a static
+  // fact of the connection.
+  repeated string signing_key_ids = 8;
+}
+
+// A capability of the robot's software (F-18a).
+enum Feature {
+  FEATURE_UNSPECIFIED = 0;
+  // Accepts DeliveryOffer (Envelope field 30), fetches with Ingest.Fetch,
+  // answers DeliveryAck and reports MapRegistry.
+  FEATURE_DELIVERY_V1 = 1;
 }
 
 // A verb the robot supports and its effect on this robot.

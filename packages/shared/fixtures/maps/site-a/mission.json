@@ -1,0 +1,420 @@
+{
+    "mission_id": "site-a-mission",
+    "mission_steps": [
+        {
+            "action": "stand_up",
+            "required": true
+        },
+        {
+            "action": "relocate",
+            "required": true,
+            "map_file": "/home/unitree/map/site-a.pcd",
+            "graph_file": "/home/unitree/poses/site-a.json",
+            "init_node_id": 0
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 0
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "luxonis_camera",
+                    "action": "start"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 125
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": -20
+                    }
+                },
+                {
+                    "sensor": "luxonis_camera",
+                    "action": "capture"
+                },
+                {
+                    "sensor": "gimbal",
+                    "gimbal_pose": {
+                        "pan": 0,
+                        "tilt": 0
+                    }
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 124
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 122
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 121
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 120
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 119
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 118
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 117
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 116
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 114
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 113
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 108
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 105
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 104
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 100
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 83
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 84
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 85
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 89
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 92
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 93
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 94
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 95
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 96
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 97
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "sound_imager"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 0
+        },
+        {
+            "action": "measure",
+            "required": false,
+            "sensors": [
+                {
+                    "sensor": "luxonis_camera",
+                    "action": "stop"
+                }
+            ]
+        },
+        {
+            "action": "navigate",
+            "required": true,
+            "target_node_id": 0
+        },
+        {
+            "action": "stand_down",
+            "required": true
+        }
+    ]
+}

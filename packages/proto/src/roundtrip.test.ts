@@ -1,9 +1,13 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { verify } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CHUNK_ACK_REASON_EXAMPLES,
   EXAMPLES,
   HELLO_ENVELOPE_BIN,
+  TEST_KEY_ID,
+  TEST_PUBLIC_KEY,
+  signedTestOffer,
   STATE_WITHOUT_LINK_BIN,
   helloEnvelope,
 } from "./examples.js";
@@ -12,6 +16,7 @@ import {
   ChunkAck,
   ChunkRejectReason,
   chunkRejectReasonToJSON,
+  DeliveryOffer,
   Envelope,
   StateSnapshot,
 } from "./index.js";
@@ -91,4 +96,41 @@ describe("the ChunkRejectReason values added by F-12", () => {
       expect(ChunkAck.toJSON(decoded)).toMatchObject({ rejectReason: name });
     },
   );
+});
+
+// F-18a: fixtures for the delivery bodies (compatibility, CLAUDE.md §5.3) and
+// one offer signed with a synthetic test key, which the shim's Python tests
+// verify (edge/shim/tests/unit/test_keys.py): the signature is over the
+// manifest bytes exactly as sent, never a re-encoding (R12).
+describe("the F-18a delivery fixtures", () => {
+  const fixture = (name: string): URL => new URL(`../fixtures/synthetic/${name}`, import.meta.url);
+  const check = (name: string, bytes: Uint8Array): void => {
+    if (process.env["UPDATE_FIXTURES"] === "1") writeFileSync(fixture(name), bytes);
+    expect(existsSync(fixture(name)), "run UPDATE_FIXTURES=1 pnpm test to write it").toBe(true);
+    expect(new Uint8Array(readFileSync(fixture(name)))).toEqual(bytes);
+  };
+
+  it.each([
+    ["map-registry.bin", "MapRegistry"],
+    ["delivery-ack.bin", "DeliveryAck"],
+  ])("%s matches the %s example", (file, name) => {
+    const { codec, value } = EXAMPLES[name] as {
+      codec: { encode(v: unknown): { finish(): Uint8Array } };
+      value: unknown;
+    };
+    check(file, codec.encode(value).finish());
+  });
+
+  it("delivery-offer.bin is signed over the manifest bytes with the test key", () => {
+    const offer = signedTestOffer();
+    check("delivery-offer.bin", DeliveryOffer.encode(offer).finish());
+    const decoded = DeliveryOffer.decode(
+      new Uint8Array(readFileSync(fixture("delivery-offer.bin"))),
+    );
+    expect(verify(null, decoded.manifest, TEST_PUBLIC_KEY, decoded.signature)).toBe(true);
+    expect(decoded.keyId).toBe(TEST_KEY_ID);
+    const flipped = new Uint8Array(decoded.manifest);
+    flipped[0] = (flipped[0] ?? 0) ^ 1;
+    expect(verify(null, flipped, TEST_PUBLIC_KEY, decoded.signature)).toBe(false);
+  });
 });

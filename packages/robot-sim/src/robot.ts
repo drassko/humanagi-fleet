@@ -516,6 +516,9 @@ export class SimRobot {
         navBuild: "sim-nav 0.0.0",
         robotModelCode: "A2",
         supportedCommands: SIM_CAPABILITIES,
+        // F-18a: the delivery feature and keys arrive with the shim path (P3).
+        features: [],
+        signingKeyIds: [],
       },
     });
     this.probe(conn);

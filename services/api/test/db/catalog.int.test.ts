@@ -14,13 +14,16 @@ interface Gap {
 const RUNTIME_ROLES =
   "('humanagi_api', 'humanagi_tenant_rw', 'humanagi_platform', 'humanagi_provisioner', 'humanagi_robot_link', 'humanagi_robot_link_rw', 'humanagi_ingest', 'humanagi_ingest_rw', 'humanagi_worker', 'humanagi_worker_rw')";
 
-/** Tenant tables robot-link writes (F-08): their policy also names humanagi_robot_link_rw. */
+/**
+ * Tenant tables robot-link writes (F-08), and F-18a's: dispatched runs, deliveries
+ * and their files, map registries. Their policy also names humanagi_robot_link_rw.
+ */
 const ROBOT_LINK_TABLES =
-  "('robot_presence', 'commands', 'telemetry_samples', 'robot_state_changes', 'robot_events')";
+  "('robot_presence', 'commands', 'telemetry_samples', 'robot_state_changes', 'robot_events', 'mission_runs', 'deliveries', 'delivery_files', 'robot_map_registries')";
 
-/** Tenant tables ingest writes (F-12 §5), and those it reads to resolve a run's kit (§3): their policy also names humanagi_ingest_rw. */
+/** Tenant tables ingest writes (F-12 §5), those it reads to resolve a run's kit (§3), and the offered files it serves (F-18a): their policy also names humanagi_ingest_rw. */
 const INGEST_TABLES =
-  "('mission_runs', 'run_manifests', 'captures', 'run_skips', 'upload_files', 'upload_chunks', 'upload_refusals', 'analysis_ready', 'robots', 'sensor_attachments', 'sensor_platform_assignments')";
+  "('mission_runs', 'run_manifests', 'captures', 'run_skips', 'upload_files', 'upload_chunks', 'upload_refusals', 'analysis_ready', 'robots', 'sensor_attachments', 'sensor_platform_assignments', 'deliveries', 'delivery_files', 'robot_map_registries')";
 
 /**
  * Tenant tables the worker's tenant role reaches (F-20a; the map tables from
@@ -643,6 +646,8 @@ describe("catalog and roles", () => {
        ORDER BY 1`,
     );
     expect(result.rows.map((r) => r.grant)).toEqual([
+      // F-18a: robot-link inserts the dispatch command when a delivery is written.
+      "humanagi_robot_link_rw:INSERT",
       "humanagi_robot_link_rw:SELECT",
       "humanagi_robot_link_rw:UPDATE",
       "humanagi_tenant_rw:INSERT",
@@ -769,7 +774,19 @@ describe("catalog and roles", () => {
         grantees: ["humanagi_ingest", "humanagi_robot_link"],
       },
       {
+        proname: "robot_link_delivery_files_gc",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_robot_link"],
+      },
+      {
         proname: "robot_link_due_commands",
+        prosecdef: true,
+        search_path: true,
+        grantees: ["humanagi_robot_link"],
+      },
+      {
+        proname: "robot_link_due_deliveries",
         prosecdef: true,
         search_path: true,
         grantees: ["humanagi_robot_link"],
@@ -850,9 +867,41 @@ describe("catalog and roles", () => {
       `${t}:humanagi_ingest_rw:INSERT`,
       `${t}:humanagi_ingest_rw:SELECT`,
       `${t}:humanagi_ingest_rw:UPDATE`,
+      // F-18a: robot-link moves dispatched runs; api inserts them.
+      ...(t === "mission_runs"
+        ? [`${t}:humanagi_robot_link_rw:SELECT`, `${t}:humanagi_robot_link_rw:UPDATE`]
+        : []),
+      ...(t === "mission_runs" ? [`${t}:humanagi_tenant_rw:INSERT`] : []),
       `${t}:humanagi_tenant_rw:SELECT`,
     ]);
     expect(result.rows.map((r) => r.grant)).toEqual(expected);
+  });
+
+  // F-18a (design §6): table grants with row-level security (author decision).
+  it("grants on the F-18a tables are exactly the designed ones", async () => {
+    const result = await superuser.query<{ grant: string }>(
+      `SELECT c.relname || ':' || r.rolname || ':' || a.privilege_type AS grant
+       FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('deliveries', 'delivery_files', 'robot_map_registries')
+         AND r.rolname <> 'humanagi_owner'
+       ORDER BY 1`,
+    );
+    expect(result.rows.map((r) => r.grant)).toEqual([
+      "deliveries:humanagi_ingest_rw:SELECT",
+      "deliveries:humanagi_robot_link_rw:SELECT",
+      "deliveries:humanagi_robot_link_rw:UPDATE",
+      "deliveries:humanagi_tenant_rw:INSERT",
+      "deliveries:humanagi_tenant_rw:SELECT",
+      "delivery_files:humanagi_ingest_rw:SELECT",
+      "delivery_files:humanagi_robot_link_rw:SELECT",
+      "delivery_files:humanagi_tenant_rw:INSERT",
+      "delivery_files:humanagi_tenant_rw:SELECT",
+      "robot_map_registries:humanagi_robot_link_rw:INSERT",
+      "robot_map_registries:humanagi_robot_link_rw:SELECT",
+      "robot_map_registries:humanagi_robot_link_rw:UPDATE",
+      "robot_map_registries:humanagi_tenant_rw:SELECT",
+    ]);
   });
 
   it("grants on the F-13 tables are exactly the designed ones", async () => {

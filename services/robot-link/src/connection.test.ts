@@ -95,6 +95,8 @@ describe("Connection", () => {
             navBuild: "",
             robotModelCode: "",
             supportedCommands: [],
+            features: [],
+            signingKeyIds: [],
           },
         },
         { robotId: R, tenantId: T },
@@ -118,6 +120,8 @@ describe("Connection", () => {
       navBuild: "",
       robotModelCode: "",
       supportedCommands: [],
+      features: [],
+      signingKeyIds: [],
     };
     call.emit("data", env(1, { hello }));
     vi.setSystemTime(new Date(5_000));
@@ -164,6 +168,8 @@ describe("Connection", () => {
             navBuild: "",
             robotModelCode: "",
             supportedCommands: [],
+            features: [],
+            signingKeyIds: [],
           },
         },
         { robotId: "00000000-0000-4000-8000-0000000000ff" },
@@ -184,6 +190,8 @@ describe("Connection", () => {
           navBuild: "",
           robotModelCode: "",
           supportedCommands: [],
+          features: [],
+          signingKeyIds: [],
         },
       }),
     );

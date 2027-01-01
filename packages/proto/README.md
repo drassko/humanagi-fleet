@@ -13,8 +13,9 @@ This package holds the protobuf contract between robots and the platform: the `R
 | `humanagi/robot/v1/events.proto` | `Event` |
 | `humanagi/robot/v1/commands.proto` | `Command` and its verbs, `CommandAck`, `ClockProbe`, `ClockSample` |
 | `humanagi/robot/v1/missions.proto` | `MissionInventory`, `RobotMissionFile` |
+| `humanagi/robot/v1/delivery.proto` | F-18a: `MapRegistry`, `DeliveryOffer`, `DeliveryManifest`, `DeliveryFile`, `DeliveryAck` |
 | `humanagi/robot/v1/routes.proto`, `guide.proto` | Placeholder messages owned by F-18, F-19 and F-27 |
-| `humanagi/robot/v1/ingest.proto` | `service Ingest`, `Chunk`, `ChunkAck` |
+| `humanagi/robot/v1/ingest.proto` | `service Ingest` (`Upload`, and F-18a's `Fetch`), `Chunk`, `ChunkAck`, `FetchRequest`, `FetchChunk` |
 
 Commands, run from this folder:
 
@@ -65,7 +66,7 @@ Every v1 robot follows these rules. The simulated robot (`packages/robot-sim`) f
    5. Allowed in the current state (`NOT_ALLOWED_IN_STATE`).
    6. Mission name in the inventory (`UNKNOWN_MISSION`).
    7. Revision (`REVISION_MISMATCH`).
-2. **R2, order on connect.** `Hello` within 5 s of connecting, then `ClockProbe`, `StateSnapshot`, `MissionInventory`, then buffered events (R9) and live telemetry. Every reconnect starts the same way.
+2. **R2, order on connect.** `Hello` within 5 s of connecting, then `ClockProbe`, `StateSnapshot`, `MissionInventory`, then (robots with `FEATURE_DELIVERY_V1`, F-18a) `MapRegistry`, then buffered events (R9) and live telemetry. Every reconnect starts the same way. `MapRegistry` is sent again whenever the robot's registry file changes.
 3. **R3, `seq`.** Each direction counts from 1 on each connection.
 4. **R4, expiry.** The robot rejects a command as `EXPIRED` when its age, estimated as in [Time](#time), exceeds `ttl_ms`, and as `CLOCK_UNKNOWN` when it has no accepted clock estimate yet. The platform may offer such a command again.
 5. **R5, deduplication.** The robot remembers each command ID it gave a final answer to (`ACCEPTED`, `COMPLETED`, or any `REJECTED` except `CLOCK_UNKNOWN`), with its latest state, for that command's own `ttl_ms` plus 60 s. The period is counted from boot, so after a reboot every remembered ID is kept for a full period again. v1 agents persist this memory across restarts. A repeated ID gets the remembered answer and is never run again.
@@ -75,12 +76,13 @@ Every v1 robot follows these rules. The simulated robot (`packages/robot-sim`) f
 9. **R9, robot-to-platform replay.** The robot keeps events across outages and reboots for 24 h and replays them oldest first after the `MissionInventory`. The platform deduplicates them on `event_id`. An event from before a reboot carries `age_ms` = 0 and `from_previous_boot` = true, and is ordered by its position in the replay. After a reconnect, the `StateSnapshot` (run ID, `mission_result` and error) is the authority; events add detail, not truth. The integrity of captured data is checked by `Ingest`, not by events.
 10. **R10, one stream per robot.** If the same certificate opens a second stream, the newest wins and the platform closes the old one.
 11. **R11, unknowns.** An unset or unknown verb, or a dispatch target the robot doesn't support (for example a route version), gets `REJECTED` / `UNSUPPORTED`. An unknown `Envelope` body is ignored and logged, on both sides. An unknown enum value is kept and shown as "unknown".
+12. **R12, deliveries (F-18a).** The robot verifies a `DeliveryOffer`'s `signature` over its `manifest` bytes exactly as received, never over a re-encoding, with the key named by `key_id` (it holds at most two keys, from enrollment); then it parses the manifest. It refuses an offer for another robot (`WRONG_ROBOT`). It fetches each file it does not already hold with `Ingest.Fetch`, checks each file's size and SHA-256, and writes nothing before every file of the offer verifies. It answers each `delivery_id` once with `DeliveryAck` and answers a repeated offer with the same result. It never overwrites or deletes a file it did not write.
 
 **Revisions.** `Command.revision` names what the command applies to:
 
 | Verb | Revision |
 | --- | --- |
-| dispatch | the mission file's SHA-256, lowercase hex |
+| dispatch | the mission file's SHA-256, lowercase hex. For a route dispatch (F-18a) the compiled mission names its graph file by a path carrying the first 12 hex characters of the graph's SHA-256, whose full hash the robot verified when it wrote the file, so the revision pins the graph too |
 | pause, resume, skip POI, end mission | the `run_id` |
 | reset | the latched `error_id` |
 | stop request | empty: it applies to whatever the robot is doing |
@@ -173,6 +175,10 @@ Every body F-06 defines stays under 64 KiB, below AWS IoT Core's 128 KB MQTT mes
 | `ErrorInfo.message`, `CommandAck.detail` | 512 bytes |
 | Stop, skip and event reasons, `Event.node_name`, `StateSnapshot.maintenance_reason` | 256 bytes |
 | `agent_version`, `nav_build`, `robot_model_code`, `graph_id`, every ID | 64 bytes |
+| `Hello.features` (F-18a) | 16 entries |
+| `Hello.signing_key_ids`, and `DeliveryOffer.key_id` (F-18a) | 2 entries; 16 lowercase hex characters each |
+| `MapRegistry.entries` (F-18a) | 64 entries; `map_id`, `pcd_file`, `pcd_dir` 256 bytes each |
+| `DeliveryOffer.manifest` (F-18a) | 2 KiB; `DeliveryManifest.files` 4 entries (headroom for F-15c's bundles); `DeliveryFile.name` 128 bytes, a basename; `DeliveryFile.size` 4 MiB |
 
 `StateSnapshot.link` (F-08, field 15) adds at most 10 bytes on the wire: `LinkInfo` holds an enum and one `uint32`. A robot that does not know its link leaves it unset; a snapshot from software that predates the field decodes with `link` unset (`fixtures/synthetic/state-snapshot-v1-without-link.bin`).
 
@@ -208,6 +214,16 @@ What the robot does on each `ChunkRejectReason`:
 
 The platform shows every refusal except 1, 4 and 7 on the robot's page. It clears one when the file it names is `VERIFIED`, when any manifest of its run is accepted (for a manifest's refusal, a resent duplicate too), or when its run ends, and after 30 days. The robot does nothing for this.
 
+## Deliveries (F-18a)
+
+Design: [`docs/designs/F-18a-mission-dispatch.md`](../../docs/designs/F-18a-mission-dispatch.md) §2–§5; ADR-0062.
+
+- The platform sends `DeliveryOffer` (Envelope field 30) only to a robot whose `Hello` lists `FEATURE_DELIVERY_V1`. The offer carries no file contents: the robot pulls each file with `Ingest.Fetch`, on the ingest port over its mutual TLS, by the delivery ID and the file's SHA-256.
+- The signing key is Ed25519. `key_id` is the first 16 hex characters of the SHA-256 of the raw 32-byte public key. Keys reach the robot only in its enrollment answer.
+- `Fetch` serves a file only while the calling robot has an open delivery naming that hash; chunks are up to 1 MiB, each with its SHA-256, from `from_index` (the F-18a shim always asks from 0). Refusals are plain gRPC status codes with the reason as the message: `NOT_FOUND` "not_offered", `FAILED_PRECONDITION` "delivery_closed", `OUT_OF_RANGE` "bad_index".
+- The robot answers with `DeliveryAck` (field 31): `WRITTEN` once every file is verified, written and listed in its inventory, or `REJECTED` with a reason. A delivery the robot has not answered within its deadline (120 s) fails its run on the platform.
+- `MapRegistry` (field 18) reports the robot's point clouds; the platform writes the path into the compiled mission's `relocate` step.
+
 ## The freeze rule
 
 - **Until the tag `robot-proto-v1-frozen` exists,** a breaking change passes CI only when one commit both contains `[proto-breaking-approved]` in its message and changes `docs/adr/0041-*.md`. The CI gate (`tools/proto_breaking_gate.py`) checks both, and only then skips `buf breaking`.
@@ -217,7 +233,7 @@ The platform shows every refusal except 1, 4 and 7 on the robot's page. It clear
 ## Do not
 
 - Do not reuse, renumber or retype a field, enum value or body number. Remove a field only by `reserved`, number and name.
-- Do not put file contents on the control stream; files travel on `Ingest.Upload` (CLAUDE.md §2 rule 20).
+- Do not put file contents on the control stream; files travel on `Ingest.Upload` and, platform to robot, `Ingest.Fetch` (CLAUDE.md §2 rule 20).
 - Do not trust `Envelope.robot_id` or `tenant_id` over the client certificate.
 - Do not compare `Command.issued_at` with a robot's own clock; use the round-trip estimate.
 - Do not use body numbers 30–39 for anything but the config path.

@@ -7,6 +7,7 @@ package humanagi.robot.v1;
 
 import "google/protobuf/timestamp.proto";
 import "humanagi/robot/v1/commands.proto";
+import "humanagi/robot/v1/delivery.proto";
 import "humanagi/robot/v1/events.proto";
 import "humanagi/robot/v1/guide.proto";
 import "humanagi/robot/v1/hello.proto";
@@ -47,7 +48,8 @@ message Envelope {
   //   15     RouteDeviation    robot → platform   F-19              placeholder
   //   16     MissionInventory  robot → platform   F-06              complete
   //   17     ClockProbe        robot → platform   F-06              complete
-  //   18–19  free              robot → platform   —                 —
+  //   18     MapRegistry       robot → platform   F-18a             complete
+  //   19     free              robot → platform   —                 —
   //   20     Command           platform → robot   F-06              complete
   //   21     CommandAck        robot → platform   F-06              complete
   //   22     RoutePatch        platform → robot   F-19              placeholder
@@ -55,10 +57,13 @@ message Envelope {
   //   24     ResolveResult     platform → robot   F-27              placeholder
   //   25     ClockSample       platform → robot   F-06              complete
   //   26–29  free              both               —                 —
-  //   30–39  config path       both               F-15, F-18, F-36  not defined
+  //   30     DeliveryOffer     platform → robot   F-18a             complete
+  //   31     DeliveryAck       robot → platform   F-18a             complete
+  //   32–39  config path       both               F-15c, F-29, F-36 not defined
   //
-  // 30–39: config path, reserved by convention (map bundle offer and
-  // acknowledgement, mission package, temporary closure, signing key update).
+  // 30–39: config path. 30 and 31 carry the delivery offer and its answer
+  // (F-18a); 32–39 stay reserved by convention (map bundles, temporary
+  // closures, signing key updates).
   // Protobuf cannot reserve numbers inside a oneof, so do not use them for
   // anything else.
   oneof body {
@@ -70,11 +75,14 @@ message Envelope {
     RouteDeviation deviation = 15; // robot → platform: local re-plan or blocked path
     MissionInventory inventory = 16; // robot → platform: mission files by name and hash
     ClockProbe clock_probe = 17; // robot → platform: clock round-trip probe
+    MapRegistry map_registry = 18; // robot → platform: the robot's point clouds (F-18a)
     Command command = 20; // platform → robot
     CommandAck ack = 21; // robot → platform: accepted, rejected, completed
     RoutePatch route_patch = 22;
     Route route = 23; // platform → robot: mission or guide route with revision
     ResolveResult resolved = 24; // platform → robot: destination or candidates
     ClockSample clock_sample = 25; // platform → robot: answer to a clock probe
+    DeliveryOffer delivery_offer = 30; // platform → robot: signed offer of files (F-18a)
+    DeliveryAck delivery_ack = 31; // robot → platform: written or rejected (F-18a)
   }
 }

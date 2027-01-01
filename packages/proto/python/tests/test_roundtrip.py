@@ -14,6 +14,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from humanagi.robot.v1 import (
     commands_pb2,
     common_pb2,
+    delivery_pb2,
     envelope_pb2,
     events_pb2,
     guide_pb2,
@@ -30,6 +31,7 @@ SHA256 = bytes(range(32))
 RUN_ID = "4d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a"
 MODULES = [
     commands_pb2,
+    delivery_pb2,
     envelope_pb2,
     events_pb2,
     guide_pb2,
@@ -80,6 +82,22 @@ def examples() -> list[Message]:
         reached_waypoints=3, total_waypoints=9, current_node=7, target_node=8, graph_id="graph-1"
     )
     battery = state_pb2.Battery(soc_percent=64, current_ma=-1200)
+    registry_entry = delivery_pb2.MapRegistryEntry(
+        map_id="map-7f3a", pcd_file="site-north.pcd", pcd_dir="/home/unitree/map"
+    )
+    manifest = delivery_pb2.DeliveryManifest(
+        delivery_id="7c6b5a49-3827-4615-8a04-f3e2d1c0b9a8",
+        run_id=RUN_ID,
+        robot_id="0b8e7d6c-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+        files=[
+            delivery_pb2.DeliveryFile(
+                role=delivery_pb2.DELIVERY_FILE_ROLE_MISSION,
+                name="humanagi-m-" + RUN_ID + ".json",
+                size=2048,
+                sha256=SHA256,
+            )
+        ],
+    )
     return [
         hello_envelope(),
         hello_envelope().hello,
@@ -152,6 +170,20 @@ def examples() -> list[Message]:
             file_sha256=SHA256,
             file_size=4194308,
         ),
+        delivery_pb2.MapRegistry(entries=[registry_entry]),
+        registry_entry,
+        delivery_pb2.DeliveryOffer(
+            manifest=manifest.SerializeToString(), signature=bytes(64), key_id="0123456789abcdef"
+        ),
+        manifest,
+        manifest.files[0],
+        delivery_pb2.DeliveryAck(
+            delivery_id=manifest.delivery_id,
+            state=delivery_pb2.DELIVERY_STATE_REJECTED,
+            reject_reason=delivery_pb2.DELIVERY_REJECT_REASON_HASH_MISMATCH,
+        ),
+        ingest_pb2.FetchRequest(delivery_id=manifest.delivery_id, sha256=SHA256, from_index=0),
+        ingest_pb2.FetchChunk(index=0, data=b"\x01\x02\x03\x04", sha256=SHA256, last=True),
         ingest_pb2.ChunkAck(
             file_id="file-1",
             index=4,
@@ -238,3 +270,29 @@ def test_f12_reject_reason_round_trips(name: str, number: int) -> None:
     decoded.ParseFromString(ack.SerializeToString())
     assert decoded.reject_reason == number
     assert ingest_pb2.ChunkRejectReason.Name(decoded.reject_reason) == name
+
+
+# F-18a: the delivery fixtures written by the TypeScript tests decode in Python.
+def test_delivery_fixtures_decode() -> None:
+    registry = delivery_pb2.MapRegistry()
+    registry.ParseFromString((FIXTURES / "map-registry.bin").read_bytes())
+    assert registry.entries[0].pcd_file == "site-north.pcd"
+    ack = delivery_pb2.DeliveryAck()
+    ack.ParseFromString((FIXTURES / "delivery-ack.bin").read_bytes())
+    assert ack.reject_reason == delivery_pb2.DELIVERY_REJECT_REASON_HASH_MISMATCH
+    offer = delivery_pb2.DeliveryOffer()
+    offer.ParseFromString((FIXTURES / "delivery-offer.bin").read_bytes())
+    manifest = delivery_pb2.DeliveryManifest()
+    manifest.ParseFromString(offer.manifest)
+    assert offer.key_id == "3097e2dee2cb4a34"
+    assert len(offer.signature) == 64
+    assert [f.role for f in manifest.files] == [
+        delivery_pb2.DELIVERY_FILE_ROLE_MISSION,
+        delivery_pb2.DELIVERY_FILE_ROLE_GRAPH,
+    ]
+
+
+def test_hello_fixture_lists_the_delivery_feature() -> None:
+    hello = hello_envelope().hello
+    assert list(hello.features) == [hello_pb2.FEATURE_DELIVERY_V1]
+    assert list(hello.signing_key_ids) == ["0123456789abcdef"]

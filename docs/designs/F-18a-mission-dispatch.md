@@ -1,9 +1,8 @@
 # F-18a Mission dispatch: compiled missions delivered to robots
 
 *   **Author:** Dragan Stankovski
-*   **Status:** Approved by the author on 2027-01-01, after `/egm:egm-review` Stages 5–9, with the Stage 9
-    re-audit's findings left open and listed under "Open review findings" (to settle before or during
-    P1–P2).
+*   **Status:** Approved by the author on 2027-01-01, after `/egm:egm-review` Stages 5–9; the Stage 9
+    re-audit's open findings were settled at build start ("Open review findings"). Building: P1 done.
 *   **Date:** 2027-01-01
 *   **Backlog item:** F-18 Mission dispatch and execution (Full), [`docs/backlog.md`](../backlog.md). This
     design splits the item into **F-18a** (this design) and **F-18b** (schedules, dashboard verbs and
@@ -987,44 +986,57 @@ Rejected by author: no real robot uses that path before the native agent, and it
 
 --------------------------------------------------------------------------------
 
-## Open review findings (Stage 9 re-audit, 2027-01-01)
+## Open review findings: how the build settled them (2027-01-01)
 
-The author concluded the review with these open. Each must be settled before or during P1–P2; the first
-three would fail the first dispatch.
+The review concluded with the Stage 9 re-audit's findings open. The author decided three at build start;
+the rest were settled as below. Where this section and the Technical Plan differ, this section wins.
 
-*   **Audit action names.** The `runs.*` names have two dotted parts; `app.audit_events.action` requires at
-    least three. Rename them (for example `missions.run.dispatched`, `missions.run.delivery_written`,
-    `missions.run.failed`), with `stages: ["done"]` and listed details fields.
-*   **The `requested` entry's details.** `robots.command.issued` has closed details; queue only
-    `{command_id, verb: "dispatch", ttl_ms: 30000}`.
-*   **Idempotence.** Look up `request_id` before any check or audit entry (as `commands.ts` does); store a
-    separate request-body hash; `dispatch_create` raises on a race. The command's request hash follows
-    raw commands' shape (`{robotId, verb, ttlMs, revision, params: {runId, missionName}}`).
-*   **Grants.** `robot_link_due_deliveries()` and `delivery_files_gc()` go to the login role
-    `humanagi_robot_link`, as `robot_link_due_commands()` does. Decide table privileges versus DEFINER for
-    the writing functions (D-37), and add a grant table.
-*   **Unaudited robot-link writes.** Decide whether run moves to `running`/`paused`/`completed` and registry
-    updates are audited or exempt (with what reason); put audited writes in `services/robot-link/src/repo.ts`
-    (`Repo.move`'s callback for command answers); list `run_observe`'s event values and how a snapshot finds
-    the open dispatched run.
-*   **Live events and console.** Drop `deliveryId` (or add it to the closed schema); list
-    `apps/console/src/shell/LiveProvider.tsx` for `site.run.changed`; decide the feature that owns the run
-    page given `fleet.view`.
-*   **Simulator.** Extend `robot.ts`'s `missionFile()` to read the legacy `target_node_id`; `GraphWalker` is a
+*   **Author decisions.** (1) Writes use **table grants with row-level security**, as F-08's commands
+    and F-12's ingest writes do, not definer functions: `api` inserts dispatched runs, deliveries and
+    file bytes; `robot-link` moves deliveries and runs, inserts the dispatch command, and stores
+    registries and `Hello` facts; `ingest` reads offered files. So §6's INVOKER functions are
+    TypeScript queries in the calling module; only the two cross-tenant functions are SQL
+    (`app.robot_link_due_deliveries()`, `app.robot_link_delivery_files_gc()`, granted to the login role
+    `humanagi_robot_link`). (2) Run moves to `running`, `paused`, `completed` and registry updates are
+    **audit-exempt under the existing telemetry reason**; only `missions.run.dispatched`,
+    `missions.run.delivery_written` and `missions.run.failed` are audited. (3) The **reduced sample
+    missions** of sites A and C are committed (Q1 answered yes).
+*   **Audit names and details.** The actions are `missions.run.dispatched`,
+    `missions.run.delivery_written` and `missions.run.failed` (three parts, as the audit CHECK requires),
+    `stages: ["done"]`, target kind `mission_run`. The command's `requested` row carries only
+    `{command_id, verb: "dispatch", ttl_ms}`.
+*   **Idempotence.** `api` looks up `request_id` before any check or audit entry; `deliveries` stores a
+    separate `request_body_hash`; the command's own request hash follows raw commands' shape
+    (`{robotId, verb, ttlMs, revision, params: {runId, missionName}}`,
+    `packages/shared/src/commands/dispatch.ts`, shared by `api` and `robot-link`).
+*   **Live events.** No `deliveryId`: `robot.delivery.queued` carries the robot, and `robot-link` loads
+    its open deliveries. `site.run.changed` carries `missionRunId` and reaches the run notice through
+    `apps/console/src/shell/LiveProvider.tsx`. The run page is its own feature gated by `fleet.view`.
+*   **Simulator.** `robot.ts`'s `missionFile()` learns the legacy `target_node_id`; `GraphWalker` is a
     random pose walk and is not reused.
-*   **Shared code.** `buildCommand` in `packages/shared` needs its own input type and an `@humanagi/proto`
-    dependency; `compileMission` takes the legacy bindings and `RUN_LEVEL_PARAMS` as inputs (importing
-    `@humanagi/sensor-schema` would be circular).
-*   **Enrollment key.** Fix the encoding of `signingKey.publicKey`, whether the field is optional, and the
-    shim's stored format.
-*   **Unlisted files.** `services/api/src/routes/robot-schemas.ts`, `services/api/src/index.ts`,
-    `edge/shim/src/humanagi_shim/__main__.py`, `packages/proto/fixtures/synthetic/hello-envelope.json` (and a
-    named generator with a fixed seed), `services/api/test/link/support.ts` (seeding a published route
-    version with travel tables), `apps/console/e2e/fleet/support.ts`, `VersionPage.test.tsx`,
-    `packages/proto/fixtures/synthetic/delivery-ack.bin`; drop the `dev-fleet.ts` registry entry.
-*   **Smaller points.** `robot_run_id` and `correlation_id` sources; the problem-type pattern; publishing
-    inside the transaction; the inventory skips temp files by suffix; `delivery_file_open`'s robot and status;
-    the cleanup race; retiring a robot with an open dispatched run; the dev ingest port 9444; wording.
+*   **Compiler inputs.** The legacy bindings and `RUN_LEVEL_PARAMS` come in as inputs from `api`
+    (`CompileSlot`), because `@humanagi/sensor-schema` depends on `@humanagi/shared`.
+*   **Enrollment key.** `signingKey: { keyId, publicKey }`, `publicKey` the raw 32 bytes in base64,
+    present when the key is installed and left out otherwise; the shim stores raw bytes.
+*   **Smaller points.** `robot_run_id` of a dispatched run is its run ID; `correlation_id` is the
+    dispatch request's; problem types follow the umbrella pattern; live events are published inside the
+    transaction; the inventory skips `.humanagi-tmp-*` because it has no `.json` suffix; retiring a robot
+    ends its open dispatched run `failed` (`robot_retired`) and closes its deliveries (a trigger); the dev
+    ingest port on the host is 9444.
+
+### Build notes
+
+*   **P1 (2027-01-01).** Protocol: `delivery.proto` (bodies 18, 30, 31), `Hello` fields 7 and 8,
+    `Ingest.Fetch`; fixtures `map-registry.bin`, `delivery-ack.bin` and `delivery-offer.bin`, the last
+    signed with a synthetic test key (seed `0x42`×32, key ID `3097e2dee2cb4a34`) for the shim's Python
+    signature test (P3; the proto package has no Ed25519 library). Migration
+    `20270125100000_mission_dispatch.sql`: the new foreign keys on `mission_runs` are `NOT VALID`
+    (their columns are new and null everywhere, and the initial check would run under forced row
+    security with no tenant). Compiler `packages/shared/src/missions/`: it rebuilds both real legacy
+    missions' per-stop entries from their reduced fixtures and refuses site A's two missing nodes. The
+    legacy gimbal limits are the PTU driver's ±60° from the A2-W kit descriptor (the samples note's
+    −20…40 was narrower than site C's real −35° tilt and −60° pan). The `packages/db` wrappers move to
+    P2 with the code that calls them.
 
 ## Detailed Implementation Plan
 

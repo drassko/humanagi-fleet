@@ -627,6 +627,9 @@ importers:
 
   packages/shared:
     dependencies:
+      '@humanagi/proto':
+        specifier: workspace:*
+        version: link:../proto
       '@turf/boolean-intersects':
         specifier: 'catalog:'
         version: 7.5.1
