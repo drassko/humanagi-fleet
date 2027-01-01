@@ -12,15 +12,18 @@ import {
   CommandVerb,
   ErrorReason,
   EventType,
+  Feature,
   LinkType,
   MissionResult,
   RejectReason,
   RobotLinkClient,
   type Command,
   type CommandAck,
+  type DeliveryOffer,
   type Envelope,
   type StateSnapshot,
 } from "@humanagi/proto";
+import { DeliveryHandler, type SimDelivery } from "./delivery.js";
 import { ClockEstimator } from "./clock.js";
 import { CommandMemory } from "./dedup.js";
 import { EventBuffer } from "./events.js";
@@ -113,6 +116,11 @@ export interface SimRobotOptions {
   /** TLS server name to check; defaults to the target's host. */
   serverName?: string;
   log?: (message: string) => void;
+  /**
+   * F-18a: take deliveries as a robot behind the shim does: the signing keys it
+   * holds, its map registry, and the ingest it fetches from.
+   */
+  delivery?: SimDelivery;
 }
 
 /** A mission file as the robot holds it: name, content, SHA-256 and its navigate nodes. */
@@ -120,10 +128,19 @@ export function missionFile(source: MissionSource): MissionFile {
   const sha256 = createHash("sha256").update(source.content).digest();
   let nodes: number[];
   try {
-    const parsed = JSON.parse(source.content) as { steps?: { action?: string; node?: number }[] };
+    const parsed = JSON.parse(source.content) as {
+      steps?: { action?: string; node?: number }[];
+      mission_steps?: { action?: string; target_node_id?: number }[];
+    };
     nodes = (parsed.steps ?? [])
       .filter((s) => s.action === "navigate" && typeof s.node === "number")
       .map((s) => s.node as number);
+    // F-18a: today's legacy mission format, as compiled for the shim.
+    if (nodes.length === 0) {
+      nodes = (parsed.mission_steps ?? [])
+        .filter((s) => s.action === "navigate" && typeof s.target_node_id === "number")
+        .map((s) => s.target_node_id as number);
+    }
   } catch {
     nodes = [];
   }
@@ -192,6 +209,8 @@ export class SimRobot {
   private beforeMaintenance: Activity = Activity.ACTIVITY_IDLE;
   private errorMessage = "Latched error";
   private readonly log: (message: string) => void;
+  /** F-18a: the delivery side, when the robot takes deliveries. */
+  readonly deliveries: DeliveryHandler | undefined;
 
   constructor(private readonly opts: SimRobotOptions) {
     this.now = opts.clock ?? (() => performance.now());
@@ -206,6 +225,8 @@ export class SimRobot {
         ? undefined
         : new GraphWalker(opts.graph, opts.walk?.speedMps ?? 0.8, opts.walk?.seed ?? 1);
     for (const source of opts.inventory ?? []) this.inventory.set(source.name, missionFile(source));
+    this.deliveries =
+      opts.delivery === undefined ? undefined : new DeliveryHandler(opts.robotId, opts.delivery);
     if (opts.setup?.activity !== undefined) {
       this.nav = { ...this.nav, activity: opts.setup.activity, resumeTo: opts.setup.activity };
     }
@@ -516,14 +537,18 @@ export class SimRobot {
         navBuild: "sim-nav 0.0.0",
         robotModelCode: "A2",
         supportedCommands: SIM_CAPABILITIES,
-        // F-18a: the delivery feature and keys arrive with the shim path (P3).
-        features: [],
-        signingKeyIds: [],
+        // F-18a: the delivery feature and the keys held, when it takes deliveries.
+        features: this.deliveries ? [Feature.FEATURE_DELIVERY_V1] : [],
+        signingKeyIds: this.deliveries?.keyIds ?? [],
       },
     });
     this.probe(conn);
     this.send(conn, { state: this.snapshot() });
     this.sendInventory();
+    // F-18a (R2): the map registry follows the inventory.
+    if (this.deliveries) {
+      this.send(conn, { mapRegistry: { entries: this.deliveries.registry, truncated: false } });
+    }
     for (const buffered of this.events.pending()) {
       this.send(conn, { event: this.events.toWire(buffered, this.boot) });
       this.events.markSent(buffered);
@@ -613,6 +638,10 @@ export class SimRobot {
     }
     if (envelope.command) {
       this.handleCommand(envelope.command, receivedAt);
+      return;
+    }
+    if (envelope.deliveryOffer && this.deliveries) {
+      void this.deliver(envelope.deliveryOffer);
       return;
     }
     // R11: an unknown body is ignored and logged.
@@ -886,6 +915,15 @@ export class SimRobot {
 
   private sendPose(conn: Connection): void {
     this.send(conn, { pose: this.pose() });
+  }
+
+  /** F-18a: fetch, verify and hold an offer's files, then answer on the current stream. */
+  private async deliver(offer: DeliveryOffer): Promise<void> {
+    if (!this.deliveries) return;
+    const { ack, missions } = await this.deliveries.handle(offer);
+    for (const m of missions) this.inventory.set(m.name, missionFile(m));
+    if (missions.length > 0) this.sendInventory();
+    this.sendCurrent({ deliveryAck: ack });
   }
 
   private sendInventory(): void {

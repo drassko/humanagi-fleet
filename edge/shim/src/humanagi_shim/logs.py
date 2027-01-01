@@ -46,6 +46,8 @@ EVENTS: dict[str, list[str]] = {
     "link.dropped": ["reason"],
     "link.unknown_body": ["field"],
     "command.answered": ["command_id", "verb", "state", "reject_reason", "run_id"],
+    # F-18a: a delivery offer answered (WRITTEN or REJECTED with its reason).
+    "delivery.answered": ["delivery_id", "state", "reason"],
     "agent.sync_ignored": ["kind"],
     "shim.disk_low": ["free_bytes", "pending_bytes"],
     "shim.error": ["where", "error"],

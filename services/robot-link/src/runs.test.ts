@@ -5,7 +5,7 @@ import { createLogger } from "@humanagi/shared";
 import type { DispatchRepo } from "./repo.js";
 
 type Moved = { verb: string; correlationId: string };
-import { COMMAND_GRACE_MS, endOf, RunTracker } from "./runs.js";
+import { COMMAND_GRACE_MS, endOf, NO_RUN_TTL_MS, RunTracker } from "./runs.js";
 
 // Synthetic IDs (fixture policy: no physics involved).
 const T = "00000000-0000-4000-8000-0000000000a1";
@@ -24,14 +24,19 @@ vi.mock("@humanagi/db", async (importOriginal) => ({
   advanceRun: advance,
 }));
 
-function setup(open: { status: string; commandExpiresAt: Date | null } | undefined) {
+function setup(
+  open: { status: string; commandExpiresAt: Date | null } | undefined,
+  clock: { now: number } = { now: NOW },
+) {
   advance.mockReset();
   advance.mockImplementation(() => Promise.resolve({ siteId: S, robotId: R }));
   const failed: string[] = [];
-  const repo = {
-    openRun: vi.fn(() =>
+  const openRun = vi.fn(
+    (): Promise<{ runId: string; siteId: string; status: string } | undefined> =>
       Promise.resolve(open === undefined ? undefined : { runId: RUN, siteId: S, ...open }),
-    ),
+  );
+  const repo = {
+    openRun,
     failRun: vi.fn((...args: unknown[]) => {
       failed.push(String(args[3]));
       return Promise.resolve(true);
@@ -42,9 +47,9 @@ function setup(open: { status: string; commandExpiresAt: Date | null } | undefin
     repo,
     bus: { publish: vi.fn(() => Promise.resolve()) } as never,
     log,
-    now: () => NOW,
+    now: () => clock.now,
   });
-  return { tracker, failed };
+  return { tracker, failed, repo: { openRun } };
 }
 
 const snap = (o: Partial<StateSnapshot>): StateSnapshot =>
@@ -117,6 +122,64 @@ describe("a dispatched run follows what the robot reports (F-18a §6)", () => {
     h.tracker.event(TARGET, { type: EventType.EVENT_TYPE_MISSION_STARTED, runId: RUN } as never);
     await settle();
     expect(advance).toHaveBeenCalledWith(expect.anything(), T, RUN, "running", expect.any(String));
+  });
+});
+
+describe("snapshots cost the database little (F-18a, the 2027-01-01 outage finding)", () => {
+  it("keeps only the newest waiting snapshot per robot", async () => {
+    const h = setup(undefined);
+    let release: () => void = () => undefined;
+    h.repo.openRun.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((r) => {
+          release = () => r(undefined);
+        }),
+    );
+    // One in flight (the database is slow or down), then ten more arrive.
+    h.tracker.snapshot(TARGET, snap({}));
+    await settle();
+    for (let i = 0; i < 10; i++) h.tracker.snapshot(TARGET, snap({}));
+    release();
+    for (let i = 0; i < 5; i++) await settle();
+    expect(h.repo.openRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask again while a robot has no open run, until its delivery is written", async () => {
+    const clock = { now: NOW };
+    const h = setup(undefined, clock);
+    h.tracker.snapshot(TARGET, snap({}));
+    for (let i = 0; i < 3; i++) await settle();
+    h.tracker.snapshot(TARGET, snap({}));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(h.repo.openRun).toHaveBeenCalledTimes(1);
+    h.tracker.mayHaveRun(T, R);
+    h.tracker.snapshot(TARGET, snap({}));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(h.repo.openRun).toHaveBeenCalledTimes(2);
+    // And asks again once the belief expires.
+    clock.now += NO_RUN_TTL_MS + 1;
+    h.tracker.snapshot(TARGET, snap({}));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(h.repo.openRun).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not believe an answer read before a delivery was written", async () => {
+    const h = setup(undefined);
+    let release: () => void = () => undefined;
+    h.repo.openRun.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((r) => {
+          release = () => r(undefined);
+        }),
+    );
+    h.tracker.snapshot(TARGET, snap({}));
+    await settle();
+    h.tracker.mayHaveRun(T, R);
+    release();
+    for (let i = 0; i < 3; i++) await settle();
+    h.tracker.snapshot(TARGET, snap({}));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(h.repo.openRun).toHaveBeenCalledTimes(2);
   });
 });
 

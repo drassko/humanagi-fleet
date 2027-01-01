@@ -19,7 +19,15 @@ from typing import Any, Callable
 
 import grpc
 from google.protobuf import timestamp_pb2
-from humanagi.robot.v1 import commands_pb2, envelope_pb2, robot_link_pb2_grpc
+from humanagi.robot.v1 import (
+    commands_pb2,
+    delivery_pb2,
+    envelope_pb2,
+    ingest_pb2_grpc,
+    robot_link_pb2_grpc,
+)
+
+from .fake_ingest import FakeIngest
 
 
 class FakeLink(robot_link_pb2_grpc.RobotLinkServicer):
@@ -30,6 +38,7 @@ class FakeLink(robot_link_pb2_grpc.RobotLinkServicer):
         self._seq = 0
         self.streams = 0
         self.ended = 0
+        self.ingest = FakeIngest()
 
     def Connect(
         self, request_iterator: Iterator[envelope_pb2.Envelope], context: Any
@@ -90,6 +99,13 @@ class FakeLink(robot_link_pb2_grpc.RobotLinkServicer):
         assert out is not None, "no stream"
         self._send(out, command=cmd)
 
+    def send_offer(self, offer: delivery_pb2.DeliveryOffer) -> None:
+        """F-18a: a delivery offer on the config path (Envelope field 30)."""
+        with self._cond:
+            out = self._out
+        assert out is not None, "no stream"
+        self._send(out, delivery_offer=offer)
+
     def wait_for(
         self,
         predicate: Callable[[envelope_pb2.Envelope], bool],
@@ -123,6 +139,8 @@ def serve(certs: Path, port: int, server_dir: Path | None = None) -> tuple[grpc.
     link = FakeLink()
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=8))
     robot_link_pb2_grpc.add_RobotLinkServicer_to_server(link, server)
+    # F-18a: Ingest.Fetch on the same server; the shim's INGEST_ADDR names this port.
+    ingest_pb2_grpc.add_IngestServicer_to_server(link.ingest, server)
     creds = grpc.ssl_server_credentials(
         [
             (

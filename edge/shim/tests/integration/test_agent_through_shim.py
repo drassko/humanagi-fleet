@@ -187,3 +187,83 @@ def test_events_survive_a_link_outage(rig: Rig) -> None:
     )
     assert finished.event.run_id == "22222222-2222-4222-8222-222222222222"
     assert finished.event.age_ms > 0
+
+
+def test_a_delivered_mission_reaches_the_agent_by_name(rig: Rig) -> None:
+    """F-18a §9: an offered compiled mission is fetched, written and dispatched by its name."""
+    import hashlib
+    import json
+    import uuid
+
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from humanagi.robot.v1 import delivery_pb2
+
+    from humanagi_shim.keys import key_id_of
+
+    repo = Path(__file__).resolve().parents[4]
+    # The reduced real mission of fixture site A, relocating on the delivered graph as the
+    # compiler writes it (graph_file under GRAPHS_DIR's default path).
+    graph_name = "humanagi-g-synthetic-v1-000000000000.json"
+    source = json.loads(
+        (repo / "packages" / "shared" / "fixtures" / "maps" / "site-a" / "mission.json").read_text()
+    )
+    for step in source["mission_steps"]:
+        if step.get("action") == "relocate":
+            step["graph_file"] = f"/var/lib/humanagi-graphs/{graph_name}"
+    mission = json.dumps(source).encode()
+    graph = b'{"synthetic": true}'
+    delivery_id = str(uuid.uuid4())
+    run_id = str(uuid.uuid4())
+    name = f"humanagi-m-{run_id}.json"
+    manifest = delivery_pb2.DeliveryManifest(
+        delivery_id=delivery_id,
+        run_id=run_id,
+        robot_id="00000000-0000-4000-8000-0000000000b1",
+        files=[
+            delivery_pb2.DeliveryFile(
+                role=delivery_pb2.DELIVERY_FILE_ROLE_MISSION,
+                name=name,
+                size=len(mission),
+                sha256=hashlib.sha256(mission).digest(),
+            ),
+            delivery_pb2.DeliveryFile(
+                role=delivery_pb2.DELIVERY_FILE_ROLE_GRAPH,
+                name=graph_name,
+                size=len(graph),
+                sha256=hashlib.sha256(graph).digest(),
+            ),
+        ],
+    ).SerializeToString()
+    raw = rig.signing_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    rig.link.ingest.offer(delivery_id, [mission, graph])
+    since = rig.mark()
+    rig.link.send_offer(
+        delivery_pb2.DeliveryOffer(
+            manifest=manifest, signature=rig.signing_key.sign(manifest), key_id=key_id_of(raw)
+        )
+    )
+    ack = rig.link.wait_for(
+        lambda e: (
+            e.WhichOneof("body") == "delivery_ack" and e.delivery_ack.delivery_id == delivery_id
+        ),
+        30,
+        start=since,
+    ).delivery_ack
+    assert ack.state == delivery_pb2.DELIVERY_STATE_WRITTEN
+    assert (rig.work / "missions" / name).read_bytes() == mission
+    assert (rig.work / "graphs" / graph_name).read_bytes() == graph
+    # The inventory lists humanagi- files first.
+    inv = rig.link.wait_for(
+        lambda e: (
+            e.WhichOneof("body") == "inventory" and any(f.name == name for f in e.inventory.files)
+        ),
+        30,
+        start=since,
+    )
+    assert inv.inventory.files[0].name == name
+    cmd = new_command("d-delivered")
+    cmd.revision = hashlib.sha256(mission).hexdigest()
+    cmd.dispatch.run_id = run_id
+    cmd.dispatch.robot_mission_name = name
+    rig.command(cmd)
+    rig.ack("d-delivered", R.ACK_STATE_ACCEPTED, timeout=30)

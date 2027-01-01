@@ -1051,6 +1051,30 @@ the rest were settled as below. Where this section and the Technical Plan differ
     `site.run.changed`. Dev key: `deploy/compose/scripts/dev-signing-key.sh`, mounted read-only into `api`;
     the maps test container gets the public key only. `test/maps/dispatch.maps.test.ts` runs the checks,
     a dispatch and the signed offer against the stack.
+*   **P3 (2027-01-01).** Shim: `keys.py`, `registry.py`, `delivery.py` (verification over the received
+    manifest bytes, `Ingest.Fetch` on the link's certificate and server name, `.humanagi-tmp-` writes then
+    rename, the newest `SHIM_KEEP_MISSIONS` missions and the graphs they name), `dispatch.py` (one thread
+    per offer, a repeated offer in progress ignored, a failure logged as `shim.error` so the platform's
+    re-offer is never lost to a dead thread), the `delivery.answered` log event, `seed-key`, and
+    `scripts/grant-dispatch-folders.sh`. The planned `test_keys.py` and `test_registry.py` cases live in
+    `test_delivery.py`, with a test that every logged event is registered (the integration test found
+    `delivery.answered` unregistered). `tests/harness/fake_ingest.py` serves `Fetch` on FakeLink's server;
+    `test_agent_through_shim.py` delivers site A's reduced mission, relocating on the delivered graph,
+    and dispatches it by name. Simulator: `delivery.ts` (the shim's behaviour, `loadSigningKey`), `Fetch`
+    in `testing/ingest.ts`, the dev fleet's `--signing-key`, `--registry` and `--ingest` (`dev-fleet.ts`
+    writes `registry.json` from the site's current Map; `dev-fleet.sh` passes them when the dev key
+    exists). The simulator runs a compiled legacy mission by its `navigate` targets through
+    `missionFile` (no separate `parseLegacyMission`); `testing/server.ts` needs no offers, since the link
+    test covers `robot-link`'s side. The link test writes the run, delivery and file bytes as `api`
+    would, signed with its own key (the link stack has no worker, so no travel tables; the maps test
+    covers `api`'s side), so the compose change is `ingest` and `INGEST_TARGET` without the public key.
+    Its cases: the whole path to `completed`, a wrong hash failing the run, and an offer made while the
+    robot is offline arriving after it connects. Left for P4: the offline period followed by an upload
+    into the dispatched run in the conformance scenarios. P2 follow-up (CI's PostgreSQL-outage link test):
+    `RunTracker` asked the database for an open run on every snapshot (every 5 s per robot), and during
+    an outage those queued and then delayed the state-change writes; it now keeps only the newest
+    waiting snapshot per robot and remembers "no open run" for 60 s, forgotten as soon as that robot's
+    delivery is written.
 
 ## Detailed Implementation Plan
 

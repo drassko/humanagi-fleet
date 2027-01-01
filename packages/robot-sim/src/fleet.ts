@@ -7,7 +7,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { Activity, MissionResult } from "@humanagi/proto";
+import { Activity, MissionResult, type MapRegistryEntry } from "@humanagi/proto";
 import { robotIdentity } from "./identity.js";
 import type { RobotRole } from "./nav.js";
 import { SimRobot } from "./robot.js";
@@ -22,7 +22,7 @@ import {
   type Script,
   type ScriptHandle,
 } from "./script.js";
-import { FolderFileStore, Uploader } from "./upload.js";
+import { FolderFileStore, ingestClient, Uploader } from "./upload.js";
 import type { WalkGraph } from "./graph-walk.js";
 
 /** A robot's starting state in the scene. */
@@ -129,6 +129,12 @@ export interface FleetOptions {
   /** F-14a: a real pose graph for navigating robots to walk, and the map version to report. */
   graph?: WalkGraph;
   mapVersion?: number;
+  /**
+   * F-18a: every robot takes deliveries as a robot behind the shim does: it
+   * announces the feature, holds these signing keys, reports this registry and
+   * fetches from this ingest (host:port).
+   */
+  delivery?: { keys: Record<string, Uint8Array>; registry: MapRegistryEntry[]; ingest: string };
 }
 
 export interface RunningFleet {
@@ -187,6 +193,15 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
       waypointMs: opts.waypointMs ?? 8_000,
       captureMs: opts.captureMs ?? 4_000,
       ...(opts.serverName ? { serverName: opts.serverName } : {}),
+      ...(opts.delivery === undefined
+        ? {}
+        : {
+            delivery: {
+              keys: opts.delivery.keys,
+              registry: opts.delivery.registry,
+              ingest: () => ingestClient(opts.delivery?.ingest ?? "", files, opts.serverName),
+            },
+          }),
       // F-14a: each robot walks the graph with its own seed.
       ...(opts.graph !== undefined && opts.mapVersion !== undefined
         ? {

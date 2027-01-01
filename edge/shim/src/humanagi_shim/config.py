@@ -36,6 +36,11 @@ class Config:
     log_level: str
     hooks_file: Path | None
     boot_id: str | None
+    # F-18a: deliveries and the map registry.
+    ingest_addr: str = ""
+    graphs_dir: Path = Path("/var/lib/humanagi-graphs")
+    keep_missions: int = 20
+    map_registry: Path = Path("/home/unitree/map_registry/maps.json")
 
     @property
     def loopback_addr(self) -> str:
@@ -80,6 +85,10 @@ def load(environ: Mapping[str, str] | None = None) -> Config:
         "LOG_LEVEL",
         "HUMANAGI_SHIM_HOOKS_FILE",
         "HUMANAGI_SHIM_BOOT_ID",
+        "INGEST_ADDR",
+        "GRAPHS_DIR",
+        "SHIM_KEEP_MISSIONS",
+        "MAP_REGISTRY",
     ):
         if key in env:
             values[key] = env[key]
@@ -112,6 +121,15 @@ def load(environ: Mapping[str, str] | None = None) -> Config:
         floor = int(values.get("DISK_FLOOR_BYTES", str(5 * 1024**3)))
     except ValueError as err:
         raise ConfigError("DISK_FLOOR_BYTES must be a whole number of bytes") from err
+    try:
+        keep = int(values.get("SHIM_KEEP_MISSIONS", "20"))
+    except ValueError as err:
+        raise ConfigError("SHIM_KEEP_MISSIONS must be a whole number") from err
+    if keep < 1:
+        raise ConfigError("SHIM_KEEP_MISSIONS must be at least 1")
+    # F-18a: ingest on the robot hostname's port 8444 unless set.
+    ingest = values.get("INGEST_ADDR") or f"{link_host}:8444"
+    _split_host_port(ingest, "INGEST_ADDR")
     return Config(
         robot_link_addr=link_addr,
         robot_link_server_name=values.get("ROBOT_LINK_SERVER_NAME") or link_host,
@@ -127,4 +145,8 @@ def load(environ: Mapping[str, str] | None = None) -> Config:
         log_level=values.get("LOG_LEVEL", "INFO").upper(),
         hooks_file=Path(hooks) if hooks else None,
         boot_id=boot_id,
+        ingest_addr=ingest,
+        graphs_dir=Path(values.get("GRAPHS_DIR", "/var/lib/humanagi-graphs")),
+        keep_missions=keep,
+        map_registry=Path(values.get("MAP_REGISTRY", "/home/unitree/map_registry/maps.json")),
     )

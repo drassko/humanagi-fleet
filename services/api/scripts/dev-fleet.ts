@@ -105,6 +105,37 @@ async function writeMapFile(
     "dev-fleet: Import packages/shared/fixtures/maps/site-a on the Maps page to see robots move on a map",
   );
 }
+const REGISTRY_FILE = "registry.json";
+
+/**
+ * F-18a: writes registry.json, the map registry the dev robots report: one
+ * entry for the site's current Map when it has a robot map ID (the point cloud
+ * file names are synthetic; dispatch checks only the map ID). Without one the
+ * registry is empty, and dispatch says the map is not on the robot.
+ */
+async function writeRegistryFile(
+  db: ReturnType<typeof createDb>,
+  context: Parameters<ReturnType<typeof createDb>["tx"]>[0],
+  siteId: string,
+): Promise<void> {
+  const rows = await db.tx(context, async (q: Query) =>
+    q.query<{ robot_map_id: string | null }>(
+      `SELECT m.robot_map_id::text AS robot_map_id FROM app.site_maps sm
+       JOIN app.maps m ON m.id = sm.current_map_id WHERE sm.site_id = $1`,
+      [siteId],
+    ),
+  );
+  const mapId = rows[0]?.robot_map_id ?? null;
+  const entries =
+    mapId === null ? [] : [{ mapId, pcdFile: "cloud.pcd", pcdDir: "/home/unitree/maps/dev-fleet" }];
+  writeFileSync(join(OUT, REGISTRY_FILE), `${JSON.stringify(entries, null, 2)}\n`);
+  console.log(
+    mapId === null
+      ? "dev-fleet: the site's current Map has no robot map ID; robots report an empty map registry"
+      : `dev-fleet: robots report the site's current Map (${mapId}) in their map registry`,
+  );
+}
+
 const CA_DIR = process.env["ROBOT_CA_DIR"] ?? "/etc/humanagi/robot-ca";
 const KIT_TYPE = "humanagi.a2w-inspection-kit";
 const LABEL_MAX = 64;
@@ -328,7 +359,10 @@ async function main(): Promise<number> {
     writeFileSync(join(OUT, "robots.json"), `${JSON.stringify(registered, null, 2)}\n`);
     // F-14a (§10): in scene mode, when the site's current Map is fixture site
     // A's point cloud, the robots walk its graph and report its version.
-    if (values.robots === undefined) await writeMapFile(db, ctx(), siteId);
+    if (values.robots === undefined) {
+      await writeMapFile(db, ctx(), siteId);
+      await writeRegistryFile(db, ctx(), siteId);
+    }
     chownTree(OUT, process.env["LINK_OUT_OWNER"]);
     console.log(
       `dev-fleet: ${registered.length} robot(s) at "${siteName}" of tenant "${tenant.name}" ` +

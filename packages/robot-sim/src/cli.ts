@@ -15,11 +15,16 @@
 //       their captures to ingest (F-12); without --uploads they do nothing.
 //   --graph <graph.json> --map-version <n> (F-14a), with --fleet or --target:
 //       navigating robots walk the real pose graph and report that version.
+//   --signing-key <pub.pem> --ingest <host:port> [--registry <json>] (F-18a), with --fleet:
+//       robots take deliveries as robots behind the shim do: they announce the
+//       feature, hold the platform key, report the registry and fetch from ingest.
 import { readdirSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import type { MapRegistryEntry } from "@humanagi/proto";
 import { applyControl, parseControl } from "./control.js";
+import { loadSigningKey } from "./delivery.js";
 import { readScene, runFleet } from "./fleet.js";
 import { loadGraph, type WalkGraph } from "./graph-walk.js";
 import { robotIdentity } from "./identity.js";
@@ -84,6 +89,9 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       // F-14a: a real pose graph to walk, and the map version to report.
       graph: { type: "string" },
       "map-version": { type: "string" },
+      // F-18a: deliveries in the dev fleet: the platform key's public half and the registry.
+      "signing-key": { type: "string" },
+      registry: { type: "string" },
       "duration-ms": { type: "string" },
     },
     allowPositionals: false,
@@ -123,12 +131,26 @@ export async function main(argv: string[], io: CliIo = {}): Promise<number> {
       console.error("robot-sim: --uploads needs --ingest <host:port>");
       return 2;
     }
+    if (values["signing-key"] && !values.ingest) {
+      console.error("robot-sim: --signing-key needs --ingest <host:port>");
+      return 2;
+    }
     const scene = readScene(resolve(values.fleet));
+    const delivery = values["signing-key"]
+      ? {
+          keys: loadSigningKey(readFileSync(resolve(values["signing-key"]), "utf8")),
+          registry: values.registry
+            ? (JSON.parse(readFileSync(resolve(values.registry), "utf8")) as MapRegistryEntry[])
+            : [],
+          ingest: values.ingest ?? "",
+        }
+      : undefined;
     const fleet = await runFleet({
       scene,
       target: values.target,
       certs: resolve(values.certs),
       ...(values.uploads && values.ingest ? { ingest: values.ingest } : {}),
+      ...(delivery === undefined ? {} : { delivery }),
       ...(values["server-name"] ? { serverName: values["server-name"] } : {}),
       ...(walk ?? {}),
     });

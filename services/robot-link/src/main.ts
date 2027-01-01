@@ -108,7 +108,11 @@ async function main(): Promise<void> {
     log,
     connection: (tenantId, robotId) => holder.server?.connection(tenantId, robotId),
     due: () => dueDeliveries(certificates),
-    wakeCommands: (tenantId, robotId) => void commands.wake(tenantId, robotId),
+    wakeCommands: (tenantId, robotId) => {
+      // The written delivery's run is now open for the snapshots to follow.
+      runs.mayHaveRun(tenantId, robotId);
+      void commands.wake(tenantId, robotId);
+    },
   });
   const presence = new DbPresence(core, bus, stats, log);
   const events = new DbEvents(core, stats, log);

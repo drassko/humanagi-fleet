@@ -2,7 +2,8 @@
 
 Lists MISSIONS_DIR/*.json except index.json, sorted by name, with each
 file's size and SHA-256; at most 200 entries, `truncated` when there are more
-(F-06 §2). The gate rejects a name with a path separator as INVALID before it
+(F-06 §2). F-18a: the shim's own `humanagi-` files come first, so the robot's
+files never push a delivered mission out of the list. The gate rejects a name with a path separator as INVALID before it
 reaches this module.
 """
 
@@ -55,9 +56,12 @@ class Inventory:
         names: list[str] = []
         if self.missions_dir.is_dir():
             names = sorted(
-                p.name
-                for p in self.missions_dir.iterdir()
-                if p.is_file() and p.suffix == ".json" and p.name != "index.json"
+                (
+                    p.name
+                    for p in self.missions_dir.iterdir()
+                    if p.is_file() and p.suffix == ".json" and p.name != "index.json"
+                ),
+                key=lambda n: (not n.startswith("humanagi-"), n),
             )
         files: list[MissionFile] = []
         for name in names[:INVENTORY_LIMIT]:

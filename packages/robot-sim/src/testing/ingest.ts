@@ -5,13 +5,15 @@
 // VERIFIED (§4.4), manifest acceptance (§2, §4.5) and the newest stream
 // winning (§4.1). The real service's stack tests are P4's.
 import { createHash, randomUUID, X509Certificate } from "node:crypto";
-import { Server, status, type ServerDuplexStream } from "@grpc/grpc-js";
+import { Server, status, type ServerDuplexStream, type ServerWritableStream } from "@grpc/grpc-js";
 import {
   ChunkRejectReason,
   ChunkState,
   IngestService,
   type Chunk,
   type ChunkAck,
+  type FetchChunk,
+  type FetchRequest,
 } from "@humanagi/proto";
 import { LINK_KEEPALIVE } from "@humanagi/robot-identity/tls";
 import {
@@ -84,6 +86,7 @@ export class TestIngestServer {
     const server = new Server({ ...LINK_KEEPALIVE.server });
     server.addService(IngestService, {
       upload: (call: ServerDuplexStream<Chunk, ChunkAck>) => this.onStream(call),
+      fetch: (call: ServerWritableStream<FetchRequest, FetchChunk>) => this.onFetch(call),
     });
     this.server = server;
     return new Promise((resolve, reject) => {
@@ -107,6 +110,30 @@ export class TestIngestServer {
     this.failNext.push({ reason, fileId });
   }
 
+  /**
+   * F-18a: offers files of a delivery to a robot for Ingest.Fetch. `serve`
+   * replaces what is sent for a hash (tests of a hash mismatch).
+   */
+  offer(
+    deliveryId: string,
+    robotId: string,
+    files: Uint8Array[],
+    serve?: Map<string, Uint8Array>,
+  ): void {
+    for (const f of files) {
+      const hex = sha(f).toString("hex");
+      this.offered.set(`${deliveryId}/${hex}`, {
+        robotId,
+        bytes: Buffer.from(serve?.get(hex) ?? f),
+      });
+    }
+  }
+
+  /** Fetch streams answered, in order: delivery ID and file hash (hex). */
+  readonly fetches: { deliveryId: string; sha256: string }[] = [];
+
+  private readonly offered = new Map<string, { robotId: string; bytes: Buffer }>();
+
   /** The bytes of a verified data file. */
   verified(robotId: string, runId: string, fileId: string): Buffer | undefined {
     const u = this.uploads.get(`${robotId}/${runId}/${fileId}`);
@@ -116,6 +143,32 @@ export class TestIngestServer {
   /** What the server holds for a run. */
   run(robotId: string, runId: string): StoredRun | undefined {
     return this.runs.get(`${robotId}/${runId}`);
+  }
+
+  /** F-18a: Ingest.Fetch as the design's §4 gives it, in chunks of up to 1 MiB. */
+  private onFetch(call: ServerWritableStream<FetchRequest, FetchChunk>): void {
+    let robotId: string;
+    try {
+      const raw = call.getAuthContext?.()?.sslPeerCertificate?.raw;
+      if (!raw) throw new Error("no peer certificate");
+      robotId = robotIdentity(new X509Certificate(raw)).robotId;
+    } catch (error) {
+      call.emit("error", { code: status.UNAUTHENTICATED, details: (error as Error).message });
+      return;
+    }
+    const hex = Buffer.from(call.request.sha256).toString("hex");
+    this.fetches.push({ deliveryId: call.request.deliveryId, sha256: hex });
+    const file = this.offered.get(`${call.request.deliveryId}/${hex}`);
+    if (!file || file.robotId !== robotId) {
+      call.emit("error", { code: status.NOT_FOUND, details: "not_offered" });
+      return;
+    }
+    const count = Math.max(1, Math.ceil(file.bytes.length / MAX_CHUNK));
+    for (let index = call.request.fromIndex; index < count; index++) {
+      const data = file.bytes.subarray(index * MAX_CHUNK, (index + 1) * MAX_CHUNK);
+      call.write({ index, data, sha256: sha(data), last: index === count - 1 });
+    }
+    call.end();
   }
 
   private onStream(call: ServerDuplexStream<Chunk, ChunkAck>): void {

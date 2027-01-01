@@ -6,7 +6,11 @@ One SQLite file, WAL mode with synchronous=FULL:
   packages/robot-sim/src/dedup.ts CommandMemory;
 - runs: nav run → platform run_id, with the dispatched file and command_id;
 - events: the 24-hour event buffer (R9), see events.py;
-- meta: the pinned secret's SHA-256, the last error_id, the newest live status.
+- meta: the pinned secret's SHA-256, the last error_id, the newest live status;
+- signing_keys (F-18a): the platform signing keys from enrollment (raw 32-byte
+  Ed25519 public keys by key ID), at most two;
+- deliveries (F-18a): each delivery's answer, so a repeated offer gets the
+  same one (R12).
 
 The connection is shared between threads (check_same_thread=False); every
 statement runs under the store's own lock.
@@ -55,6 +59,16 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signing_keys (
+  key_id TEXT PRIMARY KEY,
+  public_key BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+  delivery_id TEXT PRIMARY KEY,
+  answer BLOB NOT NULL,
+  created_at INTEGER NOT NULL
 );
 """
 
@@ -253,3 +267,33 @@ class Store:
         """For tests only."""
         assert table in ("commands", "runs", "events", "meta")
         yield from self._x(f"SELECT * FROM {table}")
+
+    # --- F-18a: signing keys and delivery answers ------------------------------------
+
+    def put_signing_key(self, key_id: str, public_key: bytes) -> None:
+        """Stores a key from enrollment (or the dev seed); keeps the two newest."""
+        with self._lock:
+            self._x(
+                "INSERT OR REPLACE INTO signing_keys (key_id, public_key, created_at) VALUES (?, ?, ?)",
+                (key_id, public_key, self._wall()),
+            )
+            self._x(
+                "DELETE FROM signing_keys WHERE key_id NOT IN "
+                "(SELECT key_id FROM signing_keys ORDER BY created_at DESC LIMIT 2)"
+            )
+
+    def signing_keys(self) -> dict[str, bytes]:
+        rows = self._x("SELECT key_id, public_key FROM signing_keys ORDER BY key_id").fetchall()
+        return {str(r[0]): bytes(r[1]) for r in rows}
+
+    def delivery_answer(self, delivery_id: str) -> bytes | None:
+        row = self._x(
+            "SELECT answer FROM deliveries WHERE delivery_id = ?", (delivery_id,)
+        ).fetchone()
+        return None if row is None else bytes(row[0])
+
+    def remember_delivery(self, delivery_id: str, answer: bytes) -> None:
+        self._x(
+            "INSERT OR IGNORE INTO deliveries (delivery_id, answer, created_at) VALUES (?, ?, ?)",
+            (delivery_id, answer, self._wall()),
+        )

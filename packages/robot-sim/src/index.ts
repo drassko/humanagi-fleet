@@ -19,6 +19,7 @@ export {
   type SceneRobot,
 } from "./fleet.js";
 export { syntheticMission } from "./mission.js";
+export { DeliveryHandler, fetchFile, loadSigningKey, type SimDelivery } from "./delivery.js";
 export {
   Uploader,
   sendFile,

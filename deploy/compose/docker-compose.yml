@@ -526,6 +526,9 @@ services:
         condition: service_healthy
       robot-link:
         condition: service_healthy
+      # F-18a: the dispatch test's simulator fetches delivered files from ingest.
+      ingest:
+        condition: service_healthy
     environment:
       NODE_EXTRA_CA_CERTS: /etc/humanagi/tls/ca.pem
       DB_HOST: postgres
@@ -537,6 +540,7 @@ services:
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?PLATFORM_DB_PASSWORD is required}
       ROBOT_LINK_DB_PASSWORD: ${ROBOT_LINK_DB_PASSWORD:?ROBOT_LINK_DB_PASSWORD is required}
       ROBOT_LINK_TARGET: robot-link:8443
+      INGEST_TARGET: ingest:8444
       ROBOT_CA_DIR: /etc/humanagi/robot-ca
       COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-humanagi}
       LINK_OUT_DIR: /out

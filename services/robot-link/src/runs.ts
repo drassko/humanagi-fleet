@@ -19,6 +19,12 @@ import { finishRun, runOfCommand, type DispatchRepo, type Move, type Moved } fro
 
 /** A snapshot that contradicts a run counts only this long after its command expired. */
 export const COMMAND_GRACE_MS = 5_000;
+/**
+ * How long a robot's "no open dispatched run" is believed without asking the
+ * database again. A run only progresses once its delivery is written, which
+ * clears the belief at once (`mayHaveRun`); this is the safety net.
+ */
+export const NO_RUN_TTL_MS = 60_000;
 
 export interface RunTrackerDeps {
   core: CoreDb;
@@ -58,6 +64,16 @@ export class RunTracker {
   private readonly now: () => number;
   /** Each robot's observations are handled one at a time. */
   private readonly chains = new Map<string, Promise<void>>();
+  /**
+   * The newest snapshot waiting its turn, per robot. A snapshot is the full
+   * state, so a newer one replaces a waiting one: at most one is in flight and
+   * one waits, even while the database is down (snapshots arrive every 5 s).
+   */
+  private readonly waiting = new Map<string, { t: Target; state: StateSnapshot }>();
+  /** Robots with no open dispatched run, and until when that is believed. */
+  private readonly noRun = new Map<string, number>();
+  /** Counts `mayHaveRun` per robot, so an answer read before one is not believed after it. */
+  private readonly generation = new Map<string, number>();
 
   constructor(private readonly deps: RunTrackerDeps) {
     this.now = deps.now ?? Date.now;
@@ -75,7 +91,23 @@ export class RunTracker {
 
   /** A StateSnapshot (the authority after a reconnect, R9). */
   snapshot(t: Target, state: StateSnapshot): void {
-    this.chain(`${t.tenantId}/${t.robotId}`, () => this.onSnapshot(t, state));
+    const key = `${t.tenantId}/${t.robotId}`;
+    if ((this.noRun.get(key) ?? 0) > this.now()) return;
+    const queued = this.waiting.has(key);
+    this.waiting.set(key, { t, state });
+    if (queued) return;
+    this.chain(key, async () => {
+      const next = this.waiting.get(key);
+      this.waiting.delete(key);
+      if (next !== undefined) await this.onSnapshot(next.t, next.state);
+    });
+  }
+
+  /** The robot may have an open dispatched run now (its delivery was written). */
+  mayHaveRun(tenantId: string, robotId: string): void {
+    const key = `${tenantId}/${robotId}`;
+    this.noRun.delete(key);
+    this.generation.set(key, (this.generation.get(key) ?? 0) + 1);
   }
 
   /** A mission event: MISSION_STARTED moves a dispatched run to running. */
@@ -88,8 +120,17 @@ export class RunTracker {
 
   private async onSnapshot(t: Target, state: StateSnapshot): Promise<void> {
     const requestId = `robot-link:${t.connectionId}`;
+    const key = `${t.tenantId}/${t.robotId}`;
+    const asked = this.now();
+    const generation = this.generation.get(key) ?? 0;
     const open = await this.deps.repo.openRun(t.tenantId, t.robotId, requestId);
-    if (open === undefined) return;
+    if (open === undefined) {
+      // Unless a delivery was written while the database was being asked.
+      if ((this.generation.get(key) ?? 0) === generation) {
+        this.noRun.set(key, asked + NO_RUN_TTL_MS);
+      }
+      return;
+    }
     const idle =
       state.activity === Activity.ACTIVITY_IDLE || state.activity === Activity.ACTIVITY_CHARGING;
     if (state.runId === open.runId) {

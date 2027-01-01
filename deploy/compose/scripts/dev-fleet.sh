@@ -77,10 +77,24 @@ if [ -f "$map_file" ]; then
     map_args=(--graph "$root/packages/shared/fixtures/maps/site-a/graph.json" --map-version "$map_version")
   fi
 fi
+# F-18a: robots take deliveries (route dispatch) when the dev signing key
+# exists: they hold its public half, report dev-fleet.ts's registry.json and
+# fetch files from ingest.
+delivery_args=()
+if [ -f "$compose_dir/certs/api-signing/signing-key.pub" ]; then
+  delivery_args=(--signing-key "$compose_dir/certs/api-signing/signing-key.pub")
+  if [ -f "$compose_dir/certs/dev-fleet-out/registry.json" ]; then
+    delivery_args+=(--registry "$compose_dir/certs/dev-fleet-out/registry.json")
+  fi
+  if [ "$uploads" != true ]; then
+    delivery_args+=(--ingest "localhost:$ingest_port")
+  fi
+fi
 cd "$root"
 exec pnpm --filter @humanagi/robot-sim exec tsx src/cli.ts \
   --fleet "$scene_file" \
   --target "localhost:$link_port" \
   --certs "$compose_dir/certs/dev-fleet-out" \
   ${upload_args[@]+"${upload_args[@]}"} \
-  ${map_args[@]+"${map_args[@]}"}
+  ${map_args[@]+"${map_args[@]}"} \
+  ${delivery_args[@]+"${delivery_args[@]}"}

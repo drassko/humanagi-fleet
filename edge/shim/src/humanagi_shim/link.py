@@ -22,11 +22,13 @@ from google.protobuf import timestamp_pb2
 from humanagi.robot.v1 import (
     commands_pb2,
     common_pb2,
+    delivery_pb2,
     envelope_pb2,
     hello_pb2,
     robot_link_pb2_grpc,
 )
 
+from .dispatch import DispatchSide
 from .identity import RobotIdentity
 from .logs import EventLog
 
@@ -137,8 +139,10 @@ class Link:
         log: EventLog,
         mono: Callable[[], float],
         hooks_file: Path | None = None,
+        dispatch: DispatchSide | None = None,
     ) -> None:
         self._core = core
+        self._dispatch = dispatch
         self.identity = identity
         self._address = address
         self._server_name = server_name
@@ -231,6 +235,10 @@ class Link:
                     next_probe = self._mono() + self._core.next_probe_delay_ms()
                 if time.monotonic() >= next_scan:
                     self._core.rescan()
+                    if self._dispatch is not None:
+                        changed = self._dispatch.registry_if_changed()
+                        if changed is not None:
+                            current.send(map_registry=changed)
                     next_scan = time.monotonic() + 10
         finally:
             with self._lock:
@@ -251,12 +259,20 @@ class Link:
                     nav_build="",
                     robot_model_code=self._model,
                     supported_commands=capabilities(),
+                    # F-18a: the delivery feature and the signing keys held.
+                    features=self._dispatch.features() if self._dispatch else [],
+                    signing_key_ids=self._dispatch.key_ids() if self._dispatch else [],
                 )
             )
         stream.send(clock_probe=commands_pb2.ClockProbe(probe_t0_ms=self._core.probe()))
         state, inventory = self._core.opening()
         stream.send(state=state)
         stream.send(inventory=inventory)
+        # F-18a (R2): the map registry follows the inventory.
+        if self._dispatch is not None:
+            registry = self._dispatch.registry()
+            if registry is not None:
+                stream.send(map_registry=registry)
         self._core.link_ready()
 
     def _write(self, stream: Stream, kind: str, payload: Any) -> None:
@@ -274,6 +290,9 @@ class Link:
                 body = env.WhichOneof("body")
                 if body == "command":
                     self._core.on_command(env.command, received)
+                elif body == "delivery_offer" and self._dispatch is not None:
+                    # F-18a: fetched and written off this thread; answered on this stream.
+                    self._dispatch.on_offer(env.delivery_offer, self._ack_sender(stream))
                 elif body == "clock_sample":
                     sample = env.clock_sample
                     platform_ms = sample.issued_at.seconds * 1000 + sample.issued_at.nanos / 1e6
@@ -285,6 +304,13 @@ class Link:
             pass
         finally:
             stream.closed.set()
+
+    @staticmethod
+    def _ack_sender(stream: Stream) -> Callable[[delivery_pb2.DeliveryAck], None]:
+        def send(ack: delivery_pb2.DeliveryAck) -> None:
+            stream.send(delivery_ack=ack)
+
+        return send
 
     # --- test hooks (Technical Plan §4) -----------------------------------------
 

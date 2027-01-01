@@ -12,11 +12,14 @@ from . import __version__
 from .clock import ClockEstimator
 from .config import ConfigError, load
 from .core import Core
+from .delivery import Deliveries, Folders, grpc_fetcher
+from .dispatch import DispatchSide
 from .events import EventBuffer
 from .health import CHECK_S, DiskWatch
 from .identity import IdentityError, identity_from_file
 from .inventory import Inventory
-from .link import Link
+from .keys import KEY_BYTES, key_id_of
+from .link import Link, credentials
 from .logs import EventLog, create_logger
 from .loopback import serve
 from .store import Store, mono_ms, read_boot_id
@@ -57,6 +60,23 @@ def run() -> int:
     core.start_up()
     log.event("shim.started", version=__version__, boot_id=boot_id)
     server = serve(core, store, log, config.loopback_cert_dir, config.loopback_addr)
+    # F-18a: deliveries, fetched from ingest with the robot's certificate.
+    dispatch = DispatchSide(
+        deliveries=Deliveries(
+            robot_id=identity.robot_id,
+            store=store,
+            folders=Folders(config.missions_dir, config.graphs_dir, config.keep_missions),
+            fetch=grpc_fetcher(
+                config.ingest_addr,
+                config.robot_link_server_name,
+                credentials(config.robot_cert_dir),
+            ),
+            on_written=core.rescan,
+        ),
+        keys=store.signing_keys,
+        registry_path=config.map_registry,
+        log=log,
+    )
     link = Link(
         core,
         identity,
@@ -69,6 +89,7 @@ def run() -> int:
         log=log,
         mono=lambda: float(mono_ms()),
         hooks_file=config.hooks_file,
+        dispatch=dispatch,
     )
     stopping = threading.Event()
     disk = DiskWatch(
@@ -105,12 +126,36 @@ def run() -> int:
     return 0
 
 
+def seed_key(public_key_b64: str) -> int:
+    """Stores a platform signing key (F-18a): development and tests; installs get theirs at enrollment."""
+    import base64
+
+    try:
+        config = load()
+        raw = base64.b64decode(public_key_b64, validate=True)
+    except (ConfigError, ValueError) as err:
+        print(f"humanagi-shim: {err}", file=sys.stderr)
+        return 2
+    if len(raw) != KEY_BYTES:
+        print("humanagi-shim: a signing key is 32 raw bytes, in base64", file=sys.stderr)
+        return 2
+    store = Store(config.state_db, read_boot_id(config.boot_id))
+    try:
+        store.put_signing_key(key_id_of(raw), raw)
+    finally:
+        store.close()
+    print(key_id_of(raw))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if args != ["run"]:
-        print("usage: python -m humanagi_shim run", file=sys.stderr)
-        return 2
-    return run()
+    if args == ["run"]:
+        return run()
+    if len(args) == 2 and args[0] == "seed-key":
+        return seed_key(args[1])
+    print("usage: python -m humanagi_shim run | seed-key <base64 public key>", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ generated/ code (generate_proto.sh).
 
 from __future__ import annotations
 
+import base64
 import json
 import socket
 import subprocess
@@ -20,6 +21,8 @@ from typing import Any
 
 import grpc
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from google.protobuf import timestamp_pb2
 from humanagi.robot.v1 import commands_pb2, envelope_pb2
 
@@ -45,6 +48,8 @@ class Rig:
     proc: subprocess.Popen[str]
     server: grpc.Server
     link: fake_link.FakeLink
+    # F-18a: the platform signing key the shim was seeded with.
+    signing_key: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
     events: list[dict[str, Any]] = field(default_factory=list)
     _ready: threading.Event = field(default_factory=threading.Event)
     _answers: list[dict[str, Any]] = field(default_factory=list)
@@ -135,6 +140,9 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
         link_port=port,
         certs=str(CERTS),
         missions={"example-mission.json": MISSION_SOURCE.read_text()},
+        signing_key=base64.b64encode(
+            r.signing_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        ).decode(),
     )
     r.wait_ready()
     yield r

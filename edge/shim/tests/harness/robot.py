@@ -7,7 +7,9 @@ per line on stdin and answers {"ok": true} or {"ok": false, "error": "..."}
 on stdout. Prints {"event": "ready"} each time the shim logs link.connected.
 
     {"op": "start", "link_port": <int>, "certs": "<robot-sim .certs folder>",
-     "missions": {"<name>": "<content>", ...}}
+     "missions": {"<name>": "<content>", ...}, "signing_key": "<base64 raw key>"}
+                                      (F-18a: the key is seeded before the shim starts;
+                                      Ingest.Fetch is served on link_port)
     {"op": "restart"}                 the shim restarts with a new boot ID
     {"op": "close"}                   cut the agent's channel to the shim
     {"op": "edit", "name": "...", "content": "..."}
@@ -148,7 +150,9 @@ class Robot:
 
     # --- start ------------------------------------------------------------------
 
-    def start(self, link_port: int, certs: Path, missions: dict[str, str]) -> None:
+    def start(
+        self, link_port: int, certs: Path, missions: dict[str, str], signing_key: str | None = None
+    ) -> None:
         sys.path.insert(0, str(SHIM / "src"))
         from humanagi_shim.loopback import make_loopback_certs
 
@@ -165,6 +169,14 @@ class Robot:
         self.link_port = link_port
         (self.work / "ports").write_text(f"{self.shim_port}\n")
         self._start_nav()
+        if signing_key is not None:
+            subprocess.run(
+                [sys.executable, "-m", "humanagi_shim", "seed-key", signing_key],
+                env=self.shim_env(),
+                cwd=str(SHIM),
+                check=True,
+                capture_output=True,
+            )
         self._start_shim()
         wait_listening(self.shim_port)
         self.relay = Relay(self.shim_port, self.work / "first_server_record.bin")
@@ -218,6 +230,10 @@ class Robot:
             MISSIONS_DIR=str(self.missions),
             QUEUE_DIR=str(self.queue),
             STATE_DB=str(self.state / "state.db"),
+            # F-18a: FakeLink's server also answers Ingest.Fetch.
+            INGEST_ADDR=f"127.0.0.1:{self.link_port}",
+            GRAPHS_DIR=str(self.work / "graphs"),
+            MAP_REGISTRY=str(self.work / "maps.json"),
             HUMANAGI_SHIM_HOOKS_FILE=str(self.hooks),
             HUMANAGI_SHIM_BOOT_ID=str(uuid.uuid4()),
             PYTHONPATH=str(SHIM / "src"),
@@ -306,7 +322,12 @@ def main() -> int:
             msg = json.loads(line)
             op = msg.get("op")
             if op == "start":
-                robot.start(int(msg["link_port"]), Path(msg["certs"]), msg.get("missions", {}))
+                robot.start(
+                    int(msg["link_port"]),
+                    Path(msg["certs"]),
+                    msg.get("missions", {}),
+                    msg.get("signing_key"),
+                )
             elif op == "restart":
                 robot.restart()
             elif op == "close":
