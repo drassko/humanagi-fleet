@@ -12,6 +12,7 @@ import { dispatch, dispatchCheck } from "../db/dispatch.js";
 import { getRun, listRuns } from "../db/runs.js";
 import { VALIDITY_EXEMPT } from "../db/routes.js";
 import type { TablesCache } from "../db/route-tables.js";
+import { ProblemError } from "../plugins/problem.js";
 import type { SigningKeyOrMissing } from "../signing/key.js";
 import { decodeCursor, encodeCursor } from "./cursor.js";
 import {
@@ -122,23 +123,58 @@ export function dispatchRoutes({
       async (request, reply) => {
         const { siteId, routeId, number } = request.params;
         const b = request.body;
+        // §10: every dispatch request is logged, and a refusal with its codes in check order.
+        request.log.info(
+          {
+            event: "dispatch.requested",
+            site_id: siteId,
+            route_id: routeId,
+            route_version: number,
+            robot_id: b.robotId,
+          },
+          "dispatch requested",
+        );
         // A repeat only reads; a dispatch queues its audit entries (§5).
-        const result = await request.tenantTx((q) =>
-          dispatch(q, {
-            tenantId: tenantOf(request),
-            siteId,
-            routeId,
-            number,
-            robotId: b.robotId,
-            requestId: b.requestId,
-            ...(b.thermalRange === undefined ? {} : { thermalRange: b.thermalRange }),
-            personId: personOf(request),
-            correlationId: request.correlationId,
-            cache: tables,
-            signingKey,
-            bus,
-            now: now(),
-          }),
+        const result = await request
+          .tenantTx((q) =>
+            dispatch(q, {
+              tenantId: tenantOf(request),
+              siteId,
+              routeId,
+              number,
+              robotId: b.robotId,
+              requestId: b.requestId,
+              ...(b.thermalRange === undefined ? {} : { thermalRange: b.thermalRange }),
+              personId: personOf(request),
+              correlationId: request.correlationId,
+              cache: tables,
+              signingKey,
+              bus,
+              now: now(),
+            }),
+          )
+          .catch((err: unknown) => {
+            if (err instanceof ProblemError) {
+              request.log.info(
+                {
+                  event: "dispatch.refused",
+                  robot_id: b.robotId,
+                  problem: err.slug,
+                  codes: (err.reasons ?? []).map((x) => x.code),
+                },
+                "dispatch refused",
+              );
+            }
+            throw err;
+          });
+        request.log.info(
+          {
+            event: "dispatch.accepted",
+            robot_id: b.robotId,
+            run_id: result.runId,
+            repeated: result.repeated,
+          },
+          "dispatch accepted",
         );
         return reply.code(result.repeated ? 200 : 202).send({ runId: result.runId });
       },

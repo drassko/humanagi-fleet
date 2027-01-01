@@ -1567,3 +1567,12 @@ The review also:
 
 - **Corrected: GUIDING in `robot-sim`.** Since F-10 phase 2, a guide robot's dispatch starts a real guided run in `GUIDING`, which is a running state like `NAVIGATING` and `INSPECTING`: pause, skip POI, end mission and stop request are allowed there (`packages/robot-sim/src/nav.ts`). Only CHARGING and MAINTENANCE are still reached through scenario `setup` alone.
 - **Corrected: `packages/proto/python`.** Since F-41 phase 2 it is a hatchling-built package (the `humanagi-robot-proto` wheel, editable through `dev-mode-dirs`), not a `package = false` uv project.
+
+### Drift report (2027-01-01)
+
+F-18a extended the contract additively; `envelope.proto`'s allocation comment stays the authoritative table, and this note updates the copies above.
+- **Body allocation (§2 table, the `Envelope` field table).** Body 18 is `MapRegistry` (robot → platform); 30 is `DeliveryOffer` and 31 `DeliveryAck` (config path, F-18a); 32–39 stay reserved for F-15c, F-29 and F-36.
+- **`service Ingest`.** A second RPC, `rpc Fetch(FetchRequest) returns (stream FetchChunk)`, carries delivered files from the platform to the robot; "contents travel through `Ingest.Upload`" now holds for uploads only.
+- **Rules.** R2: a robot announcing `FEATURE_DELIVERY_V1` sends `MapRegistry` after `MissionInventory`. New R12 (deliveries): an offer is answered once per delivery, a repeated offer gets the same answer. The rules are R1–R12 (`packages/proto/README.md`).
+- **`Hello`.** Field 7 `features` (repeated enum `Feature`: `FEATURE_UNSPECIFIED` 0, `FEATURE_DELIVERY_V1` 1) and field 8 `signing_key_ids`.
+- **Package layout.** `delivery.proto` (`MapRegistry`, `MapRegistryEntry`, `DeliveryOffer`, `DeliveryManifest`, `DeliveryFile`, `DeliveryAck` and their enums) and the fixtures `delivery-offer.bin`, `delivery-ack.bin`, `map-registry.bin`.

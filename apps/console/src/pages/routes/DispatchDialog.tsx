@@ -1,5 +1,6 @@
 import { Button, Dialog, Field, Notice, Select, StatusChip } from "@humanagi/design-system";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useFleet } from "../fleet/fleet-api";
 import { viewOf } from "../fleet/view";
@@ -211,6 +212,17 @@ export function DispatchDialog(props: DispatchDialogProps) {
                   routeVersion: number,
                   mapVersion: c?.mapVersion ?? null,
                 })}
+                {r.code === "run_active" && r.runId !== undefined ? (
+                  <>
+                    {" "}
+                    <Link
+                      className="text-hf-accent underline"
+                      to={`/routes/${siteId}/runs/${r.runId}`}
+                    >
+                      Open that run
+                    </Link>
+                  </>
+                ) : null}
               </Notice>
             ))}
           </section>

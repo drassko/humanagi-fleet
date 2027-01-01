@@ -63,6 +63,8 @@ export type RefusalCode =
   | "node_missing"
   | "aim_out_of_range"
   | "aim_unsupported"
+  | "aim_unknown_model"
+  | "slot_unsupported"
   | "signing_unavailable";
 
 export interface Refusal {
@@ -193,6 +195,20 @@ function compileRefusal(r: CompileRefusal): Refusal {
   }
   if (r.code === "no_point_cloud") {
     return refusal("no_point_cloud", "The robot does not list this map's point cloud.");
+  }
+  if (r.code === "aim_unknown_model") {
+    return refusal(
+      "aim_unknown_model",
+      `The mission cannot be built: POI "${r.poiName}" has an aim, and this robot model has no aim conversion.`,
+      { poiId: r.poiId },
+    );
+  }
+  if (r.code === "slot_unsupported") {
+    return refusal(
+      "slot_unsupported",
+      `The mission cannot be built: POI "${r.poiName}" captures with slot ${r.slot}, which this robot's kit cannot capture with in today's mission format.`,
+      { poiId: r.poiId },
+    );
   }
   return refusal(
     r.code,
@@ -539,17 +555,7 @@ export async function dispatch(
   // Serialises dispatches to one robot: the open-run check and the insert see the same state.
   await q.query("SELECT id FROM app.robots WHERE id = $1 FOR UPDATE", [r.robotId]);
   const { check, prepared } = await prepare(q, r, r.thermalRange);
-  const first = check.refusals[0];
-  if (first !== undefined || prepared === undefined) {
-    if (first?.code === "run_active") throw new ProblemError("run-active", first.detail);
-    if (first?.code === "signing_unavailable")
-      throw new ProblemError("signing-unavailable", first.detail);
-    throw new ProblemError(
-      "dispatch-refused",
-      first?.detail ?? "The route cannot be dispatched.",
-      check.refusals.map((x) => ({ code: x.code, detail: x.detail })),
-    );
-  }
+  if (check.refusals.length > 0 || prepared === undefined) throw refusalProblem(check.refusals);
   if (
     r.thermalRange !== undefined &&
     check.thermalRange !== null &&
@@ -693,6 +699,23 @@ export async function dispatch(
     q,
   );
   return { runId, repeated: false };
+}
+
+/**
+ * The problem a refused dispatch answers (§7): 409 `run-active` and 503
+ * `signing-unavailable` when the first refusal is theirs, else 422
+ * `dispatch-refused` with every refusal in check order as `errors[]`.
+ */
+export function refusalProblem(refusals: readonly Refusal[]): ProblemError {
+  const first = refusals[0];
+  if (first?.code === "run_active") return new ProblemError("run-active", first.detail);
+  if (first?.code === "signing_unavailable")
+    return new ProblemError("signing-unavailable", first.detail);
+  return new ProblemError(
+    "dispatch-refused",
+    first?.detail ?? "The route cannot be dispatched.",
+    refusals.map((x) => ({ code: x.code, detail: x.detail })),
+  );
 }
 
 /** The encoded DeliveryOffer (Envelope field 30's body), as stored and sent. */

@@ -165,7 +165,16 @@ export class RunTracker {
       `robot-link:${t.connectionId}`,
     );
     if (moved === undefined) return;
-    this.deps.log.info({ event: "robot_link.run.status_changed", run_id: runId, to }, "run moved");
+    // §10: the time from dispatch to each status (to `running` in particular).
+    this.deps.log.info(
+      {
+        event: "robot_link.run.status_changed",
+        run_id: runId,
+        to,
+        since_dispatch_ms: moved.sinceDispatchMs,
+      },
+      "run moved",
+    );
     await this.publish(t.tenantId, moved.siteId, moved.robotId, runId);
   }
 

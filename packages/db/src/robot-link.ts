@@ -746,23 +746,26 @@ export async function advanceRun(
   runId: string,
   to: RunProgress,
   requestId: string,
-): Promise<{ siteId: string; robotId: string } | undefined> {
+): Promise<{ siteId: string; robotId: string; sinceDispatchMs: number } | undefined> {
   try {
     return await core.tx(
       { tenantId, requestId, actor: { kind: "system" } },
       async (q) => {
         const final = to === "completed" || to === "aborted";
-        const rows = await q.query<{ site_id: string; robot_id: string }>(
+        const rows = await q.query<{ site_id: string; robot_id: string; since_ms: string }>(
           `UPDATE app.mission_runs
            SET mission_status = $2,
                mission_reason = CASE WHEN $2 = 'aborted' THEN 'cancelled' ELSE mission_reason END,
                mission_ended_at = CASE WHEN $3 THEN now() ELSE mission_ended_at END
            WHERE id = $1 AND origin = 'dispatch' AND mission_status = ANY($4::text[])
-           RETURNING site_id, robot_id`,
+           RETURNING site_id, robot_id,
+                     (extract(epoch FROM now() - created_at) * 1000)::bigint::text AS since_ms`,
           [runId, to, final, [...PROGRESS_FROM[to]]],
         );
         const row = rows[0];
-        return row === undefined ? undefined : { siteId: row.site_id, robotId: row.robot_id };
+        return row === undefined
+          ? undefined
+          : { siteId: row.site_id, robotId: row.robot_id, sinceDispatchMs: Number(row.since_ms) };
       },
       { auditExempt: UNAUDITED },
     );

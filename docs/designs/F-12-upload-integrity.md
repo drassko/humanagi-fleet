@@ -1117,4 +1117,8 @@ The F-15 forward note (a nullable resolved POI key on `captures` and a reconcili
 
 ### Note from F-18a (2027-01-01)
 
-Route dispatches create their `mission_runs` row at dispatch (`origin = 'dispatch'`, `robot_run_id` = the run's ID), with new nullable columns for the mission status, its reason and what was sent; the robot's first manifest attaches to it. Rows from uploads keep a null mission status and are outside the new unique index, so `ingest` is unchanged ([F-18a design](F-18a-mission-dispatch.md) §6, [ADR-0062](../adr/0062-mission-delivery-behind-the-shim.md)). The text above is kept as built.
+Route dispatches create their `mission_runs` row at dispatch (`origin = 'dispatch'`, `robot_run_id` = the run's ID), with new nullable columns for the mission status, its reason and what was sent; the robot's first manifest attaches to it. Rows from uploads keep a null mission status and are outside the new unique index, so `ingest`'s upload path is unchanged ([F-18a design](F-18a-mission-dispatch.md) §6, [ADR-0062](../adr/0062-mission-delivery-behind-the-shim.md)). The text above is kept as built.
+
+### Drift report (2027-01-01)
+
+The note from F-18a above is corrected: `ingest` gained a second RPC, `Ingest.Fetch`, which serves the files a live delivery offered to the calling robot from `app.delivery_files`; `humanagi_ingest_rw` reads `deliveries` and `delivery_files` for it. The §5 tables are no longer written only by `ingest`: `api` inserts dispatched runs and robot-link moves their mission status. The forward note asking for a raised 1,000-entry limit (or multi-run missions) and manual run closing before dispatch was not met: F-18a shipped without them and moved both to F-18b (F18a-D20). The text above is kept as built.

@@ -1577,3 +1577,11 @@ Review reports are kept, git-ignored, at the repository root.
 
 - **Corrected: the certificate cache and the peer check.** As §5 expected, F-12 moved them into `@humanagi/robot-identity` (`cache.ts`, and `peer.ts` in place of `identity.ts`), with their tests; `services/robot-link/src/certs/` no longer exists (F-12 §9).
 - **Corrected: the health check path.** The Compose health check runs `node /app/healthcheck.mjs`: `pnpm deploy` puts the service package at `/app`, so `/app/services/robot-link/` does not exist in the image. What it checks is as designed.
+
+### Drift report (2027-01-01)
+
+F-18a changed these statements; the text above is kept as built and read with this note.
+- **Grants (§4) and the compromised-robot-link risk.** `humanagi_robot_link_rw` also has SELECT and UPDATE on `mission_runs` and `deliveries`, SELECT on `delivery_files`, SELECT, INSERT and UPDATE on `robot_map_registries`, and INSERT on `app.commands`; the login runs `app.robot_link_due_deliveries()` and `app.robot_link_delivery_files_gc()`. A compromised robot-link can therefore also move dispatched runs and deliveries of robots it serves and queue dispatch commands for written deliveries.
+- **Who creates commands and what robot-link audits.** `api` still inserts every command a person issues; robot-link inserts the dispatch command itself when a delivery is answered `WRITTEN`, correlated to the `requested` row `api` wrote at dispatch. It audits `missions.run.delivery_written` and `missions.run.failed` besides the command outcomes.
+- **The dedicated client.** It serves the certificate loader, the command sweep, the delivery sweep (every 1.5 s), telemetry pruning, the nightly delivery-file cleanup and the queue-usage poll. Callers that find no connection share one attempt, and a failed query drops only the client it used (the 2027-01-01 outage fix). Its functions include `dueDeliveries` and `gcDeliveryFiles`.
+- **Stream handling.** Bodies 18 (`MapRegistry`, stored) and 31 (`DeliveryAck`, answered in one audited transaction) are handled; body 30 is sent. `Hello`'s features and key IDs are written to presence. `StateSnapshot` and `Event` (`MISSION_STARTED`) also move a dispatched run and publish `site.run.changed`; robot events themselves are still not published. `robot.delivery.queued` wakes the delivery path.

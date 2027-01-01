@@ -1705,3 +1705,7 @@ says exactly.
 ### Note from F-18a (2027-01-01)
 
 A dispatch checks the route version's validity on the site's current published version (not the robot's handover version) and dispatches only on `valid`; the time window, "dispatch now or schedule", the live-map route layer and pass-through stops moved to F-18b ([F-18a design](F-18a-mission-dispatch.md) §3.1, §5). The text above is kept as built.
+
+### Drift report (2027-01-01)
+
+F-18a added to the console parts this design describes: the version page shows a Dispatch button to people with `robots.command` at the site (hidden otherwise), the Dispatch dialog and live run notices; Routes has a fifth child route, `/routes/$siteId/runs/$runId` (the run page, under Routes' `fleet.view`); `routes-api.ts` gained `dispatchCheck` and `dispatch`. F-17a's own pages behave as before. The text above is kept as built.

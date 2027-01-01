@@ -150,6 +150,17 @@ export class DeliveryPath {
       return;
     }
     this.deps.stats.inc(`deliveries.${outcome.state}`);
+    // §10: the time from dispatch to the robot's answer.
+    this.deps.log.info(
+      {
+        event: "robot_link.delivery.answered",
+        delivery_id: deliveryId,
+        run_id: answered.runId,
+        state: outcome.state,
+        since_dispatch_ms: answered.sinceDispatchMs,
+      },
+      "delivery answer written",
+    );
     if (answered.commandId !== undefined) this.deps.wakeCommands(tenantId, robotId);
   }
 

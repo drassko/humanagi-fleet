@@ -116,6 +116,26 @@ for (const theme of ["dark", "light"] as const) {
       expect(api.calls.some((c) => c.method === "POST")).toBe(false);
     });
 
+    it("links a busy robot's refusal to the run it is on", async () => {
+      stack(() => ({
+        body: {
+          refusals: [{ code: "run_active", detail: "The robot is on a run.", runId: RUN }],
+          thermalRange: null,
+          mapVersion: 2,
+          versionOnRobot: null,
+        },
+      }));
+      renderApp({ path, me: persona("operator"), features: productionFeatures });
+      await page.getByRole("button", { name: "Dispatch" }).click();
+      await page.getByRole("radio", { name: /Q-07/ }).click();
+      await expect
+        .element(page.getByText(/Q-07 is already on a run\. Dispatch when that run ends\./))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("link", { name: "Open that run" }))
+        .toHaveAttribute("href", `/routes/${SITE_A}/runs/${RUN}`);
+    });
+
     it("dispatches by keyboard, and the run notice follows the run", async () => {
       let status = "dispatched";
       const api = stack(

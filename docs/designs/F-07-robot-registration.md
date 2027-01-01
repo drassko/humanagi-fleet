@@ -940,3 +940,7 @@ Where the build differs from the plan above (kept here so this design matches th
   - **`enrollForTest`** takes `keys`, not `keyPair`.
   - **`decodeEnrollmentToken`** trims surrounding whitespace before it parses, so a pasted token with a newline is accepted. F-33's field client must do the same.
 - **Accepted:** the serial-uniqueness test signs 200 certificates, not 1,000, to stay within CI's time budget (commit `e4760d3`). 200 still catch a fixed or low-entropy serial.
+
+### Drift report (2027-01-01)
+
+The enrollment answer carries an optional `signingKey` (`keyId`, raw public key in base64) since F-18a, not F-15. There is no first-key path for robots enrolled earlier: no field robot predates F-42, so such a robot is re-enrolled (ADR-0027 amendment, ADR-0062). The text above is kept as built.

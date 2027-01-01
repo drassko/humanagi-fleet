@@ -372,6 +372,27 @@ describe("compileMission", () => {
     expect(!r.ok && r.refusals).toEqual([{ code: "no_point_cloud" }]);
   });
 
+  it("lists the point cloud refusal before the node refusals (§5's check order)", () => {
+    const r = compileMission(simple({ registry: [], versionNodeIds: new Set([2, 3, 4, 6]) }));
+    expect(!r.ok && r.refusals[0]).toEqual({ code: "no_point_cloud" });
+  });
+
+  it("refuses a model with no aim conversion instead of dropping the captures", () => {
+    const r = compileMission(simple({ robotModel: "G1" }));
+    expect(!r.ok && r.refusals).toEqual([
+      { code: "aim_unknown_model", poiId: "p1", poiName: "Pump P-101" },
+    ]);
+  });
+
+  it("refuses a capturing slot the kit cannot capture with instead of dropping it", () => {
+    const slots = new Map(SLOTS);
+    slots.delete("acoustic");
+    const r = compileMission(simple({ slots }));
+    expect(!r.ok && r.refusals).toEqual([
+      { code: "slot_unsupported", poiId: "p1", poiName: "Pump P-101", slot: "acoustic" },
+    ]);
+  });
+
   it("refuses a body pitch on a GO2-W", () => {
     const r = compileMission(simple({ robotModel: "GO2-W" }));
     expect(!r.ok && r.refusals).toEqual([

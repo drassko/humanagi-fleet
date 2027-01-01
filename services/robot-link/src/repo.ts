@@ -167,6 +167,8 @@ interface DeliveryRow {
   requested_seq: string;
   dispatched_seq: string;
   dispatched_by: string;
+  /** Milliseconds since the delivery was created, when the query asks for it. */
+  since_ms?: string;
 }
 
 export type DeliveryOutcome =
@@ -180,6 +182,8 @@ export interface DeliveryAnswered {
   siteId: string;
   /** Set when the delivery was written: the dispatch command now queued. */
   commandId?: string;
+  /** Milliseconds from the dispatch (the delivery's creation) to this answer (§10). */
+  sinceDispatchMs: number;
 }
 
 /** The dispatch command's bytes for a written delivery (shared with api's raw dispatch). */
@@ -257,12 +261,18 @@ export class DispatchRepo {
            WHERE id = $1 AND robot_id = $2 AND state = 'offered'
            RETURNING id, site_id, run_id, files, command_id, command_request_hash, correlation_id,
                      requested_seq::text AS requested_seq, dispatched_seq::text AS dispatched_seq,
-                     dispatched_by`,
+                     dispatched_by,
+                     (extract(epoch FROM now() - created_at) * 1000)::bigint::text AS since_ms`,
           [deliveryId, robotId, outcome.state, outcome.state === "written" ? null : outcome.reason],
         );
         const d = rows[0];
         if (!d) throw NO_MOVE;
-        const answered: DeliveryAnswered = { deliveryId: d.id, runId: d.run_id, siteId: d.site_id };
+        const answered: DeliveryAnswered = {
+          deliveryId: d.id,
+          runId: d.run_id,
+          siteId: d.site_id,
+          sinceDispatchMs: Number(d.since_ms ?? 0),
+        };
         if (outcome.state === "written") {
           const mission = d.files.find((f) => f.role === "mission");
           if (mission === undefined) throw new Error("a delivery without a mission file");

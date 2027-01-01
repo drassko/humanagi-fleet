@@ -69,7 +69,11 @@ export interface CompileInput {
 export type CompileRefusal =
   | { code: "node_missing"; nodeId: number; stop: number | null }
   | { code: "no_point_cloud" }
-  | { code: "aim_out_of_range" | "aim_unsupported"; poiId: string; poiName: string };
+  | { code: "aim_out_of_range" | "aim_unsupported"; poiId: string; poiName: string }
+  // The robot model has no aim conversion row: no aim step can be sent (never dropped silently).
+  | { code: "aim_unknown_model"; poiId: string; poiName: string }
+  // A capturing slot the robot's kit cannot capture with in the legacy format (CLAUDE.md rule 6).
+  | { code: "slot_unsupported"; poiId: string; poiName: string; slot: string };
 
 export interface SentCapture {
   stop: number;
@@ -128,13 +132,14 @@ export function compileMission(input: CompileInput): CompileResult {
     refusals.push({ code: "node_missing", nodeId, stop });
   };
 
+  // §5's order: the point cloud (check 9) before the nodes (check 10).
+  const cloud = input.registry.find((e) => e.mapId === input.robotMapId);
+  if (cloud === undefined) refusals.push({ code: "no_point_cloud" });
+
   // relocate at node 0, the recovery home (F18a-D14).
   missing(0, null);
   input.stops.forEach((s, i) => missing(s.nodeId, i + 1));
   for (const leg of input.legs) for (const n of leg.nodes) missing(n, null);
-
-  const cloud = input.registry.find((e) => e.mapId === input.robotMapId);
-  if (cloud === undefined) refusals.push({ code: "no_point_cloud" });
 
   const graphSha256 = sha256Hex(input.graph.bytes);
   const graphName = `humanagi-g-${input.graph.mapId.replace(/-/g, "").slice(0, 8)}-v${input.graph.versionNumber}-${graphSha256.slice(0, 12)}.json`;
@@ -195,10 +200,7 @@ export function compileMission(input: CompileInput): CompileResult {
     poi.aim.forEach((aimStep, stepIndex) => {
       const legacy = toLegacyAim(aimStep, input.robotModel);
       if (typeof legacy === "string") {
-        if (
-          legacy !== "aim_unknown_model" &&
-          !refusals.some((r) => "poiId" in r && r.poiId === poi.id)
-        ) {
+        if (!refusals.some((r) => "poiId" in r && r.poiId === poi.id)) {
           refusals.push({ code: legacy, poiId: poi.id, poiName: poi.name });
         }
         return;
@@ -217,7 +219,17 @@ export function compileMission(input: CompileInput): CompileResult {
       }
       for (const slotName of aimStep.capture) {
         const slot = input.slots.get(slotName);
-        if (slot === undefined) continue;
+        if (slot === undefined) {
+          if (!refusals.some((r) => r.code === "slot_unsupported" && r.slot === slotName)) {
+            refusals.push({
+              code: "slot_unsupported",
+              poiId: poi.id,
+              poiName: poi.name,
+              slot: slotName,
+            });
+          }
+          continue;
+        }
         const task = poi.tasks[slotName];
         const values = captureValues(slot, task);
         const action = task?.action ?? slot.poiAction;

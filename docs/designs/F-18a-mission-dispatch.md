@@ -246,7 +246,7 @@ confirmed by the party shown. The Blocks column names what waits on it.
 | F18a-A1 | Today's agent and navigation stack read a new mission file at `startMission` and a new graph file at `relocate`, without a restart (the stack parses at `startMission` and loads the graph at `relocate`, edge-navigation `ARCHITECTURE.md`). | Edge team; field test | Field acceptance |
 | F18a-A2 | `relocate.graph_file` accepts any absolute path the navigation stack's user can read, including the shim's graph folder. | Edge team; field test | Field acceptance |
 | F18a-A3 | The robot's "completed nodes" counts the mission's `navigate` steps, so waypoint events map to anchors. | Edge team; field test | Progress per anchor (F-18b) |
-| F18a-A4 | The legacy capture-setting key names (F-11's renames, `LEGACY_PARAM_NAMES`) and the thermal range names match the robot's `sensors.json` and `thermal_ranges` table. | Edge team; field test | Field acceptance |
+| F18a-A4 | The legacy capture-setting key names (F-11's renames, `LEGACY_SENSOR_NAMES`) and the thermal range names match the robot's `sensors.json` and `thermal_ranges` table. | Edge team; field test | Field acceptance |
 | F18a-A5 | Gimbal pan and tilt signs, zero references and limits, and how body pitch is expressed, per robot model (`AIM_CONVERSION`). | Edge team; a field check on a real A2-W | Aims marked confirmed |
 | F18a-A6 | A visual camera session opened with `luxonis_camera start` at the beginning and closed with `stop` at the end is what the robot expects (all five real missions do this). | Edge team | None (matches the samples) |
 | F18a-A7 | The navigation stack does not write back to the graph file named in `relocate` during a mission (the production graph writer is `slam_pose`, used when mapping and editing), and nothing on the robot reads the stamp's node-id window from a graph it is running. The shim's graph folder is read-only to it, so a write would fail. | Edge team; field test | Field acceptance |
@@ -357,23 +357,28 @@ message DeliveryManifest {
   string robot_id = 3;     // UUID text
   repeated DeliveryFile files = 4;  // at most 4: headroom for F-15c's bundles; the limit freezes at F-42
 }
+enum DeliveryFileRole {  // top-level, prefixed values (buf's enum rules), as built
+  DELIVERY_FILE_ROLE_UNSPECIFIED = 0; DELIVERY_FILE_ROLE_MISSION = 1; DELIVERY_FILE_ROLE_GRAPH = 2;
+}
 message DeliveryFile {
-  enum Role { ROLE_UNSPECIFIED = 0; MISSION = 1; GRAPH = 2; }
-  Role role = 1;
+  DeliveryFileRole role = 1;
   string name = 2;     // a basename, ≤ 128 bytes, the same rules as RobotMissionFile.name
   uint64 size = 3;     // ≤ 4 MiB
   bytes sha256 = 4;    // 32 bytes
 }
 
+enum DeliveryState { DELIVERY_STATE_UNSPECIFIED = 0; DELIVERY_STATE_WRITTEN = 1; DELIVERY_STATE_REJECTED = 2; }
+enum DeliveryRejectReason {
+  DELIVERY_REJECT_REASON_UNSPECIFIED = 0; DELIVERY_REJECT_REASON_BAD_SIGNATURE = 1;
+  DELIVERY_REJECT_REASON_UNKNOWN_KEY = 2; DELIVERY_REJECT_REASON_WRONG_ROBOT = 3;
+  DELIVERY_REJECT_REASON_HASH_MISMATCH = 4; DELIVERY_REJECT_REASON_FETCH_FAILED = 5;
+  DELIVERY_REJECT_REASON_WRITE_FAILED = 6; DELIVERY_REJECT_REASON_NO_SPACE = 7;
+  DELIVERY_REJECT_REASON_TOO_LARGE = 8;
+}
 message DeliveryAck {                 // Envelope field 31, robot → platform
-  enum State { STATE_UNSPECIFIED = 0; WRITTEN = 1; REJECTED = 2; }
-  enum Reason {
-    REASON_UNSPECIFIED = 0; BAD_SIGNATURE = 1; UNKNOWN_KEY = 2; WRONG_ROBOT = 3; HASH_MISMATCH = 4;
-    FETCH_FAILED = 5; WRITE_FAILED = 6; NO_SPACE = 7; TOO_LARGE = 8;
-  }
   string delivery_id = 1;
-  State state = 2;
-  Reason reason = 3;   // set when REJECTED
+  DeliveryState state = 2;
+  DeliveryRejectReason reject_reason = 3;   // set when REJECTED
 }
 
 // hello.proto (changed)
@@ -438,23 +443,28 @@ robot's last map registry, the run ID and the thermal range. Outputs: the missio
     1.  Top level: `mission_id` is the run ID; `mission_name` is the route's name and version ("North
         loop r3"); `thermal_range` is the run's choice, present when any stop captures with a thermal slot.
     2.  `stand_up`.
-    3.  `relocate` with `map_file`, `graph_file` (the shim's graph folder plus the file name) and
+    3.  `relocate` with `map_file`, `graph_file` (the fixed folder `/var/lib/humanagi-graphs` plus the file
+        name: the shim's `GRAPHS_DIR` must stay at that default, as the shim README says) and
         `init_node_id` 0: the recovery home (ADR-0053), where all five real missions relocate. The compile
         refuses with `node_missing` when node 0 is absent from the version (A9).
     4.  When a capturing slot's sensor type declares a `scope: run` action with `session.role: opens`
         (today only `luxonis.oak-camera`, whose `start` and `stop` are such actions): that action's legacy
         entry (`luxonis_camera start`) in a `measure` step.
-    5.  Per leg, one `navigate {target_node_id}` per anchor. At a stop with a POI, one `measure` per aim
+    5.  When the first leg starts at a node other than 0: `navigate` to that start node, since the robot
+        relocated at node 0 and anchors never name a leg's first node.
+    6.  Per leg, one `navigate {target_node_id}` per anchor. At a stop with a POI, one `measure` per aim
         step, in aim order:
         *   `body_tilt {body_pose: {pitch}}` when the step has a body pitch, and a level `pitch: 0`
             after the POI's last tilted step;
         *   `gimbal {gimbal_pose: {pan, tilt}}` when the step has gimbal angles;
         *   one entry per capturing slot: the slot's legacy sensor name (`legacy-bindings.json`, F-11)
-            with its action and the effective settings under their legacy names (step 6);
+            with its action and the effective settings under their legacy names (item 6 below). A
+            capturing slot the kit cannot capture with in the legacy format refuses with
+            `slot_unsupported`; nothing is left out silently (CLAUDE.md rule 6);
         *   `gimbal {pan: 0, tilt: 0}` after the POI's last step that moved the gimbal, as the samples do.
-    6.  The end leg's anchors to the end dock.
-    7.  When the session was opened: the `closes` action's legacy entry (`luxonis_camera stop`).
-    8.  `stand_down`.
+    7.  The end leg's anchors to the end dock.
+    8.  When the session was opened: the `closes` action's legacy entry (`luxonis_camera stop`).
+    9.  `stand_down`.
 
     `required` is true for movement steps and false for `measure`, as in the samples.
 5.  **Aim conversion.** A per-model table, `AIM_CONVERSION` in `packages/shared`, maps the stored frame
@@ -468,10 +478,10 @@ robot's last map registry, the run ID and the thermal range. Outputs: the missio
 
     The A2-W supports `body_tilt` (unconfirmed); the GO2-W does not. A step outside the legacy limits
     refuses with `aim_out_of_range`; a body pitch on a model without `body_tilt` refuses with
-    `aim_unsupported`.
+    `aim_unsupported`; an aim step for a model with no row refuses with `aim_unknown_model`.
 6.  **Settings.** For versions published after F-15d, each capturing slot sends its `effective` values
     except run-level parameters, under the legacy key names of a per-sensor-type table,
-    `LEGACY_PARAM_NAMES` (for example `reflected_temp_c` → `reflected_temp_C`; A4). A POI published before
+    `LEGACY_SENSOR_NAMES` in `packages/shared/src/missions/legacy.ts`, read through `legacyNames()` (for example `reflected_temp_c` → `reflected_temp_C`; A4). A POI published before
     F-15d has no task entries, and its captures are sent bare, as today. `sent` records, per stop and
     slot, the action and the values sent, and is stored on the run ("record the tasks a run used").
 7.  **Thermal range.** The Dispatch dialog offers the values and default of the robot's thermal slot's
@@ -526,7 +536,7 @@ each failure is a stable refusal code with a sentence (§7), and nothing is writ
 Then, in one audited transaction (`packages/db`'s audited-transaction wrapper):
 
 1.  `api` queues two audit entries:
-    *   `runs.dispatched`: route version, map version, robot, thermal range, mission and graph SHA-256,
+    *   `missions.run.dispatched`: route version, map version, robot, thermal range, mission and graph SHA-256,
         key ID;
     *   `robots.command.issued`, stage `requested`, for the dispatch command to come: command ID (a UUID
         `api` generates), run ID, mission file name, revision.
@@ -553,11 +563,11 @@ Then, in one audited transaction (`packages/db`'s audited-transaction wrapper):
 3.  `robot-link` calls `app.delivery_answer` in its audited transaction. On `WRITTEN` it marks the delivery
     `written` and inserts the dispatch command: the stored command ID, request hash and `requested`
     sequence number; issued by the dispatcher; payload from the shared `buildCommand`; time-to-live 30 s.
-    `robot-link` audits `runs.delivery_written` as the system actor. It then wakes its command loop for
+    `robot-link` audits `missions.run.delivery_written` as the system actor. It then wakes its command loop for
     that robot in-process, and the command goes out as any command does (F-08). The robot's answers
     correlate with the `requested` row as today.
 
-**When a run ends `failed`.** The run ends `failed`, with the matching reason (§6) and a `runs.failed`
+**When a run ends `failed`.** The run ends `failed`, with the matching reason (§6) and a `missions.run.failed`
 audit entry, on any of:
 
 *   a `REJECTED` delivery ack;
@@ -611,6 +621,13 @@ the audit-reviewed marker where it writes):
 | `app.robot_map_registries` (new) | `tenant_id`, `robot_id` (primary key), `entries` (≤ 64), `truncated`, `received_at`. RLS for `tenant_rw` (read) and `robot_link_rw`. |
 | `app.robot_presence` (changed) | `features text[]`, `signing_key_ids text[]`, default empty, written by `robot-link` from `Hello`. |
 
+**Superseded at build start (author decision 1, "Open review findings"):** writes use table grants with
+row-level security, done by TypeScript queries in `api`, `robot-link` and `ingest`; of the functions
+below only `app.robot_link_due_deliveries()` and `app.delivery_files_gc()` (built as
+`app.robot_link_delivery_files_gc()`, granted to the login role `humanagi_robot_link`) exist. The rows
+are kept as the design was reviewed; the P1 and P2 entries below that name them are superseded the
+same way.
+
 | Function | Security, grant | Job |
 | --- | --- | --- |
 | `app.dispatch_create(run, site, robot, route_version, map_version, assignment, thermal_range, mission_sha256, sent, delivery, request_id, request_hash, files, offer, command, requested_seq, dispatched_seq, deadline) → uuid` | INVOKER; `humanagi_tenant_rw` | Locks the robot row; inserts the run and the delivery; raises `run_active` on the index; returns the existing run for a repeated `request_id` with the same hash; raises `request_conflict` when the hash differs. |
@@ -659,6 +676,10 @@ no new refusals.
 | `node_missing` | The mission cannot be built: stop 4 uses node 812, which map version v9 does not have. Site managers and tenant admins can re-plan r3. |
 | `aim_out_of_range` | The mission cannot be built: POI "Pump P-101" aims the gimbal outside Q-07's limits. A site manager needs to change the POI's aim. |
 | `aim_unsupported` | The mission cannot be built: POI "Pump P-101" needs a body tilt, which GO2-W robots cannot do. Pick an A2-W robot. |
+| `tables_failed` | Map version v9's travel tables could not be built. Contact a tenant admin. |
+| `aim_unknown_model` | The mission cannot be built: POI "Pump P-101" has an aim, and G1 robots have no aim conversion yet. Pick an A2-W robot. |
+| `slot_unsupported` | The mission cannot be built: POI "Pump P-101" captures with a sensor Q-07's kit cannot use in today's mission format. A site manager needs to change the POI's aim. |
+| `graph_mismatch` | Map version v9's route graph could not be regenerated as published. Contact a tenant admin. (Raised by the dispatch itself, after the checks.) |
 | `signing_unavailable` | Dispatch is unavailable: the platform's signing key is not installed. Contact your administrator. |
 
 **Console.**
@@ -674,7 +695,8 @@ no new refusals.
         run, and tell your site manager if an aim is wrong.";
     *   the primary action "Dispatch to Q-07".
 *   After dispatch, a run notice on the version page follows the run live (`site.run.changed`) and shows the
-    failure sentence if it fails. It links to the run page at `/sites/{siteId}/runs/{runId}`.
+    failure sentence if it fails. It links to the run page at `/routes/{siteId}/runs/{runId}` (under
+    Routes, so every `fleet.view` holder reaches it; Sites needs `sites.manage`).
 *   Existing design-system components only; both themes; keyboard reachable.
 
 ### §8 The shim
@@ -714,17 +736,21 @@ Its native `route_version` target stays `UNSUPPORTED`.
 ### §10 Observability and audit
 
 *   Every hop logs the run ID and the delivery ID:
-    *   `api`: `dispatch.requested`, `dispatch.refused` with the code;
-    *   `robot-link`: `delivery.offered`, `delivery.acked`, `run.status_changed`;
+    *   `api`: `dispatch.requested`, `dispatch.refused` with the problem and the codes,
+        `dispatch.accepted`;
+    *   `robot-link`: `delivery.offered`, `delivery.acked`, `delivery.answered` and
+        `run.status_changed`, the last two with `since_dispatch_ms`;
     *   `ingest`: `fetch.served`, `fetch.refused`;
-    *   the shim: `delivery.received`, `delivery.verified`, `delivery.rejected`, `delivery.written`,
-        `files.cleaned`.
-*   Metrics: time from dispatch to `written` and to `running`; refusals and failures by code.
+    *   the shim: one `delivery.answered` event per offer, with its state and reason (the build folded
+        the five planned events into it).
+*   Measures, as log fields until the monitoring profile (phase 2): time from dispatch to `written`
+    and to `running` (`since_dispatch_ms`); refusals by code (`dispatch.refused`); failures by reason
+    (`missions.run.failed` audit rows).
 *   Audit (tenant chain):
-    *   `runs.dispatched`;
+    *   `missions.run.dispatched`;
     *   `robots.command.issued` (`requested` from `api`, outcomes from `robot-link`, as today);
-    *   `runs.delivery_written`;
-    *   `runs.failed`.
+    *   `missions.run.delivery_written`;
+    *   `missions.run.failed`.
 
     Raw dispatches keep `robots.command.issued` alone.
 
@@ -755,7 +781,7 @@ drafting)" marks a choice made while drafting and approved with the section.
 | F18a-D11 | The run is created at dispatch; failures end it `failed` with a reason; only explicit evidence fails it. | §5 |
 | F18a-D12 | An offer on the config path; the bytes are pulled by hash over `Ingest.Fetch`. | §2 |
 | F18a-D13 | The shim reports the map registry; `api` writes the point cloud path into the signed mission. | §3.3 |
-| F18a-D14 | `relocate` at node 0, the recovery home, as all five real missions do; refused when node 0 is missing. | §3.4 |
+| F18a-D14 | `relocate` at node 0, the recovery home, as all five real missions do, then `navigate` to the route's start node when it is not 0; refused when node 0 is missing. | §3.4 |
 | F18a-D15 | The shim writes only `humanagi-` files, atomically, never touching others; F-18a ships `grant-dispatch-folders.sh`, which F-42's installer calls. | §8 |
 | F18a-D16 | The shim keeps the newest N mission files and the graphs they name; `humanagi-` files are listed first. | §8 |
 | F18a-D17 | Delivered graphs use the version's reserved publish window and are not handovers; "Version on robot" is the latest written delivery. | §3.2, §7 |
@@ -965,7 +991,7 @@ Rejected by author: no real robot uses that path before the native agent, and it
 
 | Risk | Mitigation |
 | --- | --- |
-| A robot fact (A1–A10) is wrong and shows only in the field. | Field acceptance is the gate (after F-42). The aim and parameter-name assumptions are data (`AIM_CONVERSION`, `LEGACY_PARAM_NAMES`), so correcting them is a data change; the others change the compiler or the shim in one place. |
+| A robot fact (A1–A10) is wrong and shows only in the field. | Field acceptance is the gate (after F-42). The aim and parameter-name assumptions are data (`AIM_CONVERSION`, `LEGACY_SENSOR_NAMES`), so correcting them is a data change; the others change the compiler or the shim in one place. |
 | The new bodies and `Fetch` become permanent at F-42's freeze. | The full `.proto` text is fixed now; limits are tested at their maximums; a cross-language test signs in TypeScript and verifies in Python. |
 | The shim can write into the agent's mission folder, so rule 9 rests on its discipline. | The shim writes, renames and deletes only `humanagi-` names, tested; the group grant covers only that folder. |
 | `app.delivery_files` grows. | Deduplication by hash; files no delivery from the last 30 days names are deleted nightly. |
@@ -1105,6 +1131,19 @@ the rest were settled as below. Where this section and the Technical Plan differ
     (one `mission_runs` row, `origin = 'dispatch'`, all files accounted for). Still open: the author's
     review of the dialog and run page in both themes; field acceptance after F-42.
 
+*   **Drift fixes (2027-01-02, the 2027-01-01 drift report).** The compiler no longer leaves captures
+    out silently: an aim step for a model with no `AIM_CONVERSION` row refuses with `aim_unknown_model`,
+    and a capturing slot the kit cannot capture with in the legacy format refuses with
+    `slot_unsupported` (CLAUDE.md rule 6); `no_point_cloud` comes before `node_missing`, in §5's order.
+    `refusalProblem` in `db/dispatch.ts` maps refusals to problems, tested per code in
+    `src/db/dispatch.test.ts` (this replaces the planned `routes/dispatch.test.ts`; the route's repeat,
+    conflict and rate limit are covered by `test/maps/dispatch.maps.test.ts` and the permission matrix).
+    `test/db/dispatch.int.test.ts` covers the offered-file scoping of `deliveryFileOpen`, the 30-day
+    cleanup, and uploads while a dispatched run is open. `api` logs `dispatch.requested`,
+    `dispatch.refused` and `dispatch.accepted`; `robot-link` logs `since_dispatch_ms` on a delivery's
+    answer and each run move. The `run_active` notice links to the open run. §2, §3, §6, §7, §10 and
+    the plan entries now name what was built.
+
 ## Detailed Implementation Plan
 
 Four phases, each a commit that passes every CI check on its own: P1 contracts, data and the compiler;
@@ -1149,7 +1188,7 @@ is regenerated and git-ignored.
     following `openUpload`'s `(core, s, a)` form. `acceptManifest` is unchanged: a dispatched run's
     `robot_run_id` is the run ID the robot puts in its manifest, and manifest-created rows stay outside
     the index.
-*   `packages/db/src/audit/actions.ts` (changed): `runs.dispatched`, `runs.delivery_written`, `runs.failed`
+*   `packages/db/src/audit/actions.ts` (changed): `missions.run.dispatched`, `missions.run.delivery_written`, `missions.run.failed`
     (target kind `mission_run`, detail schemas). `actions.json` (changed) is regenerated by
     `actions.test.ts` with `UPDATE_GENERATED=1`.
 
@@ -1160,12 +1199,14 @@ is regenerated and git-ignored.
 *   `src/missions/aim.ts` (new): `AIM_CONVERSION` per robot model code (`A2-W`, `GO2-W`):
     `{pan, tilt, pitch: {sign, offsetDeg}, limits, bodyTilt, unconfirmed: true, source}` and
     `toLegacyAim(step, model)`.
-*   `src/missions/legacy-params.ts` (new): `LEGACY_PARAM_NAMES` per sensor type and major
+*   `src/missions/legacy.ts` (new; planned as `legacy-params.ts`): `LEGACY_SENSOR_NAMES` per sensor type and major
     (`optris.pi-thermal@1`: `reflected_temp_c` → `reflected_temp_C`, the others unchanged; A4).
 *   `src/missions/index.ts` (new); `package.json` (changed): export `./missions` and `./commands`.
-*   `src/commands/build.ts` (new): `buildCommand`, moved from `services/api/src/routes/commands.ts`, with
+*   `src/commands/dispatch.ts` (new; planned as `build.ts` with `buildCommand`, which stayed in
+    `services/api/src/routes/commands.ts`): `dispatchCommandBytes`, `commandRequestHash`,
+    `dispatchRequestHash`, with
     its tests (`build.test.ts`, new).
-*   `src/missions/compile.test.ts`, `aim.test.ts` (new). Cases:
+*   `src/missions/compile.test.ts` (new; the planned `aim.test.ts` cases live in it). Cases:
     *   step order;
     *   one `navigate` per anchor;
     *   measure entries per aim step with the tilt, gimbal and reset entries;
@@ -1229,7 +1270,7 @@ is regenerated and git-ignored.
     *   offers on the robot's stream;
     *   sweeps `app.robot_link_due_deliveries()` every 1.5 s to offer again and expire;
     *   handles `DeliveryAck`: builds the dispatch command with `buildCommand`, calls `app.delivery_answer`
-        in an audited transaction (`runs.delivery_written`, or `runs.failed` on rejection or expiry), and
+        in an audited transaction (`missions.run.delivery_written`, or `missions.run.failed` on rejection or expiry), and
         wakes the command loop;
     *   runs `app.delivery_files_gc()` nightly.
 *   `services/robot-link/src/delivery.test.ts` (new): offer on wake; offer again on reconnect; expiry at the
@@ -1267,7 +1308,8 @@ is regenerated and git-ignored.
     it.
 *   `deploy/compose/docker-compose.yml`, `docker-compose.dev.yml` (changed): `./certs/api-signing` mounted
     read-only into `api` (`SIGNING_KEY_DIR`).
-*   `deploy/compose/.env.example` (changed): documents `SIGNING_KEY_DIR`.
+*   `deploy/compose/.env.example` (changed): documents the dev signing key (`SIGNING_KEY_DIR` itself is
+    set in `docker-compose.yml`, as `ROBOT_CA_DIR` is).
 
 **Database tests (P2)**
 
@@ -1371,7 +1413,7 @@ is regenerated and git-ignored.
 *   `src/pages/routes/routes-api.ts` (changed): the dispatch endpoints.
 *   `src/pages/runs/RunPage.tsx`, `RunPage.test.tsx`, `runs-api.ts` (new): one run (statuses, reason, route
     and map version, thermal range, delivery state, "Version on robot", what was sent).
-*   `src/features.ts` (changed): the route `/sites/$siteId/runs/$runId`.
+*   `src/features.ts` (changed): the route `/routes/$siteId/runs/$runId` (build note P4).
 
 **End-to-end**
 

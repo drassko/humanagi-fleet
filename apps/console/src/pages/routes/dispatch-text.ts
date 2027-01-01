@@ -71,6 +71,14 @@ export function refusalText(r: DispatchRefusal, c: RefusalContext): string {
       return `The mission cannot be built: ${poiOf(r.detail)} aims the gimbal outside ${c.robot}'s limits. A site manager needs to change the POI's aim.`;
     case "aim_unsupported":
       return `The mission cannot be built: ${poiOf(r.detail)} needs a body tilt, which ${c.robotModel ?? "this"} robots cannot do. Pick an A2-W robot.`;
+    case "aim_unknown_model":
+      return `The mission cannot be built: ${poiOf(r.detail)} has an aim, and ${c.robotModel ?? "this"} robots have no aim conversion yet. Pick an A2-W robot.`;
+    case "slot_unsupported":
+      return `The mission cannot be built: ${poiOf(r.detail)} captures with a sensor ${c.robot}'s kit cannot use in today's mission format. A site manager needs to change the POI's aim.`;
+    case "tables_failed":
+      return `${Mv}'s travel tables could not be built. Contact a tenant admin.`;
+    case "graph_mismatch":
+      return `${Mv}'s route graph could not be regenerated as published. Contact a tenant admin.`;
     case "signing_unavailable":
       return "Dispatch is unavailable: the platform's signing key is not installed. Contact your administrator.";
     default:

@@ -267,7 +267,6 @@ export function enrollmentRoutes({
               certificate: decision.pem,
               chain: signer.chainPem,
               ...keyField,
-              ...keyField,
               robot: { id: decision.robotId, tenantId: token.tenantId, name: decision.robotName },
               notAfter: decision.notAfter.toISOString(),
             };
