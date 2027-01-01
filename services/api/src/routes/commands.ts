@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { Command } from "@humanagi/proto";
 import { canonicalJson } from "@humanagi/shared/canonical-json";
+import { dispatchCommandBytes } from "@humanagi/shared/commands";
 import type { LiveBus } from "@humanagi/shared/live";
 import type { Static } from "typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -107,26 +108,30 @@ function buildCommand(
   personId: string,
   now: Date,
 ): Uint8Array {
+  // F-18a: a dispatch's bytes come from the builder robot-link uses too.
+  if (b.verb === "dispatch") {
+    return dispatchCommandBytes({
+      commandId: b.commandId,
+      issuedAt,
+      ttlMs,
+      revision: b.revision ?? "",
+      runId: b.dispatch?.runId ?? "",
+      missionName: b.dispatch?.missionName ?? "",
+    });
+  }
   const base = { commandId: b.commandId, issuedAt, ttlMs, revision: b.revision ?? "" };
   const body: Partial<Command> =
-    b.verb === "dispatch"
-      ? {
-          dispatch: {
-            runId: b.dispatch?.runId ?? "",
-            robotMissionName: b.dispatch?.missionName ?? "",
-          },
-        }
-      : b.verb === "pause"
-        ? { pause: {} }
-        : b.verb === "resume"
-          ? { resume: {} }
-          : b.verb === "skip_poi"
-            ? { skipPoi: { poiId: b.skipPoi?.poiId ?? "", reason: b.skipPoi?.reason ?? "" } }
-            : b.verb === "end_mission"
-              ? { endMission: {} }
-              : b.verb === "stop_request"
-                ? { stopRequest: { reason: b.stopRequest?.reason ?? "" } }
-                : { reset: { confirmedByPersonId: personId, confirmedAt: now } };
+    b.verb === "pause"
+      ? { pause: {} }
+      : b.verb === "resume"
+        ? { resume: {} }
+        : b.verb === "skip_poi"
+          ? { skipPoi: { poiId: b.skipPoi?.poiId ?? "", reason: b.skipPoi?.reason ?? "" } }
+          : b.verb === "end_mission"
+            ? { endMission: {} }
+            : b.verb === "stop_request"
+              ? { stopRequest: { reason: b.stopRequest?.reason ?? "" } }
+              : { reset: { confirmedByPersonId: personId, confirmedAt: now } };
   return Command.encode(Command.fromPartial({ ...base, ...body })).finish();
 }
 

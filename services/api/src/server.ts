@@ -56,6 +56,8 @@ import { historyRoutes } from "./routes/history.js";
 import { liveMapRoutes } from "./routes/live-map.js";
 import { fileSigner, type ObjectStoreConfig } from "./storage/sign.js";
 import type { SignerOrMissing } from "./robots/signer.js";
+import type { SigningKeyOrMissing } from "./signing/key.js";
+import { dispatchRoutes } from "./routes/dispatch.js";
 import { LiveHub } from "./live/hub.js";
 import { liveRoutes, MAX_MESSAGE_BYTES, type LiveTimings } from "./live/route.js";
 
@@ -122,7 +124,13 @@ export interface ServerOptions {
    * token issue answer 503 unless a test injects one), the robot hostname put in
    * tokens, and the enrollment rate per client address and minute.
    */
-  robots?: { signer?: SignerOrMissing; hostname?: string; ratePerMin?: number };
+  robots?: {
+    signer?: SignerOrMissing;
+    hostname?: string;
+    ratePerMin?: number;
+    /** F-18a: the platform signing key (default: missing, so dispatch answers 503). */
+    signingKey?: SigningKeyOrMissing;
+  };
   /**
    * Object storage for signed capture links (F-12 §9); absent, `fileUrl` is
    * null (test harnesses need no object store).
@@ -285,6 +293,7 @@ export async function buildServer({
   await app.register(routePlanRoutes(routePlans === undefined ? {} : { caps: routePlans }));
   // F-17a: routes, their drafts, versions and validity.
   await app.register(routeRoutes({ bus, tables, now }));
+  await app.register(dispatchRoutes({ bus, tables, signingKey: robots.signingKey, now }));
   // F-14a: the live map's positions read.
   await app.register(liveMapRoutes());
   await app.register(historyRoutes());
@@ -292,7 +301,14 @@ export async function buildServer({
     robotTokenRoutes({ signer, hostname: robots.hostname ?? "robots.localhost:8443", now }),
   );
   await app.register(
-    enrollmentRoutes({ db, signer, bus, ratePerMin: robots.ratePerMin ?? 30, now }),
+    enrollmentRoutes({
+      db,
+      signer,
+      bus,
+      ratePerMin: robots.ratePerMin ?? 30,
+      now,
+      signingKey: robots.signingKey,
+    }),
   );
   // An async wrapper, so an error thrown while registering routes (such as a
   // missing config.audit) rejects buildServer instead of escaping the loader.

@@ -16,7 +16,9 @@ import { ChunkRejectReason, ChunkState, type Chunk, type ChunkAck } from "@human
 import {
   acceptManifest,
   commitCaptureFile,
+  deliveryFileOpen,
   openUpload,
+  type DeliveryFileLookup,
   recordChunk,
   recordRefusal,
   resetUpload,
@@ -44,6 +46,11 @@ const R = ChunkRejectReason;
 
 /** The database entry points a stream uses (packages/db/src/ingest.ts), bound to one database. */
 export interface IngestDb {
+  /** F-18a: an offered file's bytes, for Ingest.Fetch. */
+  deliveryFileOpen(
+    s: Scope,
+    a: { deliveryId: string; sha256: Buffer },
+  ): Promise<DeliveryFileLookup>;
   openUpload(
     s: Scope,
     a: { robotRunId: string; fileId: string; kind: "manifest" | "capture"; streamId: string },
@@ -70,6 +77,7 @@ export interface IngestDb {
 
 export function bindIngestDb(core: CoreDb, live: LiveBus): IngestDb {
   return {
+    deliveryFileOpen: (s, a) => deliveryFileOpen(core, s, a),
     openUpload: (s, a) => openUpload(core, s, a),
     recordChunk: (s, a) => recordChunk(core, s, a),
     storedChunks: (s, id) => storedChunks(core, s, id),

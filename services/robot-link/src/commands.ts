@@ -27,7 +27,7 @@ import type { LiveBus } from "@humanagi/shared/live";
 import type { Logger } from "@humanagi/shared";
 import { AnswerBuffer } from "./answer-buffer.js";
 import type { Connection } from "./connection.js";
-import type { Move, Repo } from "./repo.js";
+import type { Move, Moved, Repo } from "./repo.js";
 import type { Stats } from "./stats.js";
 
 /** "not confirmed" in the console: the time-to-live plus 5 s (packages/proto README). */
@@ -50,6 +50,11 @@ export interface CommandPathDeps {
   due(): Promise<DueCommand[]>;
   now?: () => number;
   buffer?: AnswerBuffer;
+  /**
+   * F-18a: runs in the move's transaction when a dispatch command's state moved,
+   * so its run moves with it (rejected, expired, completed).
+   */
+  onMoved?: (q: Query, m: Move, moved: Moved) => Promise<void>;
 }
 
 /**
@@ -271,7 +276,8 @@ export class CommandPath {
   /** Moves the state and publishes robot.command.changed, in one transaction. */
   private async write(m: Move): Promise<void> {
     const siteId = this.deps.siteOf(m.tenantId, m.robotId);
-    const moved = await this.deps.repo.move(m, async (q: Query) => {
+    const moved = await this.deps.repo.move(m, async (q: Query, row: Moved) => {
+      if (row.verb === "dispatch") await this.deps.onMoved?.(q, m, row);
       if (!siteId) return;
       await this.deps.bus.publish(
         {

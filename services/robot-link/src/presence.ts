@@ -49,7 +49,11 @@ export interface PresenceTarget {
 
 export interface PresenceSink {
   /** The stream is ready; `supported` is Hello's verbs (null when Hello named none we know). */
-  connected(c: PresenceTarget, supported: readonly SupportedCommand[] | null): void;
+  connected(
+    c: PresenceTarget,
+    supported: readonly SupportedCommand[] | null,
+    facts?: { features: readonly string[]; signingKeyIds: readonly string[] },
+  ): void;
   snapshot(c: PresenceTarget, state: StateSnapshot): void;
   renew(c: PresenceTarget): void;
   disconnected(c: PresenceTarget): void;
@@ -206,7 +210,11 @@ export class DbPresence implements PresenceSink {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  connected(c: PresenceTarget, supported: readonly SupportedCommand[] | null): void {
+  connected(
+    c: PresenceTarget,
+    supported: readonly SupportedCommand[] | null,
+    facts?: { features: readonly string[]; signingKeyIds: readonly string[] },
+  ): void {
     const at = this.now();
     this.last.delete(c.robotId);
     this.write(
@@ -217,6 +225,9 @@ export class DbPresence implements PresenceSink {
         lastSeenAt: at,
         onlineUntil: new Date(at.getTime() + LEASE_MS),
         supportedCommands: supported,
+        // F-18a: Hello's facts (the delivery feature and the signing keys held).
+        features: facts?.features ?? [],
+        signingKeyIds: facts?.signingKeyIds ?? [],
       },
       true,
     );

@@ -30,6 +30,12 @@ export interface DriverHarness {
   seedPublishedMapSite(): Promise<{ siteId: string; number: number; robotId: string }>;
   /** F-17a: a new site whose current version has a POI on node 2 and ready travel tables. */
   seedRoutableSite(): Promise<{ siteId: string; number: number; poiId: string }>;
+  /**
+   * F-18a: an A2-W robot at `siteId` ready to take a dispatch: online with the delivery
+   * feature and the test signing key, a kit attached, and a registry listing the site's
+   * Map's point cloud. Returns the robot.
+   */
+  seedDispatchableRobot(siteId: string): Promise<string>;
 }
 
 /** Sends one request and fails unless it answered `status`; returns its request ID. */
@@ -636,6 +642,29 @@ export const ROUTE_DRIVERS: Record<string, (h: DriverHarness) => Promise<{ reque
       200,
     );
   },
+  // F-18a: a route published for A2-W robots, dispatched to a ready robot.
+  "POST /v1/sites/:siteId/routes/:routeId/versions/:number/dispatches": async (h) => {
+    const r = await savedRouteDraft(h, "A2-W");
+    const published = await h.app.inject({
+      method: "POST",
+      url: `/v1/sites/${r.siteId}/routes/${r.routeId}/draft/publish`,
+      headers: { ...r.headers, "sec-fetch-site": "same-origin" },
+      payload: { fencing: r.fencing },
+    });
+    if (published.statusCode !== 201)
+      throw new Error(`the route publish answered ${published.statusCode}`);
+    const robotId = await h.seedDispatchableRobot(r.siteId);
+    return expectStatus(
+      h,
+      {
+        method: "POST",
+        url: `/v1/sites/${r.siteId}/routes/${r.routeId}/versions/1/dispatches`,
+        headers: r.headers,
+        payload: { robotId, requestId: randomUUID() },
+      },
+      202,
+    );
+  },
   "POST /v1/sites/:siteId/routes/:routeId/draft/publish": async (h) => {
     const { siteId, routeId, headers, fencing } = await savedRouteDraft(h);
     return expectStatus(
@@ -762,7 +791,10 @@ async function openedRouteDraft(h: DriverHarness): Promise<{
  * F-17a: an opened draft saved with one stop (the seed POI on node 2) between dock node 0
  * and back, with the legs the server will compute (the same tables, the same walk).
  */
-async function savedRouteDraft(h: DriverHarness): Promise<{
+async function savedRouteDraft(
+  h: DriverHarness,
+  robotModel = "GO2-W",
+): Promise<{
   siteId: string;
   routeId: string;
   headers: Record<string, string>;
@@ -787,7 +819,7 @@ async function savedRouteDraft(h: DriverHarness): Promise<{
     };
   });
   const document = {
-    robotModel: "GO2-W",
+    robotModel,
     startNode: 0,
     endNode: 0,
     stops: [{ poiId: r.poiId }],

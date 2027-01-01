@@ -916,6 +916,30 @@ describe("the permission matrix (§14)", () => {
       siteManager: 404,
       viewer: 404,
     },
+    // F-18a: robots.command dispatches (tenant admin, site manager, operator); the route
+    // version does not exist, so those who may act get 404. fleet.view reads runs.
+    "GET /v1/sites/:siteId/routes/:routeId/versions/:number/dispatch-check": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "POST /v1/sites/:siteId/routes/:routeId/versions/:number/dispatches": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+    },
+    "GET /v1/sites/:siteId/runs": {
+      ...signedIn(403),
+      tenantAdmin: 200,
+      siteManager: 200,
+      viewer: 200,
+    },
+    "GET /v1/sites/:siteId/runs/:runId": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
     "GET /v1/sites/:siteId/routes/:routeId/draft": {
       ...signedIn(403),
       tenantAdmin: 404,
@@ -1059,6 +1083,10 @@ describe("the permission matrix (§14)", () => {
     "POST /v1/sites/:siteId/robots/:robotId/commands": {
       commandId: MATRIX_COMMAND,
       verb: "stop_request",
+    },
+    // F-18a: a well-formed dispatch, so each role reaches its own checks.
+    get "POST /v1/sites/:siteId/routes/:routeId/versions/:number/dispatches"() {
+      return { robotId: randomUUID(), requestId: randomUUID() };
     },
     "PUT /v1/sites/:siteId/robots/:robotId/sensor-kit": {
       assignmentId: "6f0b9a0c-0000-4000-8000-0000000000d1",
@@ -1223,6 +1251,7 @@ describe("the permission matrix (§14)", () => {
         .replace(":publishId", MATRIX_IMPORT)
         .replace(":reviewId", MATRIX_IMPORT)
         .replace(":planId", MATRIX_PLAN)
+        .replace(":runId", MATRIX_IMPORT)
         .replace(":routeId", MATRIX_IMPORT)
         .replace(":other", "1")
         .replace(":number", "1")
@@ -1242,7 +1271,9 @@ describe("the permission matrix (§14)", () => {
               ? "?from=0&to=1"
               : url.endsWith("/validity")
                 ? "?mapVersion=1"
-                : "");
+                : url.endsWith("/dispatch-check")
+                  ? `?robotId=${matrixRobot.robotId}`
+                  : "");
     cookies.otherSiteManager.cookie = await sessionCookie(
       deps(),
       await member({ ...t, siteId: otherSite }, "site_manager"),

@@ -7,7 +7,16 @@
  */
 import { randomUUID } from "node:crypto";
 import { status, type ServerDuplexStream } from "@grpc/grpc-js";
-import type { CommandAck, Envelope, Pose } from "@humanagi/proto";
+import {
+  Feature,
+  type CommandAck,
+  type DeliveryAck,
+  type Envelope,
+  type Event as RobotEvent,
+  type MapRegistry,
+  type Pose,
+  type StateSnapshot,
+} from "@humanagi/proto";
 import type { SupportedCommand } from "@humanagi/db";
 import type { Logger } from "@humanagi/shared";
 import type { PeerIdentity } from "@humanagi/robot-identity/peer";
@@ -54,7 +63,31 @@ export interface ConnectionDeps {
   onReady?: (c: Connection) => void;
   /** Called with each CommandAck from the robot. */
   onAck?: (c: Connection, ack: CommandAck) => void;
+  // F-18a (design §2, §5, §6).
+  /** Called with each DeliveryAck from the robot. */
+  onDeliveryAck?: (c: Connection, ack: DeliveryAck) => void;
+  /** Called with each MapRegistry from the robot. */
+  onRegistry?: (c: Connection, registry: MapRegistry) => void;
+  /** Called with each StateSnapshot, after presence: dispatched runs follow it. */
+  onSnapshot?: (c: Connection, state: StateSnapshot) => void;
+  /** Called with each Event, after it is stored: MISSION_STARTED moves a dispatched run. */
+  onEvent?: (c: Connection, event: RobotEvent) => void;
 }
+
+/** Hello's F-18a facts: lower-case feature names and the signing key IDs held. */
+export interface HelloFacts {
+  features: string[];
+  signingKeyIds: string[];
+}
+
+const featureName = (f: Feature): string | undefined => {
+  const name = Feature[f];
+  return typeof name === "string" &&
+    name.startsWith("FEATURE_") &&
+    f !== Feature.FEATURE_UNSPECIFIED
+    ? name.slice("FEATURE_".length).toLowerCase()
+    : undefined;
+};
 
 export class Connection {
   readonly id = randomUUID();
@@ -69,6 +102,10 @@ export class Connection {
   readonly sentCommands = new Set<string>();
   /** Each sent command's correlation ID, for the logs and its audit rows. */
   readonly correlations = new Map<string, string>();
+  /** F-18a: offers sent on this stream; each is sent once per stream. */
+  readonly sentDeliveries = new Set<string>();
+  /** F-18a: Hello's facts; `deliveries` when the robot takes DeliveryOffer. */
+  facts: HelloFacts = { features: [], signingKeyIds: [] };
   private open = true;
   /** The reason given to close(); the call's own error event must not replace it. */
   private closing: string | undefined;
@@ -122,6 +159,11 @@ export class Connection {
 
   get isOpen(): boolean {
     return this.open;
+  }
+
+  /** The robot announced FEATURE_DELIVERY_V1 (Hello field 7). */
+  get deliveries(): boolean {
+    return this.facts.features.includes("delivery_v1");
   }
 
   start(): void {
@@ -218,6 +260,19 @@ export class Connection {
         this.sawHello = true;
         clearTimeout(this.helloTimer);
         this.supported = supportedCommands(envelope.hello.supportedCommands);
+        this.facts = {
+          features: [
+            ...new Set(
+              envelope.hello.features.flatMap((f) => {
+                const n = featureName(f);
+                return n === undefined ? [] : [n];
+              }),
+            ),
+          ].slice(0, 16),
+          signingKeyIds: envelope.hello.signingKeyIds
+            .filter((k) => /^[0-9a-f]{16}$/.test(k))
+            .slice(0, 2),
+        };
         this.log.info(
           {
             event: "robot_link.hello",
@@ -235,7 +290,7 @@ export class Connection {
       });
       if (!this.ready) {
         this.ready = true;
-        this.deps.presence.connected(this.target, this.supported);
+        this.deps.presence.connected(this.target, this.supported, this.facts);
         this.deps.onReady?.(this);
       }
       return;
@@ -250,6 +305,7 @@ export class Connection {
         signalPercent: f.signalPercent ?? null,
       };
       if (envelope.state.pose) this.posed(envelope.state.pose);
+      this.deps.onSnapshot?.(this, envelope.state);
       return;
     }
     if (envelope.pose) {
@@ -269,6 +325,15 @@ export class Connection {
         this.deps.now?.() ?? new Date(),
         envelope.seq,
       );
+      this.deps.onEvent?.(this, envelope.event);
+      return;
+    }
+    if (envelope.deliveryAck) {
+      this.deps.onDeliveryAck?.(this, envelope.deliveryAck);
+      return;
+    }
+    if (envelope.mapRegistry) {
+      this.deps.onRegistry?.(this, envelope.mapRegistry);
       return;
     }
     if (envelope.inventory) {

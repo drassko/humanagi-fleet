@@ -10,7 +10,7 @@ import type { Logger } from "@humanagi/shared";
 import type { CommandAck } from "@humanagi/proto";
 import type { CacheListener, CertificateCache } from "@humanagi/robot-identity/cache";
 import { BadIdentity, peerIdentity } from "@humanagi/robot-identity/peer";
-import { Connection } from "./connection.js";
+import { Connection, type ConnectionDeps } from "./connection.js";
 import type { EventSink } from "./events.js";
 import type { PresenceSink } from "./presence.js";
 import type { Stats } from "./stats.js";
@@ -29,6 +29,13 @@ export interface LinkServerDeps {
   serverOptions?: Record<string, number>;
   /** The command path (F-08 §7): told when a stream is ready and of each answer. */
   commands?: { ready(c: Connection): void; ack(c: Connection, ack: CommandAck): void };
+  /**
+   * F-18a: deliveries (told when a stream is ready and of each answer), map
+   * registries, and dispatched runs (snapshots and events).
+   */
+  dispatch?: Pick<ConnectionDeps, "onDeliveryAck" | "onRegistry" | "onSnapshot" | "onEvent"> & {
+    ready(c: Connection): void;
+  };
 }
 
 const robotKey = (tenantId: string, robotId: string): string => `${tenantId}/${robotId}`;
@@ -179,9 +186,20 @@ export class LinkServer implements CacheListener {
         : { helloTimeoutMs: this.deps.helloTimeoutMs }),
       onEnd: (c, reason) => this.onEnd(c, reason),
       ...(this.deps.commands
+        ? { onAck: (c: Connection, ack: CommandAck) => this.deps.commands?.ack(c, ack) }
+        : {}),
+      onReady: (c: Connection) => {
+        this.deps.commands?.ready(c);
+        this.deps.dispatch?.ready(c);
+      },
+      ...(this.deps.dispatch
         ? {
-            onReady: (c: Connection) => this.deps.commands?.ready(c),
-            onAck: (c: Connection, ack: CommandAck) => this.deps.commands?.ack(c, ack),
+            ...(this.deps.dispatch.onDeliveryAck
+              ? { onDeliveryAck: this.deps.dispatch.onDeliveryAck }
+              : {}),
+            ...(this.deps.dispatch.onRegistry ? { onRegistry: this.deps.dispatch.onRegistry } : {}),
+            ...(this.deps.dispatch.onSnapshot ? { onSnapshot: this.deps.dispatch.onSnapshot } : {}),
+            ...(this.deps.dispatch.onEvent ? { onEvent: this.deps.dispatch.onEvent } : {}),
           }
         : {}),
     });

@@ -9,10 +9,13 @@ import {
   certificateList,
   createCoreDb,
   dueCommands,
+  dueDeliveries,
+  gcDeliveryFiles,
   notificationQueueUsage,
   openDedicatedClient,
   PgLiveBus,
   pruneTelemetry,
+  putRegistry,
   resetPresence,
   writeTelemetry,
 } from "@humanagi/db";
@@ -26,7 +29,10 @@ import { PosePublisher } from "./pose-events.js";
 import { DbEvents } from "./events.js";
 import { DbPresence } from "./presence.js";
 import { startReadiness } from "./ready.js";
-import { Repo } from "./repo.js";
+import { DispatchRepo, Repo } from "./repo.js";
+import { DeliveryPath } from "./delivery.js";
+import { RunTracker } from "./runs.js";
+import { dispatchCommandBytes } from "@humanagi/shared/commands";
 import { LinkServer } from "./server.js";
 import { Stats } from "./stats.js";
 import { SAMPLE_MS, TelemetrySampler } from "./telemetry.js";
@@ -82,6 +88,9 @@ async function main(): Promise<void> {
   const cache = new CertificateCache({ load: () => certificateList(certificates), log });
   // The server is created below; the command path asks it for a robot's stream.
   const holder: { server?: LinkServer } = {};
+  // F-18a: dispatched runs follow what the robot reports; deliveries carry offers.
+  const dispatchRepo = new DispatchRepo(core, dispatchCommandBytes);
+  const runs = new RunTracker({ core, repo: dispatchRepo, bus, log });
   const commands = new CommandPath({
     repo: new Repo(core),
     bus,
@@ -90,6 +99,16 @@ async function main(): Promise<void> {
     connection: (tenantId, robotId) => holder.server?.connection(tenantId, robotId),
     siteOf: (tenantId, robotId) => cache.entry(tenantId, robotId)?.siteId,
     due: () => dueCommands(certificates),
+    onMoved: runs.onCommandMoved,
+  });
+  const deliveries = new DeliveryPath({
+    repo: dispatchRepo,
+    bus,
+    stats,
+    log,
+    connection: (tenantId, robotId) => holder.server?.connection(tenantId, robotId),
+    due: () => dueDeliveries(certificates),
+    wakeCommands: (tenantId, robotId) => void commands.wake(tenantId, robotId),
   });
   const presence = new DbPresence(core, bus, stats, log);
   const events = new DbEvents(core, stats, log);
@@ -104,15 +123,37 @@ async function main(): Promise<void> {
       ready: (c) => void commands.wake(c.identity.tenantId, c.identity.robotId),
       ack: (c, ack) => void commands.answer(c, ack),
     },
+    dispatch: {
+      ready: (c) => void deliveries.wake(c.identity.tenantId, c.identity.robotId),
+      onDeliveryAck: (c, ack) => void deliveries.answer(c, ack),
+      onRegistry: (c, registry) =>
+        void putRegistry(
+          core,
+          c.identity.tenantId,
+          c.identity.robotId,
+          registry.entries.slice(0, 64).map((e) => ({
+            mapId: e.mapId.slice(0, 256),
+            pcdFile: e.pcdFile.slice(0, 256),
+            pcdDir: e.pcdDir.slice(0, 256),
+          })),
+          registry.truncated,
+          `robot-link:${c.id}`,
+        ).catch((err: unknown) =>
+          c.log.warn({ event: "robot_link.registry_failed", err }, "map registry not stored"),
+        ),
+      onSnapshot: (c, state) => runs.snapshot(c.target, state),
+      onEvent: (c, event) => runs.event(c.target, event),
+    },
   });
   holder.server = link;
 
   await bus.start();
-  const live = liveEventHandler({ cache, commands });
+  const live = liveEventHandler({ cache, commands, deliveries });
   bus.subscribe(live.onEvent, live.onGap);
   await cache.start();
   const port = await link.listen(config.listenPort);
   commands.start();
+  deliveries.start();
 
   // Telemetry and pose events (F-08 §9). At 1 Hz the events come from the
   // sampler's tick; above it, from their own timer.
@@ -162,6 +203,23 @@ async function main(): Promise<void> {
   };
   void prune();
   every(PRUNE_EVERY_MS, prune);
+  // F-18a: delivered file bytes no recent delivery names, at start-up and every 24 h.
+  const gcFiles = async () => {
+    try {
+      const files = await gcDeliveryFiles(certificates);
+      log.info(
+        { event: "robot_link.delivery_files.cleaned", files },
+        "old delivered files dropped",
+      );
+    } catch (err) {
+      log.warn(
+        { event: "robot_link.delivery_files.clean_failed", err },
+        "delivered files not cleaned",
+      );
+    }
+  };
+  void gcFiles();
+  every(PRUNE_EVERY_MS, gcFiles);
 
   // PostgreSQL's notification queue, for the stats line; a warning above 10 %. Polled at
   // start-up and then every minute, so each stats line has a recent value.
@@ -213,6 +271,7 @@ async function main(): Promise<void> {
       // (F-46 Technical Plan §6).
       await Promise.all([presence.drain(), events.drain()]);
       commands.stop();
+      deliveries.stop();
       cache.stop();
       stats.stop();
       stopReadiness();

@@ -16,6 +16,8 @@ bash scripts/dev-robot-ca.sh api
 bash scripts/dev-robot-ca.sh robot-link "$robot_hostname"
 bash scripts/dev-robot-ca.sh ingest "$robot_hostname"
 bash scripts/dev-robot-ca.sh probe-client
+# The platform signing key api signs delivery offers with (F-18a).
+bash scripts/dev-signing-key.sh
 compose=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 "${compose[@]}" pull --quiet --ignore-buildable
 "${compose[@]}" build api robot-link ingest worker nginx console-dev

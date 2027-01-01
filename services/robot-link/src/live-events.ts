@@ -11,6 +11,8 @@ import type { LiveEvent } from "@humanagi/shared/live";
 export interface LiveEventDeps {
   cache: { reloadSoon(): void };
   commands: { wake(tenantId: string, robotId: string): unknown };
+  /** F-18a: a delivery offered by api wakes the robot's offers. */
+  deliveries?: { wake(tenantId: string, robotId: string): unknown };
 }
 
 export function liveEventHandler(deps: LiveEventDeps): {
@@ -25,6 +27,10 @@ export function liveEventHandler(deps: LiveEventDeps): {
       // api's wake-up (F-08 §7): deliver that robot's queued commands now.
       if (event.type === "robot.command.queued" && event.robotId) {
         void deps.commands.wake(event.tenantId, event.robotId);
+      }
+      // F-18a: api's delivery wake-up: offer that robot's open deliveries now.
+      if (event.type === "robot.delivery.queued" && event.robotId) {
+        void deps.deliveries?.wake(event.tenantId, event.robotId);
       }
     },
     onGap: () => deps.cache.reloadSoon(),

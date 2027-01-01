@@ -135,6 +135,38 @@ export async function notificationQueueUsage(client: DedicatedClient): Promise<n
   return Number(rows[0]?.usage ?? 0);
 }
 
+/** An open delivery, across tenants (app.robot_link_due_deliveries(), F-18a). */
+export interface DueDelivery {
+  tenantId: string;
+  robotId: string;
+  deliveryId: string;
+  runId: string;
+  deadline: Date;
+}
+
+export async function dueDeliveries(client: DedicatedClient): Promise<DueDelivery[]> {
+  const rows = await client.query<{
+    out_tenant_id: string;
+    out_robot_id: string;
+    out_id: string;
+    out_run_id: string;
+    out_deadline: Date;
+  }>("SELECT * FROM app.robot_link_due_deliveries()");
+  return rows.map((r) => ({
+    tenantId: r.out_tenant_id,
+    robotId: r.out_robot_id,
+    deliveryId: r.out_id,
+    runId: r.out_run_id,
+    deadline: r.out_deadline,
+  }));
+}
+
+/** Deletes delivered file bytes no recent delivery names (F-18a §6). Returns the count. */
+export async function gcDeliveryFiles(client: DedicatedClient): Promise<number> {
+  const rows = await client.query<{ n: number }>("SELECT app.robot_link_delivery_files_gc() AS n");
+  return rows[0]?.n ?? 0;
+}
+
 /** A queued command, across tenants (app.robot_link_due_commands()). */
 export interface DueCommand {
   tenantId: string;
@@ -195,6 +227,11 @@ export interface PresenceChange {
   progressTotal?: number | null;
   /** Set by snapshot-driven writes only, never by a lease renewal. */
   stateChangedAt?: Date | null;
+  // F-18a: Hello's facts (fields 7 and 8), written when the stream becomes ready.
+  /** Lower-case feature names, e.g. `delivery_v1`. */
+  features?: readonly string[];
+  /** The platform signing key IDs the robot holds. */
+  signingKeyIds?: readonly string[];
 }
 
 /** A verb a robot supports, with the effect it declares (lower-case v1 names). */
@@ -232,6 +269,8 @@ const COLUMNS: Record<Exclude<keyof PresenceChange, "robotId">, string> = {
   progressReached: "progress_reached",
   progressTotal: "progress_total",
   stateChangedAt: "state_changed_at",
+  features: "features",
+  signingKeyIds: "signing_key_ids",
 };
 
 export interface PresenceOptions {
@@ -620,6 +659,94 @@ export async function writeTelemetry(
       async (q) => {
         await q.query(TELEMETRY_SQL, values);
         return rows.length;
+      },
+      { auditExempt: UNAUDITED },
+    );
+  } catch (err) {
+    throw wrap(err);
+  }
+}
+
+// F-18a: map registries and dispatched runs' progress -------------------------
+
+/** One point cloud the robot reports (MapRegistry, Envelope field 18). */
+export interface RegistryEntry {
+  mapId: string;
+  pcdFile: string;
+  pcdDir: string;
+}
+
+/**
+ * Stores a robot's reported map registry, replacing the last one. Robot-reported
+ * data, like presence: written without an audit row, with the fixed reason.
+ */
+export async function putRegistry(
+  core: CoreDb,
+  tenantId: string,
+  robotId: string,
+  entries: readonly RegistryEntry[],
+  truncated: boolean,
+  requestId: string,
+): Promise<void> {
+  try {
+    await core.tx(
+      { tenantId, requestId, actor: { kind: "system" } },
+      async (q) => {
+        await q.query(
+          `INSERT INTO app.robot_map_registries (tenant_id, robot_id, entries, truncated, received_at)
+           VALUES ($1, $2, $3::jsonb, $4, now())
+           ON CONFLICT (tenant_id, robot_id)
+           DO UPDATE SET entries = EXCLUDED.entries, truncated = EXCLUDED.truncated,
+                         received_at = EXCLUDED.received_at`,
+          [tenantId, robotId, JSON.stringify(entries), truncated],
+        );
+      },
+      { auditExempt: UNAUDITED },
+    );
+  } catch (err) {
+    throw wrap(err);
+  }
+}
+
+/** The moves of a dispatched run that the robot's own reports make (F-18a §6). */
+export type RunProgress = "running" | "paused" | "completed" | "aborted";
+
+const PROGRESS_FROM: Readonly<Record<RunProgress, readonly string[]>> = Object.freeze({
+  running: ["dispatched", "paused"],
+  paused: ["running"],
+  completed: ["dispatched", "running", "paused"],
+  aborted: ["dispatched", "running", "paused"],
+});
+
+/**
+ * Moves a dispatched run forward on what the robot reported: robot telemetry,
+ * written without an audit row (author decision, 2027-01-01); a failure is
+ * audited by robot-link itself. Only rows F-18a dispatched move. Returns the
+ * run's site when it moved, undefined otherwise.
+ */
+export async function advanceRun(
+  core: CoreDb,
+  tenantId: string,
+  runId: string,
+  to: RunProgress,
+  requestId: string,
+): Promise<{ siteId: string; robotId: string } | undefined> {
+  try {
+    return await core.tx(
+      { tenantId, requestId, actor: { kind: "system" } },
+      async (q) => {
+        const final = to === "completed" || to === "aborted";
+        const rows = await q.query<{ site_id: string; robot_id: string }>(
+          `UPDATE app.mission_runs
+           SET mission_status = $2,
+               mission_reason = CASE WHEN $2 = 'aborted' THEN 'cancelled' ELSE mission_reason END,
+               mission_ended_at = CASE WHEN $3 THEN now() ELSE mission_ended_at END
+           WHERE id = $1 AND origin = 'dispatch' AND mission_status = ANY($4::text[])
+           RETURNING site_id, robot_id`,
+          [runId, to, final, [...PROGRESS_FROM[to]]],
+        );
+        const row = rows[0];
+        return row === undefined ? undefined : { siteId: row.site_id, robotId: row.robot_id };
       },
       { auditExempt: UNAUDITED },
     );

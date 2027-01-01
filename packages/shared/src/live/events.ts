@@ -36,6 +36,10 @@ export const LIVE_EVENT_TYPES = [
   "site.route_plan.finished",
   // F-17a: a route, its draft, a version or a stored needs_replan answer changed; carries routeId.
   "site.route.changed",
+  // F-18a: a delivery was offered to a robot (robot-link's wake-up); carries robotId.
+  "robot.delivery.queued",
+  // F-18a: a dispatched run's mission status or delivery moved; carries robotId and missionRunId.
+  "site.run.changed",
 ] as const;
 export type LiveEventType = (typeof LIVE_EVENT_TYPES)[number];
 

@@ -8,8 +8,21 @@
  * each stream also closes at its certificate's notAfter.
  */
 import { randomUUID } from "node:crypto";
-import { Server, ServerCredentials, status, type ServerDuplexStream } from "@grpc/grpc-js";
-import { IngestService, type Chunk, type ChunkAck } from "@humanagi/proto";
+import {
+  Server,
+  ServerCredentials,
+  status,
+  type ServerDuplexStream,
+  type ServerWritableStream,
+} from "@grpc/grpc-js";
+import {
+  IngestService,
+  type Chunk,
+  type ChunkAck,
+  type FetchChunk,
+  type FetchRequest,
+} from "@humanagi/proto";
+import { serveFetch } from "./fetch.js";
 import type { CacheListener, CertificateCache, Refusal } from "@humanagi/robot-identity/cache";
 import { BadIdentity, peerIdentity, type PeerIdentity } from "@humanagi/robot-identity/peer";
 import { LINK_KEEPALIVE } from "@humanagi/robot-identity/tls";
@@ -53,6 +66,8 @@ export class IngestServer implements CacheListener {
     const server = new Server({ ...LINK_KEEPALIVE.server, ...this.deps.serverOptions });
     server.addService(IngestService, {
       upload: (call: ServerDuplexStream<Chunk, ChunkAck>) => this.onStream(call),
+      // F-18a: a robot pulls an offered file.
+      fetch: (call: ServerWritableStream<FetchRequest, FetchChunk>) => void this.onFetch(call),
     });
     this.server = server;
     return new Promise<number>((resolve, reject) =>
@@ -112,6 +127,72 @@ export class IngestServer implements CacheListener {
 
   connectedFingerprints(): Iterable<string> {
     return [...this.streams].map((s) => s.identity.fingerprint);
+  }
+
+  // Fetch (F-18a) ------------------------------------------------------------------
+
+  private async onFetch(call: ServerWritableStream<FetchRequest, FetchChunk>): Promise<void> {
+    const fail = (code: status, details: string): void => {
+      try {
+        call.emit("error", { code, details });
+      } catch {
+        // The call may already be gone.
+      }
+    };
+    if (!this.accepting) {
+      fail(status.UNAVAILABLE, "ingest is stopping");
+      return;
+    }
+    let identity: PeerIdentity;
+    try {
+      identity = peerIdentity(call.getAuthContext?.()?.sslPeerCertificate?.raw);
+    } catch {
+      fail(status.UNAUTHENTICATED, "robot not accepted");
+      return;
+    }
+    const refusal = this.deps.cache.check(
+      identity.tenantId,
+      identity.robotId,
+      identity.fingerprint,
+    );
+    const entry = this.deps.cache.entry(identity.tenantId, identity.robotId);
+    if (refusal || !entry) {
+      fail(codeFor(refusal ?? "not_current"), "robot not accepted");
+      return;
+    }
+    const header = call.metadata.get("x-correlation-id")[0];
+    const correlationId =
+      typeof header === "string" && CORRELATION.test(header) ? header : randomUUID();
+    let open = true;
+    call.on("cancelled", () => {
+      open = false;
+    });
+    await serveFetch(
+      {
+        db: this.deps.db,
+        stats: this.deps.stats,
+        log: this.deps.log.child({
+          tenant_id: identity.tenantId,
+          robot_id: identity.robotId,
+          correlation_id: correlationId,
+        }),
+      },
+      {
+        tenantId: identity.tenantId,
+        robotId: identity.robotId,
+        siteId: entry.siteId,
+        correlationId,
+      },
+      call.request,
+      {
+        write: (chunk) => {
+          call.write(chunk);
+        },
+        end: () => call.end(),
+        fail,
+        isOpen: () => open,
+      },
+    );
   }
 
   // Streams ------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   captureObjectKey,
+  type DeliveryFileLookup,
   manifestObjectKey,
   type ManifestResult,
   type OpenedUpload,
@@ -65,6 +66,20 @@ export class FakeDb implements IngestDb {
   slots: Record<string, string[]> = { visual: ["image"] };
   /** Throws from the next call of this entry point (a database error). */
   failNext: keyof IngestDb | undefined;
+  /** F-18a: offered files by delivery ID and SHA-256 hex, and whether the delivery is open. */
+  readonly offered = new Map<string, { bytes: Buffer; open: boolean; robotId: string }>();
+
+  async deliveryFileOpen(
+    s: Scope,
+    a: { deliveryId: string; sha256: Buffer },
+  ): Promise<DeliveryFileLookup> {
+    this.fail("deliveryFileOpen");
+    await Promise.resolve();
+    const f = this.offered.get(`${a.deliveryId}/${a.sha256.toString("hex")}`);
+    if (f === undefined || f.robotId !== s.robotId) return { status: "not_offered" };
+    if (!f.open) return { status: "closed" };
+    return { status: "ok", bytes: f.bytes };
+  }
 
   private fail(name: keyof IngestDb): void {
     if (this.failNext === name) {

@@ -775,3 +775,38 @@ export async function abandonedCaptures(
   );
   return rows.map((r) => ({ tenantId: r.out_tenant_id, objectKey: r.out_object_key }));
 }
+
+// F-18a: files offered to a robot (design §2, §5) -----------------------------
+
+export type DeliveryFileLookup =
+  { status: "ok"; bytes: Buffer } | { status: "not_offered" } | { status: "closed" };
+
+/**
+ * The bytes of a file a delivery offered to the calling robot, by its SHA-256:
+ * `not_offered` when no delivery of this robot names that hash, `closed` when
+ * the delivery was already answered or expired. Reads only.
+ */
+export async function deliveryFileOpen(
+  core: CoreDb,
+  s: Scope,
+  a: { deliveryId: string; sha256: Buffer },
+): Promise<DeliveryFileLookup> {
+  return inTx(core, s, async (q) => {
+    const hex = a.sha256.toString("hex");
+    const rows = await q.query<{ state: string }>(
+      `SELECT state FROM app.deliveries
+       WHERE tenant_id = $1 AND id = $2 AND robot_id = $3
+         AND files @> jsonb_build_array(jsonb_build_object('sha256', $4::text))`,
+      [s.tenantId, a.deliveryId, s.robotId, hex],
+    );
+    const d = rows[0];
+    if (d === undefined) return { status: "not_offered" };
+    if (d.state !== "offered") return { status: "closed" };
+    const files = await q.query<{ bytes: Buffer }>(
+      "SELECT bytes FROM app.delivery_files WHERE tenant_id = $1 AND sha256 = $2",
+      [s.tenantId, a.sha256],
+    );
+    const f = files[0];
+    return f === undefined ? { status: "not_offered" } : { status: "ok", bytes: f.bytes };
+  });
+}

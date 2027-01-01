@@ -11,6 +11,7 @@ import { createBrokerClient } from "./provision/broker-client.js";
 import { startRepair, type RepairTimer } from "./users/repair.js";
 import { buildServer } from "./server.js";
 import { loadRobotSigner } from "./robots/signer.js";
+import { loadSigningKey } from "./signing/key.js";
 
 export const SERVICE_NAME = "api";
 const PORT = 8443;
@@ -53,6 +54,17 @@ export async function main(): Promise<void> {
       "robot CA loaded",
     );
   }
+  // Mission dispatch (F-18a): a missing signing key is logged once; dispatch then
+  // answers 503, the rest of api runs.
+  const signingKey = await loadSigningKey(config.robots.signingKeyDir);
+  if ("missing" in signingKey) {
+    logger.warn(
+      { event: "signing.key_missing", reason: signingKey.missing },
+      "mission dispatch unavailable",
+    );
+  } else {
+    logger.info({ event: "signing.key_loaded", key_id: signingKey.keyId }, "signing key loaded");
+  }
   const app = await buildServer({
     config,
     db,
@@ -63,6 +75,7 @@ export async function main(): Promise<void> {
     routePlans: config.routePlans,
     robots: {
       signer,
+      signingKey,
       hostname: config.robots.hostname,
       ratePerMin: config.robots.enrollmentRatePerMin,
     },

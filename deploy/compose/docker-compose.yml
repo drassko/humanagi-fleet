@@ -202,6 +202,8 @@ services:
       ROBOT_HOSTNAME: ${ROBOT_HOSTNAME:?ROBOT_HOSTNAME is required}
       ROBOT_CA_DIR: /etc/humanagi/robot-ca
       ENROLLMENT_RATE_PER_MIN: ${ENROLLMENT_RATE_PER_MIN:-}
+      # Mission dispatch (F-18a, ADR-0027): the platform signing key, mounted into api only.
+      SIGNING_KEY_DIR: /etc/humanagi/signing
       # Map imports (F-13 §6): the largest point cloud a signed upload accepts, as Nginx enforces it.
       MAP_MAX_PCD_BYTES: ${MAP_MAX_PCD_BYTES:-67108864}
       # Route plans (F-16 §8): pending plan.route jobs allowed, install-wide and per tenant.
@@ -216,6 +218,7 @@ services:
     volumes:
       - ./certs/api:/etc/humanagi/tls:ro
       - ./certs/api-robot-ca:/etc/humanagi/robot-ca:ro
+      - ./certs/api-signing:/etc/humanagi/signing:ro
       # Audit anchors (F-05): copy them off the host at least daily.
       - audit-anchors:/var/lib/humanagi/audit-anchors
     healthcheck:
@@ -740,6 +743,8 @@ services:
       MAPS_BASE_URL: https://nginx
     volumes:
       - ./certs/maps-test:/etc/humanagi/tls:ro
+      # F-18a: the public half of api's signing key, to verify offers (never the private key).
+      - ./certs/api-signing/signing-key.pub:/etc/humanagi/signing-key.pub:ro
     networks: [internal]
 
   # The worker stack tests (F-20a item 60, `pnpm test:worker`): jobs added as

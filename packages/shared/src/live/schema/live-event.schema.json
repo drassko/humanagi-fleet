@@ -71,6 +71,14 @@
         {
           "type": "string",
           "const": "site.route.changed"
+        },
+        {
+          "type": "string",
+          "const": "robot.delivery.queued"
+        },
+        {
+          "type": "string",
+          "const": "site.run.changed"
         }
       ]
     },

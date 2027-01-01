@@ -193,13 +193,26 @@ describe("F-31 settings", () => {
     expect(loadConfig(ENV, readFile).robots).toEqual({
       hostname: "robots.localhost:8443",
       caDir: "/etc/humanagi/robot-ca",
+      // F-18a: the platform signing key's folder.
+      signingKeyDir: "/etc/humanagi/signing",
       enrollmentRatePerMin: 30,
     });
     const set = loadConfig(
-      { ...ENV, ROBOT_HOSTNAME: "[fd00::1]:443", ROBOT_CA_DIR: "/x", ENROLLMENT_RATE_PER_MIN: "5" },
+      {
+        ...ENV,
+        ROBOT_HOSTNAME: "[fd00::1]:443",
+        ROBOT_CA_DIR: "/x",
+        SIGNING_KEY_DIR: "/y",
+        ENROLLMENT_RATE_PER_MIN: "5",
+      },
       readFile,
     );
-    expect(set.robots).toEqual({ hostname: "[fd00::1]:443", caDir: "/x", enrollmentRatePerMin: 5 });
+    expect(set.robots).toEqual({
+      hostname: "[fd00::1]:443",
+      caDir: "/x",
+      signingKeyDir: "/y",
+      enrollmentRatePerMin: 5,
+    });
   });
 
   // F-13 (§6): the largest point cloud a signed upload accepts.

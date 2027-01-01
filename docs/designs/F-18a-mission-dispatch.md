@@ -2,7 +2,7 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2027-01-01, after `/egm:egm-review` Stages 5–9; the Stage 9
-    re-audit's open findings were settled at build start ("Open review findings"). Building: P1 done.
+    re-audit's open findings were settled at build start ("Open review findings"). Building: P1 and P2 done.
 *   **Date:** 2027-01-01
 *   **Backlog item:** F-18 Mission dispatch and execution (Full), [`docs/backlog.md`](../backlog.md). This
     design splits the item into **F-18a** (this design) and **F-18b** (schedules, dashboard verbs and
@@ -1037,6 +1037,20 @@ the rest were settled as below. Where this section and the Technical Plan differ
     legacy gimbal limits are the PTU driver's ±60° from the A2-W kit descriptor (the samples note's
     −20…40 was narrower than site C's real −35° tilt and −60° pan). The `packages/db` wrappers move to
     P2 with the code that calls them.
+*   **P2 (2027-01-01).** `api`: `signing/key.ts` (the robot signer's pattern: a missing key answers
+    503 `signing-unavailable`, logged once), `db/dispatch.ts` (the checks in §5's order, the compile, the
+    signed offer, one audited transaction), `db/runs.ts`, `routes/dispatch.ts` (dispatch check, dispatch,
+    runs list and get); the enrollment answer carries `signingKey` (raw key in base64); raw dispatch builds
+    its bytes with the shared `dispatchCommandBytes`. Problem types `dispatch-refused` (422, with
+    `errors[]` in check order), `run-active` and `dispatch-request-conflict` (409),
+    `signing-unavailable` (503). A charging robot counts as idle for the busy check (docked robots start
+    from the dock). `robot-link`: `delivery.ts` (mirrors the command path), `runs.ts` (snapshots, mission
+    events and the dispatch command's answers), `DispatchRepo` in `repo.ts` (a failed run closes its
+    delivery, so an offered delivery always belongs to an open run), the `Hello` facts on presence, the
+    registry stored through `putRegistry`. `ingest`: `fetch.ts`. Live events `robot.delivery.queued` and
+    `site.run.changed`. Dev key: `deploy/compose/scripts/dev-signing-key.sh`, mounted read-only into `api`;
+    the maps test container gets the public key only. `test/maps/dispatch.maps.test.ts` runs the checks,
+    a dispatch and the signed offer against the stack.
 
 ## Detailed Implementation Plan
 

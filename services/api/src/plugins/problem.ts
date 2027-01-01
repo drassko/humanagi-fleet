@@ -400,6 +400,29 @@ export const PROBLEM_TYPES = {
     title: "Map not given to the robot",
     status: 422,
   },
+  // F-18a (design §5, §7): a route dispatch refused by a check (errors[] carry
+  // the codes in check order), a robot already on a run, a repeated request ID
+  // with another body, and no signing key installed.
+  "dispatch-refused": {
+    type: "urn:humanagi:problem:dispatch-refused",
+    title: "Route not dispatched",
+    status: 422,
+  },
+  "run-active": {
+    type: "urn:humanagi:problem:run-active",
+    title: "Robot already on a run",
+    status: 409,
+  },
+  "dispatch-request-conflict": {
+    type: "urn:humanagi:problem:dispatch-request-conflict",
+    title: "Dispatch request ID reused with another request",
+    status: 409,
+  },
+  "signing-unavailable": {
+    type: "urn:humanagi:problem:signing-unavailable",
+    title: "Dispatch unavailable",
+    status: 503,
+  },
   // F-15b (plan item 11): a save from an editor older than POIs, or its POIs carry no capture
   // settings, or settings for a slot no aim step captures (F-15d).
   "draft-outdated-editor": {

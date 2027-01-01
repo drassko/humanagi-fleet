@@ -106,6 +106,19 @@ export const EnrollResultSchema = Type.Object(
       { additionalProperties: false },
     ),
     notAfter: Timestamp,
+    /**
+     * F-18a (ADR-0027): the platform signing key, to verify delivery offers: its ID
+     * and the raw 32-byte Ed25519 public key in base64. Left out when no key is installed.
+     */
+    signingKey: Type.Optional(
+      Type.Object(
+        {
+          keyId: Type.String({ pattern: "^[0-9a-f]{16}$" }),
+          publicKey: Type.String({ minLength: 44, maxLength: 44 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

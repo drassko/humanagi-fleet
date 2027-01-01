@@ -26,6 +26,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db, Query } from "../db/index.js";
 import { ProblemError, type ProblemSlug } from "../plugins/problem.js";
 import { isSigner, type SignerOrMissing } from "../robots/signer.js";
+import { isSigningKey, type SigningKeyOrMissing } from "../signing/key.js";
 import { endCurrentCertificate } from "../robots/store.js";
 import { EnrollBody, EnrollResultSchema } from "./robot-schemas.js";
 
@@ -35,6 +36,12 @@ export interface EnrollmentRouteOptions {
   bus: LiveBus;
   ratePerMin: number;
   now: () => Date;
+  /**
+   * F-18a (ADR-0027, design §4): the platform signing key whose public half the
+   * answer carries, so the robot can verify delivery offers. Absent or missing,
+   * the answer leaves `signingKey` out.
+   */
+  signingKey?: SigningKeyOrMissing | undefined;
 }
 
 /** Why an enrollment of a known robot was refused (the audit `reason`). */
@@ -155,8 +162,24 @@ async function decide(
   return { kind: "issue", robotId, robotName: row.robot_name, siteId: row.site_id, keyHash };
 }
 
-export function enrollmentRoutes({ db, signer, bus, ratePerMin, now }: EnrollmentRouteOptions) {
+export function enrollmentRoutes({
+  db,
+  signer,
+  bus,
+  ratePerMin,
+  now,
+  signingKey,
+}: EnrollmentRouteOptions) {
   const rateLimit = { max: ratePerMin, timeWindow: 60_000 };
+  // The raw 32-byte public key in base64, and its ID (DeliveryOffer.key_id).
+  const keyField = isSigningKey(signingKey)
+    ? {
+        signingKey: {
+          keyId: signingKey.keyId,
+          publicKey: signingKey.publicKeyRaw.toString("base64"),
+        },
+      }
+    : {};
 
   // The client address is the only trace of a refusal that names no tenant, and
   // is not audited; it is Nginx's $remote_addr (trustProxy, server.ts).
@@ -243,6 +266,8 @@ export function enrollmentRoutes({ db, signer, bus, ratePerMin, now }: Enrollmen
             return {
               certificate: decision.pem,
               chain: signer.chainPem,
+              ...keyField,
+              ...keyField,
               robot: { id: decision.robotId, tenantId: token.tenantId, name: decision.robotName },
               notAfter: decision.notAfter.toISOString(),
             };
@@ -335,6 +360,7 @@ export function enrollmentRoutes({ db, signer, bus, ratePerMin, now }: Enrollmen
           return {
             certificate: issued.certificatePem,
             chain: signer.chainPem,
+            ...keyField,
             robot: { id: d.robotId, tenantId: token.tenantId, name: d.robotName },
             notAfter: issued.notAfter.toISOString(),
           };

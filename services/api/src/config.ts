@@ -64,6 +64,8 @@ export interface RobotsConfig {
   hostname: string;
   /** The robot CA intermediate and root, read by the signer only. */
   caDir: string;
+  /** The platform signing key (F-18a, ADR-0027): `signing-key.pem`, read by `api` only. */
+  signingKeyDir: string;
   enrollmentRatePerMin: number;
 }
 
@@ -344,6 +346,10 @@ export function loadConfig(env: Env, readFile: ReadFile = (path) => readFileSync
         env["ROBOT_CA_DIR"] && env["ROBOT_CA_DIR"] !== ""
           ? env["ROBOT_CA_DIR"]
           : "/etc/humanagi/robot-ca",
+      signingKeyDir:
+        env["SIGNING_KEY_DIR"] && env["SIGNING_KEY_DIR"] !== ""
+          ? env["SIGNING_KEY_DIR"]
+          : "/etc/humanagi/signing",
       enrollmentRatePerMin: intSetting(env, "ENROLLMENT_RATE_PER_MIN", 30, 1),
     },
     objectStore: objectStore(env),
