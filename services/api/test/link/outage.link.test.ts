@@ -130,7 +130,34 @@ describe("a 2-minute PostgreSQL stop (CUJ 5)", () => {
       (await stateChanges(c.superuser, robotId)).find((row) => row.time > downAt);
     const checked = OUTAGE_MS > 40_000 ? fleet.robots : [r];
     for (const robot of checked) {
-      await until(async () => (await firstAfter(robot.robotId)) !== undefined, 30_000);
+      try {
+        await until(async () => (await firstAfter(robot.robotId)) !== undefined, 30_000);
+      } catch (err) {
+        // CI keeps only the tail of the stack's logs: say here what the robot's history and
+        // robot-link's warnings were, per robot, when this wait runs out.
+        const warned: Record<string, number> = {};
+        for (const l of robotLinkLogs(stoppedAt)) {
+          if (l["level"] !== "warn" && l["level"] !== "error") continue;
+          const robotId = typeof l["robot_id"] === "string" ? l["robot_id"].slice(0, 8) : "";
+          const key = `${typeof l["event"] === "string" ? l["event"] : "?"} ${robotId}`;
+          warned[key] = (warned[key] ?? 0) + 1;
+        }
+        const history = await Promise.all(
+          fleet.robots.map(async (x) => ({
+            robot: x.robotId.slice(0, 8),
+            dispatched: x.robotId === r.robotId,
+            rows: (await stateChanges(c.superuser, x.robotId)).map((row) => ({
+              time: row.time.toISOString(),
+              gap: row.gapBefore,
+              changed: row.changed,
+            })),
+          })),
+        );
+        console.error(
+          JSON.stringify({ waitingFor: robot.robotId.slice(0, 8), downAt, warned, history }),
+        );
+        throw err;
+      }
       expect((await firstAfter(robot.robotId))?.gapBefore, robot.robotId).toBe(true);
     }
 

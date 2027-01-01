@@ -22,7 +22,14 @@ import { PgLiveBus } from "@humanagi/db";
 import { dispatchRequestHash } from "@humanagi/shared/commands";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedMapSite } from "../db/support/maps.js";
-import { assignKit, ensureLaunchCatalogue, seedKit } from "../db/support/sensors.js";
+import {
+  assignKit,
+  attachKit,
+  ensureLaunchCatalogue,
+  seedVisualKit,
+} from "../db/support/sensors.js";
+import { uploader } from "../ingest/support.js";
+import { syntheticJpeg } from "@humanagi/robot-sim/payloads";
 import { dbConfig } from "../db/support/connections.js";
 import {
   clients,
@@ -80,7 +87,7 @@ async function dispatchAsApi(
   r: LinkRobot,
   key: ReturnType<typeof testKey>,
   versions: { routeVersionId: string; mapVersionId: string; assignmentId: string },
-  opts: { corruptGraph?: boolean } = {},
+  opts: { corruptGraph?: boolean; nodes?: number[] } = {},
 ): Promise<Seeded> {
   const runId = randomUUID();
   const deliveryId = randomUUID();
@@ -93,8 +100,7 @@ async function dispatchAsApi(
       mission_name: missionName,
       mission_steps: [
         { action: "stand_up" },
-        { action: "navigate", target_node_id: 2 },
-        { action: "navigate", target_node_id: 0 },
+        ...(opts.nodes ?? [2, 0]).map((n) => ({ action: "navigate", target_node_id: n })),
         { action: "stand_down" },
       ],
     }),
@@ -272,7 +278,22 @@ beforeAll(async () => {
   if (!first) throw new Error("no robot seeded");
   robot = first;
   await ensureLaunchCatalogue(c.superuser);
-  const assignmentId = await assignKit(c.platform, await seedKit(c.superuser), fleet.tenantId);
+  // A visual kit attached to the robot, so it can upload into its dispatched runs (Goal 7).
+  const assignmentId = await assignKit(
+    c.platform,
+    await seedVisualKit(c.superuser),
+    fleet.tenantId,
+  );
+  await attachKit(
+    c.db,
+    {
+      tenantId: fleet.tenantId,
+      siteId: robot.siteId,
+      robotId: robot.robotId,
+      personId: fleet.personId,
+    },
+    assignmentId,
+  );
   // A published map version and a route version on it, for the run's references only.
   const { siteId: mapSite } = await seedMapSite(c.superuser, c.db, fleet.tenantId, fleet.personId);
   const mv = await c.superuser.query<{ id: string }>(
@@ -410,5 +431,52 @@ describe("a dispatched run through robot-link, ingest and the simulator (F-18a)"
     await settled(seeded.deliveryId);
     expect(await deliveryRow(c, seeded.deliveryId)).toEqual({ state: "written", reason: null });
     await completed(seeded);
+  }, 180_000);
+
+  it("runs offline and uploads afterwards into the run created at dispatch (Goal 7)", async () => {
+    // Ten navigate steps at 300 ms: the robot is offline for most of the run.
+    const seeded = await dispatchAsApi(c, fleet, robot, key, versions, {
+      nodes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 0],
+    });
+    await until(
+      async () => (await commandRow(c.superuser, seeded.commandId))?.state === "accepted",
+      30_000,
+    );
+    sim?.offlineFor(2_000);
+    await until(
+      async () => (await runRow(c, seeded.runId))?.mission_status === "completed",
+      60_000,
+    );
+
+    // The robot's captures, uploaded after the run, attach to the dispatched run's row.
+    const { up } = uploader(robot);
+    try {
+      up.capture(seeded.runId, {
+        data: syntheticJpeg(),
+        slot: "visual",
+        output: "image",
+        poi: "1",
+      });
+      up.finish(seeded.runId);
+      await until(async () => {
+        const r = await c.superuser.query<{ data_status: string }>(
+          "SELECT data_status FROM app.mission_runs WHERE id = $1",
+          [seeded.runId],
+        );
+        return r.rows[0]?.data_status === "all_accounted_for";
+      }, 60_000);
+    } finally {
+      await up.stop();
+    }
+    const rows = await c.superuser.query<{ n: number; origin: string }>(
+      `SELECT count(*)::int AS n, min(origin) AS origin FROM app.mission_runs
+       WHERE robot_id = $1 AND robot_run_id = $2`,
+      [robot.robotId, seeded.runId],
+    );
+    expect(rows.rows[0]).toEqual({ n: 1, origin: "dispatch" });
+    expect(await runRow(c, seeded.runId)).toEqual({
+      mission_status: "completed",
+      mission_reason: null,
+    });
   }, 180_000);
 });

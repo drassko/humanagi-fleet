@@ -49,31 +49,47 @@ export function openDedicatedClient(
     keepAlive: true,
   };
   let client: pg.Client | undefined;
+  // One connection attempt at a time: callers that find no client share it.
+  let connecting: Promise<pg.Client> | undefined;
   let closed = false;
 
-  async function connected(): Promise<pg.Client> {
-    if (client) return client;
-    const c = new pg.Client(settings);
-    // A lost connection is reported on the next query; drop the client now.
-    c.on("error", () => {
-      if (client === c) client = undefined;
+  function connected(): Promise<pg.Client> {
+    if (client) return Promise.resolve(client);
+    connecting ??= (async () => {
+      const c = new pg.Client(settings);
+      // A lost connection is reported on the next query; drop the client now.
+      c.on("error", () => {
+        if (client === c) client = undefined;
+      });
+      try {
+        await c.connect();
+      } catch (err) {
+        await c.end().catch(() => undefined);
+        throw err;
+      }
+      client = c;
+      return c;
+    })().finally(() => {
+      connecting = undefined;
     });
-    await c.connect();
-    client = c;
-    return c;
+    return connecting;
   }
 
   return {
     async query<R extends object>(sql: string, params: unknown[] = []): Promise<R[]> {
       if (closed) throw new DbError("The dedicated client is closed", { cause: undefined });
+      let c: pg.Client | undefined;
       try {
-        const c = await connected();
+        c = await connected();
         const result = await c.query<R>(sql, params);
         return result.rows;
       } catch (err) {
-        const failed = client;
-        client = undefined;
-        await failed?.end().catch(() => undefined);
+        // Only the client this query used is dropped: another caller may already hold a
+        // newer, working one (several loops share this client; the 2027-01-01 outage finding).
+        if (c !== undefined && client === c) {
+          client = undefined;
+          await c.end().catch(() => undefined);
+        }
         throw wrap(err);
       }
     },

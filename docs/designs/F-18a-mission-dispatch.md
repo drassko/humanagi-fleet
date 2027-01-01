@@ -3,8 +3,7 @@
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2027-01-01, after `/egm:egm-review` Stages 5–9; the Stage 9
     re-audit's open findings were settled at build start ("Open review findings"). Built P1–P4 on
-    2027-01-01; awaiting the author's review in both themes, Goal 7's offline upload and field acceptance
-    (Build notes).
+    2027-01-01; awaiting the author's review in both themes and field acceptance (Build notes).
 *   **Date:** 2027-01-01
 *   **Backlog item:** F-18 Mission dispatch and execution (Full), [`docs/backlog.md`](../backlog.md). This
     design splits the item into **F-18a** (this design) and **F-18b** (schedules, dashboard verbs and
@@ -1078,6 +1077,13 @@ the rest were settled as below. Where this section and the Technical Plan differ
     waiting snapshot per robot and remembers "no open run" until that robot's delivery is written (a
     dispatched run moves only after that), so a robot without a dispatched run costs one read per process.
     A first version forgot it after 60 s and still failed CI's 2-minute outage; P4 removed the expiry.
+    CI still failed that test with it (re-running P1's job passed, so the cause is in P2's code). The
+    delivery sweep made a third loop on `robot-link`'s single dedicated database client, whose
+    reconnect raced: callers that found no client each opened one, and a failed query ended whatever
+    client was current. `openDedicatedClient` now shares one connection attempt and drops only the
+    client that failed (`packages/db/src/dedicated-client.test.ts`); the outage test prints each robot's
+    state-change rows and `robot-link`'s warnings when its wait runs out, since CI keeps only the tail
+    of the logs.
 *   **P4 (2027-01-01).** Console: `DispatchDialog` (robot picker as a radio list with each robot's
     status chip and model, "Version on robot" from the check, the thermal range select, the refusals as
     notices with `dispatch-text.ts`'s sentences, the aim notice, "Dispatch to Q-07"), `RunNotice` on the
@@ -1094,9 +1100,10 @@ the rest were settled as below. Where this section and the Technical Plan differ
     and "Thermal descriptor 2.0"; dated notes in the F-12, F-15a, F-15b, F-15d, F-17a and F-41 designs.
     `fail-closed.int.test.ts`'s cast case now seeds its tenants first: the case before it empties the
     tenant tables, and a scan of an empty table never evaluates its policy (CI order made it flaky).
-    Still open: the offline period followed by an upload into the dispatched run in the simulator's
-    conformance scenarios (P3's leftover, Goal 7); the author's review of the dialog and run page in
-    both themes; field acceptance after F-42.
+    Goal 7 is a fourth link case, not a conformance scenario: the simulated robot goes offline during a
+    dispatched run, the run completes, and its upload afterwards attaches to the run created at dispatch
+    (one `mission_runs` row, `origin = 'dispatch'`, all files accounted for). Still open: the author's
+    review of the dialog and run page in both themes; field acceptance after F-42.
 
 ## Detailed Implementation Plan
 
