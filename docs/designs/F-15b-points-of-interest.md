@@ -994,3 +994,7 @@ Exit checks: `pnpm check:docs`, `pnpm check:workspaces`.
 - **Fixed in code: the rays' label.** The P2 build note said each ray was labelled, but the label was only a sentence in the POI panel. Each capture step's ray in the editor now carries "Field of view unknown" at its far end (a `TextLayer`, in `accent` for the selected POI). The rays come from `aimRays`, tested in `EditorCanvas.test.tsx`.
 - **Fixed in code: the editor's diamonds.** They were filled grey; they are now a grey outline (`text-secondary`, no result yet), as on the live map, and filled in `accent` when selected. The full diamond stays the click target.
 - **Corrected: the moved-node warning.** `poi_node_pose_changed` says "… since the base version; check Kiln 1's aim" without the version's number: the findings are computed from the base document, which has none.
+
+### Note from F-18a (2027-01-01)
+
+F-18a compiles aims into legacy `measure` entries (`packages/shared/src/missions/aim.ts`): a per-model table of stated, unconfirmed assumptions (PTU pan and tilt ±60°, A2-W body pitch 0–34.4°, no body tilt on GO2-W), with gimbal and tilt resets after each stop; the missing-node check refuses a dispatch. The POI panel on the robot dashboard and linking skips to POIs moved to F-18b ([F-18a design](F-18a-mission-dispatch.md) §3.5). The text above is kept as built.

@@ -1114,3 +1114,7 @@ pg-boss was replaced by job tables of our own ([ADR-0050](../adr/0050-job-queue-
 ### Note from F-15b (2026-12-27)
 
 The F-15 forward note (a nullable resolved POI key on `captures` and a reconciliation step) was built differently: F-15b links verified captures through a separate insert-only table, `app.poi_links`, written once by a worker sweep (F15b-D6), because verified captures do not change. `captures` is unchanged.
+
+### Note from F-18a (2027-01-01)
+
+Route dispatches create their `mission_runs` row at dispatch (`origin = 'dispatch'`, `robot_run_id` = the run's ID), with new nullable columns for the mission status, its reason and what was sent; the robot's first manifest attaches to it. Rows from uploads keep a null mission status and are outside the new unique index, so `ingest` is unchanged ([F-18a design](F-18a-mission-dispatch.md) §6, [ADR-0062](../adr/0062-mission-delivery-behind-the-shim.md)). The text above is kept as built.

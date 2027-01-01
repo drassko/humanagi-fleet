@@ -95,6 +95,24 @@ export interface PlanResult {
   engine?: { chains?: boolean };
 }
 
+/** F-18a §7: one refusal of a dispatch, in the check's order. */
+export interface DispatchRefusal {
+  code: string;
+  detail: string;
+  runId?: string;
+  nodeId?: number;
+  stop?: number;
+  poiId?: string;
+}
+
+/** F-18a §7: what the dispatch check answers for one robot. */
+export interface DispatchCheck {
+  refusals: DispatchRefusal[];
+  thermalRange: { values: string[]; default: string } | null;
+  mapVersion: number | null;
+  versionOnRobot: number | null;
+}
+
 const base = (siteId: string) => `/v1/sites/${siteId}/routes`;
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
@@ -138,6 +156,21 @@ export const routesApi = {
     call<{ mapVersion: number; findings: RouteFinding[] }>(
       `${base(siteId)}/${routeId}/draft/findings`,
     ),
+  // F-18a §7: the dispatch check for one robot, and the dispatch itself.
+  dispatchCheck: (siteId: string, routeId: string, number: number, robotId: string) =>
+    call<DispatchCheck>(
+      `${base(siteId)}/${routeId}/versions/${number}/dispatch-check?robotId=${robotId}`,
+    ),
+  dispatch: (
+    siteId: string,
+    routeId: string,
+    number: number,
+    body: { robotId: string; requestId: string; thermalRange?: string },
+  ) =>
+    call<{ runId: string }>(`${base(siteId)}/${routeId}/versions/${number}/dispatches`, {
+      method: "POST",
+      ...json(body),
+    }),
   publish: (siteId: string, routeId: string, fencing: number, note: string | null) =>
     call<{ number: number }>(`${base(siteId)}/${routeId}/draft/publish`, {
       method: "POST",

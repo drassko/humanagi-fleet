@@ -133,6 +133,10 @@ F-07 ([`docs/designs/F-07-robot-registration.md`](../designs/F-07-robot-registra
 - **Token secret:** stored as SHA-256, not Argon2id: it is 32 random bytes made by the platform and cannot be guessed, so a slow hash adds only work per attempt. Rule 15's Argon2id is for API keys that people choose or reuse.
 - **The answer to enrollment** carries the certificate and the intermediate; the robot already holds the root from the checked fetch. F-15 adds the bundle signing keys to the answer and defines how robots enrolled before it receive the first key.
 
+## Amendment from F-18a (2027-01-01)
+
+`api` holds the platform signing key and signs delivery offers over their manifest bytes ([ADR-0062](0062-mission-delivery-behind-the-shim.md)); relays never sign. Keys reach robots only in the enrollment answer (`signingKey`: key ID and raw public key), with no trust on first use: no field robot predates F-42, so the first-key path given to F-15 is not needed. The key ID is the first 16 hex characters of SHA-256 of the raw 32-byte public key. Rotation stays with F-29. Development uses `deploy/compose/scripts/dev-signing-key.sh`. Nothing above is rewritten.
+
 ## References
 
 - ADR-0003 (robot-initiated connections), ADR-0014 (multi-tenancy), ADR-0022 (integration credentials), ADR-0023 (signed map bundles), ADR-0024 (mission packages)

@@ -1241,3 +1241,7 @@ Review reports are kept, git-ignored, at the repository root.
 ### Drift report (2026-12-27)
 
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. The Drift fixes note above gives the real names; the body was not changed. For a reader of the body: the `Core` queues are `take_outbox()` and `take_for_agent()`; the conformance adapter is the function `startShimRobot(options)`, not a `ShimRobot` class; the goal measures' tests are in `test_modules.py`, `test_core.py` and `tests/integration/test_agent_through_shim.py`, not `test_gate.py`, `test_inventory.py` and `test_events.py`.
+
+### Note from F-18a (2027-01-01)
+
+The shim gained its delivery side: `keys.py` (Ed25519 keys seeded at enrollment or with `seed-key` in development), `registry.py` (the robot's `maps.json` as a `MapRegistry`), `delivery.py` (verification over the received manifest bytes, `Ingest.Fetch`, atomic `humanagi-` writes, the newest missions kept), `dispatch.py` (offers off the receive thread), `Hello` fields 7 and 8, the `delivery.answered` log event, and `scripts/grant-dispatch-folders.sh` for F-42's installer ([F-18a design](F-18a-mission-dispatch.md) §8, [ADR-0062](../adr/0062-mission-delivery-behind-the-shim.md)). The text above is kept as built.

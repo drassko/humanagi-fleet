@@ -247,6 +247,9 @@ describe("inside the tenant role without a tenant", () => {
   });
 
   it("raises the cast error (22P02) when the tenant is not a UUID", async () => {
+    // The case above ends with the tenant tables empty, and a scan of an empty table never
+    // evaluates its policy: seed the tenants (and their sites) first, as that case does.
+    seed = await seedTwoTenants(platform, db);
     await expectSqlState(inTenantRole("not-a-uuid", "SELECT * FROM app.sites"), "22P02");
   });
 });

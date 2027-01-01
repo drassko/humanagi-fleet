@@ -103,6 +103,10 @@ pg-boss was replaced by the platform's own job tables ([ADR-0050](0050-job-queue
 
 [ADR-0060](0060-via-points-and-locked-legs.md) adds via-points and locked legs to the route planner: a via-point is built into the leg's joined node list, a lock keeps a stop right after the one before it, and "Re-plan unlocked" orders the free stops with each chain merged into one unit. Undo and redo, compare with any published version and the read-only stop heading are in the F-17b design.
 
+## Amendment from F-18a (2027-01-01)
+
+The legacy mission file is the form a mission package takes behind the shim until the native agent (F-33): `api` compiles a published route version into it and delivers it with the map version's graph file, signed, over Robot Link's config path and `Ingest.Fetch` ([ADR-0062](0062-mission-delivery-behind-the-shim.md)). "Dispatch now" from the route planner is F-18a; schedules are F-18b. Nothing above is rewritten.
+
 ## References
 
 - Architecture Design Document: Route planner; Map editor; Robot edge agent and robot link; NFR-22, NFR-23; Risks R18, R19; UC-33 to UC-35

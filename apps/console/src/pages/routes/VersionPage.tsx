@@ -1,9 +1,11 @@
-import { DataTable, Field, Select } from "@humanagi/design-system";
+import { Button, DataTable, Field, Select } from "@humanagi/design-system";
+import { canAtSite } from "@humanagi/shared/access";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Route as RouteIcon } from "lucide-react";
 import { useState } from "react";
 import { mapsKey, useWatchSites } from "../../shell/LiveProvider";
+import { useMe } from "../../shell/registry";
 import { ShellPage } from "../../shell/states/states";
 import { mapsApi } from "../maps/maps-api";
 import { peopleApi } from "../people-api";
@@ -11,6 +13,8 @@ import { siteTime } from "../maps/MapsPage";
 import { lengthText, routesApi, timeText } from "./routes-api";
 import { ValidityTag } from "./RoutesPage";
 import { ValidityNotices } from "./ValidityNotices";
+import { DispatchDialog } from "./DispatchDialog";
+import { RunNotice } from "./RunNotice";
 
 /**
  * A published route version (F-17a TP §7; plan item 20): its stops and legs,
@@ -18,6 +22,7 @@ import { ValidityNotices } from "./ValidityNotices";
  * with the reasons a re-plan is needed or the note a speed change left.
  */
 export function VersionPage() {
+  const me = useMe();
   const params: Record<string, string | undefined> = useParams({ strict: false });
   const siteId = params["siteId"] ?? "";
   const routeId = params["routeId"] ?? "";
@@ -43,6 +48,10 @@ export function VersionPage() {
   });
   const v = version.data;
   const validity = picked === null ? (v?.validity ?? null) : (other.data ?? null);
+  // F-18a §7: Dispatch for people with robots.command at the site; hidden otherwise.
+  const canDispatch = canAtSite(me.tenant?.grants ?? [], "robots.command", siteId);
+  const [dispatching, setDispatching] = useState(false);
+  const [runs, setRuns] = useState<{ runId: string; robotName: string }[]>([]);
 
   return (
     <ShellPage title={`${route.data?.name ?? "Route"} · r${number}`}>
@@ -61,6 +70,29 @@ export function VersionPage() {
         </p>
       ) : (
         <>
+          {canDispatch ? (
+            <div className="flex flex-col gap-2">
+              <div>
+                <Button variant="primary" onClick={() => setDispatching(true)}>
+                  Dispatch
+                </Button>
+              </div>
+              {runs.map((r) => (
+                <RunNotice key={r.runId} siteId={siteId} runId={r.runId} robotName={r.robotName} />
+              ))}
+              <DispatchDialog
+                open={dispatching}
+                onOpenChange={setDispatching}
+                siteId={siteId}
+                routeId={routeId}
+                number={number}
+                routeModel={v.robotModel}
+                onDispatched={(runId, robotName) =>
+                  setRuns((xs) => [{ runId, robotName }, ...xs.filter((x) => x.runId !== runId)])
+                }
+              />
+            </div>
+          ) : null}
           <dl className="grid grid-cols-2 gap-2 text-body text-hf-primary sm:grid-cols-4">
             <div>
               <dt className="text-label text-hf-secondary uppercase">Planned on</dt>

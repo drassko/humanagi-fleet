@@ -63,6 +63,10 @@ The architecture describes a POI as a point with an inspection pose (position, h
 
 [ADR-0061](0061-poi-tasks.md) gives each slot an aim step captures with a task: the sensor type's POI action, with capture settings changed per POI in the map draft and stored per published version. Values under an unconfirmed descriptor field only warn, as this record's limits rule does. Nothing above is rewritten.
 
+## Amendment from F-18a (2027-01-01)
+
+F-18a compiles aims into today's legacy `measure` entries through a per-model conversion table of stated, unconfirmed assumptions (A2-W and GO2-W: pan and tilt ±60° from the PTU; body pitch 0–34.4° on A2-W; no body tilt on GO2-W), with gimbal and tilt resets after each stop; the console says aim directions are unconfirmed ([ADR-0062](0062-mission-delivery-behind-the-shim.md)). Nothing above is rewritten.
+
 ## References
 
 - [F-15b design](../designs/F-15b-points-of-interest.md), Technical Plan §2–§4

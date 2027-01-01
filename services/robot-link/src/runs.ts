@@ -19,12 +19,6 @@ import { finishRun, runOfCommand, type DispatchRepo, type Move, type Moved } fro
 
 /** A snapshot that contradicts a run counts only this long after its command expired. */
 export const COMMAND_GRACE_MS = 5_000;
-/**
- * How long a robot's "no open dispatched run" is believed without asking the
- * database again. A run only progresses once its delivery is written, which
- * clears the belief at once (`mayHaveRun`); this is the safety net.
- */
-export const NO_RUN_TTL_MS = 60_000;
 
 export interface RunTrackerDeps {
   core: CoreDb;
@@ -70,8 +64,14 @@ export class RunTracker {
    * one waits, even while the database is down (snapshots arrive every 5 s).
    */
   private readonly waiting = new Map<string, { t: Target; state: StateSnapshot }>();
-  /** Robots with no open dispatched run, and until when that is believed. */
-  private readonly noRun = new Map<string, number>();
+  /**
+   * Robots with no open dispatched run. Believed until that robot's delivery is
+   * written (`mayHaveRun`): a dispatched run moves only after its delivery is
+   * written, and a restart starts with nothing believed. So a robot without a
+   * dispatched run costs the database one read per process, even while the
+   * database is down (the 2027-01-01 outage finding).
+   */
+  private readonly noRun = new Set<string>();
   /** Counts `mayHaveRun` per robot, so an answer read before one is not believed after it. */
   private readonly generation = new Map<string, number>();
 
@@ -92,7 +92,7 @@ export class RunTracker {
   /** A StateSnapshot (the authority after a reconnect, R9). */
   snapshot(t: Target, state: StateSnapshot): void {
     const key = `${t.tenantId}/${t.robotId}`;
-    if ((this.noRun.get(key) ?? 0) > this.now()) return;
+    if (this.noRun.has(key)) return;
     const queued = this.waiting.has(key);
     this.waiting.set(key, { t, state });
     if (queued) return;
@@ -121,13 +121,12 @@ export class RunTracker {
   private async onSnapshot(t: Target, state: StateSnapshot): Promise<void> {
     const requestId = `robot-link:${t.connectionId}`;
     const key = `${t.tenantId}/${t.robotId}`;
-    const asked = this.now();
     const generation = this.generation.get(key) ?? 0;
     const open = await this.deps.repo.openRun(t.tenantId, t.robotId, requestId);
     if (open === undefined) {
       // Unless a delivery was written while the database was being asked.
       if ((this.generation.get(key) ?? 0) === generation) {
-        this.noRun.set(key, asked + NO_RUN_TTL_MS);
+        this.noRun.add(key);
       }
       return;
     }

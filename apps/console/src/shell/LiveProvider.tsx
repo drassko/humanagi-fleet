@@ -158,6 +158,9 @@ export function fleetRegistry(
     // F-17a: a route, its draft, a version or a stored validity answer changed. Every route
     // query of the site sits under ["routes", siteId] (pages/routes), so one key reloads them.
     "site.route.changed": (event) => [["routes", event.siteId]],
+    // F-18a: a dispatched run's status or delivery moved. Every run query of the site sits under
+    // ["runs", siteId] (pages/runs/runs-api.ts runKey), so one key reloads them.
+    "site.run.changed": (event) => [["runs", event.siteId]],
   };
 }
 

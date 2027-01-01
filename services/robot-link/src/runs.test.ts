@@ -5,7 +5,7 @@ import { createLogger } from "@humanagi/shared";
 import type { DispatchRepo } from "./repo.js";
 
 type Moved = { verb: string; correlationId: string };
-import { COMMAND_GRACE_MS, endOf, NO_RUN_TTL_MS, RunTracker } from "./runs.js";
+import { COMMAND_GRACE_MS, endOf, RunTracker } from "./runs.js";
 
 // Synthetic IDs (fixture policy: no physics involved).
 const T = "00000000-0000-4000-8000-0000000000a1";
@@ -145,8 +145,7 @@ describe("snapshots cost the database little (F-18a, the 2027-01-01 outage findi
   });
 
   it("does not ask again while a robot has no open run, until its delivery is written", async () => {
-    const clock = { now: NOW };
-    const h = setup(undefined, clock);
+    const h = setup(undefined);
     h.tracker.snapshot(TARGET, snap({}));
     for (let i = 0; i < 3; i++) await settle();
     h.tracker.snapshot(TARGET, snap({}));
@@ -156,11 +155,6 @@ describe("snapshots cost the database little (F-18a, the 2027-01-01 outage findi
     h.tracker.snapshot(TARGET, snap({}));
     for (let i = 0; i < 3; i++) await settle();
     expect(h.repo.openRun).toHaveBeenCalledTimes(2);
-    // And asks again once the belief expires.
-    clock.now += NO_RUN_TTL_MS + 1;
-    h.tracker.snapshot(TARGET, snap({}));
-    for (let i = 0; i < 3; i++) await settle();
-    expect(h.repo.openRun).toHaveBeenCalledTimes(3);
   });
 
   it("does not believe an answer read before a delivery was written", async () => {

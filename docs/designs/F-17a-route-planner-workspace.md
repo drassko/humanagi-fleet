@@ -1701,3 +1701,7 @@ says exactly.
 --------------------------------------------------------------------------------
 
 *Drafted with EGM*
+
+### Note from F-18a (2027-01-01)
+
+A dispatch checks the route version's validity on the site's current published version (not the robot's handover version) and dispatches only on `valid`; the time window, "dispatch now or schedule", the live-map route layer and pass-through stops moved to F-18b ([F-18a design](F-18a-mission-dispatch.md) §3.1, §5). The text above is kept as built.

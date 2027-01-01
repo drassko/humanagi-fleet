@@ -147,6 +147,8 @@ test("a site manager plans, reorders, validates and publishes a route; a map edi
   await page.goto(`/routes/${siteId}`);
   await press(page.getByRole("link", { name: "Pump round" }));
   await expect(page.getByText("0 legs locked · 0 via-points")).toBeVisible({ timeout: 30_000 });
+  // The summary can show before the stop list: read the order once both stops are there.
+  await expect(page.getByRole("button", { name: /^Move POI at node \d+ up$/ })).toHaveCount(2);
   const [first, second] = (await stopOrder(page)) as [number, number];
   await press(page.getByRole("button", { name: `Lock the leg to POI at node ${second}` }));
   await expect(page.getByText("1 leg locked · 0 via-points")).toBeVisible();

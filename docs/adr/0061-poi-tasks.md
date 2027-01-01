@@ -98,6 +98,10 @@ dispatch, and whether F-18 sends the effective values or only the changes, is F-
 
 Item 1's limit is enforced by descriptor validation, not by the minor-version rule: a sensor type has at most one `scope: poi` action in any version, so `validateDescriptor` refuses a second one whatever the version (a minor-version check could never see a valid descriptor with two). A sensor that needs two POI actions waits for a later item that adds the choice between them. Nothing above is rewritten.
 
+## Amendment from F-18a (2027-01-01)
+
+F-18a settles the open items: a dispatch sends each capture's `effective` values (bare entries for versions published before F-15d), the run stores what was sent, and the thermal range is a run setting chosen at dispatch from the major-1 descriptor's parameter; a sensor's run session (today the visual camera's `start` and `stop`) opens at the start and closes at the end when a stop uses it ([ADR-0062](0062-mission-delivery-behind-the-shim.md)). The descriptor's new major is the backlog item "Thermal descriptor 2.0". Nothing above is rewritten.
+
 ## References
 
 - [F-15d design](../designs/F-15d-poi-tasks.md), Technical Plan §2–§6

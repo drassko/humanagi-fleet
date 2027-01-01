@@ -62,6 +62,10 @@ ADR-0047 makes the platform the master of maps and route graphs, but in F-13 it 
 - Robots receive bundles over Robot Link (F-15c).
 - An integration client could call make-current or the import (F-24).
 
+## Amendment from F-18a (2027-01-01)
+
+Graph files delivered with a route dispatch (F-18a) use the map version's reserved publish window (`graph_header.next_node_id`) and are not handovers: they write no `map_handovers` row. A robot's "Version on robot" is the version of its latest written delivery ([ADR-0062](0062-mission-delivery-behind-the-shim.md)). Nothing above is rewritten.
+
 ## References
 
 - Architecture Design Document, "Map editor"

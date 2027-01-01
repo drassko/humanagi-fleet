@@ -2,7 +2,9 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2027-01-01, after `/egm:egm-review` Stages 5–9; the Stage 9
-    re-audit's open findings were settled at build start ("Open review findings"). Building: P1 and P2 done.
+    re-audit's open findings were settled at build start ("Open review findings"). Built P1–P4 on
+    2027-01-01; awaiting the author's review in both themes, Goal 7's offline upload and field acceptance
+    (Build notes).
 *   **Date:** 2027-01-01
 *   **Backlog item:** F-18 Mission dispatch and execution (Full), [`docs/backlog.md`](../backlog.md). This
     design splits the item into **F-18a** (this design) and **F-18b** (schedules, dashboard verbs and
@@ -1073,8 +1075,28 @@ the rest were settled as below. Where this section and the Technical Plan differ
     into the dispatched run in the conformance scenarios. P2 follow-up (CI's PostgreSQL-outage link test):
     `RunTracker` asked the database for an open run on every snapshot (every 5 s per robot), and during
     an outage those queued and then delayed the state-change writes; it now keeps only the newest
-    waiting snapshot per robot and remembers "no open run" for 60 s, forgotten as soon as that robot's
-    delivery is written.
+    waiting snapshot per robot and remembers "no open run" until that robot's delivery is written (a
+    dispatched run moves only after that), so a robot without a dispatched run costs one read per process.
+    A first version forgot it after 60 s and still failed CI's 2-minute outage; P4 removed the expiry.
+*   **P4 (2027-01-01).** Console: `DispatchDialog` (robot picker as a radio list with each robot's
+    status chip and model, "Version on robot" from the check, the thermal range select, the refusals as
+    notices with `dispatch-text.ts`'s sentences, the aim notice, "Dispatch to Q-07"), `RunNotice` on the
+    version page, `RunPage`, `runs-api.ts`, the `site.run.changed` registry entry. The run page is at
+    `/routes/$siteId/runs/$runId`, not §7's `/sites/{siteId}/runs/{runId}`: it sits under Routes, whose
+    gate is `fleet.view`, because the Sites feature needs `sites.manage` and operators could not open it.
+    Component tests cover the hidden button, a refusal before anything is sent and a dispatch by keyboard
+    followed live to completed, in both themes with axe. The end-to-end spec
+    (`e2e/fleet/dispatch.spec.ts`) runs as the tenant admin, since the stack has no stored operator
+    session: a refusal while the robot is offline, then a keyboard dispatch to a simulated robot holding
+    the dev key, followed to completed. Documents: ADR-0062; dated notes in ADR-0024, 0027, 0041, 0053,
+    0057, 0059 and 0061; the architecture document and its Claude Doc original, and CLAUDE.md (§7, §9,
+    §10, §11, §15, §16, §17, the glossary and the reference list); the backlog split into F-18a, F-18b
+    and "Thermal descriptor 2.0"; dated notes in the F-12, F-15a, F-15b, F-15d, F-17a and F-41 designs.
+    `fail-closed.int.test.ts`'s cast case now seeds its tenants first: the case before it empties the
+    tenant tables, and a scan of an empty table never evaluates its policy (CI order made it flaky).
+    Still open: the offline period followed by an upload into the dispatched run in the simulator's
+    conformance scenarios (P3's leftover, Goal 7); the author's review of the dialog and run page in
+    both themes; field acceptance after F-42.
 
 ## Detailed Implementation Plan
 

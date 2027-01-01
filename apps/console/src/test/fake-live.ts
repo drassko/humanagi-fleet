@@ -77,6 +77,8 @@ export class FakeLiveClient implements LiveClientLike {
     robotId?: string;
     commandId?: string;
     routeId?: string;
+    /** F-18a: site.run.changed carries the run. */
+    missionRunId?: string;
   }): void {
     const full = {
       v: 1 as const,

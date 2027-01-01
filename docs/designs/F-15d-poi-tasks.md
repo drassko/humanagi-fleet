@@ -1133,3 +1133,7 @@ The 2026-12-31 drift report's findings, resolved:
 *   **The end-to-end flow** reaches the POIs tab, the POI and publish by keyboard too; only the site
     choice and the import, F-15a's flows, use the mouse.
 *   **TP §5** shows the shipped message "The format of ROI is unconfirmed".
+
+### Note from F-18a (2027-01-01)
+
+F-18a settled this design's open items: a dispatch uses the site's current published version; it sends each capture's `effective` values (bare entries for versions published before F-15d); the thermal range is a run setting chosen at dispatch from the major-1 parameter; the visual camera's session opens at the start and closes at the end when a stop uses it. The descriptor's new major is the backlog item "Thermal descriptor 2.0" ([F-18a design](F-18a-mission-dispatch.md) §3.1, §3.4, §3.6, §3.7). The text above is kept as built.

@@ -157,6 +157,10 @@ The design of F-41 ([`docs/designs/F-41-robot-shim.md`](../designs/F-41-robot-sh
 
 F-12 ([`docs/designs/F-12-upload-integrity.md`](../designs/F-12-upload-integrity.md), §4.6) adds `ChunkRejectReason` values 8 `MANIFEST_INVALID`, 9 `MANIFEST_CONFLICT`, 10 `NOT_LISTED` and 11 `SENSOR_NOT_ATTACHED`, additively, before the `robot-proto-v1-frozen` tag, and changes comments on `Chunk` and `ChunkAck` (no field changes). The run manifest schema `humanagi.run-manifest.v1` (`packages/shared/src/manifest/`) joins the freeze: once the tag exists, its v1 changes are additive only.
 
+## Amendment from F-18a (2027-01-01)
+
+F-18a adds, additively: Envelope fields 18 (`MapRegistry`, robot → platform), 30 (`DeliveryOffer`) and 31 (`DeliveryAck`) on the config path; `Hello` fields 7 (`features`, `FEATURE_DELIVERY_V1`) and 8 (`signing_key_ids`); and the `Ingest.Fetch` RPC ([ADR-0062](0062-mission-delivery-behind-the-shim.md); `packages/proto/README.md`, rules R2 and R12). The shim gains its delivery modules (`keys.py`, `registry.py`, `delivery.py`, `dispatch.py`) and `scripts/grant-dispatch-folders.sh`. Nothing above is rewritten.
+
 ## References
 
 - CLAUDE.md §2 rules 1, 4, 9, 13, 18, 19, 20; §5.2; §7; §11

@@ -29,7 +29,7 @@ describe("productionFeatures", () => {
     expect(fleet?.children?.map((c) => c.path)).toEqual(["/fleet/$robotId"]);
   });
 
-  it("gives Routes the list, the planner and the version page, after Maps (F-17a)", () => {
+  it("gives Routes the list, the planner, the version page and the run page, after Maps (F-17a, F-18a)", () => {
     const routes = productionFeatures.find((f) => f.id === "routes");
     expect(routes?.nav).toMatchObject({ label: "Routes", group: "main", order: 4 });
     expect(routes?.children?.map((c) => c.path)).toEqual([
@@ -37,6 +37,8 @@ describe("productionFeatures", () => {
       "/routes/$siteId/new",
       "/routes/$siteId/$routeId",
       "/routes/$siteId/$routeId/versions/$n",
+      // F-18a: a dispatched run, for every fleet.view holder.
+      "/routes/$siteId/runs/$runId",
     ]);
     // Trying a plan is routes.plan at the route's site (hidden, not disabled).
     expect(routes?.children?.[1]).toMatchObject({ capability: "routes.plan", atSite: true });

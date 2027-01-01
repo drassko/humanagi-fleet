@@ -81,6 +81,12 @@ export const productionFeatures: readonly FeatureDescriptor[] = [
         path: "/routes/$siteId/$routeId/versions/$n",
         load: () => import("./pages/routes/VersionPage").then((m) => ({ default: m.VersionPage })),
       },
+      // F-18a: one dispatched run. Under Routes, not Sites (design §7's /sites/… path), so every
+      // fleet.view holder reaches it; Sites needs sites.manage.
+      {
+        path: "/routes/$siteId/runs/$runId",
+        load: () => import("./pages/runs/RunPage").then((m) => ({ default: m.RunPage })),
+      },
     ],
   },
   {

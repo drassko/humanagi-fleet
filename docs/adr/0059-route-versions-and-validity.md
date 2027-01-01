@@ -69,6 +69,10 @@ F-16 plans routes but keeps nothing: a plan is a proposal on the site's current 
 
 Via-points add no validity rule ([ADR-0060](0060-via-points-and-locked-legs.md)): a route version stores the joined node lists, and validity walks them as any leg, so a via node that is gone shows as `hop_missing`. Route versions also store each stop's `locked` and `via`, and `end_locked`/`end_via`.
 
+## Amendment from F-18a (2027-01-01)
+
+A dispatch (F-18a) checks the route version's validity on the site's current published version, not the robot's handover version, and uses that version's stops, POIs and capture settings ([ADR-0062](0062-mission-delivery-behind-the-shim.md)). Nothing above is rewritten.
+
 ## References
 
 - Architecture Design Document: Route planner; Map editor; UC-33

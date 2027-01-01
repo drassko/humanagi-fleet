@@ -361,37 +361,29 @@ Depends on: F-11, F-15b. Inputs: 3.
 - The POI panel's "Capture settings" group (existing design-system components; commit on blur or Enter; a removal notice with undo); setting changes listed in compare; the publish audit counts POIs whose settings changed.
 - Thresholds and the analysis location stay outside map versions (F-22).
 
-### F-18 Mission dispatch and execution — Full — building (F-18a)
-Implements: Inspection missions (mission run states); Route planner (transfer); UC-03, UC-23; D-06, D-23, D-24. Design: [`docs/designs/F-18a-mission-dispatch.md`](designs/F-18a-mission-dispatch.md) (F-18a approved 2027-01-01, with the Stage 9 re-audit's findings listed open in the design). It splits this item into F-18a and F-18b (the split table is in the design) and adds a "Thermal descriptor 2.0" item after F-18b; the entries are rewritten to the shipped scope when built.
-Depends on: F-08, F-12, F-15b, F-15c, F-15d, F-17a. Inputs: 1.
-**Forward:** F-15c now comes after F-33 (moved 2026-12-27). Resolve before designing F-18: dispatch checks F-15a's handover ("Version given") in place of a bundle acknowledgement, as a stated stub, or F-18 waits for F-15c.
-- Signed mission package sent with the map bundle check (signing key ID per ADR-0027); mission run and POI state machines; schedules.
-- Simulated robot runs a mission offline and uploads afterwards.
-- Robot dashboard (F-10) shows route progress (POI n of m) and adds Dispatch, Pause, Resume and Skip POI to the offered verbs.
-- From F-11: parameter renames and `body_tilt` entries for legacy missions, from the real mission files; the `TASK_SKIPPED` / `CAPTURE_FAILED` event, and skip inference at run close (rule 6 on legacy robots); refusing to detach a sensor kit during a run.
-- Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action.
-- Adds PoiProgress to `packages/design-system` under F-01's contribution contract.
-- For robots on the legacy stack, through the shim (F-41), a route version compiles to today's mission file. Its steps:
-  - `stand_up`;
-  - `relocate` with the map and graph files;
-  - `navigate` to node IDs;
-  - `measure` with sensor actions and a gimbal pan/tilt;
-  - `stand_down`.
-- From F-12: create the `mission_runs` row on dispatch (`origin = 'dispatch'`) before the robot's first manifest, which attaches to it; mission status is a new column, separate from `data_status`; add "close a run" (→ `abandoned`); raise F-12's 1,000-file-entry run limit or support a mission spanning several runs (RD10).
+### F-18a Mission dispatch through the shim — Full — built, awaiting review
+Implements: Inspection missions (mission run states of dispatched runs); Route planner (transfer); UC-03 (dispatch now); D-06, D-24, D-27, D-29, refined by ADR-0062. Split from F-18 by its design. Design: [`docs/designs/F-18a-mission-dispatch.md`](designs/F-18a-mission-dispatch.md) (approved 2027-01-01, with the Stage 9 re-audit's findings settled in the design's build notes). Built 2027-01-01 (P1–P4); ADR-0062 accepted. Open: the simulator's offline period followed by an upload into the dispatched run (Goal 7, in the conformance scenarios); the author's review of the Dispatch dialog and the run page in both themes; field acceptance on a real A2-W after F-42 (the design's Goal 8).
+Depends on: F-08, F-12, F-15b, F-15d, F-17a, F-41. Inputs: 1, 3.
+- A Dispatch action on a published route version (`robots.command`: tenant admin, site manager, operator; hidden otherwise): the robot picker with status and "Version on robot", the thermal range chosen at dispatch, the refusals in check order with what to do and who can do it, and the notice that A2-W aim directions are unconfirmed.
+- The route version is compiled, on the site's current published version when it is `valid` there, into today's legacy mission file: `stand_up`; `relocate` at node 0 with the point cloud from the robot's map registry and the delivered graph file; the visual camera's session when a stop uses it; one `navigate` per anchor; `measure` per stop with the POIs' effective capture settings, the aim conversion per model and the F-11 parameter renames and `body_tilt` entries; `stand_down`. A node missing from the version refuses the dispatch.
+- Delivery: a signed offer (the ADR-0027 key in `api`, keys only at enrollment) on the config path (Envelope fields 18, 30, 31; `Hello` fields 7 and 8), files pulled by hash with `Ingest.Fetch`, bytes in `app.delivery_files`; the shim writes only `humanagi-` files, atomically, keeps the newest missions and their graphs, and ships `grant-dispatch-folders.sh` for F-42.
+- Runs: created at dispatch (`origin = 'dispatch'`, the F-12 row the robot's first manifest attaches to); `robot-link` moves the mission status forward from what the robot reports and ends it `failed` with a reason on explicit evidence; every step audited; `site.run.changed`; the run notice on the version page and the run page.
+- The simulator and the dev fleet take deliveries as a robot behind the shim does; the link stack test, the shim's integration test and the console's end-to-end test run the whole path.
 
-  The sample missions are the reference (`docs/inputs/maps/SOURCE.md`). Runs pin the graph version, because a sample mission targets nodes later removed from its graph.
-- From F-15b (design Non-Goals; ADR-0057):
-  - the robot dashboard's points of interest panel, replacing F-10's empty state;
-  - linking skips to POIs;
-  - `compileMeasure`: each aim step to legacy `measure` entries, with the conversion from the stored frame to the robot's pan, tilt and body-pitch signs (open questions for the edge team);
-  - the check that a mission targets no node missing from its pinned version.
-- From F-16 (ADR-0058): compiling each leg into one `navigate` per anchor; checking the plan's version against the robot's handover ("Version given").
-- From F-17a (design, "Backlog and architecture changes"): dispatch a route version only when `api`'s validity function answers `valid` for the robot's handover version; the time window, "dispatch now or schedule", the live-map route layer and pass-through stops; record the tasks (F-15d) a run used.
-- From F-15d (ADR-0061; design TP §9), open items to settle in the design:
-  - which version supplies a POI's settings, aim and stop at dispatch (the route version's, the robot's handover version or the current one; the graph hash ignores POIs and aims), and how F-15c's bundles change that;
-  - whether to send `effective` (the platform owns the defaults and overrides a robot's local configuration) or only `params` (the robot's own defaults stay; the run record reads applied values back from the thermal sidecar); versions published before F-15d have no entries;
-  - the thermal range as a route or run setting, removing `thermal_range` from `RUN_LEVEL_PARAMS` and correcting the thermal descriptor (a new major);
-  - the visual camera's run session (`start` and `stop`).
+### F-18b Missions: schedules, POI progress and the robot dashboard — Full — planned
+Implements: Inspection missions (POI states, schedules); UC-03 (schedule), UC-23; D-06. Split from F-18 by the F-18a design.
+Depends on: F-18a. Inputs: 1, 3.
+- Schedules ("dispatch now or schedule"), the time window, and `Planned` runs.
+- POI states past `Pending` (from capture events and skips); from F-11: the `TASK_SKIPPED` / `CAPTURE_FAILED` event and skip inference at run close (rule 6 on legacy robots); refusing to detach a sensor kit during a run.
+- The robot dashboard (F-10): route progress (POI n of m), the points of interest panel (F-15b), and Pause, Resume and Skip POI; linking skips to POIs.
+- Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action; PoiProgress in `packages/design-system` under F-01's contribution contract.
+- From F-12: "close a run" (→ `abandoned`, with `ingest` refusing uploads to closed runs); raising the 1,000-file-entry run limit or runs spanning several manifests (RD10).
+- From F-17a: the live-map route layer and pass-through stops.
+
+### Thermal descriptor 2.0 — Lite — planned
+Implements: D-15 (sensor descriptors), refined by ADR-0061 and ADR-0062. Added by the F-18a design.
+Depends on: F-18a. Inputs: 3.
+- A new major of the thermal camera's descriptor with the thermal range as a `scope: run` action, removing `RUN_LEVEL_PARAMS` from the compiler and the POI settings checks; F-18a's dispatch reads the range from that action.
 
 ### F-19 On-robot re-planning and deviations — Full — todo
 Implements: Route planner (on-robot re-planning, revisions); UC-34, UC-35; NFR-23; D-24.

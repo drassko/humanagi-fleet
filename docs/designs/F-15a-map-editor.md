@@ -2472,3 +2472,7 @@ Gate: `pnpm test:e2e`, `pnpm check:docs`, `pnpm check:workspaces`.
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `54c7cb0`. The text above is kept as approved.
 
 - **Accepted: the lease lives in shared code (F-17a P1).** Items 21 and 33's lease logic is now `services/api/src/db/draft-lease.ts` (`take`, `requireHolder`, `renewLease`, `takeOver`, `LEASE_S`, driven by `MAP_LEASE` in `map-editor.ts`) and `apps/console/src/shell/use-leased-draft.ts` (`useLeaseTimers`, `leaseProblem`), used by the map editor and the route planner. The checks, their order, the audit entry and the console's behaviour are unchanged; `map-editor.ts` and `use-draft.ts` keep their exported names. `EditorCanvas` has an optional `extraLayers` prop the map editor does not pass.
+
+### Note from F-18a (2027-01-01)
+
+Graph files delivered with a route dispatch use the version's reserved publish window (`graph_header.next_node_id`), the same bytes for every robot, and are not handovers: they write no `map_handovers` row. "Version on robot" (the latest written delivery) stands beside "Version given" ([F-18a design](F-18a-mission-dispatch.md) §3.2, [ADR-0062](../adr/0062-mission-delivery-behind-the-shim.md)). The text above is kept as built.
