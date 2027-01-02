@@ -173,6 +173,40 @@ describe("snapshotFields", () => {
     });
   });
 
+  it("stores the step fields with unit step, over the waypoint fields (F-18b §7)", () => {
+    const f = snapshotFields(
+      snapshot({
+        progress: {
+          reachedWaypoints: 0,
+          totalWaypoints: 0,
+          completedSteps: 12,
+          totalSteps: 60,
+          currentNode: 0,
+          targetNode: 0,
+          graphId: "",
+          mapVersion: 0,
+        },
+      }),
+    );
+    expect(f).toMatchObject({ progressReached: 12, progressTotal: 60, progressUnit: "step" });
+  });
+
+  it("reads an older shim's steps-as-waypoints as waypoints, as before (F-18b §7)", () => {
+    const f = snapshotFields(
+      snapshot({
+        progress: {
+          reachedWaypoints: 12,
+          totalWaypoints: 60,
+          currentNode: 0,
+          targetNode: 0,
+          graphId: "",
+          mapVersion: 0,
+        },
+      }),
+    );
+    expect(f).toMatchObject({ progressReached: 12, progressTotal: 60, progressUnit: "waypoint" });
+  });
+
   it("stores a report of 0 of 0 as no progress (F-18b §7)", () => {
     const f = snapshotFields(
       snapshot({

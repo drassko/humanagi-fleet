@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { FLEET_ROBOTS, SERVER_TIME } from "./fixtures/synthetic/fleet";
 import type { FleetRobot } from "./fleet-api";
-import { ago, taskText, viewOf } from "./view";
+import { ago, progressText, taskText, viewOf } from "./view";
 
 const NOW = Date.parse(SERVER_TIME);
 const robots = FLEET_ROBOTS as unknown as FleetRobot[];
@@ -19,6 +19,11 @@ describe("a robot's view (F-10 Technical Plan §7)", () => {
       task: "example-mission.json · waypoint 4 of 9",
       updated: "Updated 5 s ago",
     });
+  });
+
+  it("names the counter by its unit: steps where the robot counts steps (F-18b §7)", () => {
+    expect(progressText({ reached: 4, total: 9, unit: "waypoint" })).toBe("waypoint 4 of 9");
+    expect(progressText({ reached: 12, total: 60, unit: "step" })).toBe("step 12 of 60");
   });
 
   it("shows a never-connected robot Offline with no last seen", () => {

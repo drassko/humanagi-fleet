@@ -49,15 +49,22 @@ export function ago(ms: number): string {
 export const neverConnected = (r: FleetRobot): boolean =>
   r.connectedAt === null && r.lastSeenAt === null;
 
-/** The task line: the run with waypoint progress, the maintenance reason, or what it is not doing. */
+/** The counter's words (F-18b §7): "waypoint n of m", or "step n of m" where the robot counts steps. */
+export function progressText(p: {
+  reached: number;
+  total: number;
+  unit: "waypoint" | "step";
+}): string {
+  return `${p.unit === "step" ? "step" : "waypoint"} ${p.reached} of ${p.total}`;
+}
+
+/** The task line: the run with its progress, the maintenance reason, or what it is not doing. */
 export function taskText(r: FleetRobot, status: RobotStatus): string {
   if (status === "offline" && neverConnected(r)) return "Never connected";
   if (status === "maintenance") return r.maintenanceReason ?? "Maintenance";
   if (r.runId !== null) {
     const mission = r.missionName ?? (r.manualRun ? "Manual run" : "Mission");
-    return r.progress === null
-      ? mission
-      : `${mission} · waypoint ${r.progress.reached} of ${r.progress.total}`;
+    return r.progress === null ? mission : `${mission} · ${progressText(r.progress)}`;
   }
   if (status === "charging") return "Charging · no mission";
   if (status === "navigating" || status === "guiding") return "Moving · no mission";

@@ -118,8 +118,9 @@ function allowedCommands(verbs: readonly CommandVerb[]): string[] {
 const NO_PROGRESS = { progressReached: null, progressTotal: null, progressUnit: null } as const;
 
 /**
- * The progress counts and what they count (F-18b §7): waypoints when the robot
- * reports any; a report of 0 of 0 is stored as no progress.
+ * The progress counts and what they count (F-18b §7): mission steps when the
+ * robot sends the step fields (today's agent behind the shim), else waypoints
+ * when it reports any; a report of 0 of 0 is stored as no progress.
  */
 function progressFields(s: StateSnapshot): {
   progressReached: number | null;
@@ -127,6 +128,12 @@ function progressFields(s: StateSnapshot): {
   progressUnit: "waypoint" | "step" | null;
 } {
   if (s.progress === undefined) return NO_PROGRESS;
+  if (s.progress.totalSteps !== undefined) {
+    const steps = Math.max(0, Math.trunc(s.progress.totalSteps));
+    if (steps === 0) return NO_PROGRESS;
+    const done = Math.min(steps, Math.max(0, Math.trunc(s.progress.completedSteps ?? 0)));
+    return { progressReached: done, progressTotal: steps, progressUnit: "step" };
+  }
   const total = Math.max(0, Math.trunc(s.progress.totalWaypoints));
   if (total === 0) return NO_PROGRESS;
   const reached = Math.min(total, Math.max(0, Math.trunc(s.progress.reachedWaypoints)));

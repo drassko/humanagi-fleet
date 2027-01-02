@@ -28,6 +28,7 @@ import { ClockEstimator } from "./clock.js";
 import { CommandMemory } from "./dedup.js";
 import { EventBuffer } from "./events.js";
 import { GraphWalker, type WalkGraph } from "./graph-walk.js";
+import { capturesWith, type LegacyEntry } from "./legacy-sensors.js";
 import {
   allowedVerbs,
   applyCommand,
@@ -92,6 +93,16 @@ export interface SimRobotOptions {
   role?: RobotRole;
   /** Called when a run ends on its own (not by a command), with its result. */
   onRunEnded?: (result: MissionResult) => void;
+  /**
+   * F-18b: called with each capture a stop `measure` step makes, tagged
+   * `node:<graph id>:<n>` (or `node:<n>` when the delivered graph file names no
+   * graph), for the run it belongs to. MissionUploads turns these into uploads.
+   */
+  onCaptures?: (runId: string, captures: { poiRef: string }[]) => void;
+  /** F-18b: called when a run ends, however it ended, with its run ID. */
+  onRunClosed?: (runId: string, result: MissionResult) => void;
+  /** F-18b: report `completed_steps` / `total_steps` as today's agent does (default off). */
+  reportSteps?: boolean;
   inventory?: MissionSource[];
   setup?: { activity?: Activity; errorId?: string };
   pose?: "known" | "unknown";
@@ -123,14 +134,57 @@ export interface SimRobotOptions {
   delivery?: SimDelivery;
 }
 
+type LegacyStep = {
+  action?: string;
+  target_node_id?: number;
+  init_node_id?: number;
+  graph_file?: string;
+  sensors?: LegacyEntry[];
+};
+
+/**
+ * F-18b §8: where a legacy mission captures. A stop `measure` step (one with a
+ * capturing entry, not only moves or session entries) makes one capture at the
+ * node of the navigate before it, or at the relocate node before any navigate.
+ * Undefined when the mission has no `measure` step.
+ */
+function legacyCaptures(steps: readonly LegacyStep[]): Partial<MissionFile> {
+  if (!steps.some((s) => s.action === "measure")) return {};
+  const captures: number[] = [];
+  const navigateAt: number[] = [];
+  let startCaptures = 0;
+  let startNode = 0;
+  let graphFile: string | undefined;
+  steps.forEach((step, i) => {
+    if (step.action === "relocate") {
+      startNode = typeof step.init_node_id === "number" ? step.init_node_id : 0;
+      if (typeof step.graph_file === "string") graphFile = step.graph_file.split("/").pop();
+    } else if (step.action === "navigate" && typeof step.target_node_id === "number") {
+      captures.push(0);
+      navigateAt.push(i);
+    } else if (step.action === "measure" && (step.sensors ?? []).some(capturesWith)) {
+      if (captures.length === 0) startCaptures += 1;
+      else captures[captures.length - 1] = (captures[captures.length - 1] ?? 0) + 1;
+    }
+  });
+  return {
+    captures,
+    startCaptures,
+    startNode,
+    ...(graphFile === undefined ? {} : { graphFile }),
+    steps: { total: steps.length, navigateAt },
+  };
+}
+
 /** A mission file as the robot holds it: name, content, SHA-256 and its navigate nodes. */
 export function missionFile(source: MissionSource): MissionFile {
   const sha256 = createHash("sha256").update(source.content).digest();
   let nodes: number[];
+  let legacy: Partial<MissionFile> = {};
   try {
     const parsed = JSON.parse(source.content) as {
       steps?: { action?: string; node?: number }[];
-      mission_steps?: { action?: string; target_node_id?: number }[];
+      mission_steps?: LegacyStep[];
     };
     nodes = (parsed.steps ?? [])
       .filter((s) => s.action === "navigate" && typeof s.node === "number")
@@ -140,6 +194,7 @@ export function missionFile(source: MissionSource): MissionFile {
       nodes = (parsed.mission_steps ?? [])
         .filter((s) => s.action === "navigate" && typeof s.target_node_id === "number")
         .map((s) => s.target_node_id as number);
+      if (nodes.length > 0) legacy = legacyCaptures(parsed.mission_steps ?? []);
     }
   } catch {
     nodes = [];
@@ -150,6 +205,7 @@ export function missionFile(source: MissionSource): MissionFile {
     sha256: new Uint8Array(sha256),
     sha256Hex: sha256.toString("hex"),
     nodes: nodes.length ? nodes : [1, 2, 3],
+    ...legacy,
   };
 }
 
@@ -760,6 +816,8 @@ export class SimRobot {
   }
 
   private runEnded(result: MissionResult, runId: string): void {
+    // F-18b: every way a run ends (on its own or by a command) closes its uploads.
+    if (runId !== "") this.opts.onRunClosed?.(runId, result);
     const pending = this.dispatchPending;
     if (pending && pending.runId === runId) {
       this.dispatchPending = undefined;
@@ -809,7 +867,47 @@ export class SimRobot {
     this.sendCurrent({ state: this.snapshot() });
   }
 
+  /**
+   * F-18b: `completed_steps` / `total_steps` as today's agent reports them, when
+   * `reportSteps` is set: the steps up to the last navigate reached (stand up and
+   * relocate before it), of every step in the mission.
+   */
+  private stepCounts(nav: NavState): { completedSteps?: number; totalSteps?: number } {
+    if (this.opts.reportSteps !== true || !isRunning(nav)) return {};
+    const steps = this.inventory.get(nav.mission ?? "")?.steps;
+    const total = steps?.total ?? nav.nodes.length;
+    const done =
+      nav.reached > 0
+        ? (steps?.navigateAt[nav.reached - 1] ?? nav.reached - 1) + 1
+        : Math.min(2, total);
+    return { completedSteps: Math.min(done, total), totalSteps: total };
+  }
+
+  /** F-18b: the delivered graph file's `graph_id`, lower-cased, for the running mission. */
+  private graphIdOf(missionName: string | undefined): string | null {
+    const file = missionName === undefined ? undefined : this.inventory.get(missionName);
+    const bytes =
+      file?.graphFile === undefined ? undefined : this.deliveries?.graphs.get(file.graphFile);
+    if (bytes === undefined) return null;
+    try {
+      const id = (JSON.parse(bytes.toString("utf8")) as { graph_id?: unknown }).graph_id;
+      return typeof id === "string" && id !== "" ? id.toLowerCase() : null;
+    } catch {
+      return null;
+    }
+  }
+
   private emit(events: NavEvent[], runId = this.nav.runId): void {
+    const made = events.flatMap((e) => e.captures ?? []);
+    if (made.length > 0 && this.opts.onCaptures) {
+      const graph = this.graphIdOf(this.nav.mission);
+      this.opts.onCaptures(
+        runId,
+        made.map((c) => ({
+          poiRef: graph === null ? `node:${c.node}` : `node:${graph}:${c.node}`,
+        })),
+      );
+    }
     for (const e of events) {
       const buffered = this.events.add(
         {
@@ -853,6 +951,7 @@ export class SimRobot {
         targetNode: isRunning(nav) ? (nav.nodes[nav.waypoint] ?? -1) : -1,
         graphId: this.opts.graph?.graphId ?? "sim-graph",
         mapVersion: this.opts.mapVersion ?? 0,
+        ...this.stepCounts(nav),
       },
       error:
         nav.activity === Activity.ACTIVITY_ERROR

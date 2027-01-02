@@ -37,4 +37,6 @@ export {
   type SendOptions,
 } from "./upload.js";
 export { ManifestBuilder, manifestFileId, type ManifestFile } from "./manifest.js";
+export { MissionUploads } from "./mission-uploads.js";
+export { capturesWith } from "./legacy-sensors.js";
 export { GraphWalker, loadGraph, parseGraph, type WalkGraph, type WalkPose } from "./graph-walk.js";

@@ -22,6 +22,7 @@ import {
   type Script,
   type ScriptHandle,
 } from "./script.js";
+import { MissionUploads } from "./mission-uploads.js";
 import { FolderFileStore, ingestClient, Uploader } from "./upload.js";
 import type { WalkGraph } from "./graph-walk.js";
 
@@ -171,6 +172,7 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
   const robots = new Map<string, SimRobot>();
   const scripts = new Map<string, ScriptHandle>();
   const uploads = new Map<string, ScriptUploads>();
+  const missionUploads = new Map<string, MissionUploads>();
 
   for (const [index, spec] of opts.scene.robots.entries()) {
     if (spec.start === false) continue;
@@ -225,6 +227,10 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
           }
         }, 0);
       },
+      // F-18b: captures at a dispatched mission's stop measures are uploaded, and the
+      // run's manifest is finished when the run ends (only with an ingest target).
+      onCaptures: (runId, captures) => missionUploads.get(spec.name)?.captured(runId, captures),
+      onRunClosed: (runId) => missionUploads.get(spec.name)?.closed(runId),
       log: (message) => log(`robot-sim ${spec.name}: ${message}`),
     });
     robots.set(spec.name, robot);
@@ -234,18 +240,17 @@ export async function runFleet(opts: FleetOptions): Promise<RunningFleet> {
       const dir =
         opts.uploadDir?.(spec.name) ?? mkdtempSync(join(tmpdir(), `robot-sim-${spec.name}-`));
       const name = spec.name;
-      uploads.set(
-        name,
-        new ScriptUploads(
-          new Uploader({
-            target: opts.ingest,
-            ...files,
-            store: new FolderFileStore(dir),
-            ...(opts.serverName ? { serverName: opts.serverName } : {}),
-            log: (message) => log(`robot-sim ${name} upload: ${message}`),
-          }),
-        ),
+      const scriptUploads = new ScriptUploads(
+        new Uploader({
+          target: opts.ingest,
+          ...files,
+          store: new FolderFileStore(dir),
+          ...(opts.serverName ? { serverName: opts.serverName } : {}),
+          log: (message) => log(`robot-sim ${name} upload: ${message}`),
+        }),
       );
+      uploads.set(name, scriptUploads);
+      missionUploads.set(name, new MissionUploads(scriptUploads));
     }
     await robot.start();
     applyStart(robot, spec, missionName, signal);

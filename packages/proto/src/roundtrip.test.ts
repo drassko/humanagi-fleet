@@ -18,6 +18,7 @@ import {
   chunkRejectReasonToJSON,
   DeliveryOffer,
   Envelope,
+  MissionProgress,
   StateSnapshot,
 } from "./index.js";
 
@@ -132,5 +133,35 @@ describe("the F-18a delivery fixtures", () => {
     const flipped = new Uint8Array(decoded.manifest);
     flipped[0] = (flipped[0] ?? 0) ^ 1;
     expect(verify(null, flipped, TEST_PUBLIC_KEY, decoded.signature)).toBe(false);
+  });
+});
+
+// F-18b: MissionProgress.completed_steps (7) and total_steps (8) are additive and optional.
+describe("MissionProgress step fields (F-18b §7)", () => {
+  it("decodes bytes without them (an older robot) as absent, not 0", () => {
+    // Field 1 = 3, field 2 = 9: what an older robot sends.
+    const old = MissionProgress.decode(new Uint8Array([0x08, 0x03, 0x10, 0x09]));
+    expect(old.reachedWaypoints).toBe(3);
+    expect(old.completedSteps).toBeUndefined();
+    expect(old.totalSteps).toBeUndefined();
+  });
+
+  it("round-trips them, and keeps 0 when sent", () => {
+    const bytes = MissionProgress.encode(
+      MissionProgress.fromPartial({ completedSteps: 0, totalSteps: 60 }),
+    ).finish();
+    // Tag 7 varint (0x38) with 0, tag 8 varint (0x40) with 60: present on the wire.
+    expect([...bytes]).toEqual([0x38, 0x00, 0x40, 60]);
+    const back = MissionProgress.decode(bytes);
+    expect(back.completedSteps).toBe(0);
+    expect(back.totalSteps).toBe(60);
+    expect(back.totalWaypoints).toBe(0);
+  });
+
+  it("is skipped by a reader that does not know it (an unknown field number)", () => {
+    // Field 9, unknown to v1's MissionProgress today, between known ones.
+    const read = MissionProgress.decode(new Uint8Array([0x08, 0x02, 0x48, 0x07, 0x10, 0x05]));
+    expect(read.reachedWaypoints).toBe(2);
+    expect(read.totalWaypoints).toBe(5);
   });
 });

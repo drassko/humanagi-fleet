@@ -67,6 +67,7 @@ message MissionRef {
 }
 
 message MissionProgress {
+  // Navigate steps reached and navigate steps in the mission (waypoints).
   uint32 reached_waypoints = 1;
   uint32 total_waypoints = 2;
   // -1 when unknown.
@@ -76,6 +77,13 @@ message MissionProgress {
   // At most 64 bytes.
   string graph_id = 5;
   uint32 map_version = 6;
+  // F-18b: every mission step done and every step in the mission (stand up,
+  // relocate, navigates, measures, stand down). A robot that counts steps but
+  // not waypoints (today's agent behind the shim) sends these and leaves the
+  // waypoint fields at 0; set means present, so an older robot's absence is
+  // told apart from 0.
+  optional uint32 completed_steps = 7;
+  optional uint32 total_steps = 8;
 }
 
 // A latched error.

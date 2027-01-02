@@ -124,8 +124,13 @@ def snapshot(
         s.mission.robot_mission.CopyFrom(mission)
     s.progress.CopyFrom(
         state_pb2.MissionProgress(
-            reached_waypoints=max(0, ns.mission_completed_nodes),
-            total_waypoints=max(0, ns.mission_total_nodes),
+            # F-18b: the nav stack counts mission steps, not waypoints reached
+            # (robot_navigator.proto, mission_completed_nodes), so the counts go
+            # in the step fields and the waypoint fields stay 0.
+            reached_waypoints=0,
+            total_waypoints=0,
+            completed_steps=max(0, ns.mission_completed_nodes),
+            total_steps=max(0, ns.mission_total_nodes),
             current_node=ns.current_node,
             target_node=ns.target_node,
             graph_id="",

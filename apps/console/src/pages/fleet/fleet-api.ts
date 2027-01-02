@@ -33,7 +33,8 @@ export interface FleetRobot {
   maintenanceReason: string | null;
   charging: boolean | null;
   missionName: string | null;
-  progress: { reached: number; total: number } | null;
+  /** `unit`: what the counts count, navigate steps reached or every mission step (F-18b §7). */
+  progress: { reached: number; total: number; unit: "waypoint" | "step" } | null;
   lastSeenAt: string | null;
   activity: string | null;
   paused: boolean;

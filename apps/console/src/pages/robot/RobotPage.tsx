@@ -25,7 +25,7 @@ import { PageHeading } from "../../shell/states/PageHeading";
 import { ShellPage } from "../../shell/states/states";
 import { useFleetRobot } from "../fleet/fleet-api";
 import { useNow } from "../fleet/use-now";
-import { clockTime, errorReasonText, roleText, viewOf } from "../fleet/view";
+import { clockTime, errorReasonText, progressText, roleText, viewOf } from "../fleet/view";
 import { commandBar, stopEffectLine, type GateInput } from "./command-bar";
 import { CommandBar, NewStopDialog, useSendCommand, type CommandSender } from "./CommandBar";
 import { ResetConfirmation } from "./ResetConfirmation";
@@ -33,6 +33,12 @@ import { useRobotState, type RobotState } from "./robot-api";
 import { CapturePanel } from "./CapturePanel";
 import { RobotMapPanel } from "./RobotMapPanel";
 import { SensorKitPanel } from "./SensorKitPanel";
+
+/** "Waypoint 4 of 9" or "Step 12 of 60" (F-18b §7). */
+const progressLabel = (p: Parameters<typeof progressText>[0]): string => {
+  const t = progressText(p);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -57,7 +63,7 @@ function CurrentMission({ state }: { state: RobotState }) {
         <ProgressBar
           value={state.progress.reached}
           max={state.progress.total}
-          label={`Waypoint ${state.progress.reached} of ${state.progress.total}`}
+          label={progressLabel(state.progress)}
         />
       ) : null}
     </div>

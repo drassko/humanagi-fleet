@@ -198,6 +198,15 @@ def test_the_snapshot_reports_what_the_agent_does_not_carry_as_empty() -> None:
     assert list(snap.allowed_commands) == mapper.allowed_verbs(ns)
 
 
+def test_the_snapshot_reports_the_nav_stack_step_counts_as_steps() -> None:
+    """F-18b: mission_completed_nodes counts mission steps, so it goes in the step fields."""
+    ns = status(state=nav.State.NAVIGATING, mission_completed_nodes=12, mission_total_nodes=60)
+    snap = mapper.snapshot(ns, run_id="r", mission=None, mission_result=0, error_id="")
+    assert snap.progress.reached_waypoints == 0 and snap.progress.total_waypoints == 0
+    assert snap.progress.HasField("completed_steps") and snap.progress.completed_steps == 12
+    assert snap.progress.total_steps == 60
+
+
 def test_the_snapshot_reports_the_reason_the_core_decided() -> None:
     ns = status(state=nav.State.EMERGENCY_STOP)
     snap = mapper.snapshot(

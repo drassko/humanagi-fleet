@@ -296,3 +296,16 @@ def test_hello_fixture_lists_the_delivery_feature() -> None:
     hello = hello_envelope().hello
     assert list(hello.features) == [hello_pb2.FEATURE_DELIVERY_V1]
     assert list(hello.signing_key_ids) == ["0123456789abcdef"]
+
+
+def test_mission_progress_step_fields_are_optional() -> None:
+    """F-18b: completed_steps (7) and total_steps (8) are absent on older bytes, present when sent."""
+    old = state_pb2.MissionProgress.FromString(bytes([0x08, 0x03, 0x10, 0x09]))
+    assert old.reached_waypoints == 3
+    assert not old.HasField("completed_steps")
+    assert not old.HasField("total_steps")
+    sent = state_pb2.MissionProgress(completed_steps=0, total_steps=60)
+    assert list(sent.SerializeToString()) == [0x38, 0x00, 0x40, 60]
+    back = state_pb2.MissionProgress.FromString(sent.SerializeToString())
+    assert back.HasField("completed_steps") and back.completed_steps == 0
+    assert back.total_steps == 60

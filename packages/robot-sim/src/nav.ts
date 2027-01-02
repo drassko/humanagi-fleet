@@ -20,6 +20,20 @@ export interface MissionFile {
   sha256Hex: string;
   /** Route graph nodes of the mission's navigate steps, in order. */
   nodes: number[];
+  /**
+   * F-18b: captures per navigate, in the same order: the stop `measure` steps
+   * between that navigate and the next with a capturing entry. Undefined for a
+   * mission with no `measure` step, which captures once at every navigate.
+   */
+  captures?: number[];
+  /** F-18b: stop `measure` steps before the first navigate, taken at `startNode`. */
+  startCaptures?: number;
+  /** F-18b: the relocate step's node (its `init_node_id`). */
+  startNode?: number;
+  /** F-18b: the graph file the relocate step names (its file name). */
+  graphFile?: string;
+  /** F-18b: every step of the mission, and the index of each navigate among them. */
+  steps?: { total: number; navigateAt: number[] };
 }
 
 /** What the robot does with a run: inspect at each waypoint, or guide a person. */
@@ -37,6 +51,11 @@ export interface NavState {
   waypoint: number;
   reached: number;
   nodes: number[];
+  /** F-18b: the running mission's captures per navigate (MissionFile.captures). */
+  captures: number[] | undefined;
+  /** F-18b: captures still to take at the start node, before the first navigate. */
+  startCaptures: number;
+  startNode: number;
   /** end_mission accepted: the robot is returning home. */
   ending: boolean;
   missionResult: MissionResult;
@@ -49,6 +68,8 @@ export interface NavEvent {
   nodeId?: number;
   reason?: string;
   capture?: boolean;
+  /** F-18b: the captures a stop `measure` step made, each at the robot's current node. */
+  captures?: { node: number }[];
 }
 
 export type Outcome =
@@ -93,6 +114,9 @@ export function initialState(role: RobotRole = "inspection"): NavState {
     waypoint: 0,
     reached: 0,
     nodes: [],
+    captures: undefined,
+    startCaptures: 0,
+    startNode: 0,
     ending: false,
     missionResult: MissionResult.MISSION_RESULT_UNSPECIFIED,
     errorId: "",
@@ -179,6 +203,7 @@ export function endRun(
       missionResult: result,
       waypoint: 0,
       reached: 0,
+      startCaptures: 0,
     },
     events: [{ type: EventType.EVENT_TYPE_MISSION_FINISHED, ...(reason ? { reason } : {}) }],
   };
@@ -202,10 +227,17 @@ export function startRun(
     waypoint: 0,
     reached: 0,
     nodes: file.nodes,
+    captures: file.captures,
+    startCaptures: state.role === "guide" ? 0 : (file.startCaptures ?? 0),
+    startNode: file.startNode ?? 0,
     ending: false,
     missionResult: MissionResult.MISSION_RESULT_UNSPECIFIED,
   };
 }
+
+/** The captures a stop's `measure` steps make, each at `node` (F-18b §8). */
+const capturesAt = (node: number, count: number): { node: number }[] =>
+  Array.from({ length: count }, () => ({ node }));
 
 /** R1 steps 5–7, then the state change. The robot has already run steps 1–4. */
 export function applyCommand(state: NavState, command: Command, ctx: NavContext): Transition {
@@ -356,10 +388,38 @@ export function stepRun(state: NavState): {
     }
     return { state: next, events };
   }
+  if (state.activity === Activity.ACTIVITY_NAVIGATING && state.startCaptures > 0) {
+    // F-18b: a first stop on the start node has no navigate of its own.
+    return {
+      state: { ...state, startCaptures: 0 },
+      events: [
+        {
+          type: EventType.EVENT_TYPE_CAPTURE_DONE,
+          nodeId: state.startNode,
+          capture: true,
+          captures: capturesAt(state.startNode, state.startCaptures),
+        },
+      ],
+    };
+  }
   if (state.activity === Activity.ACTIVITY_NAVIGATING) {
+    const reached: NavEvent = { type: EventType.EVENT_TYPE_WAYPOINT_REACHED, nodeId };
+    if (state.captures !== undefined && (state.captures[state.waypoint] ?? 0) === 0) {
+      // F-18b: an anchor, or a stop with no capturing measure: nothing to inspect.
+      const next: NavState = { ...state, reached: state.reached + 1, waypoint: state.waypoint + 1 };
+      if (next.waypoint >= next.nodes.length) {
+        const ended = endRun(next, MissionResult.MISSION_RESULT_DONE, "");
+        return {
+          state: ended.state,
+          events: [reached, ...ended.events],
+          runEnded: MissionResult.MISSION_RESULT_DONE,
+        };
+      }
+      return { state: next, events: [reached] };
+    }
     return {
       state: { ...state, activity: Activity.ACTIVITY_INSPECTING, reached: state.reached + 1 },
-      events: [{ type: EventType.EVENT_TYPE_WAYPOINT_REACHED, nodeId }],
+      events: [reached],
     };
   }
   if (state.activity === Activity.ACTIVITY_INSPECTING) {
@@ -368,7 +428,15 @@ export function stepRun(state: NavState): {
       activity: Activity.ACTIVITY_NAVIGATING,
       waypoint: state.waypoint + 1,
     };
-    const events: NavEvent[] = [{ type: EventType.EVENT_TYPE_CAPTURE_DONE, nodeId, capture: true }];
+    const count = state.captures?.[state.waypoint];
+    const events: NavEvent[] = [
+      {
+        type: EventType.EVENT_TYPE_CAPTURE_DONE,
+        nodeId,
+        capture: true,
+        ...(count === undefined ? {} : { captures: capturesAt(nodeId, count) }),
+      },
+    ];
     if (next.waypoint >= next.nodes.length) {
       const ended = endRun(next, MissionResult.MISSION_RESULT_DONE, "");
       return {
