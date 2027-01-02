@@ -339,6 +339,8 @@ message Envelope {
 
 **Deliveries (F-18a, ADR-0062).** The config path carries the offer; the bytes are pulled from `ingest`. A signed `DeliveryOffer` names the files by hash; the robot fetches them with `Ingest.Fetch` on its certificate and answers with a `DeliveryAck` (written, or rejected with a reason), once per delivery. `Hello` announces the feature and the signing key IDs the robot holds, and the robot reports a `MapRegistry` (where its point clouds are) after its inventory.
 
+**Progress (F-18b).** `StateSnapshot.progress` counts waypoints; a robot that counts mission steps instead (today's agent behind the shim) sends the optional `completed_steps` / `total_steps` and leaves the waypoint fields at 0. `robot-link` stores the counts with their unit, and the console says "Step n of m" or "Waypoint n of m".
+
 **Reliability lives at application level, not in the transport.** Telemetry carries sequence numbers, the robot sends a full state snapshot after every reconnect, and unacknowledged commands are re-offered only until they expire. That is why swapping gRPC for MQTT in phase 2 changes no behaviour.
 
 **Robot link, phase 2 (MQTT).** The edge agent gets an MQTT adapter beside gRPC, and a per-robot setting chooses the transport. Robots migrate one at a time, and rollback means flipping the setting back. Only `robot-link` and the edge link client change.
@@ -786,7 +788,7 @@ About thirty core entities cover both robot roles, maps and customer integration
 | GuideRequest | query, resolved place, route revisions, outcome | Robot |
 | Command | type, payload, expiry, state, ack time, issued by | Robot |
 | TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
-| RobotStateChange *(hypertable)* | time, connected, site, activity, maintenance, paused, error, run, mission result, waypoint progress, changed fields, gap mark | Robot |
+| RobotStateChange *(hypertable)* | time, connected, site, activity, maintenance, paused, error, run, mission result, progress and its unit (waypoint or step, F-18b), changed fields, gap mark | Robot |
 | RobotEvent *(hypertable)* | time (happened), received time and order, previous-boot mark, site, event ID, type, run, node ID and name, capture ID, reason, gap mark | Robot |
 | AuditEvent | chain (tenant), sequence, time, actor kind and ID, on behalf of, request ID, action, stage, target, reason, details, previous hash, hash, hash version | Tenant |
 | PlatformAuditEvent | the AuditEvent fields without a tenant; one platform chain | Platform |

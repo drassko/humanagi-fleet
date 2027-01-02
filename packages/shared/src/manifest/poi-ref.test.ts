@@ -33,6 +33,11 @@ describe("resolvePoiRef", () => {
     expect(resolvePoiRef(parsePoiRef("node:12"), stops, null)).toBe(1);
   });
 
+  it("leaves a node several stops share unmatched (F-18b Risks)", () => {
+    const shared = [...stops, { poiId: "22222222-2222-4333-8444-555555555555", nodeId: 7 }];
+    expect(resolvePoiRef(parsePoiRef("node:7"), shared, graph)).toBe(-1);
+  });
+
   it("never matches a label, none, an unknown POI or a node of no stop", () => {
     expect(resolvePoiRef(parsePoiRef("Pump P-101"), stops, graph)).toBe(-1);
     expect(resolvePoiRef(parsePoiRef(null), stops, graph)).toBe(-1);

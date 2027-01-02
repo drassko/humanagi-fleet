@@ -180,3 +180,7 @@ F-43 marked done on the user's instruction. The manual check against the stack (
 - **Corrected: `offline`.** The action is `offline {forS}`; the `how` option was dropped with the `clean` mode in round 2.
 - **Corrected: the runner.** It is `runScript(script, ctx)`, where `ctx` is `{ apply(action), log, onStep?(index, action, applied) }`: `apply` stands for the robot and the mission name.
 - **Corrected: the `report` getter.** Its link is `{ type, signalPercent }`.
+
+## Note (2027-01-02, F-18b)
+
+`runEnded` also calls `onRunClosed(runId, result)` however a run ends, `abortRun` included, and the fleet wires `onCaptures` / `onRunClosed` to a per-robot `MissionUploads` when `--ingest` is given. So SIM-13's scripted run has its manifest finished at run end even without its `finish` step (F-18b §8).

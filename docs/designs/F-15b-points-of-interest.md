@@ -998,3 +998,8 @@ Exit checks: `pnpm check:docs`, `pnpm check:workspaces`.
 ### Note from F-18a (2027-01-01)
 
 F-18a compiles aims into legacy `measure` entries (`packages/shared/src/missions/aim.ts`): a per-model table of stated, unconfirmed assumptions (PTU pan and tilt ±60°, A2-W body pitch 0–34.4°, no body tilt on GO2-W), with gimbal and tilt resets after each stop; the missing-node check refuses a dispatch. The POI panel on the robot dashboard and linking skips to POIs moved to F-18b ([F-18a design](F-18a-mission-dispatch.md) §3.5). The text above is kept as built.
+
+## Note (2027-01-02, F-18b)
+
+- **A TypeScript parser now exists.** `parsePoiRef` / `resolvePoiRef` in `packages/shared/src/manifest/poi-ref.ts` read the same `poi_ref` grammar as the sweep's SQL; one table of examples (`packages/shared/src/manifest/fixtures/synthetic/poi-refs.json`) is checked by both (`services/api/test/db/poi-links.int.test.ts`). The sweep is unchanged; F-18b's fold resolves dispatched runs' references through the run's own stops (ADR-0063).
+- **Skips and PoiProgress.** F-18b built PoiProgress reading manifest skips directly; it does not link skips in `app.poi_links` and does no skip inference (F-18b Alternatives E and H). F15b-R5's linking of skips stays open.

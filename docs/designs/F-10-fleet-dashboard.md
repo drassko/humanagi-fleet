@@ -1323,3 +1323,9 @@ Built as planned (targets 21–22), with these choices and deviations:
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`. 
 
 - **Corrected: the points of interest panel.** The §9 table names F-15 as the item that fills the robot dashboard's "Points of interest" panel. F-15b built POIs but moved the panel to F-18 (F-15b review decision F15b-R5), so it still shows "No points of interest yet."
+
+## Note (2027-01-02, F-18b)
+
+- **Points of interest panel.** The robot dashboard's panel is no longer an empty state: it shows the robot's newest dispatched run, linked to its run page, with "POI n of m" and the PoiProgress list (F-18b §10). A robot with no dispatched run shows "No dispatched run yet.".
+- **Progress has a unit.** `ProgressSchema` gains `unit` (`waypoint` or `step`; a NULL row reads as `waypoint`). The fleet card's task line and the Current mission bar say "step n of m" / "Step n of m" for robots that count mission steps (the shim), else "waypoint n of m" as above.
+- **Validity.** A report of 0 of 0 is stored as no progress; presence keeps the counts' clamping, and its unit is one of the two words.

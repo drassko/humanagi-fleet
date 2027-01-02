@@ -1511,3 +1511,8 @@ How they were run, and where this differs from the Verification Plan:
 ## Note from F-14b (2026-12-25)
 
 State rows are the source of activity over time. F-14b's history read takes activity, paused, error, run and connected from this table's rows under the rules above, and takes only the path, stops and position gaps from telemetry samples (F14b-D6, [F-14b design](F-14b-position-history.md)). This replaces the statement in Technical Plan §2 (The table) that samples stay the source for activity over time.
+
+## Note (2027-01-02, F-18b)
+
+- **`progress_unit`.** `app.robot_state_changes` gains `progress_unit` (`waypoint` or `step`) with `CHECK (progress_unit IS NULL OR progress_total IS NOT NULL)`; rows recorded before it keep NULL, read as `waypoint`. `progress_reached` / `progress_total` count waypoints or mission steps, as the unit says.
+- **The recorder.** `RecordedState` gains `progressUnit`; `RECORDED_FIELDS.progress` is `[progressReached, progressTotal, progressUnit]`, so a change of unit alone is a `progress` change; the INSERT gains a parameter, so `changed` is `$19::text[]` and `gap_before` is `$20` (`packages/db/src/robot-link.ts`).

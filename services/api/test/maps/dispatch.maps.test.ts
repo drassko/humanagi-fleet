@@ -142,8 +142,8 @@ beforeAll(async () => {
   );
   robotId = robot.rows[0]?.id ?? "";
   await s.superuser.query(
-    `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, activity)
-     VALUES ($1, $2, $3, false, 'idle')`,
+    `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, activity, agent_kind)
+     VALUES ($1, $2, $3, false, 'idle', 'shim')`,
     [t.tenantId, robotId, site],
   );
   await ensureLaunchCatalogue(s.superuser);
@@ -205,11 +205,17 @@ describe("route dispatch through the stack (F-18a §5)", () => {
       origin: string;
       mission_status: string;
       robot_run_id: string;
-    }>("SELECT origin, mission_status, robot_run_id FROM app.mission_runs WHERE id = $1", [runId]);
+      agent_kind: string | null;
+    }>(
+      "SELECT origin, mission_status, robot_run_id, agent_kind FROM app.mission_runs WHERE id = $1",
+      [runId],
+    );
+    // F-18b §6: the run keeps the agent kind presence had at dispatch (rule 7 of the POI fold).
     expect(run.rows[0]).toEqual({
       origin: "dispatch",
       mission_status: "dispatched",
       robot_run_id: runId,
+      agent_kind: "shim",
     });
 
     const d = (

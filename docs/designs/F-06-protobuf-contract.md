@@ -1576,3 +1576,8 @@ F-18a extended the contract additively; `envelope.proto`'s allocation comment st
 - **Rules.** R2: a robot announcing `FEATURE_DELIVERY_V1` sends `MapRegistry` after `MissionInventory`. New R12 (deliveries): an offer is answered once per delivery, a repeated offer gets the same answer. The rules are R1–R12 (`packages/proto/README.md`).
 - **`Hello`.** Field 7 `features` (repeated enum `Feature`: `FEATURE_UNSPECIFIED` 0, `FEATURE_DELIVERY_V1` 1) and field 8 `signing_key_ids`.
 - **Package layout.** `delivery.proto` (`MapRegistry`, `MapRegistryEntry`, `DeliveryOffer`, `DeliveryManifest`, `DeliveryFile`, `DeliveryAck` and their enums) and the fixtures `delivery-offer.bin`, `delivery-ack.bin`, `map-registry.bin`.
+
+## Note (2027-01-02, F-18b)
+
+- **`MissionProgress` gains fields 7 and 8.** `optional uint32 completed_steps = 7` and `optional uint32 total_steps = 8` count every mission step; `reached_waypoints` / `total_waypoints` count navigate steps. A robot that counts steps, not waypoints (today's agent behind the shim), sends the step fields and leaves the waypoint fields at 0; set means present. The proto (`packages/proto/humanagi/robot/v1/state.proto`) and `packages/proto/README.md` (R13) are the authority; the field table above predates them.
+- **The simulator's events for legacy missions.** For a delivered legacy mission with `measure` steps, the simulated robot captures only at stop `measure` steps: an anchor navigate, or a stop with no capturing measure, sends `WAYPOINT_REACHED` alone (no `INSPECTING`, no `CAPTURE_DONE`), and a stop on the relocate node sends `CAPTURE_DONE` with no navigate of its own. Missions without `measure` steps behave as described above (F-18b §8).

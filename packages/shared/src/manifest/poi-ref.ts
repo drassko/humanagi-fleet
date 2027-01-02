@@ -35,7 +35,7 @@ export interface RefStop {
 
 /**
  * The index of the stop a reference names, or -1 (F-18b §3): a POI ID by its
- * stop; a node by its stop when a given graph ID equals the Map's (case
+ * stop; a node by its only stop when a given graph ID equals the Map's (case
  * ignored; a Map without one matches no graph ID); a label or none never.
  */
 export function resolvePoiRef(
@@ -51,5 +51,8 @@ export function resolvePoiRef(
   ) {
     return -1;
   }
-  return stops.findIndex((s) => s.nodeId === ref.node);
+  // F-18b Risks: a node several stops share (possible only once F15b-R3, one POI per node,
+  // is dropped) names no one stop, so it is unmatched.
+  const at = stops.flatMap((s, i) => (s.nodeId === ref.node ? [i] : []));
+  return at.length === 1 ? (at[0] ?? -1) : -1;
 }

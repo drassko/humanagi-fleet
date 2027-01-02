@@ -1122,3 +1122,7 @@ Route dispatches create their `mission_runs` row at dispatch (`origin = 'dispatc
 ### Drift report (2027-01-01)
 
 The note from F-18a above is corrected: `ingest` gained a second RPC, `Ingest.Fetch`, which serves the files a live delivery offered to the calling robot from `app.delivery_files`; `humanagi_ingest_rw` reads `deliveries` and `delivery_files` for it. The §5 tables are no longer written only by `ingest`: `api` inserts dispatched runs and robot-link moves their mission status. The forward note asking for a raised 1,000-entry limit (or multi-run missions) and manual run closing before dispatch was not met: F-18a shipped without them and moved both to F-18b (F18a-D20). The text above is kept as built.
+
+## Note (2027-01-02, F-18b)
+
+With an ingest target, the simulator also uploads without scene steps: each capture a dispatched legacy mission's stop `measure` makes is uploaded through `MissionUploads` on the robot's shared `Uploader`, as a synthetic JPEG `image` on the current slot, tagged `node:<graph id>:<n>`. Every run end (`onRunClosed`, however the run ended) finishes that run's manifest if it has entries, scripted runs included, so a scripted run's manifest becomes final at run end even without a `finish` step (F-18b §8). `ingest` is unchanged.

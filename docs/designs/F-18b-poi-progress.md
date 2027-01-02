@@ -239,7 +239,7 @@ For a dispatched run, the fold resolves references against the run's own stops. 
 fixes the Map. A graph ID, when given, guards against a robot reporting a different graph.
 
 *   **Unmatched references** are never dropped (rule 9). The run shows "n captures and skips not matched
-    to a POI of this route", and opening it lists the references.
+    to a POI of this route", and the notice lists the references.
 *   **Node names** are deliberately unmatched here. The POI-link sweep does resolve them (F-15b), so for a
     capture referenced by node name the captures list can show a POI while the run page shows it as
     unmatched. ADR-0063 records this difference. One shared table of grammar examples
@@ -255,7 +255,7 @@ fixes the Map. A graph ID, when given, guards against a robot reporting a differ
 
 `foldRunProgress(facts)` returns one row per stop, in stop order, and a run summary. It is pure: no
 clock and no I/O. Outputs are sorted deterministically: captures by `id`, skips by `skip_id`, unmatched
-references by `ref`. So the same facts always give the same result (Goal 3).
+references by kind (captures first), then by `ref`. So the same facts always give the same result (Goal 3).
 
 Each row's state is decided by the first rule that applies, in this order. Rules 6–12 apply only to
 ended runs, because rule 5 catches every run that has not ended.
@@ -309,7 +309,7 @@ in `apps/console/src/pages/runs/progress-text.ts`, and reuses `runReasonText`
 | `will_not_arrive` | "{listed} captures will not arrive" |
 | `awaiting_analysis` | "Waiting for analysis" |
 | `captures_lost` | "{count} captures lost" (each reason listed when the row is opened) |
-| `skipped` | "{reason}", and "+{more} more" when there are other skips |
+| `skipped` | "{reason}", or "{reason} (+{more} more)" when there are other skips |
 | `run_never_started` | "Run never started. {runReasonText(missionReason)}" |
 | `uploads_not_supported` | "Uploads from this robot are not supported yet (F-34)" |
 | `uploads_ended` | "Uploads ended before this POI was reported. {runReasonText(missionReason)}" |
@@ -390,9 +390,11 @@ Rule 7 also requires that no manifest was accepted. Two cases follow from that:
 
 ### 8. The simulator
 
-*   **Keeps the whole mission.** The simulator keeps a delivered mission's steps, not only its navigate
-    nodes. Each step has its action, its target node for `navigate`, and its sensor entries for `measure`.
-    Other step kinds are kept as they are and take no time.
+*   **Reads where the mission captures.** From a delivered mission's steps the simulator keeps, beside
+    its navigate nodes, the number of stop `measure` steps after each navigate, those before the first
+    navigate (taken at the relocate node), the relocate node, the graph file it names, and the step count
+    with each navigate's position among the steps (`MissionFile.captures`, `startCaptures`, `startNode`,
+    `graphFile`, `steps`).
 *   **Captures at stop measures only.** The run walks the steps. A `navigate` works as today and sets the
     current node. A `relocate` sets the current node to its `init_node_id`. A `measure` produces one
     capture if it has at least one entry that is not `body_tilt`, not `gimbal`, and not a session entry.
@@ -438,14 +440,15 @@ On WebSocket reconnect the console reloads its state, as it does today.
     (the map's POI size), drawn with `hf` token classes only. Its variants are outline, half fill,
     filled, dashed, slash, question mark and dot. The two map canvases keep their own deck.gl polygons for
     now.
-*   **PoiProgress** (`packages/design-system/src/components/PoiProgress.tsx`). Each row is one `<button>`
-    holding the diamond, the POI name, the state word with the diamond, the reason, and a value column
-    left empty until analysis (F-20). Opening a row expands it inline. It then lists the captures with
-    their states, lost reasons, skip reasons and, at run level, the unmatched references.
+*   **PoiProgress** (`packages/design-system/src/components/PoiProgress.tsx`). Each row holds the
+    diamond, the POI name, the state word and the reason; the value column comes with analysis (F-20). A
+    row with details (lost captures with their reasons, skip reasons) is a `<button>` that expands inline
+    to list them; a row without details is not interactive. The unmatched references are listed in their
+    run-level notice.
 
     | State | Diamond | Word |
     | --- | --- | --- |
-    | `pending` | outline, `border-control` | Pending |
+    | `pending` | outline, `text-muted` | Pending |
     | `captured` | half fill, `text-secondary` | Captured |
     | `uploaded` | filled, `text-secondary` | Uploaded |
     | `lost` | outline with slash, `text-secondary` | Captures lost |
@@ -460,17 +463,18 @@ On WebSocket reconnect the console reloads its state, as it does today.
     *   status colours are reserved for robot states (rule 22);
     *   `accent` is for interaction only (CLAUDE.md §20.3).
 
-    States differ by shape and word. `tones.ts` is unchanged, and PoiProgress.md records the diamonds.
+    States differ by shape and word. `tones.ts` is unchanged; PoiDiamond.md records the diamonds and
+    PoiProgress.md the rows.
     The guideline's `accent` "robot is here now" ring is removed until movement progress exists (F-33).
 *   **Run page** (`apps/console/src/pages/runs/RunPage.tsx`). It gains a "Points of interest" section with:
     *   "POI n of m";
     *   the unmatched notice and the waiting notice ("No report from <robot name> since <time>"), both
         using the existing `Notice` component;
     *   the PoiProgress list.
-*   **Robot dashboard** (`RobotPage.tsx`). The "Points of interest" panel shows the robot's open
-    dispatched run, otherwise its latest (`runsApi.list({ robotId, limit: 1 })`, dispatched runs only),
-    with its progress and a link to the run page. The empty state stays for a robot with no dispatched
-    run.
+*   **Robot dashboard** (`RobotPage.tsx`). The "Points of interest" panel shows the robot's newest
+    dispatched run (`runsApi.latest(siteId, robotId)`, key `["runs", siteId, "latest", robotId]`), which is
+    its open run when it has one, since `run_active` refuses a second; with its progress and a link to the
+    run page. A robot with no dispatched run shows "No dispatched run yet.".
 
 ### 11. Security and tenancy
 
@@ -679,17 +683,20 @@ ADR-0063 records D2, D3, D4, D11, D15 and the truth table. The others are record
     *   there is no new outbound path;
     *   responses return capture IDs and reasons only, never bytes or signed links.
 *   **Performance:**
-    *   one progress read is five indexed queries (the run; stops and POI names; captures; skips; the
-        last manifest) and one in-memory fold;
+    *   one progress read is six indexed queries (the run read for the 404; the run's facts with its stops
+        and graph ID; POI names; captures; skips; the manifests) and one in-memory fold;
     *   a run is bounded as in §2;
     *   the expectation is p95 under 100 ms for a 100-POI run with 1,000 captures. The database test
         records the timing in its log and does not fail on it.
 *   **Rollout and rollback:**
-    *   one additive migration with nullable columns, and one additive protobuf change;
-    *   the migration fills `progress_unit = 'waypoint'` on existing presence rows. History rows keep NULL,
-        read as `waypoint`;
-    *   rolling back the application leaves the columns unused, and rolling back the shim returns today's
-        counter;
+    *   additive migrations with nullable columns, and one additive protobuf change;
+    *   the first migration fills `progress_unit = 'waypoint'` on existing presence rows. History rows keep
+        NULL, read as `waypoint`;
+    *   rolling back the application leaves the columns unused. Presence has no check tying the unit to the
+        counts (dropped by `20270203100000_presence_progress_unit_rollback.sql`), so a robot-link rolled back
+        past F-18b still writes presence; until the new robot-link returns, a robot whose unit was `step`
+        may show its waypoint counts labelled "Step". The history table's one-way check accepts the older
+        robot-link's inserts. Rolling back the shim returns today's counter;
     *   the platform deploys before the shim.
 
 --------------------------------------------------------------------------------
@@ -712,7 +719,7 @@ The work comes in three phases. Each phase is its own commit with green CI:
 
 ### P1. The fold, the API and the recorded facts
 
-#### 1. `db/migrations/20270202100000_poi_progress.sql` (Create)
+#### 1. `db/migrations/20270202100000_poi_progress.sql` (Create), and `20270203100000_presence_progress_unit_rollback.sql` (Create, 2027-01-02 drift report: drops the presence check below so that a rolled-back robot-link still writes presence)
 
 *   **Type / Scope:** SQL migration (dbmate, forward-only).
 *   **Proposed Changes:**
@@ -769,9 +776,9 @@ The work comes in three phases. Each phase is its own commit with green CI:
     *   the additions: a skip beside a capture, and lost captures beside verified ones;
     *   order independence: a seeded shuffle of the facts over 200 iterations gives identical output;
     *   the counter: `pending` and `on_robot` do not count;
-    *   a stop list from a real map: `packages/shared/fixtures/maps/site-a` with
-        `packages/shared/fixtures/routes/golden-legs-site-a.json`, compiled through `compileMission` as
-        `compile.test.ts` does. Captures are referenced by the nodes of the compiled stop `measure` steps.
+    *   a stop list from a real legacy mission: `packages/shared/fixtures/maps/site-a/mission.json`, one
+        stop per navigate followed by a capturing `measure`, each capture referenced by that navigate's
+        node; every capture resolves to its stop.
 
 #### 6. `services/api/src/db/run-progress.ts` (Create)
 
@@ -900,22 +907,23 @@ Each progress object gains `unit`.
 #### 21. `packages/robot-sim/src/nav.ts`, `packages/robot-sim/src/robot.ts` (Modify), with `nav.test.ts`, `robot.test.ts`
 
 *   **Proposed Changes:**
-    *   **Mission steps.** `MissionFile` keeps a list of steps, each with an action, an optional node and
-        optional sensor entries. `missionFile()` parses `mission_steps` into it, and `startRun` copies it
-        into `NavState`.
+    *   **Where the mission captures.** `missionFile()` reads `mission_steps` into `MissionFile.captures`
+        (stop `measure` steps per navigate), `startCaptures`, `startNode`, `graphFile` and `steps`, and
+        `startRun` copies them into `NavState`.
     *   **Walking the steps.** The run walks steps as in §8: it tracks the current node, captures at stop
         `measure` steps, and never captures at session entries.
-    *   **Events.** `NavEvent` gains `captures`: a list of `{ node }`. A new
-        `SimRobotOptions.onNavEvents` passes them out.
+    *   **Events.** `NavEvent` gains `captures`: a list of `{ node }`. `SimRobotOptions.onCaptures(runId,
+        captures)` passes them out already tagged, and `onRunClosed(runId, result)` is called however a
+        run ends.
     *   **Graph ID.** The graph ID comes from the delivered graph file's header.
     *   **Step counts.** A `reportSteps` option (default off) makes `MissionProgress` carry
         `completed_steps` and `total_steps`.
     *   **Skip POI.** The command keeps its current behaviour. It advances to the next navigate step.
-    *   **Tests:** a mission compiled from site-a with a session slot yields captures only at stops, each
-        tagged with its stop's node. There is a case where the first stop is on the start node. An anchor
-        with no `measure` after it captures nothing.
+    *   **Tests** (`packages/robot-sim/src/mission-captures.test.ts`): a synthetic mission in the compiler's
+        shape, with a session slot, yields captures only at stops, each at its stop's node; the first stop
+        is on the start node; an anchor with no `measure` after it captures nothing.
 
-#### 22. `packages/robot-sim/src/mission-uploads.ts` (Create) and `mission-uploads.test.ts` (Create)
+#### 22. `packages/robot-sim/src/mission-uploads.ts` (Create), tested in `mission-captures.test.ts`
 
 *   **Type / Scope:** simulator module.
 *   **Proposed Changes:** `MissionUploads(uploads: ScriptUploads)`.
@@ -972,7 +980,7 @@ Each progress object gains `unit`.
 
 *   **Proposed Changes:**
     *   the `capturesLater` flush also invalidates `["runs", siteId, "progress"]`;
-    *   a test that 100 events within the window cause one invalidation.
+    *   a test that several events within the window cause one invalidation.
 
 #### 29. `apps/console/e2e/fleet/poi-progress.spec.ts` (Create)
 
@@ -980,8 +988,8 @@ Each progress object gains `unit`.
 *   **Proposed Changes:**
     *   **Setup.** Dispatch a route to a simulated robot built with an `ingest` target, a `MissionUploads`
         and a script.
-    *   **Run page.** It shows Captured, then Uploaded, per stop as uploads land, and "POI n of m" counts
-        up.
+    *   **Run page.** It shows the POI Uploaded once its capture verifies, and "POI 2 of 2" with the skip;
+        the Captured state before it is covered by the unit and database tests.
     *   **Skip.** A script skip for one POI shows Skipped with its reason.
     *   **Dashboard.** The robot dashboard's panel shows the same run.
 
@@ -1007,7 +1015,7 @@ Each progress object gains `unit`.
     *   the architecture sections and CLAUDE.md sections named in §13, and the ADR list;
     *   `pnpm check:docs`, the repository's drift check, must pass.
 
-#### 33. `docs/design-system/components/PoiProgress.md` (Modify)
+#### 33. `docs/design-system/components/PoiProgress.md` (Modify) and `docs/design-system/components/PoiDiamond.md` (Create)
 
 *   **Proposed Changes:**
     *   the states, diamonds, words and reasons of §10;
@@ -1066,6 +1074,12 @@ Built in three commits (P1, P2, P3). Where the build differs from the plan:
     the dialog), and records the skip from a script on the robot's uploader.
 *   **Migration.** The presence backfill ran on the dev database (621 rows); no separate test replays it.
 *   **Timing.** The progress read of a 100-POI run with 1,000 captures logged p95 6 ms (dev machine).
+
+**Drift report (2027-01-02).** The text above was corrected to match the build (the PoiProgress rows,
+the simulator's `MissionFile`, the dashboard query, six queries a read, the test files). Two code
+changes came from it: a node several stops share resolves as unmatched (`resolvePoiRef`), and the
+presence check tying the unit to the counts was dropped so that rollback works. The maps-stack dispatch
+test now checks that the run keeps presence's agent kind.
 
 Checks run before each push: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db`,
 `pnpm test:link`, the design-system stories in both themes, the console component tests, the stack

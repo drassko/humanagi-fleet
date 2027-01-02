@@ -836,3 +836,7 @@ Each phase ends with a check that must pass before the next starts. Each file en
 `/egm:egm-drift-report` on `docs/designs/` compared this design with the code at `674a57d`.
 
 - **Fixed in code: reserved treatments the lint did not read.** Later items added five treatments to `src/reserved/tones.ts` whose names match neither the `…Class|…Classes|…ClassName|…Tone` pattern nor the fixed list: `batteryLevel`, `stopAction`, `kpiBadDelta`, `robotAlert` (F-10) and `mapMarkerErrorRing` (F-14a). Their class strings were not checked by `no-unknown-classes` or `no-restricted-classes`. They are now in the fixed `variables` list in `eslint.config.js`, beside F-01's seven. A new treatment still follows contract point 6 (a `…Tone` or `…Class` name), or is added to that list.
+
+## Note (2027-01-02, F-18b)
+
+F-18b built PoiProgress (not F-12 or F-23) and rewrote its guideline: nine neutral states with their words, no "robot is here now" ring until F-33, rows that open inline. A new component, PoiDiamond, has its own guideline. Both meet the contribution contract (stories in both themes with axe, `hf` classes only, no reserved colour, exported from `src/index.ts`).

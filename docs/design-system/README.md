@@ -115,6 +115,6 @@ Spacing utilities use only the token steps (CONTRIBUTING lists the mapping). Run
 | `tokens.css` | Design tokens as CSS custom properties, dark and light. **Source of truth.** |
 | `tokens.json` | The same tokens with usage notes, generated from `tokens.css`. If the two differ, `tokens.css` wins; fix `tokens.json`. |
 | `components.css` | Reference styling for the key-screen HTML (`hf-` prefix), using tokens only; not used by the package. |
-| `components/*.md` | One guideline per component (30 files). |
+| `components/*.md` | One guideline per component (35 files). |
 | `CONTRIBUTING.md` | What every new or changed component needs: the contract, spacing steps, reserved colours, the shadcn steps. |
 | `robot-images.md` | Rules for robot-model product images. |

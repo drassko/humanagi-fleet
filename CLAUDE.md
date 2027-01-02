@@ -289,7 +289,7 @@ message Envelope {
 }
 ```
 
-Rules: robots send a full `StateSnapshot` after every reconnect; telemetry carries `seq`; unacknowledged commands are re-offered only until they expire. The config path carries the offer; the bytes are pulled from `ingest` (F-18a, ADR-0062): a signed `DeliveryOffer` names the files by hash, the robot fetches them with `Ingest.Fetch` and answers with a `DeliveryAck`; `Hello` announces the feature and the signing key IDs the robot holds, and the robot reports a `MapRegistry` after its inventory.
+Rules: robots send a full `StateSnapshot` after every reconnect; telemetry carries `seq`; unacknowledged commands are re-offered only until they expire. The config path carries the offer; the bytes are pulled from `ingest` (F-18a, ADR-0062): a signed `DeliveryOffer` names the files by hash, the robot fetches them with `Ingest.Fetch` and answers with a `DeliveryAck`; `Hello` announces the feature and the signing key IDs the robot holds, and the robot reports a `MapRegistry` after its inventory. `StateSnapshot.progress` counts waypoints; a robot that counts mission steps instead (today's agent behind the shim) sends the optional `completed_steps` / `total_steps` and leaves the waypoint fields at 0 (F-18b).
 
 **Robot status** (activity and connectivity are separate fields): `idle`, `charging`, `inspecting`, `guiding`, `navigating`, `paused`, `error`, `maintenance`; connectivity `online | offline` with `last_seen`. When offline, the UI shows **Offline** + last-seen time in place of the activity (the ninth status chip).
 
@@ -573,7 +573,7 @@ PostgreSQL 17 + TimescaleDB + PostGIS. About thirty core entities:
 | GuideRequest | query, resolved place, route revisions, outcome | Robot |
 | Command | type, payload, expiry, state, ack time, issued by | Robot |
 | TelemetrySample *(hypertable)* | time, pose, battery, activity, link type | Robot |
-| RobotStateChange *(hypertable)* | time, connected, site, activity, maintenance, paused, error, run, mission result, waypoint progress, changed fields, gap mark | Robot |
+| RobotStateChange *(hypertable)* | time, connected, site, activity, maintenance, paused, error, run, mission result, progress and its unit (waypoint or step, F-18b), changed fields, gap mark | Robot |
 | RobotEvent *(hypertable)* | time (happened), received time and order, previous-boot mark, site, event ID, type, run, node ID and name, capture ID, reason, gap mark | Robot |
 | AuditEvent | chain (tenant), sequence, time, actor kind and ID, on behalf of, request ID, action, stage, target, reason, details, previous hash, hash, hash version | Tenant |
 | PlatformAuditEvent | the AuditEvent fields without a tenant; one platform chain | Platform |

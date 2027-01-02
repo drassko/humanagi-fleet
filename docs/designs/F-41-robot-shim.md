@@ -1255,3 +1255,7 @@ F-18a changed these statements; the text above is kept as built and read with th
 - **Configuration (target 12).** New keys: `INGEST_ADDR` (default: the host of `ROBOT_LINK_ADDR`, port 8444), `GRAPHS_DIR` (default `/var/lib/humanagi-graphs`, which the compiled missions name, so keep the default), `SHIM_KEEP_MISSIONS` (default 20, at least 1) and `MAP_REGISTRY` (default `/home/unitree/map_registry/maps.json`).
 - **State database (§8, target 14).** Six tables: the four above plus `signing_keys` (at most two platform keys) and `deliveries` (the stored answer per delivery ID, so a repeated offer gets the same answer). The program has two commands: `run` and `seed-key <base64>`.
 - **Revision and the pose graph (G6, the capability matrix, Risks).** For route dispatches the revision now covers the graph: the compiled mission names its graph file by a name carrying the graph's hash, which the shim checked when it wrote it. Raw dispatch by file name keeps the accepted gap.
+
+## Note (2027-01-02, F-18b)
+
+The `progress` mapping changed: the mapper puts `mission_completed_nodes` / `mission_total_nodes` in `MissionProgress.completed_steps` / `total_steps` and sends `reached_waypoints = total_waypoints = 0`, since the nav stack counts mission steps, not waypoints reached. Deploy the platform before the shim: an older `robot-link` ignores the step fields and shows no counter (F-18b §7).
