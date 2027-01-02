@@ -52,7 +52,11 @@ export interface PresenceSink {
   connected(
     c: PresenceTarget,
     supported: readonly SupportedCommand[] | null,
-    facts?: { features: readonly string[]; signingKeyIds: readonly string[] },
+    facts?: {
+      features: readonly string[];
+      signingKeyIds: readonly string[];
+      agentKind?: "v1_agent" | "shim" | "simulator" | null;
+    },
   ): void;
   snapshot(c: PresenceTarget, state: StateSnapshot): void;
   renew(c: PresenceTarget): void;
@@ -111,14 +115,22 @@ function allowedCommands(verbs: readonly CommandVerb[]): string[] {
   return [...names].sort();
 }
 
+const NO_PROGRESS = { progressReached: null, progressTotal: null, progressUnit: null } as const;
+
+/**
+ * The progress counts and what they count (F-18b §7): waypoints when the robot
+ * reports any; a report of 0 of 0 is stored as no progress.
+ */
 function progressFields(s: StateSnapshot): {
   progressReached: number | null;
   progressTotal: number | null;
+  progressUnit: "waypoint" | "step" | null;
 } {
-  if (s.progress === undefined) return { progressReached: null, progressTotal: null };
+  if (s.progress === undefined) return NO_PROGRESS;
   const total = Math.max(0, Math.trunc(s.progress.totalWaypoints));
+  if (total === 0) return NO_PROGRESS;
   const reached = Math.min(total, Math.max(0, Math.trunc(s.progress.reachedWaypoints)));
-  return { progressReached: reached, progressTotal: total };
+  return { progressReached: reached, progressTotal: total, progressUnit: "waypoint" };
 }
 
 /** The presence fields a StateSnapshot sets. */
@@ -213,7 +225,11 @@ export class DbPresence implements PresenceSink {
   connected(
     c: PresenceTarget,
     supported: readonly SupportedCommand[] | null,
-    facts?: { features: readonly string[]; signingKeyIds: readonly string[] },
+    facts?: {
+      features: readonly string[];
+      signingKeyIds: readonly string[];
+      agentKind?: "v1_agent" | "shim" | "simulator" | null;
+    },
   ): void {
     const at = this.now();
     this.last.delete(c.robotId);
@@ -228,6 +244,8 @@ export class DbPresence implements PresenceSink {
         // F-18a: Hello's facts (the delivery feature and the signing keys held).
         features: facts?.features ?? [],
         signingKeyIds: facts?.signingKeyIds ?? [],
+        // F-18b: the agent kind, copied to dispatched runs (rule 7 of the POI fold).
+        agentKind: facts?.agentKind ?? null,
       },
       true,
     );

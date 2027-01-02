@@ -111,6 +111,8 @@ interface Prepared {
   compiled: CompiledMission;
   graphBytes: Uint8Array;
   missionName: string;
+  /** F-18b §6: Hello's agent kind from presence, copied to the run (rule 7 of the POI fold). */
+  agentKind: string | null;
 }
 
 const refusal = (code: RefusalCode, detail: string, extra: Partial<Refusal> = {}): Refusal => ({
@@ -266,10 +268,11 @@ async function prepare(
       signing_key_ids: string[] | null;
       run_id: string | null;
       activity: string | null;
+      agent_kind: string | null;
     }>(
       `SELECT r.site_id, r.retired_at, m.code AS model,
               coalesce(p.connected AND p.online_until > now(), false) AS online,
-              p.features, p.signing_key_ids, p.run_id, p.activity
+              p.features, p.signing_key_ids, p.run_id, p.activity, p.agent_kind
        FROM app.robots r
        JOIN app.robot_models m ON m.id = r.model_id
        LEFT JOIN app.robot_presence p ON p.robot_id = r.id
@@ -497,6 +500,7 @@ async function prepare(
       compiled: result.mission,
       graphBytes,
       missionName,
+      agentKind: robot.agent_kind,
     },
   };
 }
@@ -635,8 +639,8 @@ export async function dispatch(
     await tail.query(
       `INSERT INTO app.mission_runs (id, tenant_id, site_id, robot_id, robot_run_id, origin,
          assignment_id, mission_status, route_version_id, map_version_id, thermal_range,
-         mission_sha256, sent, dispatched_by)
-       VALUES ($1, app.current_tenant(), $2, $3, $1, 'dispatch', $4, 'dispatched', $5, $6, $7, $8, $9, $10)`,
+         mission_sha256, sent, dispatched_by, agent_kind)
+       VALUES ($1, app.current_tenant(), $2, $3, $1, 'dispatch', $4, 'dispatched', $5, $6, $7, $8, $9, $10, $11)`,
       [
         runId,
         r.siteId,
@@ -648,6 +652,7 @@ export async function dispatch(
         sha256(m.missionBytes),
         JSON.stringify(m.sent),
         r.personId,
+        prepared.agentKind,
       ],
     );
     await tail.query(

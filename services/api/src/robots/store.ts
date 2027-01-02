@@ -297,6 +297,7 @@ export interface PresenceV2Row {
   mission_name: string | null;
   progress_reached: number | null;
   progress_total: number | null;
+  progress_unit: "waypoint" | "step" | null;
   state_changed_at: Date | null;
 }
 
@@ -317,7 +318,12 @@ export function toPresence(r: PresenceV2Row) {
     progress:
       r.progress_reached === null || r.progress_total === null
         ? null
-        : { reached: r.progress_reached, total: r.progress_total },
+        : {
+            reached: r.progress_reached,
+            total: r.progress_total,
+            // F-18b: rows written before the unit existed count waypoints.
+            unit: r.progress_unit ?? "waypoint",
+          },
     lastSeenAt: r.last_seen_at?.toISOString() ?? null,
     activity: r.activity,
     paused: r.paused,
@@ -336,7 +342,7 @@ const PRESENCE_SELECT = `coalesce(p.connected, false) AS connected, p.online_unt
        coalesce(p.manual_run, false) AS manual_run, p.mission_result, p.error_id, p.error_since,
        p.error_reason, p.error_reset_required, p.battery_percent, p.charging, p.link_type,
        p.signal_percent, p.supported_commands, p.allowed_commands, p.maintenance_reason,
-       p.mission_name, p.progress_reached, p.progress_total, p.state_changed_at`;
+       p.mission_name, p.progress_reached, p.progress_total, p.progress_unit, p.state_changed_at`;
 
 /** A robot's fleet row (F-10 Technical Plan §3.1). */
 export interface FleetRow extends PresenceV2Row {

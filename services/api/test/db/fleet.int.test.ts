@@ -46,11 +46,11 @@ async function presence(robotId: string, siteId: string): Promise<void> {
     `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until,
        connected_at, activity, battery_percent, charging, supported_commands, allowed_commands,
        error_id, error_since, error_reason, error_message, error_reset_required, mission_name,
-       progress_reached, progress_total, state_changed_at)
+       progress_reached, progress_total, progress_unit, state_changed_at)
      VALUES ($1, $2, $3, true, now() + interval '1 minute', now() - interval '1 hour', 'error', 55,
        false, '[{"verb":"reset","effect":"clears_error"}]', '{reset,stop_request}', 'e-1',
        now() - interval '1 minute', 'stop_request', 'stopped (synthetic)', true, 'Route A',
-       2, 5, now())`,
+       2, 5, 'waypoint', now())`,
     [t.tenantId, robotId, siteId],
   );
 }
@@ -157,7 +157,7 @@ describe("GET /v1/fleet against PostgreSQL", () => {
       errorReason: "stop_request",
       errorResetRequired: true,
       missionName: "Route A",
-      progress: { reached: 2, total: 5 },
+      progress: { reached: 2, total: 5, unit: "waypoint" },
       latestStop: { commandId: latest, state: "completed", issuedBy: "Olga Operator (synthetic)" },
     });
     expect(r?.errorSince).not.toBeNull();

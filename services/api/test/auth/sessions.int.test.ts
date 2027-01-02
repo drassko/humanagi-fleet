@@ -940,6 +940,12 @@ describe("the permission matrix (§14)", () => {
       siteManager: 404,
       viewer: 404,
     },
+    "GET /v1/sites/:siteId/runs/:runId/progress": {
+      ...signedIn(403),
+      tenantAdmin: 404,
+      siteManager: 404,
+      viewer: 404,
+    },
     "GET /v1/sites/:siteId/routes/:routeId/draft": {
       ...signedIn(403),
       tenantAdmin: 404,

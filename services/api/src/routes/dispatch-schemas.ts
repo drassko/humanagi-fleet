@@ -124,3 +124,83 @@ export const RunListSchema = Type.Object(
   { items: Type.Array(RunSchema), nextCursor: NullableString },
   { additionalProperties: false },
 );
+
+// F-18b POI progress (design §5) -----------------------------------------------
+
+const ReasonCode = Type.Union([
+  Type.Literal("uploading"),
+  Type.Literal("will_not_arrive"),
+  Type.Literal("awaiting_analysis"),
+  Type.Literal("captures_lost"),
+  Type.Literal("skipped"),
+  Type.Literal("run_never_started"),
+  Type.Literal("uploads_not_supported"),
+  Type.Literal("uploads_ended"),
+  Type.Literal("end_unobserved"),
+  Type.Literal("run_ended"),
+  Type.Literal("completed_without_record"),
+  Type.Literal("tasks_skipped"),
+]);
+
+/** A reason code and its parameters; the console renders the words (design §4). */
+const ReasonSchema = Type.Object(
+  {
+    code: ReasonCode,
+    params: Type.Record(Type.String(), Type.Union([Type.String(), Type.Integer(), Type.Null()])),
+  },
+  { additionalProperties: false },
+);
+
+const Count = Type.Integer({ minimum: 0 });
+
+export const StopRowSchema = Type.Object(
+  {
+    stop: Type.Integer({ minimum: 1 }),
+    poiId: Uuid,
+    poiName: NullableString,
+    nodeId: Type.Integer(),
+    state: Type.Union([
+      Type.Literal("pending"),
+      Type.Literal("captured"),
+      Type.Literal("uploaded"),
+      Type.Literal("lost"),
+      Type.Literal("skipped"),
+      Type.Literal("not_started"),
+      Type.Literal("not_captured"),
+      Type.Literal("progress_unknown"),
+      Type.Literal("on_robot"),
+    ]),
+    reason: Type.Union([Type.Null(), ReasonSchema]),
+    extra: Type.Array(ReasonSchema),
+    captures: Type.Object(
+      { listed: Count, verified: Count, lost: Count },
+      { additionalProperties: false },
+    ),
+    lost: Type.Array(
+      Type.Object({ captureId: Uuid, reason: Type.String() }, { additionalProperties: false }),
+    ),
+    skips: Type.Array(
+      Type.Object({ slot: NullableString, reason: Type.String() }, { additionalProperties: false }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+/** `GET /v1/sites/{siteId}/runs/{runId}/progress` (F-18b §5). */
+export const RunProgressSchema = Type.Object(
+  {
+    runId: Uuid,
+    computedAt: Timestamp,
+    counted: Count,
+    total: Count,
+    rows: Type.Array(StopRowSchema),
+    unmatched: Type.Array(
+      Type.Object(
+        { kind: Type.Union([Type.Literal("capture"), Type.Literal("skip")]), ref: NullableString },
+        { additionalProperties: false },
+      ),
+    ),
+    waitingSince: Type.Union([Type.Null(), Timestamp]),
+  },
+  { additionalProperties: false },
+);

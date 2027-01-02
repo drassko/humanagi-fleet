@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { status, type ServerDuplexStream } from "@grpc/grpc-js";
 import {
+  AgentKind,
   Feature,
   type CommandAck,
   type DeliveryAck,
@@ -74,11 +75,22 @@ export interface ConnectionDeps {
   onEvent?: (c: Connection, event: RobotEvent) => void;
 }
 
-/** Hello's F-18a facts: lower-case feature names and the signing key IDs held. */
+/** Hello's F-18a facts: lower-case feature names and the signing key IDs held; F-18b: the agent kind. */
 export interface HelloFacts {
   features: string[];
   signingKeyIds: string[];
+  agentKind?: "v1_agent" | "shim" | "simulator" | null;
 }
+
+/** Hello's agent kind as stored on presence (F-18b §6); null when unspecified or unknown. */
+export const agentKindName = (k: AgentKind): "v1_agent" | "shim" | "simulator" | null =>
+  k === AgentKind.AGENT_KIND_V1_AGENT
+    ? "v1_agent"
+    : k === AgentKind.AGENT_KIND_SHIM
+      ? "shim"
+      : k === AgentKind.AGENT_KIND_SIMULATOR
+        ? "simulator"
+        : null;
 
 const featureName = (f: Feature): string | undefined => {
   const name = Feature[f];
@@ -272,6 +284,7 @@ export class Connection {
           signingKeyIds: envelope.hello.signingKeyIds
             .filter((k) => /^[0-9a-f]{16}$/.test(k))
             .slice(0, 2),
+          agentKind: agentKindName(envelope.hello.agentKind),
         };
         this.log.info(
           {

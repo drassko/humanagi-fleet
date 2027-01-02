@@ -241,6 +241,8 @@ export interface PresenceChange {
   missionName?: string | null;
   progressReached?: number | null;
   progressTotal?: number | null;
+  /** F-18b: what the progress counts, `waypoint` or `step`; null exactly when the counts are. */
+  progressUnit?: "waypoint" | "step" | null;
   /** Set by snapshot-driven writes only, never by a lease renewal. */
   stateChangedAt?: Date | null;
   // F-18a: Hello's facts (fields 7 and 8), written when the stream becomes ready.
@@ -248,6 +250,8 @@ export interface PresenceChange {
   features?: readonly string[];
   /** The platform signing key IDs the robot holds. */
   signingKeyIds?: readonly string[];
+  /** F-18b: Hello's agent kind (field 3): `v1_agent`, `shim`, `simulator`, or null when unspecified. */
+  agentKind?: "v1_agent" | "shim" | "simulator" | null;
 }
 
 /** A verb a robot supports, with the effect it declares (lower-case v1 names). */
@@ -284,9 +288,11 @@ const COLUMNS: Record<Exclude<keyof PresenceChange, "robotId">, string> = {
   missionName: "mission_name",
   progressReached: "progress_reached",
   progressTotal: "progress_total",
+  progressUnit: "progress_unit",
   stateChangedAt: "state_changed_at",
   features: "features",
   signingKeyIds: "signing_key_ids",
+  agentKind: "agent_kind",
 };
 
 export interface PresenceOptions {
@@ -378,6 +384,8 @@ export interface RecordedState {
   missionResult: string | null;
   progressReached: number | null;
   progressTotal: number | null;
+  /** F-18b; null on rows recorded before it, read as `waypoint`. */
+  progressUnit: "waypoint" | "step" | null;
 }
 
 /** The recorded names, in Technical Plan §2 order. */
@@ -402,7 +410,7 @@ export const RECORDED_FIELDS: Readonly<Record<RecordedName, readonly (keyof Reco
   error: ["errorId", "errorReason", "errorMessage", "errorResetRequired"],
   run: ["runId", "missionName", "manualRun"],
   mission_result: ["missionResult"],
-  progress: ["progressReached", "progressTotal"],
+  progress: ["progressReached", "progressTotal", "progressUnit"],
 };
 
 const RECORDED_NAMES = Object.keys(RECORDED_FIELDS) as RecordedName[];
@@ -411,7 +419,7 @@ const RECORDED_NAMES = Object.keys(RECORDED_FIELDS) as RecordedName[];
 const RECORDED_COLUMNS =
   "site_id, connected, activity, maintenance_reason, paused, error_id, error_reason, " +
   "error_message, error_reset_required, run_id, mission_name, manual_run, mission_result, " +
-  "progress_reached, progress_total";
+  "progress_reached, progress_total, progress_unit";
 
 interface RecordedRow {
   site_id: string | null;
@@ -429,6 +437,7 @@ interface RecordedRow {
   mission_result: string | null;
   progress_reached: number | null;
   progress_total: number | null;
+  progress_unit: "waypoint" | "step" | null;
 }
 
 function toRecordedState(r: RecordedRow): RecordedState {
@@ -448,6 +457,7 @@ function toRecordedState(r: RecordedRow): RecordedState {
     missionResult: r.mission_result,
     progressReached: r.progress_reached,
     progressTotal: r.progress_total,
+    progressUnit: r.progress_unit,
   };
 }
 
@@ -459,7 +469,7 @@ export function changedNames(base: RecordedState, state: RecordedState): Recorde
 }
 
 const STATE_CHANGE_SQL = `INSERT INTO app.robot_state_changes (tenant_id, robot_id, ${RECORDED_COLUMNS}, changed, gap_before)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::text[], $19)`;
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::text[], $20)`;
 
 /**
  * Inserts one state-change row (F-45 Technical Plan §4): the caller has compared
@@ -494,6 +504,7 @@ export async function recordStateChange(
     state.missionResult,
     state.progressReached,
     state.progressTotal,
+    state.progressUnit,
     [...options.changed],
     options.gapBefore,
   ];

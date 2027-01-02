@@ -370,14 +370,23 @@ Depends on: F-08, F-12, F-15b, F-15d, F-17a, F-41. Inputs: 1, 3.
 - Runs: created at dispatch (`origin = 'dispatch'`, the F-12 row the robot's first manifest attaches to); `robot-link` moves the mission status forward from what the robot reports and ends it `failed` with a reason on explicit evidence; every step audited; `site.run.changed`; the run notice on the version page and the run page.
 - The simulator and the dev fleet take deliveries as a robot behind the shim does; the link stack test (including a run driven offline and uploaded afterwards into the run created at dispatch), the shim's integration test and the console's end-to-end test run the whole path.
 
-### F-18b Missions: schedules, POI progress and the robot dashboard — Full — planned
-Implements: Inspection missions (POI states, schedules); UC-03 (schedule), UC-23; D-06. Split from F-18 by the F-18a design.
-Depends on: F-18a. Inputs: 1, 3.
+### F-18b POI progress for dispatched runs — Full — building
+Implements: Inspection missions (POI states); UC-23; D-06. Split from the old F-18b by the F-18b design ([`designs/F-18b-poi-progress.md`](designs/F-18b-poi-progress.md), ADR-0063).
+Depends on: F-12, F-15b, F-18a. Inputs: 1, 3.
+- Per-stop POI states for dispatched runs, derived on read by one pure fold over captures, manifest skips and how the run ended (never stored): Pending, Captured, Uploaded, Captures lost, Skipped (only from the robot's record, rule 6), Not started, Not captured, Progress unknown, and On robot for ended shim runs with no manifest.
+- `GET /v1/sites/{siteId}/runs/{runId}/progress`; PoiDiamond and PoiProgress in `packages/design-system` under F-01's contribution contract; the run page and the robot dashboard's points of interest panel (POI n of m).
+- One `poi:` / `node:` reference parser shared with the POI-link sweep's grammar; references resolved through the run's own stops.
+- The counter fix: `MissionProgress.completed_steps` / `total_steps`; the shim moves its step counts there; "Step n of m" or "Waypoint n of m" from a stored progress unit; the agent kind recorded on presence and on dispatched runs.
+- The simulator captures at stop `measure` steps with its current node and uploads them; script skips become manifest skips.
+- Moved to F-33: the `TASK_SKIPPED` / `CAPTURE_FAILED` events (from F-11) and movement progress; the legacy rule 6 gap moves to F-34.
+
+### F-18c Missions: schedules, commands during a run and closing a run — Full — planned
+Implements: Inspection missions (schedules); UC-03 (schedule); D-06. Split from the old F-18b by the F-18b design.
+Depends on: F-18b. Inputs: 1, 3.
 - Schedules ("dispatch now or schedule"), the time window, and `Planned` runs.
-- POI states past `Pending` (from capture events and skips); from F-11: the `TASK_SKIPPED` / `CAPTURE_FAILED` event and skip inference at run close (rule 6 on legacy robots); refusing to detach a sensor kit during a run.
-- The robot dashboard (F-10): route progress (POI n of m), the points of interest panel (F-15b), and Pause, Resume and Skip POI; linking skips to POIs.
-- Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action; PoiProgress in `packages/design-system` under F-01's contribution contract.
-- From F-12: "close a run" (→ `abandoned`, with `ingest` refusing uploads to closed runs); raising the 1,000-file-entry run limit or runs spanning several manifests (RD10).
+- Pause, Resume and Skip POI on the robot dashboard (Skip POI with a target the robot can check); refusing to detach a sensor kit during a run.
+- Replaces F-10's empty states for missions today and upcoming missions, and shows the fleet overview's New mission action.
+- From F-12: "close a run" (→ `abandoned`, with `ingest` refusing uploads to closed runs), which also settles runs left waiting in F-18b; raising the 1,000-file-entry run limit or runs spanning several manifests (RD10).
 - From F-17a: the live-map route layer and pass-through stops.
 
 ### Thermal descriptor 2.0 — Lite — planned

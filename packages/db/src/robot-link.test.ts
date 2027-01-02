@@ -35,6 +35,7 @@ const PRESENCE_DEFAULTS: Record<string, unknown> = {
   mission_result: null,
   progress_reached: null,
   progress_total: null,
+  progress_unit: null,
 };
 
 /** The default answer: a presence row built from the INSERT's columns over the defaults. */
@@ -104,6 +105,7 @@ const IDLE: RecordedState = {
   missionResult: null,
   progressReached: null,
   progressTotal: null,
+  progressUnit: null,
 };
 
 describe("writePresence", () => {
@@ -144,7 +146,9 @@ describe("writePresence", () => {
         missionName: "Route A",
         progressReached: 4,
         progressTotal: 9,
+        progressUnit: "waypoint",
         stateChangedAt: new Date(0),
+        agentKind: "shim",
       },
       { requestId: "r" },
     );
@@ -160,7 +164,9 @@ describe("writePresence", () => {
       "mission_name",
       "progress_reached",
       "progress_total",
+      "progress_unit",
       "state_changed_at",
+      "agent_kind",
     ]) {
       expect(sql).toContain(`${column} = EXCLUDED.${column}`);
     }
@@ -251,6 +257,11 @@ describe("changedNames", () => {
     expect(changedNames(IDLE, { ...IDLE, progressTotal: 3, progressReached: 0 })).toEqual([
       "progress",
     ]);
+    // F-18b: a change of unit alone is a progress change.
+    const counted = { ...IDLE, progressTotal: 9, progressReached: 4 };
+    expect(
+      changedNames({ ...counted, progressUnit: "waypoint" }, { ...counted, progressUnit: "step" }),
+    ).toEqual(["progress"]);
   });
 });
 
@@ -283,8 +294,10 @@ describe("recordStateChange", () => {
     expect(insert?.params[0]).toBe(TENANT);
     expect(insert?.params[1]).toBe(ROBOT);
     expect(insert?.params[4]).toBe("idle");
-    expect(insert?.params[17]).toEqual([...ALL]);
-    expect(insert?.params[18]).toBe(true);
+    expect(insert?.sql).toContain("progress_unit");
+    expect(insert?.params[17]).toBeNull();
+    expect(insert?.params[18]).toEqual([...ALL]);
+    expect(insert?.params[19]).toBe(true);
   });
 
   it("inserts a change row with only the changed names", async () => {
@@ -295,8 +308,8 @@ describe("recordStateChange", () => {
       requestId: "r",
     });
     const insert = calls[0]?.statements[1];
-    expect(insert?.params[17]).toEqual(["activity"]);
-    expect(insert?.params[18]).toBe(false);
+    expect(insert?.params[18]).toEqual(["activity"]);
+    expect(insert?.params[19]).toBe(false);
   });
 
   it("rejects with DbError when the insert fails", async () => {

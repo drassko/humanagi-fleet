@@ -479,11 +479,11 @@ describe("the state read", () => {
       `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until,
          connected_at, activity, error_id, error_since, error_reason, error_message,
          error_reset_required, supported_commands, allowed_commands, mission_name,
-         progress_reached, progress_total, state_changed_at)
+         progress_reached, progress_total, progress_unit, state_changed_at)
        VALUES ($1, $2, $3, true, now() + interval '1 minute', now(), 'error', 'e-9',
          '2026-12-18T09:00:00Z', 'stop_request', 'stopped (synthetic)', true,
          '[{"verb":"reset","effect":"clears_error"}]', '{reset,stop_request}', 'Route A', 1, 4,
-         now())`,
+         'waypoint', now())`,
       [t.tenantId, robotId, t.siteIds[0]],
     );
     const url = `/v1/sites/${t.siteIds[0]}/robots/${robotId}`;
@@ -509,7 +509,7 @@ describe("the state read", () => {
       supportedCommands: [{ verb: "reset", effect: "clears_error" }],
       allowedCommands: ["reset", "stop_request"],
       missionName: "Route A",
-      progress: { reached: 1, total: 4 },
+      progress: { reached: 1, total: 4, unit: "waypoint" },
       latestCommands: {
         stopRequest: {
           commandId: "6f0b9a0c-0000-4000-8000-0000000000f1",

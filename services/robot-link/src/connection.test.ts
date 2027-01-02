@@ -3,9 +3,16 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerDuplexStream } from "@grpc/grpc-js";
-import { Activity, EventType, LinkType, type Envelope, type Event } from "@humanagi/proto";
+import {
+  Activity,
+  AgentKind,
+  EventType,
+  LinkType,
+  type Envelope,
+  type Event,
+} from "@humanagi/proto";
 import { createLogger } from "@humanagi/shared";
-import { bodyOf, Connection } from "./connection.js";
+import { agentKindName, bodyOf, Connection } from "./connection.js";
 import type { EventSink } from "./events.js";
 import type { PresenceSink, PresenceTarget } from "./presence.js";
 import { Stats } from "./stats.js";
@@ -108,6 +115,8 @@ describe("Connection", () => {
     expect(connected).toHaveBeenCalledTimes(1);
     // Hello named no verbs: the first write stores "not reported" (null).
     expect(connected.mock.calls[0]?.[1]).toBeNull();
+    // F-18b: an unspecified agent kind is stored as null.
+    expect(connected.mock.calls[0]?.[2]).toMatchObject({ agentKind: null });
     expect(call.written.map((e) => e.clockSample?.echoT0Ms)).toEqual([42n, 43n]);
     expect(call.written.map((e) => e.seq)).toEqual([1n, 2n]);
   });
@@ -262,5 +271,15 @@ describe("bodyOf", () => {
   it("names the set body, or unknown", () => {
     expect(bodyOf(env(1, { pose: {} as Envelope["pose"] }))).toBe("pose");
     expect(bodyOf(env(1, {}))).toBe("unknown");
+  });
+});
+
+describe("agentKindName (F-18b §6)", () => {
+  it("names the three kinds and maps anything else to null", () => {
+    expect(agentKindName(AgentKind.AGENT_KIND_V1_AGENT)).toBe("v1_agent");
+    expect(agentKindName(AgentKind.AGENT_KIND_SHIM)).toBe("shim");
+    expect(agentKindName(AgentKind.AGENT_KIND_SIMULATOR)).toBe("simulator");
+    expect(agentKindName(AgentKind.AGENT_KIND_UNSPECIFIED)).toBeNull();
+    expect(agentKindName(42 as AgentKind)).toBeNull();
   });
 });

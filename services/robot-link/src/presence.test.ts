@@ -39,6 +39,7 @@ const PRESENCE_DEFAULTS: Record<string, unknown> = {
   mission_result: null,
   progress_reached: null,
   progress_total: null,
+  progress_unit: null,
 };
 
 /**
@@ -99,6 +100,7 @@ describe("snapshotFields", () => {
       missionName: null,
       progressReached: null,
       progressTotal: null,
+      progressUnit: null,
     });
   });
 
@@ -139,6 +141,7 @@ describe("snapshotFields", () => {
       missionName: "Route A",
       progressReached: 4,
       progressTotal: 9,
+      progressUnit: "waypoint",
     });
   });
 
@@ -168,6 +171,22 @@ describe("snapshotFields", () => {
       progressReached: 9,
       progressTotal: 9,
     });
+  });
+
+  it("stores a report of 0 of 0 as no progress (F-18b §7)", () => {
+    const f = snapshotFields(
+      snapshot({
+        progress: {
+          reachedWaypoints: 0,
+          totalWaypoints: 0,
+          currentNode: 0,
+          targetNode: 0,
+          graphId: "",
+          mapVersion: 0,
+        },
+      }),
+    );
+    expect(f).toMatchObject({ progressReached: null, progressTotal: null, progressUnit: null });
   });
 
   it("clears the error fields together when the error ID goes", () => {
@@ -468,8 +487,8 @@ describe("DbPresence", () => {
       p.connected(target, null);
       await p.drain();
       expect(history).toHaveLength(1);
-      expect(history[0]?.[17]).toEqual(ALL);
-      expect(history[0]?.[18]).toBe(true);
+      expect(history[0]?.[18]).toEqual(ALL);
+      expect(history[0]?.[19]).toBe(true);
       const insert = statements.findIndex(isHistory);
       expect(statements[insert - 1]).toBe("SET LOCAL statement_timeout = '2s'");
       expect(stats.get("history_written")).toBe(1);
@@ -495,8 +514,8 @@ describe("DbPresence", () => {
       p.snapshot(target, snapshot({ activity: Activity.ACTIVITY_NAVIGATING, runId: "" }));
       await p.drain();
       const last = history.at(-1);
-      expect(last?.[17]).toEqual(["activity"]);
-      expect(last?.[18]).toBe(false);
+      expect(last?.[18]).toEqual(["activity"]);
+      expect(last?.[19]).toBe(false);
     });
 
     it("writes a gap row after a failed history write", async () => {
@@ -510,8 +529,8 @@ describe("DbPresence", () => {
       p.snapshot(target, snapshot());
       await p.drain();
       const last = history.at(-1);
-      expect(last?.[17]).toEqual(ALL);
-      expect(last?.[18]).toBe(true);
+      expect(last?.[18]).toEqual(ALL);
+      expect(last?.[19]).toBe(true);
       expect(stats.get("history_written")).toBe(2);
       expect(stats.get("history_gap")).toBe(2);
     });
@@ -529,7 +548,7 @@ describe("DbPresence", () => {
       expect(stats.get("history_dropped")).toBe(0);
       p.snapshot(target, snapshot());
       await p.drain();
-      expect(history.at(-1)?.[18]).toBe(true);
+      expect(history.at(-1)?.[19]).toBe(true);
     });
 
     it("keeps the base over a failed renewal: an identical snapshot then writes presence only", async () => {
@@ -572,7 +591,7 @@ describe("DbPresence", () => {
       await p.drain();
       p.moved({ ...target, siteId: "5e000000-0000-4000-8000-000000000002" }, target.siteId);
       await p.drain();
-      expect(history.at(-1)?.[17]).toEqual(["site"]);
+      expect(history.at(-1)?.[18]).toEqual(["site"]);
     });
 
     it("drains only once a slow pending write has finished", async () => {

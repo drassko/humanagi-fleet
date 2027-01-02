@@ -9,6 +9,7 @@ import type { LiveBus } from "@humanagi/shared/live";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { hashSessionId, SESSION_COOKIE } from "../auth/session.js";
 import { dispatch, dispatchCheck } from "../db/dispatch.js";
+import { getRunProgress } from "../db/run-progress.js";
 import { getRun, listRuns } from "../db/runs.js";
 import { VALIDITY_EXEMPT } from "../db/routes.js";
 import type { TablesCache } from "../db/route-tables.js";
@@ -23,6 +24,7 @@ import {
   RunListQuery,
   RunListSchema,
   RunParams,
+  RunProgressSchema,
   RunSchema,
 } from "./dispatch-schemas.js";
 import { VersionParams } from "./route-schemas.js";
@@ -230,6 +232,21 @@ export function dispatchRoutes({
       },
       async (request) =>
         request.tenantTx((q) => getRun(q, request.params.siteId, request.params.runId)),
+    );
+
+    r.get(
+      "/v1/sites/:siteId/runs/:runId/progress",
+      {
+        config: { auth: { authority: "tenant", capability: view }, audit: "none" },
+        schema: {
+          summary: "A dispatched run's POI progress (F-18b)",
+          security: [{ consoleSession: [] }],
+          params: RunParams,
+          response: { 200: RunProgressSchema },
+        },
+      },
+      async (request) =>
+        request.tenantTx((q) => getRunProgress(q, request.params.siteId, request.params.runId)),
     );
   };
 }

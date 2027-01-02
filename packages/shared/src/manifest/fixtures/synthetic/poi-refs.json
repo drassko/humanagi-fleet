@@ -1,0 +1,26 @@
+{
+  "_comment": "Synthetic test data (CLAUDE.md §5.2): manifest poi references and how they parse. Read by the TypeScript parser's tests and the POI-link sweep's database test, so the two parsers cannot drift (F-18b §3).",
+  "examples": [
+    {
+      "ref": "poi:3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90",
+      "parsed": { "kind": "poi", "poiId": "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90" }
+    },
+    {
+      "ref": "poi:3F2A9C1E-5B7D-4E8A-9C21-7D4E5F6A8B90",
+      "parsed": { "kind": "poi", "poiId": "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90" }
+    },
+    { "ref": "node:7", "parsed": { "kind": "node", "node": 7, "graphId": null } },
+    { "ref": "node:123456789", "parsed": { "kind": "node", "node": 123456789, "graphId": null } },
+    { "ref": "node:1234567890", "parsed": { "kind": "label" } },
+    {
+      "ref": "node:9b1c2d3e-0000-4000-8000-000000000001:12",
+      "parsed": { "kind": "node", "node": 12, "graphId": "9b1c2d3e-0000-4000-8000-000000000001" }
+    },
+    { "ref": "node:a:b:3", "parsed": { "kind": "node", "node": 3, "graphId": "a:b" } },
+    { "ref": "node:", "parsed": { "kind": "label" } },
+    { "ref": "node:-1", "parsed": { "kind": "label" } },
+    { "ref": "poi:not-a-uuid", "parsed": { "kind": "label" } },
+    { "ref": "Pump P-101", "parsed": { "kind": "label" } },
+    { "ref": null, "parsed": { "kind": "none" } }
+  ]
+}

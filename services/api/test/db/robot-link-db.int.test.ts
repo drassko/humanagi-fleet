@@ -152,6 +152,7 @@ describe("presence", () => {
         errorReason: "stop_request",
         progressReached: 2,
         progressTotal: 5,
+        progressUnit: "waypoint",
         stateChangedAt: new Date(),
       },
       { requestId: newRequestId() },
@@ -167,7 +168,13 @@ describe("presence", () => {
         { robotId: seed.A.robotId, siteId: seed.A.siteIds[0], ...change },
         { requestId: newRequestId() },
       );
-    await expectSqlState(write({ progressReached: 6, progressTotal: 5 }), "23514");
+    await expectSqlState(
+      write({ progressReached: 6, progressTotal: 5, progressUnit: "waypoint" }),
+      "23514",
+    );
+    // F-18b: the unit is present exactly when the counts are.
+    await expectSqlState(write({ progressReached: 1, progressTotal: 5 }), "23514");
+    await expectSqlState(write({ progressUnit: "steps" }), "23514");
     await expectSqlState(write({ allowedCommands: ["Stop!"] }), "23514");
     await expectSqlState(write({ errorReason: "Not a name" }), "23514");
     await expectSqlState(write({ missionName: "x".repeat(129) }), "23514");

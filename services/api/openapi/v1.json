@@ -4332,7 +4332,8 @@
                           "type": "object",
                           "required": [
                             "reached",
-                            "total"
+                            "total",
+                            "unit"
                           ],
                           "properties": {
                             "reached": {
@@ -4342,6 +4343,22 @@
                             "total": {
                               "type": "integer",
                               "minimum": 0
+                            },
+                            "unit": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "waypoint"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "step"
+                                  ]
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -7555,7 +7572,8 @@
                                 "type": "object",
                                 "required": [
                                   "reached",
-                                  "total"
+                                  "total",
+                                  "unit"
                                 ],
                                 "properties": {
                                   "reached": {
@@ -7565,6 +7583,22 @@
                                   "total": {
                                     "type": "integer",
                                     "minimum": 0
+                                  },
+                                  "unit": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "waypoint"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "step"
+                                        ]
+                                      }
+                                    ]
                                   }
                                 },
                                 "additionalProperties": false
@@ -18196,6 +18230,509 @@
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sites/{siteId}/runs/{runId}/progress": {
+      "get": {
+        "summary": "A dispatched run's POI progress (F-18b)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "siteId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "runId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "runId",
+                    "computedAt",
+                    "counted",
+                    "total",
+                    "rows",
+                    "unmatched",
+                    "waitingSince"
+                  ],
+                  "properties": {
+                    "runId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "computedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "counted": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "stop",
+                          "poiId",
+                          "poiName",
+                          "nodeId",
+                          "state",
+                          "reason",
+                          "extra",
+                          "captures",
+                          "lost",
+                          "skips"
+                        ],
+                        "properties": {
+                          "stop": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "poiId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "poiName": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "nodeId": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "pending"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "captured"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "uploaded"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "lost"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "skipped"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "not_started"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "not_captured"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "progress_unknown"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "on_robot"
+                                ]
+                              }
+                            ]
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "code",
+                                  "params"
+                                ],
+                                "properties": {
+                                  "code": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "uploading"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "will_not_arrive"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "awaiting_analysis"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "captures_lost"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "skipped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "run_never_started"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "uploads_not_supported"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "uploads_ended"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "end_unobserved"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "run_ended"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "completed_without_record"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "tasks_skipped"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "params": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "integer"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "extra": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "code",
+                                "params"
+                              ],
+                              "properties": {
+                                "code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "uploading"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "will_not_arrive"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "awaiting_analysis"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "captures_lost"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "skipped"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "run_never_started"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "uploads_not_supported"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "uploads_ended"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "end_unobserved"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "run_ended"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "completed_without_record"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "tasks_skipped"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "params": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "captures": {
+                            "type": "object",
+                            "required": [
+                              "listed",
+                              "verified",
+                              "lost"
+                            ],
+                            "properties": {
+                              "listed": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "verified": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "lost": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "lost": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "captureId",
+                                "reason"
+                              ],
+                              "properties": {
+                                "captureId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "skips": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "slot",
+                                "reason"
+                              ],
+                              "properties": {
+                                "slot": {
+                                  "anyOf": [
+                                    {
+                                      "type": "null"
+                                    },
+                                    {
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "unmatched": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "capture"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "skip"
+                                ]
+                              }
+                            ]
+                          },
+                          "ref": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "waitingSince": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      ]
                     }
                   },
                   "additionalProperties": false

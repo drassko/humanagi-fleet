@@ -28,6 +28,7 @@
     "./sensors": "./src/sensors/index.ts",
     "./maps/editor/fixtures": "./src/maps/editor/fixtures/synthetic/sensor-types.ts",
     "./missions": "./src/missions/index.ts",
+    "./missions/progress": "./src/missions/progress.ts",
     "./commands": "./src/commands/dispatch.ts"
   },
   "files": [

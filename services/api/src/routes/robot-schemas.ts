@@ -270,7 +270,12 @@ export const SupportedCommandSchema = Type.Object(
 );
 
 export const ProgressSchema = Type.Object(
-  { reached: Type.Integer({ minimum: 0 }), total: Type.Integer({ minimum: 0 }) },
+  {
+    reached: Type.Integer({ minimum: 0 }),
+    total: Type.Integer({ minimum: 0 }),
+    /** F-18b: what the counts count: navigate steps reached (`waypoint`) or every mission step (`step`). */
+    unit: Type.Union([Type.Literal("waypoint"), Type.Literal("step")]),
+  },
   { additionalProperties: false },
 );
 

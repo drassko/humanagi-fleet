@@ -5,6 +5,7 @@
 // foreign keys off (session_replication_role = replica), as only ingest
 // writes them.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { DocPoi } from "@humanagi/shared/maps/editor";
 import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -221,6 +222,37 @@ describe("app.poi_link_sweep (TP §7)", () => {
     });
     expect(await linkOf(none)).toMatchObject({ reason: "no_node_named" });
     expect(await linkOf(bare)).toMatchObject({ reason: "no_poi_at_node" });
+  });
+
+  // F-18b §3: the sweep's SQL parser and the shared TypeScript parser read the same grammar;
+  // each example of the shared table parses here as it does there.
+  it("parses every example of the shared reference table as the TypeScript parser does", async () => {
+    const table = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../../packages/shared/src/manifest/fixtures/synthetic/poi-refs.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as {
+      examples: { ref: string | null; parsed: { kind: "poi" | "node" | "label" | "none" } }[];
+    };
+    const ids: [string, string][] = [];
+    for (const e of table.examples) ids.push([await capture(e.ref), e.parsed.kind]);
+    await sweep();
+    for (const [id, kind] of ids) {
+      const link = await linkOf(id);
+      const seen =
+        link?.method === "poi_id"
+          ? "poi"
+          : link?.reason === "no_poi_ref"
+            ? "none"
+            : link?.reason === "no_node_named"
+              ? "label"
+              : "node";
+      expect({ id, seen }).toEqual({ id, seen: kind });
+    }
   });
 
   it("treats malformed refs as labels, and the other captures of the tick still link", async () => {

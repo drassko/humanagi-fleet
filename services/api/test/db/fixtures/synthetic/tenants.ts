@@ -925,10 +925,10 @@ export async function seedPresence(superuser: pg.Client, seed: Seeded): Promise<
     await superuser.query(
       `INSERT INTO app.robot_presence (tenant_id, robot_id, site_id, connected, online_until, activity,
          supported_commands, allowed_commands, charging, mission_name, progress_reached,
-         progress_total, state_changed_at)
+         progress_total, progress_unit, state_changed_at)
        VALUES ($1, $2, $3, true, now() + interval '1 minute', 'idle',
          '[{"verb":"stop_request","effect":"halts_and_latches_error"}]', '{stop_request}', false,
-         'Route (synthetic)', 0, 3, now())`,
+         'Route (synthetic)', 0, 3, 'waypoint', now())`,
       [t.tenantId, t.robotId, t.siteIds[0]],
     );
   }

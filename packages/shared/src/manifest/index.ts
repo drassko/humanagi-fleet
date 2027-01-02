@@ -236,3 +236,4 @@ export function compareManifest(stored: StoredEntries, incoming: RunManifest): M
     final: incoming.final,
   };
 }
+export { parsePoiRef, resolvePoiRef, type PoiRef, type RefStop } from "./poi-ref.js";
