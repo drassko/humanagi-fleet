@@ -1464,3 +1464,9 @@ is regenerated and git-ignored.
     against A1–A10 in this design's build notes.
 
 Risks are in "Risks and Mitigations" above.
+
+## Note (2027-01-02, F-18b)
+
+- **Assumption A3 does not hold.** The navigation input says the count behind the shim's `WAYPOINT_REACHED` is of mission steps, not waypoints reached (`docs/inputs/edge-navigation/proto/robot_navigator.proto`). F-18b ([F-18b-poi-progress.md](F-18b-poi-progress.md)) does not rely on it: POI progress comes from uploads, and the shim now reports its counts in `MissionProgress.completed_steps` / `total_steps`.
+- **F18a-D20's items move on.** Closing a run and raising the 1,000-entry run limit, given to F-18b here, are in F-18c.
+- **Runs record the agent kind.** Dispatch copies the robot's agent kind from presence onto the run (F-18b §6).

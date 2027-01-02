@@ -53,6 +53,7 @@ function routes(
   name: string,
   extra: Record<string, unknown> = {},
   maps: Parameters<typeof stubApi>[0] = {},
+  runs: Parameters<typeof stubApi>[0] = {},
 ) {
   const r = byName(name);
   return stubApi({
@@ -77,6 +78,9 @@ function routes(
     // F-12: no captures yet, nothing left to upload.
     [`GET /v1/sites/${r.siteId}/robots/${r.id}/captures`]: () => ({ body: NO_CAPTURES }),
     [`GET /v1/sites/${r.siteId}/robots/${r.id}/uploads`]: () => ({ body: ALL_UPLOADED }),
+    // F-18b: the POI panel; no dispatched run unless a test gives one.
+    [`GET /v1/sites/${r.siteId}/runs`]: () => ({ body: { items: [], nextCursor: null } }),
+    ...runs,
   });
 }
 
@@ -130,6 +134,73 @@ for (const theme of ["dark", "light"] as const) {
       await expect.element(page.getByText("· reported by the robot")).toBeVisible();
     });
 
+    it("shows the latest dispatched run's points of interest, with a link to the run (F-18b)", async () => {
+      const r = byName("Q-01");
+      const runId = "7e000000-0000-4000-8000-000000000001";
+      routes(
+        "Q-01",
+        {},
+        {},
+        {
+          [`GET /v1/sites/${r.siteId}/runs`]: () => ({
+            body: {
+              items: [
+                {
+                  id: runId,
+                  robotId: r.id,
+                  routeId: "r",
+                  routeName: "North round",
+                  routeVersion: 3,
+                },
+              ],
+              nextCursor: null,
+            },
+          }),
+          [`GET /v1/sites/${r.siteId}/runs/${runId}/progress`]: () => ({
+            body: {
+              runId,
+              computedAt: SERVER_TIME,
+              counted: 1,
+              total: 2,
+              rows: [
+                {
+                  stop: 1,
+                  poiId: "p1",
+                  poiName: "Pump P-101",
+                  nodeId: 7,
+                  state: "uploaded",
+                  reason: { code: "awaiting_analysis", params: {} },
+                  extra: [],
+                  captures: { listed: 0, verified: 1, lost: 0 },
+                  lost: [],
+                  skips: [],
+                },
+                {
+                  stop: 2,
+                  poiId: "p2",
+                  poiName: null,
+                  nodeId: 12,
+                  state: "pending",
+                  reason: null,
+                  extra: [],
+                  captures: { listed: 0, verified: 0, lost: 0 },
+                  lost: [],
+                  skips: [],
+                },
+              ],
+              unmatched: [],
+              waitingSince: null,
+            },
+          }),
+        },
+      );
+      renderApp({ path: `/fleet/${r.id}`, me: persona("viewer"), features: productionFeatures });
+      await expect.element(page.getByText("Pump P-101")).toBeVisible();
+      await expect.element(page.getByText("Waiting for analysis")).toBeVisible();
+      await expect.element(page.getByText("Unknown POI (node 12)")).toBeVisible();
+      await expect.element(page.getByRole("link", { name: "North round · r3" })).toBeVisible();
+    });
+
     it("shows the empty states of later items and only the Overview tab", async () => {
       routes("Q-01");
       renderApp({
@@ -140,7 +211,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect.element(page.getByRole("heading", { name: "Q-01" })).toBeVisible();
       for (const text of [
         "The live map arrives with the site's map.",
-        "No points of interest yet.",
+        "No dispatched run yet.",
         "Sensor kit: none attached",
       ]) {
         await expect.element(page.getByText(text)).toBeVisible();

@@ -370,7 +370,7 @@ Depends on: F-08, F-12, F-15b, F-15d, F-17a, F-41. Inputs: 1, 3.
 - Runs: created at dispatch (`origin = 'dispatch'`, the F-12 row the robot's first manifest attaches to); `robot-link` moves the mission status forward from what the robot reports and ends it `failed` with a reason on explicit evidence; every step audited; `site.run.changed`; the run notice on the version page and the run page.
 - The simulator and the dev fleet take deliveries as a robot behind the shim does; the link stack test (including a run driven offline and uploaded afterwards into the run created at dispatch), the shim's integration test and the console's end-to-end test run the whole path.
 
-### F-18b POI progress for dispatched runs — Full — building
+### F-18b POI progress for dispatched runs — Full — built, awaiting review
 Implements: Inspection missions (POI states); UC-23; D-06. Split from the old F-18b by the F-18b design ([`designs/F-18b-poi-progress.md`](designs/F-18b-poi-progress.md), ADR-0063).
 Depends on: F-12, F-15b, F-18a. Inputs: 1, 3.
 - Per-stop POI states for dispatched runs, derived on read by one pure fold over captures, manifest skips and how the run ended (never stored): Pending, Captured, Uploaded, Captures lost, Skipped (only from the robot's record, rule 6), Not started, Not captured, Progress unknown, and On robot for ended shim runs with no manifest.

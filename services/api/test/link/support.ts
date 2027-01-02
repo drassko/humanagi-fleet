@@ -175,7 +175,10 @@ export async function certificatesChanged(r: LinkRobot | undefined): Promise<voi
 export function simRobot(
   r: LinkRobot,
   opts: Partial<
-    Pick<SimRobotOptions, "positionHz" | "inventory" | "waypointMs" | "setup" | "delivery">
+    Pick<
+      SimRobotOptions,
+      "positionHz" | "inventory" | "waypointMs" | "setup" | "delivery" | "reportSteps"
+    >
   > = {},
 ): SimRobot {
   return new SimRobot({

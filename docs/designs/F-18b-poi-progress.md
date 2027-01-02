@@ -2,7 +2,8 @@
 
 *   **Author:** Dragan Stankovski
 *   **Status:** Approved by the author on 2027-01-02, after `/egm:egm-review` Stages 5–9 and the
-    resolution of their findings.
+    resolution of their findings. Built 2027-01-02 (P1–P3); awaiting the author's review of the run page
+    and the dashboard panel in both themes (Build notes).
 *   **Date:** 2027-01-02
 *   **Backlog item:** F-18b Missions: schedules, POI progress and the robot dashboard (Full),
     [`docs/backlog.md`](../backlog.md). This design splits the item. **F-18b** (this design) covers POI
@@ -1040,6 +1041,36 @@ Each progress object gains `unit`.
 *   **Documents:** `pnpm check:docs`.
 *   **Coverage:** every truth-table row, every reference form and every reason code has a unit test. The
     new endpoint has a cross-tenant test.
+
+--------------------------------------------------------------------------------
+
+## Build notes (2027-01-02)
+
+Built in three commits (P1, P2, P3). Where the build differs from the plan:
+
+*   **Python bindings (item 15).** `packages/proto/python/src/` is generated and not committed; the
+    regenerated files are checked by `proto-python`'s CI job, not kept in the repository.
+*   **Robot history (item 12).** F-14b's history reads do not return progress, so nothing there changed;
+    the robot and fleet reads return `progress.unit`.
+*   **Simulator hooks (items 21–23).** `SimRobotOptions` gains `onCaptures(runId, captures)`, already
+    tagged `node:<graph id>:<n>` (the robot resolves the graph ID from the delivered graph file), and
+    `onRunClosed(runId, result)`, called however a run ends, in place of one `onNavEvents`.
+    `MissionUploads` takes the robot's `ScriptUploads` and finishes a run's manifest only if it has
+    entries. Session entries are recognised in `packages/robot-sim/src/legacy-sensors.ts` from the
+    legacy bindings and the launch descriptors (actions with session role `opens` or `closes`).
+*   **The Pending diamond** is `text-muted`: the theme has no text utility for `border-control`.
+*   **Link test (item 30).** The link-level checks went into the F-18a dispatch link test (Hello's agent
+    kind on presence; step counts stored with unit `step`); the rules for shim runs and runs that never
+    started are covered by the fold's unit tests and the database test, since they need no robot.
+*   **End to end (item 29).** The spec dispatches through the API, not the dialog (F-18a's spec covers
+    the dialog), and records the skip from a script on the robot's uploader.
+*   **Migration.** The presence backfill ran on the dev database (621 rows); no separate test replays it.
+*   **Timing.** The progress read of a 100-POI run with 1,000 captures logged p95 6 ms (dev machine).
+
+Checks run before each push: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db`,
+`pnpm test:link`, the design-system stories in both themes, the console component tests, the stack
+spec `e2e/fleet/poi-progress.spec.ts`, the shim on Python 3.8 and 3.10 with its conformance scenarios,
+`proto-python`, `buf lint` and `buf breaking`, and `pnpm check:docs`.
 
 --------------------------------------------------------------------------------
 

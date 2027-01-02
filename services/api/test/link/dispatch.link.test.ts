@@ -363,6 +363,8 @@ describe("a dispatched run through robot-link, ingest and the simulator (F-18a)"
   it("offers, fetches, writes, dispatches and completes", async () => {
     sim = simRobot(robot, {
       waypointMs: 300,
+      // F-18b: step counts as today's agent reports them, stored with unit step.
+      reportSteps: true,
       delivery: {
         keys: { [key.keyId]: key.raw },
         registry: [{ mapId: randomUUID(), pcdFile: "synthetic.pcd", pcdDir: "/synthetic/maps" }],
@@ -371,6 +373,12 @@ describe("a dispatched run through robot-link, ingest and the simulator (F-18a)"
     });
     await sim.start();
     await connected(key.keyId);
+    // F-18b: Hello's agent kind is on presence.
+    const kind = await c.superuser.query<{ agent_kind: string | null }>(
+      "SELECT agent_kind FROM app.robot_presence WHERE robot_id = $1",
+      [robot.robotId],
+    );
+    expect(kind.rows[0]?.agent_kind).toBe("simulator");
     // The registry the robot reported after its inventory.
     await until(async () => {
       const r = await c.superuser.query(
@@ -398,6 +406,15 @@ describe("a dispatched run through robot-link, ingest and the simulator (F-18a)"
       [fleet.tenantId, seeded.runId],
     );
     expect(written.rowCount).toBe(1);
+    // F-18b: the run's step counts were recorded with their unit.
+    await until(async () => {
+      const steps = await c.superuser.query(
+        `SELECT 1 FROM app.robot_state_changes
+         WHERE robot_id = $1 AND progress_unit = 'step' AND progress_total > 0`,
+        [robot.robotId],
+      );
+      return (steps.rowCount ?? 0) > 0;
+    }, 30_000);
   }, 180_000);
 
   it("rejects a file whose bytes differ from the manifest and fails the run", async () => {

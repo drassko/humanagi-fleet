@@ -19,8 +19,48 @@ const viewer = viewerPersona.me;
 const ROBOT = { ...FIRST, siteId: SITE_A, name: "Q-07" };
 const RUN = "4d000000-0000-4000-8000-000000000002";
 
-function stack(run: Record<string, unknown>) {
+/** F-18b: a run's POI progress as the API answers it (synthetic). */
+function progress(over: Record<string, unknown> = {}) {
+  return {
+    runId: RUN,
+    computedAt: SERVER_TIME,
+    counted: 1,
+    total: 2,
+    rows: [
+      {
+        stop: 1,
+        poiId: "7b000000-0000-4000-8000-000000000001",
+        poiName: "Pump P-101",
+        nodeId: 6,
+        state: "not_started",
+        reason: { code: "run_never_started", params: { missionReason: "delivery_expired" } },
+        extra: [],
+        captures: { listed: 0, verified: 0, lost: 0 },
+        lost: [],
+        skips: [],
+      },
+      {
+        stop: 2,
+        poiId: "7b000000-0000-4000-8000-000000000002",
+        poiName: "Valve V-7",
+        nodeId: 9,
+        state: "captured",
+        reason: { code: "uploading", params: { verified: 1, total: 3 } },
+        extra: [{ code: "captures_lost", params: { count: 1 } }],
+        captures: { listed: 2, verified: 1, lost: 1 },
+        lost: [{ captureId: "7c000000-0000-4000-8000-000000000001", reason: "disk full" }],
+        skips: [],
+      },
+    ],
+    unmatched: [{ kind: "capture", ref: "Pump P-101" }],
+    waitingSince: null,
+    ...over,
+  };
+}
+
+function stack(run: Record<string, unknown>, poi: Record<string, unknown> = {}) {
   return stubApi({
+    [`GET /v1/sites/${SITE_A}/runs/${RUN}/progress`]: () => ({ body: progress(poi) }),
     "GET /v1/sites": () => ({ body: SITES }),
     "GET /v1/fleet": () => ({
       body: { serverTime: SERVER_TIME, sites: [], robots: [ROBOT], truncated: false },
@@ -91,6 +131,25 @@ for (const theme of ["dark", "light"] as const) {
       await expect.element(page.getByText("Refused by the robot")).toBeVisible();
       await expect.element(page.getByText("emissivity 0.95 · frames 1")).toBeVisible();
       await expect.element(page.getByRole("link", { name: "Morning round · r3" })).toBeVisible();
+      await expectNoAxeViolations();
+    });
+
+    it("lists its points of interest with their states and reasons (F-18b)", async () => {
+      stack({ missionReason: "delivery_expired" }, { waitingSince: "2026-12-23T10:01:00.000Z" });
+      renderApp({
+        path: `/routes/${SITE_A}/runs/${RUN}`,
+        me: viewer,
+        features: productionFeatures,
+      });
+      await expect.element(page.getByText("Pump P-101", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Not started")).toBeVisible();
+      await expect.element(page.getByText("Uploading 1 of 3 · 1 capture lost")).toBeVisible();
+      await expect.element(page.getByText(/not matched to a POI of this route/)).toBeVisible();
+      await expect.element(page.getByText(/No report from Q-07 since/)).toBeVisible();
+      await expect.element(page.getByText("POI", { exact: false }).first()).toBeVisible();
+      // Opening a row lists its lost captures.
+      await page.getByRole("button", { name: /Valve V-7/ }).click();
+      await expect.element(page.getByText("Capture lost: disk full")).toBeVisible();
       await expectNoAxeViolations();
     });
 

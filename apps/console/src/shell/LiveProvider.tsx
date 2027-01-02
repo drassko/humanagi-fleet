@@ -105,9 +105,15 @@ export const SITE_RELOAD_KEYS: readonly QueryKey[] = [
  * page module, so the keys are written here; LiveProvider.test.tsx checks they
  * equal robotCapturesKey and robotUploadsKey (capture-api.ts).
  */
-export const captureKeys = (robotId: string): QueryKey[] => [
+/**
+ * What an upload changes: the robot's captures and uploads, and (F-18b) every run
+ * progress query of the robot's site, the prefix pages/runs/runs-api.ts writes
+ * as progressPrefix (the shell imports no page module).
+ */
+export const captureKeys = (robotId: string, siteId?: string): QueryKey[] => [
   ["robot-captures", robotId],
   ["robot-uploads", robotId],
+  ...(siteId === undefined ? [] : [["runs", siteId, "progress"]]),
 ];
 
 export function reloadSites(queryClient: QueryClient): void {
@@ -131,7 +137,7 @@ export const robotKeys = (robotId: string): QueryKey[] => [
  */
 export function fleetRegistry(
   later: (robotId: string) => void,
-  capturesLater: (robotId: string) => void = () => undefined,
+  capturesLater: (robotId: string, siteId?: string) => void = () => undefined,
 ): LiveRegistry {
   const robot = (event: ClientLiveEvent): QueryKey[] => {
     if (event.robotId !== undefined) later(event.robotId);
@@ -148,7 +154,7 @@ export function fleetRegistry(
       event.robotId === undefined ? [] : [["sensor-kit", event.robotId]],
     // F-12: one event per verified file, manifest and refusal; debounced per robot.
     "robot.captures.changed": (event) => {
-      if (event.robotId !== undefined) capturesLater(event.robotId);
+      if (event.robotId !== undefined) capturesLater(event.robotId, event.siteId);
       return [];
     },
     // F-14a: the site's current Map or version changed: its maps and positions.
@@ -238,8 +244,10 @@ export function LiveProvider({
       registry: fleetRegistry(
         (robotId) =>
           debounce.call(`robot:${robotId}`, () => invalidate(queryClient, robotKeys(robotId))),
-        (robotId) =>
-          debounce.call(`captures:${robotId}`, () => invalidate(queryClient, captureKeys(robotId))),
+        (robotId, siteId) =>
+          debounce.call(`captures:${robotId}`, () =>
+            invalidate(queryClient, captureKeys(robotId, siteId)),
+          ),
       ),
       onStatus: (s) => {
         setStatus(s);

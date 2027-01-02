@@ -8,6 +8,7 @@ import { siteTime } from "../maps/MapsPage";
 import { peopleApi } from "../people-api";
 import { fleetRobotQueryOptions } from "../fleet/fleet-api";
 import { DELIVERY_STATE_TEXT, MISSION_STATUS_TEXT, runReasonText } from "../routes/dispatch-text";
+import { RunProgressSection } from "./RunProgressSection";
 import { runKey, runsApi, type SentCapture } from "./runs-api";
 
 const DATA_STATUS_TEXT: Record<string, string> = {
@@ -27,7 +28,8 @@ const valuesText = (v: Record<string, unknown>): string => {
 /**
  * One dispatched run (F-18a design §7): its mission status and reason, its data
  * status, the route and map version, the thermal range, the delivery, "Version
- * on robot" and what was sent per stop, aim step and slot. Follows the run live.
+ * on robot", its points of interest (F-18b) and what was sent per stop, aim step
+ * and slot. Follows the run live.
  */
 export function RunPage() {
   const params: Record<string, string | undefined> = useParams({ strict: false });
@@ -123,6 +125,15 @@ export function RunPage() {
               </dd>
             </div>
           </dl>
+          <section aria-label="Points of interest" className="flex flex-col gap-2">
+            <h2 className="text-h2 text-hf-primary">Points of interest</h2>
+            <RunProgressSection
+              siteId={siteId}
+              runId={runId}
+              robotName={robotName}
+              timeZone={timeZone}
+            />
+          </section>
           <section aria-label="What was sent" className="flex flex-col gap-2">
             <h2 className="text-h2 text-hf-primary">What was sent</h2>
             <DataTable

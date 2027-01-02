@@ -17,7 +17,7 @@ import {
 } from "@humanagi/design-system";
 import { Link, useParams } from "@tanstack/react-router";
 import { canAtSite } from "@humanagi/shared/access";
-import { Camera, MapPin, OctagonAlert } from "lucide-react";
+import { Camera, OctagonAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useLiveStatus, useWatchSites } from "../../shell/LiveProvider";
 import { useMe } from "../../shell/registry";
@@ -33,6 +33,7 @@ import { useRobotState, type RobotState } from "./robot-api";
 import { CapturePanel } from "./CapturePanel";
 import { RobotMapPanel } from "./RobotMapPanel";
 import { SensorKitPanel } from "./SensorKitPanel";
+import { RobotRunPanel } from "../runs/RobotRunPanel";
 
 /** "Waypoint 4 of 9" or "Step 12 of 60" (F-18b §7). */
 const progressLabel = (p: Parameters<typeof progressText>[0]): string => {
@@ -268,7 +269,7 @@ export function RobotPage() {
           />
         </Panel>
         <Panel title="Points of interest">
-          <EmptyState icon={MapPin} title="No points of interest yet." />
+          <RobotRunPanel siteId={r.siteId} robotId={r.id} robotName={r.name} />
         </Panel>
         <Panel title="Latest capture">
           <CapturePanel siteId={r.siteId} robotId={r.id} />

@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { robotCapturesKey, robotUploadsKey } from "../pages/robot/capture-api";
+import { progressPrefix } from "../pages/runs/runs-api";
 import { sensorKitKey } from "../pages/robot/sensor-api";
 import { routesKey } from "../pages/routes/RoutesPage";
 import { fakeLive } from "../test/fake-live";
@@ -150,8 +151,13 @@ describe("LiveProvider", () => {
     }
     expect(invalidated).toEqual([]);
     await wait(LIVE_DEBOUNCE_MS + 100);
-    // The shell names the keys itself; they must stay the page's keys.
-    expect(invalidated).toEqual([robotCapturesKey(ROBOT), robotUploadsKey(ROBOT)]);
+    // The shell names the keys itself; they must stay the page's keys. F-18b: the site's
+    // run progress queries too, once for all five events.
+    expect(invalidated).toEqual([
+      robotCapturesKey(ROBOT),
+      robotUploadsKey(ROBOT),
+      [...progressPrefix(SITE_A)],
+    ]);
   });
 
   it("passes pages' watches to the client, and releases them", async () => {

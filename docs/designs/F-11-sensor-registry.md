@@ -1680,3 +1680,7 @@ A drift report on this design (three reviewers, one per phase) found no High fin
 
 - **Corrected: `luxonis.oak-camera`.** The launch descriptor is version 1.1 since F-12 P1 (F-12 RD6): a second output, `image` (`dataKind: image`, `format: jpeg`, `viewer: image`, cardinality 0..null), `/outputs/1` in `unconfirmed`, and the visual samples' `SOURCE.md` as a second source. §3's "all are 1.0" and its one-output listing describe version 1.0.
 - **Corrected: column defaults.** The line under `sensor_descriptors` that gives an `added_at` defaulting to `clock_timestamp()` belongs to `sensor_platform_unit_members`. The tables are: `sensor_descriptors.loaded_at` defaults to `now()`; `sensor_platform_unit_members.added_at` defaults to `clock_timestamp()`, not the `now()` §4.1 gives.
+
+## Note (2027-01-02, F-18b)
+
+F-18b ([F-18b-poi-progress.md](F-18b-poi-progress.md), ADR-0063) takes up the POI states this design left to F-18. It does not add the `TASK_SKIPPED` / `CAPTURE_FAILED` event: manifest skipped entries already record a skipped task with its slot and reason, so the event moves to the native agent (F-33). The rule 6 gap on legacy robots (no skip record when a capture fails) moves to F-34, when shim robots upload. Skip inference at run close is not done: the platform never calls a POI Skipped from missing evidence; it shows Not started, Not captured or Progress unknown with the reason.

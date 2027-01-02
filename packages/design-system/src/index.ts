@@ -42,6 +42,8 @@ export {
 } from "./components/MapZoneSwatch";
 export { Menu, type MenuItem, type MenuProps } from "./components/Menu";
 export { Notice, type NoticeProps } from "./components/Notice";
+export { PoiDiamond, type PoiDiamondProps, type PoiState } from "./components/PoiDiamond";
+export { PoiProgress, type PoiProgressProps, type PoiProgressRow } from "./components/PoiProgress";
 export { ProgressBar, type ProgressBarProps } from "./components/ProgressBar";
 export {
   StatusTimeline,
